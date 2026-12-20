@@ -1,0 +1,210 @@
+extends SceneTree
+
+const Main = preload("res://Game3D.tscn")
+const Sim = preload("res://scripts/simulation.gd")
+const Pack = preload("res://scripts/pack_inventory.gd")
+const Placement = preload("res://scripts/building_placement.gd")
+const Models = preload("res://scripts/world_models_3d.gd")
+const Navigation = preload("res://scripts/gate_navigation_3d.gd")
+const Gate = preload("res://GateSegment.tscn")
+const NONE := Vector2i.MAX
+
+class Corridor:
+	func is_walkable(tile: Vector2i) -> bool:
+		return tile.x == 0 and absi(tile.y) <= 2
+
+var client: Node
+var sim: RefCounted
+var owner: String
+var player: Dictionary
+var center: Vector2i
+var gate_id: String
+var feedback: String
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _run() -> void:
+	var main := Main.instantiate()
+	root.add_child(main)
+	client = main.get_node("Client")
+	if not await wait_for(func() -> bool: return not client.frame.is_empty(), "start the local 3D client"):
+		return
+	sim = client.session.simulation
+	owner = client.own_id
+	player = sim.data.players[owner]
+	client.session.feedback.connect(func(code: String) -> void: feedback = code)
+	var spawn := Vector2i(player.spawn_x, player.spawn_y)
+	center = clear_row(spawn)
+	if not check(center != NONE, "find clear land for a fence and both approaches"):
+		return
+	sim.data.settlements[owner] = {"x": center.x, "y": center.y}
+	gate_id = build(center, "wood_fence")
+	var left := build(center + Vector2i.LEFT, "wood_fence")
+	var right := build(center + Vector2i.RIGHT, "wood_fence")
+	stand(center + Vector2i.DOWN)
+	if not check(sim.convert_gate(owner, player, left) == "gate_straight_required"
+			and sim.convert_gate("another_owner", player, gate_id) == "denied"
+			and sim.convert_gate(owner, player, gate_id) == "cost", "reject an end, another owner's fence, and missing materials"):
+		return
+	var corner := build(center + Vector2i.DOWN, "wood_fence")
+	if not check(Placement.gate_axis(sim.data.buildings[gate_id], sim.data.buildings, sim.footprint).is_empty(),
+			"reject a T-junction"):
+		return
+	sim.data.buildings.erase(corner)
+	sim.footprint.erase(center + Vector2i.DOWN)
+	sim.by_owner[owner].erase(corner)
+	sim.data.buildings[right].progress = 50.0
+	if not check(sim.convert_gate(owner, player, gate_id) == "gate_straight_required", "require finished neighbors"):
+		return
+	sim.data.buildings[right].progress = 100.0
+
+	var key := "buildings:" + gate_id
+	if not await wait_for(func() -> bool: return client.view._entities.has(key), "render the finished fence"):
+		return
+	var fence: Node3D = client.view._entities[key].node
+	var before := fence.transform
+	client.view.snap_focus(Vector2(center))
+	client.pointer_position = client.view.camera.unproject_position(fence.position + Vector3.UP * 1.1)
+	client.primary()
+	if not check(client.active_building == gate_id and client.view._building_selection.visible,
+			"click the fence and highlight its cell"):
+		return
+	if not check(action_button("convert_gate") != null and action_button("convert_gate").disabled, "show a disabled conversion button without materials"):
+		return
+	for item: String in Placement.GATE_COSTS.wood_fence:
+		Pack.add(player.bag, item, Placement.GATE_COSTS.wood_fence[item])
+	if not await wait_for(func() -> bool: return not action_button("convert_gate").disabled, "enable the conversion after gathering materials"):
+		return
+	action_button("convert_gate").pressed.emit()
+	if not await wait_for(func() -> bool: return client.view._entities[key].spec == "gate", "send the conversion through the interface"):
+		return
+	var gate: Node3D = client.view._entities[key].visual
+	if not check(feedback == "gate_converted" and before.is_equal_approx(client.view._entities[key].node.transform)
+			and sim.footprint[center] == gate_id and sim.footprint[center + Vector2i.LEFT] == left
+			and Pack.summary(player.bag).wood == 0 and Pack.summary(player.bag).rope == 0,
+			"keep the transform and IDs, and charge materials once"):
+		return
+	if not check(sim.convert_gate(owner, player, gate_id) == "denied" and not sim.can_move(Vector2(center))
+			and not gate.barrier.disabled and not gate.passage.enabled, "start closed and reject repeat conversion"):
+		return
+	var resident := {"owner": owner, "x": center.x, "y": center.y - 1}
+	sim.data.npcs["gate-test"] = resident
+	if not check(sim.worker_system.order(owner, "gate-test", center) == "territory", "a resident cannot route onto a closed gate"):
+		return
+	sim.data.npcs.erase("gate-test")
+
+	action_button("gate_toggle").pressed.emit()
+	if not await wait_for(func() -> bool: return gate.barrier.disabled and gate.passage.enabled,
+			"open the collider and navigation link through the interface"):
+		printerr("feedback=%s gate_open=%s approaches=%s shape_disabled=%s link_enabled=%s" % [
+			feedback, sim.data.buildings[gate_id].gate_open, gate._has_approaches, gate.barrier.disabled, gate.passage.enabled])
+		return
+	sim.data.npcs["gate-test"] = resident
+	if not check(sim.can_move(Vector2(center)) and not sim.navigation_blockers().has(center)
+			and sim.worker_system.order(owner, "gate-test", center) == "ordered",
+			"an open gate admits the player and the resident route"):
+		return
+	sim.worker_system.tick_worker(sim, "gate-test", resident, 0.4)
+	if not check(Vector2i(Sim.position(resident)) == center
+			and sim.set_gate(owner, player, gate_id, false) == "gate_occupied", "a resident crosses onto the tile and protects the busy passage"):
+		return
+	sim.data.npcs.erase("gate-test")
+	sim.worker_system.routes.erase("gate-test")
+	await create_timer(0.32).timeout
+	action_button("gate_toggle").pressed.emit()
+	if not await wait_for(func() -> bool: return gate.barrier.disabled == false and gate.passage.enabled == false, "close the gate when clear"):
+		return
+	if not check(not sim.can_move(Vector2(center)) and sim.navigation_blockers().has(center), "restore the blocked waypoint"):
+		return
+	if not check(sim.set_gate(owner, player, gate_id, true) == "gate_opened" and sim.save() == OK, "save an open gate"):
+		return
+	var loaded := Sim.new()
+	if not check(loaded.open(0, sim.save_path).is_empty() and loaded.footprint[center] == gate_id
+			and loaded.data.buildings[gate_id].gate_axis == "x" and loaded.can_move(Vector2(center)), "restore the gate and its open state from disk"):
+		return
+	if not await verify_native_navigation():
+		return
+	print("GATE_SMOKE_OK clicking, price, transform, ownership, resident path, occupancy, reload, collision, link and animation")
+	client._quit_client()
+
+func verify_native_navigation() -> bool:
+	var viewport := SubViewport.new()
+	viewport.own_world_3d = true
+	root.add_child(viewport)
+	var region := Navigation.new()
+	viewport.add_child(region)
+	region.update_tiles(Corridor.new(), Vector2i.ZERO, 2, {Vector2i.ZERO: "gate"})
+	var gate := Gate.instantiate()
+	viewport.add_child(gate)
+	gate.setup(Models.new(), 2.34)
+	gate.set_approaches(true)
+	gate.set_open(false)
+	var map := viewport.find_world_3d().navigation_map
+	var from := Vector3(0.0, 0.0, -1.8)
+	var target := Vector3(0.0, 0.0, 1.8)
+	var same_side := Vector3(0.0, 0.0, -0.8)
+	if not await wait_for(func() -> bool:
+		var path := NavigationServer3D.map_get_path(map, from, same_side, true)
+		return not path.is_empty() and path[-1].distance_to(same_side) < 0.1,
+		"synchronize a route on one side of the native navigation region"):
+		return false
+	var start_path := NavigationServer3D.map_get_path(map, from, target, true)
+	if not check(start_path.is_empty() or start_path[-1].distance_to(target) > 1.0,
+			"the native region has two disconnected islands"):
+		return false
+	gate.set_open(true)
+	var animation: AnimationPlayer = gate._animation
+	if not check(animation != null and animation.current_animation == &"Open", "play the gate leaf clip"):
+		return false
+	if not await wait_for(func() -> bool:
+		var path := NavigationServer3D.map_get_path(map, from, target, true)
+		return not path.is_empty() and path[-1].distance_to(target) < 0.1,
+		"the enabled NavigationLink3D reconnects the native path"):
+		return false
+	gate.set_open(false)
+	if not await wait_for(func() -> bool:
+		var path := NavigationServer3D.map_get_path(map, from, target, true)
+		return path.is_empty() or path[-1].distance_to(target) > 1.0,
+		"disabling the link breaks the native path again"):
+		return false
+	viewport.queue_free()
+	return true
+
+func clear_row(spawn: Vector2i) -> Vector2i:
+	for y in range(-6, 7):
+		for x in range(-6, 7):
+			var cell := spawn + Vector2i(x, y)
+			if [Vector2i.ZERO, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN].all(
+					func(offset: Vector2i) -> bool: return sim.can_build_at(cell + offset)):
+				return cell
+	return NONE
+
+func build(cell: Vector2i, kind: String) -> String:
+	var id: String = sim.place_building(owner, kind, cell, {})
+	sim.data.buildings[id].progress = 100.0
+	return id
+
+func stand(cell: Vector2i) -> void:
+	player.x = cell.x
+	player.y = cell.y
+
+func action_button(verb: String) -> Button:
+	var keys: Array = client.hud.interaction_keys
+	for index in keys.size():
+		if keys[index][1] == verb:
+			return client.hud.interaction_actions.get_child(index)
+	return null
+
+func wait_for(predicate: Callable, label: String) -> bool:
+	for attempt in 75:
+		if predicate.call():
+			return true
+		await create_timer(0.04).timeout
+	return check(false, label)
+
+func check(condition: bool, label: String) -> bool:
+	if not condition:
+		printerr("GATE_SMOKE_FAILED ", label)
+		quit(1)
+	return condition

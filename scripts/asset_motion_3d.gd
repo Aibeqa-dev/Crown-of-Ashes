@@ -1,0 +1,57 @@
+extends RefCounted
+
+const Catalogue = preload("res://data/asset_catalog_3d.gd")
+const STATIC_PATH := "res://art/models/%s.glb"
+const MOTION_PATH := "res://art/motion_models/%s.glb"
+const LOCAL_LIBRARIES := &"local_motion_libraries"
+
+static func model_path(id: String, animated := false) -> String:
+	var path := MOTION_PATH % id
+	if animated and ResourceLoader.exists(path, "PackedScene"):
+		return path
+	return STATIC_PATH % id
+
+static func player_for(model: Node3D) -> AnimationPlayer:
+	if not is_instance_valid(model):
+		return null
+	var players := model.find_children("*", "AnimationPlayer", true, false)
+	return players[0] as AnimationPlayer if not players.is_empty() else null
+
+static func loops(id: String, clip: StringName) -> bool:
+	return str(clip) in Catalogue.LOOP_CLIPS.get(id, [])
+
+static func play(player: AnimationPlayer, clip: StringName, loop := false, blend := 0.08, speed := 1.0, restart := false) -> bool:
+	if not is_instance_valid(player) or not player.has_animation(clip):
+		return false
+	var mode := Animation.LOOP_LINEAR if loop else Animation.LOOP_NONE
+	if player.get_animation(clip).loop_mode != mode:
+		set_local_loop_mode(player, clip, mode)
+	if not restart and player.is_playing() and player.current_animation == clip:
+		return true
+	player.play(clip, blend, speed)
+	if restart:
+		player.seek(0.0, true)
+	else:
+		player.advance(0.0)
+	return true
+
+static func set_local_loop_mode(player: AnimationPlayer, clip: StringName, mode: Animation.LoopMode) -> void:
+	var parts := str(clip).split("/", false, 1)
+	var name := StringName(parts[0]) if parts.size() == 2 else &""
+	var entry := StringName(parts[-1])
+	local_library(player, name).get_animation(entry).loop_mode = mode
+
+static func local_library(player: AnimationPlayer, name: StringName) -> AnimationLibrary:
+	var library := player.get_animation_library(name)
+	var local_libraries: Dictionary = player.get_meta(LOCAL_LIBRARIES, {})
+	# Imported scenes share their libraries. Change only this player's copy.
+	if not local_libraries.has(name):
+		var local := AnimationLibrary.new()
+		for animation_name: StringName in library.get_animation_list():
+			local.add_animation(animation_name, library.get_animation(animation_name).duplicate())
+		player.remove_animation_library(name)
+		player.add_animation_library(name, local)
+		local_libraries[name] = true
+		player.set_meta(LOCAL_LIBRARIES, local_libraries)
+		library = local
+	return library

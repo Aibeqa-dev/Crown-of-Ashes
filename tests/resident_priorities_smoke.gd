@@ -1,0 +1,278 @@
+extends SceneTree
+
+const ClientScene = preload("res://Client.tscn")
+const Network = preload("res://scripts/network_system.gd")
+const Sim = preload("res://scripts/simulation.gd")
+const Pack = preload("res://scripts/pack_inventory.gd")
+const Jobs = preload("res://scripts/resident_jobs.gd")
+const Placement = preload("res://scripts/building_placement.gd")
+const ResidentFixture = preload("res://tests/resident_fixture.gd")
+const OWNER_KEY := "babababababababababababababababababababababababa"
+const STEP := 0.25
+
+var session: Node
+var client: Node
+var sim: RefCounted
+var owner := ""
+var altar := ""
+var chest := ""
+var workers: Array[String] = []
+var guard := ""
+var save_path := ""
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _run() -> void:
+	session = Network.new()
+	root.add_child(session)
+	client = ClientScene.instantiate()
+	client.bind(session, {"lang": "ru"})
+	root.add_child(client)
+	save_path = "user://resident-priorities-%s.json" % Time.get_ticks_usec()
+	if not open_world():
+		return
+	await process_frame
+	if not setup_village() or not check_tree_claims() or not check_replacement() or not check_raid():
+		return
+	session.close(false)
+	for extension in ["", ".bak"]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path + extension))
+	print("RESIDENT_PRIORITIES_OK distinct trees, depleted target, spare and crafted axes, raid shelter and recovery after save, guard combat, critical health and resuming work")
+	quit(0)
+
+func open_world() -> bool:
+	if not check(session.host_solo("Алёна", OWNER_KEY, {}, save_path).is_empty(), "open the local world"):
+		return false
+	session.set_physics_process(false)
+	sim = session.simulation
+	owner = session.local_player_id
+	return true
+
+func setup_village() -> bool:
+	altar = build_fixture("settlement_center")
+	chest = build_fixture("chest")
+	if not check(not "" in [altar, chest, build_fixture("house"), build_fixture("house"), build_fixture("house"), build_fixture("watchtower")],
+			"find reachable sites for the altar, stock, homes and guard post"):
+		return false
+	stand_at_altar()
+	for index in 3:
+		if not check(ResidentFixture.arriving(sim, owner, "Житель %d" % (index + 1)) == "rescued", "send rescued resident %d to their home" % (index + 1)):
+			return false
+	var residents: Array = sim.data.npcs.keys()
+	if not until(func() -> bool: return sim.data.npcs.values().all(func(npc: Dictionary) -> bool: return npc.get("arrived", true)),
+			24, "residents reach the village"):
+		return false
+	workers.assign(residents.slice(0, 2))
+	guard = residents[2]
+	stock().axe = 2
+	show_world()
+	client._play_key(client.settings.key("settlement"))
+	return check(client.panel == "resident_book" and client.resident_book.data.residents.size() == 3, "open the ordinary book at the altar")
+
+func check_tree_claims() -> bool:
+	var book: Control = client.resident_book
+	for id in workers:
+		pick(book.resident_picker, id)
+		pick(book.job_picker, "gather")
+		pick(book.item_picker, "log")
+		pick(book.source_picker, "wood")
+		pick(book.destination_picker, chest)
+		book.set_zone(Vector2i.ZERO)
+		book.radius.value = 13
+		book.amount.value = 100
+		book.submit.pressed.emit()
+		sim.advance(0.30)
+		show_world()
+		if not check(sim.data.npcs[id].task.get("kind") == "gather", "assign both residents from the book"):
+			return false
+	if not until(func() -> bool: return not tree_claim(workers[0]).is_empty() and not tree_claim(workers[1]).is_empty(),
+			32, "both woodcutters find a tree"):
+		return false
+	var first := tree_claim(workers[0])
+	var other := tree_claim(workers[1])
+	if not check(first != other, "two residents reserve different trees"):
+		return false
+	var parts := first.split(":")
+	var cut := Vector2i(int(parts[1]), int(parts[2]))
+	sim.take_resource(cut, "wood", sim.resource_left(cut, "wood"))
+	return until(func() -> bool: return not tree_claim(workers[0]).is_empty() and tree_claim(workers[0]) != first,
+			24, "a resident abandons a depleted tree and finds the next reachable one")
+
+func check_replacement() -> bool:
+	var npc: Dictionary = sim.data.npcs[workers[0]]
+	stock().axe = 1
+	var delivered := int(npc.task.done)
+	put_axe_at_last_hit(npc)
+	if not until(func() -> bool: return npc.get("tool", "").is_empty(), 20, "the equipped axe breaks after one more real swing"):
+		return false
+	if not until(func() -> bool: return npc.tool == "axe" and int(stock().get("axe", 0)) == 0 and int(npc.task.done) > delivered,
+			45, "the resident fetches a spare axe and continues to deliver logs"):
+		return false
+	put_axe_at_last_hit(npc)
+	if not until(func() -> bool: return npc.get("gear_request") == "axe" and npc.tool.is_empty(),
+			32, "missing spare creates an axe request even with optional gear disabled"):
+		return false
+	show_world()
+	pick(client.resident_book.resident_picker, workers[0])
+	if not check(client.resident_book.details.text.contains("Запрошено"), "the book shows the requested tool during the blockage"):
+		return false
+	delivered = int(npc.task.done)
+	stock().branch = 3
+	stock().stone = 2
+	return until(func() -> bool: return npc.tool == "axe" and not npc.has("gear_request") and int(npc.task.done) > delivered,
+			55, "after ingredients arrive, the resident crafts an axe and resumes work") \
+		and check(int(stock().get("branch", 0)) == 0 and int(stock().get("stone", 0)) == 0, "replacement consumes the actual recipe once")
+
+func check_raid() -> bool:
+	if not check(command("resident_task", [guard, {"kind": "guard"}]) == "task_assigned", "assign the third resident to guard duty"):
+		return false
+	var worker: Dictionary = sim.data.npcs[workers[0]]
+	if not until(func() -> bool: return int(worker.cargo.get("log", 0)) > 0, 32, "a resident is carrying logs when the raid starts"):
+		return false
+	var done := int(worker.task.done)
+	var carried := int(worker.cargo.log)
+	sim.clock = float(sim.data.first_raid.due_at) - STEP
+	sim.advance(STEP)
+	if not until(civilians_sheltered, 30, "both workers take cover in reachable homes during a real raid"):
+		return false
+	if not check(int(worker.task.done) == done and int(worker.cargo.get("log", 0)) == carried,
+			"sheltering preserves both job progress and undelivered logs"):
+		return false
+	show_world()
+	if not check(client.frame.resident_book.residents.has(workers[0]) and not client.frame.npcs.has(workers[0]),
+			"a resident in shelter is in the book and indoors on the map"):
+		return false
+	if not until(func() -> bool: return sim.data.npcs[guard].get("job_status") == "defending" and bandits_took_damage(),
+			34, "the guard leaves the post to fight the attackers"):
+		return false
+	if not check(sim.save() == OK, "save while the workers are sheltered"):
+		return false
+	session.close(false)
+	if not open_world():
+		return false
+	if not until(civilians_sheltered, 16, "sheltering continues after reload while the raid is active"):
+		return false
+	worker = sim.data.npcs[workers[0]]
+	if not check(int(worker.task.done) == done and int(worker.cargo.get("log", 0)) == carried,
+			"recover prior progress and cargo from the save"):
+		return false
+	worker.health = 25.0
+	stock().remedy = 2
+	if not finish_raid():
+		return false
+	if not until(func() -> bool: return str(worker.get("job_status", "")) in ["seeking_care", "recovering_care"],
+			12, "an injured resident treats their health after the threat ends"):
+		return false
+	return until(func() -> bool: return float(worker.health) > 25.0 and int(worker.task.get("done", 0)) > done,
+			140, "treatment finishes and the resident returns to the original task")
+
+func finish_raid() -> bool:
+	var player: Dictionary = sim.data.players[owner]
+	var slot := -1
+	Pack.add(player.bag, "stone_sword", 1)
+	for index in player.bag.size():
+		if player.bag[index].get("item") == "stone_sword":
+			slot = index
+			break
+	if not check(slot >= 0 and slot < Pack.HOTBAR_COUNT, "arm the test player"):
+		return false
+	player.equipped = slot
+	for id: String in sim.data.bandits.keys():
+		if sim.data.bandits[id].get("raid_id") != sim.data.first_raid.id:
+			continue
+		for _swing in 8:
+			if not sim.data.bandits.has(id):
+				break
+			player.x = sim.data.bandits[id].x
+			player.y = sim.data.bandits[id].y
+			player.stamina = 100.0
+			sim.clock += 0.6
+			sim.command(1, "attack", [Vector2.DOWN, id])
+	stand_at_altar()
+	return check(sim.raid.summary().state == "completed", "defeat the wave with the ordinary attack action")
+
+func civilians_sheltered() -> bool:
+	return workers.all(func(id: String) -> bool: return sim.data.npcs[id].get("job_status") == "sheltered")
+
+func bandits_took_damage() -> bool:
+	return int(sim.raid.summary().remaining) < int(sim.data.first_raid.size) or sim.data.bandits.values().any(
+		func(bandit: Dictionary) -> bool: return bandit.get("raid_id") == sim.data.first_raid.id and float(bandit.health) < float(bandit.max_health))
+
+func tree_claim(id: String) -> String:
+	var claims: Dictionary = sim.worker_system.jobs.claims
+	for key: String in claims:
+		if key.begins_with("resource:") and claims[key] == id:
+			return key
+	return ""
+
+func put_axe_at_last_hit(npc: Dictionary) -> void:
+	npc.tool_wear = {"axe": Jobs.TOOL_SWINGS.axe - 1}
+
+func stock() -> Dictionary:
+	return sim.data.buildings[chest].stock
+
+func stand_at_altar() -> void:
+	var entry: Vector2i = sim.entrance_of(sim.data.buildings[altar])
+	sim.data.players[owner].x = entry.x
+	sim.data.players[owner].y = entry.y
+
+func command(action: String, args: Array) -> String:
+	sim.advance(0.40)
+	return sim.command(1, action, args)
+
+func show_world() -> void:
+	sim.refresh_spatial()
+	session.snapshot_received.emit(sim.snapshot(owner).duplicate(true))
+
+func pick(picker: OptionButton, value: String) -> void:
+	for index in picker.item_count:
+		if picker.get_item_metadata(index) == value:
+			picker.select(index)
+			picker.item_selected.emit(index)
+			return
+
+func build_fixture(kind: String) -> String:
+	var design: Resource = sim.BUILDINGS[kind]
+	for radius in range(0, 8):
+		for y in range(-radius, radius + 1):
+			for x in range(-radius, radius + 1):
+				if maxi(absi(x), absi(y)) != radius:
+					continue
+				var anchor := Vector2i(x, y)
+				var entrance := anchor + Vector2i(design.entrance)
+				if not sim.can_move(Vector2(entrance)) or sim.footprint.has(entrance):
+					continue
+				var cells := Placement.cells(anchor, design.footprint)
+				if cells.any(func(cell: Vector2i) -> bool: return not sim.can_build_at(cell)):
+					continue
+				if sim.data.buildings.values().any(func(building: Dictionary) -> bool: return sim.entrance_of(building) in cells):
+					continue
+				if kind != "settlement_center":
+					var blocked: Dictionary = sim.footprint.duplicate()
+					for cell in cells:
+						blocked[cell] = true
+					var entry: Vector2i = sim.entrance_of(sim.data.buildings[altar])
+					if sim.world.find_path(entry, entrance, blocked, 650).is_empty():
+						continue
+				var id: String = sim.place_building(owner, kind, anchor, {})
+				sim.data.buildings[id].progress = 100.0
+				sim.building_finished(sim.data.buildings[id])
+				return id
+	return ""
+
+func until(predicate: Callable, seconds: int, label: String) -> bool:
+	for step in seconds * 4:
+		if predicate.call():
+			return true
+		sim.advance(STEP)
+	if not predicate.call():
+		for npc in sim.data.npcs.values():
+			printerr(npc.name, " ", npc.get("job_status"), " ", npc.get("job_detail"), " ", npc.get("tool"), " ", npc.get("cargo"), " ", npc.get("task"))
+	return check(predicate.call(), label)
+
+func check(condition: bool, label: String) -> bool:
+	if not condition:
+		printerr("RESIDENT_PRIORITIES_FAILED ", label)
+		quit(1)
+	return condition

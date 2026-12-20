@@ -1,0 +1,649 @@
+extends RefCounted
+
+const CHUNK_SIZE := 16
+const WATER_SURFACE_Y := -0.21
+const SWIM_SPEED := 1.9
+const CHUNK_CACHE_LIMIT := 96
+const SPAWN_SPACING := 22
+const LEGACY_LAYOUT := 1
+const RESOURCE_LAYOUT := 2
+const SETTLEMENT_LAYOUT := 3
+const COMPACT_LAYOUT := 4
+const CURRENT_LAYOUT := COMPACT_LAYOUT
+const COMPACT_BOUNDS := Rect2i(-48, -32, 128, 112)
+const COMPACT_SPAWN_SLOTS := 16
+const GROUP_SIDE := 5
+const CANDIDATE_CACHE_LIMIT := 480
+const STARTER_REACH := 12
+const NO_START := Vector2i(1000000, 1000000)
+const Resources = preload("res://scripts/resource_rules.gd")
+const Economy = preload("res://scripts/economy_catalog.gd")
+const DIRECTIONS: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
+const START_WOOD: Array[Vector2i] = [Vector2i(-2, -1), Vector2i(-3, 0), Vector2i(-2, 2)]
+const START_STONE: Array[Vector2i] = [Vector2i(2, 1), Vector2i(3, 0)]
+const START_REED: Array[Vector2i] = [Vector2i(4, -4), Vector2i(6, -4), Vector2i(3, -5), Vector2i(7, -5)]
+const RESOURCE_LAYOUT_BUDGET := {"branch": 3, "stone": 18, "fiber": 2, "reed": 4, "wood": 11, "loose_stone": 7}
+const WEST_IRON: Array[Vector2i] = [Vector2i(-35, -2), Vector2i(-37, -2)]
+const WEST_COTTON: Array[Vector2i] = [Vector2i(-43, 2), Vector2i(-46, 2)]
+
+enum Tile { PLAIN, FOREST, WATER, RIVER, SWAMP, HILL, MOUNTAIN }
+enum Deposit { EMPTY, WOOD, STONE }
+
+const TERRAIN_NAMES: Array[String] = ["plain", "forest", "water", "river", "swamp", "hill", "mountain"]
+const RESOURCE_NAMES := Resources.IDS
+
+var _world_seed: int
+var layout_revision: int
+var _elevation: FastNoiseLite
+var _moisture: FastNoiseLite
+var _channels: FastNoiseLite
+var _chunks: Dictionary = {}
+var _last_access: Dictionary = {}
+var _access_serial := 0
+var _starting_sources := {}
+var _candidate_blocks := {}
+var _resource_margin := 1
+
+
+func _init(seed: int = 742190, revision: int = CURRENT_LAYOUT) -> void:
+	_world_seed = posmod(seed, 2147483647)
+	layout_revision = revision
+	_elevation = _make_noise(_world_seed, 0.027, 4)
+	_moisture = _make_noise(_world_seed ^ 104729, 0.046, 3)
+	_channels = _make_noise(_world_seed ^ 130363, 0.016, 2)
+	for rule: Dictionary in Resources.RULES.values():
+		_resource_margin = maxi(_resource_margin, int(rule.spacing) - 1)
+	if layout_revision >= RESOURCE_LAYOUT:
+		_fill_starting_sources()
+
+
+func _make_noise(noise_seed: int, frequency: float, octaves: int) -> FastNoiseLite:
+	var noise := FastNoiseLite.new()
+	noise.seed = noise_seed
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	noise.frequency = frequency
+	noise.fractal_octaves = octaves
+	return noise
+
+
+func chunk_coord(cell: Vector2i) -> Vector2i:
+	return Vector2i(floori(float(cell.x) / CHUNK_SIZE), floori(float(cell.y) / CHUNK_SIZE))
+
+
+func get_chunk(chunk: Vector2i) -> Dictionary:
+	_access_serial += 1
+	if not _chunks.has(chunk):
+		if _chunks.size() >= CHUNK_CACHE_LIMIT:
+			var oldest_chunk := chunk
+			var oldest_access := _access_serial
+			for candidate: Vector2i in _last_access:
+				var access: int = _last_access[candidate]
+				if access < oldest_access:
+					oldest_access = access
+					oldest_chunk = candidate
+			_chunks.erase(oldest_chunk)
+			_last_access.erase(oldest_chunk)
+		_chunks[chunk] = _generate_chunk(chunk)
+	_last_access[chunk] = _access_serial
+	return _chunks[chunk]
+
+
+func terrain(cell: Vector2i) -> String:
+	return TERRAIN_NAMES[_terrain_value(cell)]
+
+
+func contains_cell(cell: Vector2i) -> bool:
+	return layout_revision < COMPACT_LAYOUT or COMPACT_BOUNDS.has_point(cell)
+
+
+func resource_at(cell: Vector2i) -> String:
+	var chunk := get_chunk(chunk_coord(cell))
+	return RESOURCE_NAMES[chunk["resources"][_local_index(cell)]]
+
+
+func resource_amount(cell: Vector2i, kind: String) -> int:
+	var rule: Dictionary = Resources.RULES.get(kind, {})
+	if rule.is_empty():
+		return 0
+	return _within_range(cell, RESOURCE_NAMES.find(kind) * 607, rule.amount)
+
+
+func resource_respawn_days(cell: Vector2i, kind: String, cycle: int = 0) -> int:
+	var rule: Dictionary = Resources.RULES.get(kind, {})
+	if rule.is_empty():
+		return 0
+	return _within_range(cell, RESOURCE_NAMES.find(kind) * 811 + cycle * 127, rule.respawn_days)
+
+
+func is_walkable(cell: Vector2i) -> bool:
+	return _walkable_tile(_terrain_value(cell))
+
+func is_swimmable(cell: Vector2i) -> bool:
+	return contains_cell(cell) and _terrain_value(cell) in [Tile.WATER, Tile.RIVER]
+
+
+func is_buildable(cell: Vector2i) -> bool:
+	var tile := _terrain_value(cell)
+	return tile == Tile.PLAIN or tile == Tile.FOREST or tile == Tile.HILL
+
+
+func find_spawn(ordinal: int) -> Vector2i:
+	var index := maxi(ordinal, 0)
+	if layout_revision >= COMPACT_LAYOUT:
+		index %= COMPACT_SPAWN_SLOTS
+	var ring := ceili(sqrt(float(index + 1))) - 1
+	var offset := index - ring * ring
+	if offset < ring:
+		return Vector2i(ring, offset) * SPAWN_SPACING
+	return Vector2i(offset - ring, ring) * SPAWN_SPACING
+
+
+func _terrain_value(cell: Vector2i) -> int:
+	var chunk := get_chunk(chunk_coord(cell))
+	return chunk["terrain"][_local_index(cell)]
+
+
+func _local_index(cell: Vector2i) -> int:
+	return posmod(cell.y, CHUNK_SIZE) * CHUNK_SIZE + posmod(cell.x, CHUNK_SIZE)
+
+
+func _generate_chunk(chunk: Vector2i) -> Dictionary:
+	var tiles := PackedByteArray()
+	var deposits := PackedByteArray()
+	tiles.resize(CHUNK_SIZE * CHUNK_SIZE)
+	deposits.resize(CHUNK_SIZE * CHUNK_SIZE)
+	var origin := chunk * CHUNK_SIZE
+	if layout_revision >= COMPACT_LAYOUT and not COMPACT_BOUNDS.intersects(Rect2i(origin, Vector2i.ONE * CHUNK_SIZE)):
+		tiles.fill(Tile.WATER)
+		var ocean := {"terrain": tiles, "resources": deposits}
+		ocean.make_read_only()
+		return ocean
+	var candidates := _resource_candidates(origin)
+	for y in range(CHUNK_SIZE):
+		for x in range(CHUNK_SIZE):
+			var cell := origin + Vector2i(x, y)
+			var local_index := y * CHUNK_SIZE + x
+			var tile := _base_tile(cell)
+			tiles[local_index] = tile
+			var reserved := _reserved_source(cell, tile)
+			if reserved != Deposit.EMPTY:
+				deposits[local_index] = reserved
+			elif candidates.has(cell) and _respects_spacing(cell, candidates):
+				deposits[local_index] = candidates[cell]
+	var result := {"terrain": tiles, "resources": deposits}
+	result.make_read_only()
+	return result
+
+
+func _base_tile(cell: Vector2i) -> int:
+	if not contains_cell(cell):
+		return Tile.WATER
+	var original := _starter_tile(cell)
+	if layout_revision >= RESOURCE_LAYOUT:
+		var offset := _starter_offset(cell)
+		if _starting_sources.has(offset):
+			var kind: int = _starting_sources[offset]
+			if kind == Deposit.WOOD:
+				return Tile.FOREST
+			if kind == Deposit.STONE:
+				return Tile.HILL
+			return Tile.PLAIN
+		if layout_revision >= SETTLEMENT_LAYOUT and starter_pond(offset):
+			return Tile.WATER
+		if layout_revision >= SETTLEMENT_LAYOUT and _manhattan(offset, Vector2i.ZERO) <= 9:
+			return Tile.PLAIN
+		if layout_revision == RESOURCE_LAYOUT:
+			if absi(offset.x - 5) <= 1 and offset.y >= -7 and offset.y <= -5:
+				return Tile.WATER
+			if absi(offset.x - 5) <= 2 and offset.y >= -8 and offset.y <= -4:
+				return Tile.PLAIN
+		if cell.x <= -30 and cell.x >= -39 and cell.y >= -3 and cell.y <= -2:
+			return Tile.HILL
+		if cell.x <= -42 and cell.x >= -48 and cell.y >= 1 and cell.y <= 4:
+			return Tile.PLAIN
+		if _is_road(cell):
+			return Tile.PLAIN
+	return original if original >= 0 else _natural_tile(cell)
+
+
+func _starter_offset(cell: Vector2i) -> Vector2i:
+	var slot := Vector2i(roundi(float(cell.x) / SPAWN_SPACING), roundi(float(cell.y) / SPAWN_SPACING))
+	if slot.x < 0 or slot.y < 0:
+		return NO_START
+	return cell - slot * SPAWN_SPACING
+
+
+func _inside_clearing(offset: Vector2i) -> bool:
+	return absi(offset.x) <= 4 and absi(offset.y) <= 4 and _manhattan(offset, Vector2i.ZERO) <= 6
+
+func starter_pond(offset: Vector2i) -> bool:
+	return offset.x >= 3 and offset.x <= 7 and offset.y >= -7 and offset.y <= -5
+
+func _is_road(cell: Vector2i) -> bool:
+	if _inside_clearing(_starter_offset(cell)):
+		return false
+	if cell.x >= 0 and cell.x <= SPAWN_SPACING and cell.y >= 0 and cell.y <= SPAWN_SPACING:
+		if mini(cell.x, SPAWN_SPACING - cell.x) <= 1 or mini(cell.y, SPAWN_SPACING - cell.y) <= 1:
+			return true
+	if layout_revision < RESOURCE_LAYOUT:
+		return false
+	if cell.x < 0 and cell.x >= -48 and absi(cell.y) <= 1:
+		return true
+	return cell.x >= 0 and cell.y >= 0 and (posmod(cell.x, SPAWN_SPACING) == 0 or posmod(cell.y, SPAWN_SPACING) == 0)
+
+
+func _starter_tile(cell: Vector2i) -> int:
+	var offset := _starter_offset(cell)
+	if _inside_clearing(offset):
+		if offset in START_WOOD:
+			return Tile.FOREST
+		if offset in START_STONE:
+			return Tile.HILL
+		return Tile.PLAIN
+	# Keep the four nearest clearings connected even when a river cuts through the region.
+	if cell.x >= 0 and cell.x <= SPAWN_SPACING and cell.y >= 0 and cell.y <= SPAWN_SPACING:
+		if mini(cell.x, SPAWN_SPACING - cell.x) <= 1 or mini(cell.y, SPAWN_SPACING - cell.y) <= 1:
+			return Tile.PLAIN
+	return -1
+
+
+func _fill_starting_sources() -> void:
+	for cell in START_WOOD:
+		_starting_sources[cell] = Deposit.WOOD
+	for cell in START_STONE:
+		_starting_sources[cell] = Deposit.STONE
+	var requirements: Dictionary = RESOURCE_LAYOUT_BUDGET if layout_revision == RESOURCE_LAYOUT else Economy.starter_requirements()
+	var order := ["reed", "clay", "wood", "stone", "fiber", "branch", "loose_stone", "seeds", "herbs", "cotton", "iron_ore"]
+	for kind in order:
+		var code := RESOURCE_NAMES.find(kind)
+		if not requirements.has(kind):
+			continue
+		var rule: Dictionary = Resources.RULES[kind]
+		var required := ceili(float(requirements[kind]) / float(rule.amount.x))
+		for claimed in _starting_sources.values():
+			if int(claimed) == code:
+				required -= 1
+		var eligible := _starter_candidates(kind)
+		for cell in eligible:
+			if required <= 0:
+				break
+			if _starting_sources.has(cell) or not _start_spacing_free(cell, code, int(rule.spacing)):
+				continue
+			_starting_sources[cell] = code
+			required -= 1
+
+
+func _starter_candidates(kind: String) -> Array[Vector2i]:
+	if layout_revision >= SETTLEMENT_LAYOUT:
+		return _settlement_starter_candidates(kind)
+	if kind in ["reed", "clay"]:
+		return START_REED.duplicate()
+	var eligible: Array[Vector2i] = []
+	for y in range(-4, 7):
+		for x in range(-6, 7):
+			var offset := Vector2i(x, y)
+			# Keep the axes open for access and for buildings near the entry point.
+			if x == 0 or y == 0 or (not _inside_clearing(offset) and (absi(x) < 2 or absi(y) < 2
+					or _manhattan(offset, Vector2i.ZERO) > 8)):
+				continue
+			if (kind == "wood" and x > 0) or (kind == "stone" and x < 0):
+				continue
+			eligible.append(offset)
+	var salt := RESOURCE_NAMES.find(kind) * 1439
+	eligible.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		return _manhattan(a, Vector2i.ZERO) * 1000000 + _roll(a, salt, 1000000) < (
+			_manhattan(b, Vector2i.ZERO) * 1000000 + _roll(b, salt, 1000000)))
+	return eligible
+
+func _settlement_starter_candidates(kind: String) -> Array[Vector2i]:
+	var eligible: Array[Vector2i] = []
+	for y in range(-9, 10):
+		for x in range(-9, 10):
+			var offset := Vector2i(x, y)
+			if kind in ["reed", "clay"]:
+				if not starter_pond(offset) and DIRECTIONS.any(func(step: Vector2i) -> bool: return starter_pond(offset + step)):
+					eligible.append(offset)
+				continue
+			if x == 0 or y == 0 or (x == 1 and absi(y) <= 4) or _manhattan(offset, Vector2i.ZERO) > 9:
+				continue
+			if starter_pond(offset) or (kind == "wood" and x > 0) or (kind == "stone" and x < 0):
+				continue
+			eligible.append(offset)
+	var salt := RESOURCE_NAMES.find(kind) * 1439
+	eligible.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		return _manhattan(a, Vector2i.ZERO) * 1000000 + _roll(a, salt, 1000000) < (
+			_manhattan(b, Vector2i.ZERO) * 1000000 + _roll(b, salt, 1000000)))
+	return eligible
+
+func _start_spacing_free(cell: Vector2i, code: int, spacing: int) -> bool:
+	for other: Vector2i in _starting_sources:
+		if _starting_sources[other] == code and _manhattan(cell, other) < spacing:
+			return false
+	return true
+
+
+func _reserved_source(cell: Vector2i, tile: int) -> int:
+	if not contains_cell(cell):
+		return Deposit.EMPTY
+	if layout_revision >= RESOURCE_LAYOUT:
+		if cell in WEST_IRON:
+			return RESOURCE_NAMES.find("iron_ore")
+		if cell in WEST_COTTON:
+			return RESOURCE_NAMES.find("cotton")
+		return int(_starting_sources.get(_starter_offset(cell), Deposit.EMPTY))
+	var starter := _starter_tile(cell)
+	if starter == Tile.FOREST:
+		return Deposit.WOOD
+	if starter == Tile.HILL:
+		return Deposit.STONE
+	if starter >= 0:
+		return Deposit.EMPTY
+	return _natural_deposit(cell, tile)
+
+
+func _natural_tile(cell: Vector2i) -> int:
+	var height := _elevation.get_noise_2d(cell.x, cell.y)
+	if height < -0.37:
+		return Tile.WATER
+	if height > 0.48:
+		return Tile.MOUNTAIN
+	var channel := _channels.get_noise_2d(cell.x, cell.y)
+	var moisture := _moisture.get_noise_2d(cell.x, cell.y)
+	if absf(channel) < 0.035 and height < 0.18:
+		return Tile.RIVER
+	if height > 0.23:
+		return Tile.HILL
+	if height < -0.10 and moisture > 0.23:
+		return Tile.SWAMP
+	if moisture > 0.10:
+		return Tile.FOREST
+	return Tile.PLAIN
+
+
+func _natural_deposit(cell: Vector2i, tile: int) -> int:
+	var roll := posmod(hash(Vector3i(cell.x, cell.y, _world_seed)), 100)
+	match tile:
+		Tile.FOREST:
+			if roll < 36:
+				return Deposit.WOOD
+		Tile.HILL:
+			if roll < 25:
+				return Deposit.STONE
+		Tile.PLAIN:
+			if roll < 3:
+				return Deposit.WOOD
+			if roll < 5:
+				return Deposit.STONE
+		Tile.SWAMP:
+			if roll < 8:
+				return Deposit.WOOD
+	return Deposit.EMPTY
+
+
+func _resource_candidates(origin: Vector2i) -> Dictionary:
+	var candidates := {}
+	var margin := Vector2i.ONE * _resource_margin
+	var first := _group_coord(origin - margin)
+	var last := _group_coord(origin + Vector2i.ONE * (CHUNK_SIZE - 1) + margin)
+	for y in range(first.y, last.y + 1):
+		for x in range(first.x, last.x + 1):
+			var block := Vector2i(x, y)
+			if not _candidate_blocks.has(block):
+				if _candidate_blocks.size() >= CANDIDATE_CACHE_LIMIT:
+					_candidate_blocks.erase(_candidate_blocks.keys()[0])
+				_candidate_blocks[block] = _build_candidate_block(block)
+			candidates.merge(_candidate_blocks[block])
+	return candidates
+
+
+func _build_candidate_block(block: Vector2i) -> Dictionary:
+	var candidates := {}
+	var suitable: Array[Dictionary] = []
+	var origin := block * GROUP_SIDE
+	for y in range(GROUP_SIDE):
+		for x in range(GROUP_SIDE):
+			var cell := origin + Vector2i(x, y)
+			var tile := _base_tile(cell)
+			if not _walkable_tile(tile) or _is_road(cell) or _inside_clearing(_starter_offset(cell)):
+				continue
+			if _reserved_source(cell, tile) != Deposit.EMPTY:
+				continue
+			var wet := tile == Tile.SWAMP
+			var rocky := tile == Tile.HILL
+			var shore := false
+			var accessible := false
+			for direction in DIRECTIONS:
+				var neighbor := _base_tile(cell + direction)
+				shore = shore or neighbor in [Tile.WATER, Tile.RIVER] or (neighbor == Tile.SWAMP and tile != Tile.SWAMP)
+				rocky = rocky or neighbor in [Tile.HILL, Tile.MOUNTAIN]
+				accessible = accessible or _walkable_tile(neighbor)
+			if accessible:
+				suitable.append({"cell": cell, "terrain": TERRAIN_NAMES[tile], "rocky": rocky, "shore": shore, "wet": wet or shore})
+	for code in range(1, RESOURCE_NAMES.size()):
+		if layout_revision == LEGACY_LAYOUT and code in [Deposit.WOOD, Deposit.STONE]:
+			continue
+		_place_candidate_group(block, candidates, suitable, code)
+	return candidates
+
+
+func _place_candidate_group(block: Vector2i, candidates: Dictionary, suitable: Array[Dictionary], code: int) -> void:
+	var rule: Dictionary = Resources.RULES[RESOURCE_NAMES[code]]
+	var grouping: Vector2i = rule.group
+	var eligible: Array[Vector2i] = []
+	var weight_total := 0
+	var salt := code * 10007
+	for entry in suitable:
+		var weight := _placement_weight(entry, rule)
+		if weight <= 0:
+			continue
+		var cell: Vector2i = entry.cell
+		if grouping.y == 1:
+			if _roll(cell, salt, 1000) < weight:
+				_record_candidate(candidates, cell, code)
+			continue
+		eligible.append(cell)
+		weight_total += weight
+	if grouping.y == 1 or eligible.is_empty():
+		return
+	var quantity := _within_range(block, salt + 211, grouping)
+	if _roll(block, salt + 35, 1000 * quantity) >= weight_total:
+		return
+	var center := block * GROUP_SIDE + Vector2i(_roll(block, salt + 613, GROUP_SIDE), _roll(block, salt + 877, GROUP_SIDE))
+	eligible.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		return a.distance_squared_to(center) * 10000 + _roll(a, salt + 73, 10000) < (
+			b.distance_squared_to(center) * 10000 + _roll(b, salt + 73, 10000)))
+	var selected: Array[Vector2i] = []
+	var spacing := int(rule.spacing)
+	for cell in eligible:
+		if selected.any(func(other: Vector2i) -> bool: return _manhattan(cell, other) < spacing):
+			continue
+		_record_candidate(candidates, cell, code)
+		selected.append(cell)
+		if selected.size() >= quantity:
+			break
+
+
+func _placement_weight(entry: Dictionary, rule: Dictionary) -> int:
+	if entry.terrain not in rule.tiles:
+		return 0
+	if rule.get("shore", false) and not entry.shore:
+		return 0
+	if rule.get("wet", false) and not entry.wet:
+		return 0
+	if rule.get("rocky", false) and not entry.rocky:
+		return 0
+	var cell := Vector2i(entry.cell)
+	if cell.length() < float(rule.get("min_distance", 0)):
+		return 0
+	var spacing := int(rule.get("min_from_clearing", 0))
+	if spacing > 0:
+		var slot := Vector2i(maxi(0, roundi(float(cell.x) / SPAWN_SPACING)),
+			maxi(0, roundi(float(cell.y) / SPAWN_SPACING)))
+		if _manhattan(cell, slot * SPAWN_SPACING) < spacing:
+			return 0
+	return int(rule.density.get(entry.terrain, 0))
+
+
+func _record_candidate(candidates: Dictionary, cell: Vector2i, code: int) -> void:
+	if not candidates.has(cell) or _roll(cell, code * 941, 1000000) < _roll(cell, int(candidates[cell]) * 941, 1000000):
+		candidates[cell] = code
+
+
+func _respects_spacing(cell: Vector2i, candidates: Dictionary) -> bool:
+	var code := int(candidates[cell])
+	var spacing := int(Resources.RULES[RESOURCE_NAMES[code]].spacing)
+	var priority := _roll(cell, 21991 + code, 1000000)
+	for y in range(1 - spacing, spacing):
+		for x in range(1 - spacing, spacing):
+			var offset := Vector2i(x, y)
+			if offset == Vector2i.ZERO or absi(x) + absi(y) >= spacing:
+				continue
+			var other := cell + offset
+			if _reserved_source(other, _base_tile(other)) == code:
+				return false
+			if int(candidates.get(other, Deposit.EMPTY)) != code:
+				continue
+			var rival := _roll(other, 21991 + code, 1000000)
+			if rival < priority or (rival == priority and (y < 0 or (y == 0 and x < 0))):
+				return false
+	return true
+
+
+func _group_coord(cell: Vector2i) -> Vector2i:
+	return Vector2i(floori(float(cell.x) / GROUP_SIDE), floori(float(cell.y) / GROUP_SIDE))
+
+
+func _walkable_tile(tile: int) -> bool:
+	return tile not in [Tile.WATER, Tile.RIVER, Tile.MOUNTAIN]
+
+
+func _roll(cell: Vector2i, salt: int, limit: int) -> int:
+	return posmod(hash(Vector3i(cell.x, cell.y, _world_seed ^ salt)), limit)
+
+
+func _within_range(cell: Vector2i, salt: int, limits: Vector2i) -> int:
+	return limits.x + _roll(cell, salt, limits.y - limits.x + 1)
+
+
+func start_resources(spawn: Vector2i, survey_distance: int = 100) -> Dictionary:
+	var nearby := {}
+	var units := {}
+	var survey_units := {}
+	var nearest := {}
+	var requirements: Dictionary = Economy.starter_requirements()
+	var depths := {spawn: 0}
+	var surveyed := {}
+	var queue: Array[Vector2i] = [spawn]
+	var visited := 0
+	# Breadth-first terrain walk gives the actual route distance to an interacting neighbor.
+	while visited < queue.size():
+		var point := queue[visited]
+		visited += 1
+		var distance := int(depths[point])
+		for direction in DIRECTIONS:
+			var cell := point + direction
+			if not _walkable_tile(_base_tile(cell)):
+				continue
+			if not surveyed.has(cell):
+				surveyed[cell] = true
+				var kind := resource_at(cell)
+				if not kind.is_empty():
+					var amount := resource_amount(cell, kind)
+					survey_units[kind] = int(survey_units.get(kind, 0)) + amount
+					if not nearest.has(kind):
+						nearest[kind] = distance
+					if distance <= STARTER_REACH:
+						nearby[kind] = int(nearby.get(kind, 0)) + 1
+						units[kind] = int(units.get(kind, 0)) + amount
+			if distance < survey_distance and not depths.has(cell):
+				depths[cell] = distance + 1
+				queue.append(cell)
+	var shortage := {}
+	for kind in requirements:
+		var missing := int(requirements[kind]) - int(units.get(kind, 0))
+		if missing > 0:
+			shortage[kind] = missing
+	return {"counts": nearby, "units": units, "required": requirements, "shortage": shortage,
+		"nearest": nearest, "survey_units": survey_units}
+
+
+func find_path(
+	start: Vector2i, goal: Vector2i, blocked: Dictionary = {}, max_nodes: int = 400
+) -> Array[Vector2i]:
+	var distance := _manhattan(start, goal)
+	if start == goal or distance > max_nodes or not is_walkable(start):
+		return []
+	if blocked.has(goal) or not is_walkable(goal):
+		return []
+	var frontier: Array[Vector4i] = [_queue_entry(start, 0, distance)]
+	var reached := {start: 0}
+	var previous: Dictionary = {}
+	var expanded := 0
+	while not frontier.is_empty():
+		var entry := _take_open(frontier)
+		var cell := Vector2i(entry.x, entry.y)
+		if entry.z != reached[cell]:
+			continue
+		if cell == goal:
+			var path: Array[Vector2i] = []
+			while cell != start:
+				path.append(cell)
+				cell = previous[cell]
+			path.reverse()
+			return path
+		if expanded >= max_nodes:
+			break
+		expanded += 1
+		for direction in DIRECTIONS:
+			var neighbor := cell + direction
+			var cost := entry.z + 1
+			if cost >= int(reached.get(neighbor, max_nodes + 1)):
+				continue
+			if blocked.has(neighbor) or not is_walkable(neighbor):
+				continue
+			reached[neighbor] = cost
+			previous[neighbor] = cell
+			_push_open(frontier, _queue_entry(neighbor, cost, _manhattan(neighbor, goal)))
+	return []
+
+
+func _manhattan(a: Vector2i, b: Vector2i) -> int:
+	return absi(a.x - b.x) + absi(a.y - b.y)
+
+
+func _queue_entry(cell: Vector2i, cost: int, remaining: int) -> Vector4i:
+	# The low bits break ties in favor of the node nearer the goal.
+	return Vector4i(cell.x, cell.y, cost, (cost + remaining) * 256 + mini(remaining, 255))
+
+
+func _push_open(heap: Array[Vector4i], entry: Vector4i) -> void:
+	var index := heap.size()
+	heap.append(entry)
+	while index > 0:
+		var parent := (index - 1) >> 1
+		if heap[parent].w <= entry.w:
+			break
+		heap[index] = heap[parent]
+		index = parent
+	heap[index] = entry
+
+
+func _take_open(heap: Array[Vector4i]) -> Vector4i:
+	var first := heap[0]
+	var last: Vector4i = heap.pop_back()
+	if heap.is_empty():
+		return first
+	var index := 0
+	var child := 1
+	while child < heap.size():
+		var right := child + 1
+		if right < heap.size() and heap[right].w < heap[child].w:
+			child = right
+		if heap[child].w >= last.w:
+			break
+		heap[index] = heap[child]
+		index = child
+		child = 2 * index + 1
+	heap[index] = last
+	return first

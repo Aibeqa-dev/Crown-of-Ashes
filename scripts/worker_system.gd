@@ -1,0 +1,447 @@
+extends RefCounted
+
+const Items = preload("res://scripts/inventory_system.gd")
+const Placement = preload("res://scripts/building_placement.gd")
+const Services = preload("res://scripts/settlement_services.gd")
+const ResidentJobs = preload("res://scripts/resident_jobs.gd")
+const ResidentPriorities = preload("res://scripts/resident_priorities.gd")
+const UPDATE_STEP := 0.25
+const DECISION_PHASES := 8
+const MIN_DECISIONS_PER_FRAME := 2
+const MAX_RESIDENT_STEP := 0.5
+const CONSTRUCTION_SOUND_INTERVAL := 0.72
+const ADJACENT := [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
+const DEFENSE_OFFSETS := [Vector2i.ZERO, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP,
+	Vector2i(1, 1), Vector2i(-1, 1), Vector2i(-1, -1), Vector2i(1, -1)]
+
+var simulation: WeakRef
+var routes := {}
+var manual_elapsed := 0.0
+var resident_cursor := 0
+var resident_updates := {}
+var overrides := {}
+var jobs := ResidentJobs.new()
+var priorities := ResidentPriorities.new()
+
+func _init(owner: RefCounted) -> void:
+	simulation = weakref(owner)
+
+func advance(delta: float) -> void:
+	var sim: RefCounted = simulation.get_ref()
+	advance_residents(sim, delta)
+	manual_elapsed += delta
+	if manual_elapsed < UPDATE_STEP:
+		return
+	var interval := manual_elapsed
+	manual_elapsed = 0.0
+	for owner in sim.intents:
+		var player: Dictionary = sim.data.players[owner]
+		var action: Dictionary = sim.intents[owner]
+		var target_id: String = action.get("work_on", "")
+		var target: Dictionary = sim.data.buildings.get(target_id, {})
+		if not target.is_empty():
+			var speed := 1.0
+			if not settlement_under_attack(sim, owner):
+				speed += jobs.assistant_bonus(sim, target_id)
+			if not sim.near_entrance(player, target) or work(sim, target, interval * speed):
+				action.erase("work_on")
+
+func advance_residents(sim: RefCounted, delta: float) -> void:
+	var residents: Array = sim.data.npcs.keys()
+	if residents.is_empty() or delta <= 0.0:
+		return
+	var frame_share := minf(delta / UPDATE_STEP, 1.0)
+	var budget := maxi(MIN_DECISIONS_PER_FRAME, ceili(frame_share * residents.size()))
+	for _index in residents.size():
+		resident_cursor %= residents.size()
+		var id: String = residents[resident_cursor]
+		if not resident_updates.has(id):
+			# Offset the first updates across the interval. A coarse test step can service the whole batch.
+			var phase := UPDATE_STEP * float(resident_cursor % DECISION_PHASES) / DECISION_PHASES
+			resident_updates[id] = sim.clock - UPDATE_STEP + maxf(0.0, phase - delta)
+		resident_cursor += 1
+		var interval := float(sim.clock) - float(resident_updates[id])
+		if interval + 0.000001 < UPDATE_STEP:
+			continue
+		resident_updates[id] = sim.clock
+		tick_resident(sim, id, sim.data.npcs[id], minf(interval, MAX_RESIDENT_STEP))
+		budget -= 1
+		if budget == 0:
+			break
+
+func tick_resident(sim: RefCounted, id: String, npc: Dictionary, interval: float) -> void:
+	if not npc.get("arrived", true):
+		arrive(sim, id, npc, interval)
+		return
+	if sim.raid.tick_guard(id, npc, minf(interval, UPDATE_STEP)):
+		var swinging: bool = npc.get("swing", false)
+		var swing_until := float(npc.get("swing_until", 0.0))
+		priorities.clear(id, npc)
+		enter_override(sim, id, npc, "guard_combat")
+		npc.job_status = "recovering_guard" if npc.has("raid_recover_at") else "defending"
+		npc.swing = swinging
+		if swinging:
+			npc.swing_until = swing_until
+		return
+	if is_guard(npc) and settlement_under_attack(sim, npc.owner):
+		priorities.clear(id, npc)
+		enter_override(sim, id, npc, "guard_post")
+		tick_worker(sim, id, npc, interval)
+		return
+	if priorities.tick(sim, id, npc, interval):
+		enter_override(sim, id, npc, "needs_or_shelter")
+		return
+	if overrides.erase(id):
+		routes.erase(id)
+		if npc.get("job_status") in ["defending", "recovering_guard"]:
+			npc.job_status = "idle"
+	if not jobs.tick(sim, id, npc, interval):
+		tick_worker(sim, id, npc, interval)
+
+func enter_override(sim: RefCounted, id: String, npc: Dictionary, mode: String) -> void:
+	if overrides.get(id) == mode:
+		return
+	if not overrides.has(id):
+		jobs.interrupt(id, npc, sim.clock)
+	overrides[id] = mode
+	routes.erase(id)
+
+func settlement_under_attack(sim: RefCounted, owner: String) -> bool:
+	var raid: Dictionary = sim.data.first_raid
+	return raid.get("state") == "active" and raid.get("owner") == owner
+
+func assign_task(owner: String, id: String, payload: Dictionary) -> String:
+	var result := jobs.assign(simulation.get_ref(), owner, id, payload)
+	if result in ["task_assigned", "task_pending"] and int(simulation.get_ref().data.npcs[id].carried) == 0:
+		routes.erase(id)
+	return result
+
+func clear_task(owner: String, id: String) -> String:
+	var result := jobs.cancel(simulation.get_ref(), owner, id)
+	if result == "task_cancelled":
+		routes.erase(id)
+	return result
+
+func set_auto_gear(owner: String, id: String, enabled: bool) -> String:
+	return jobs.set_auto_gear(simulation.get_ref(), owner, id, enabled)
+
+func send_to(id: String, goal: Vector2i, state := "arriving") -> bool:
+	var sim: RefCounted = simulation.get_ref()
+	var npc: Dictionary = sim.data.npcs.get(id, {})
+	if npc.is_empty() or not set_route(sim, id, npc, Vector2i(point(npc).round()), goal, state, goal, 0.0):
+		return false
+	jobs.prepare(npc)
+	npc.arrived = false
+	npc.arrival_x = goal.x
+	npc.arrival_y = goal.y
+	npc.job_status = "arriving"
+	return true
+
+func arrive(sim: RefCounted, id: String, npc: Dictionary, interval: float) -> void:
+	var goal := Vector2i(int(npc.get("arrival_x", npc.x)), int(npc.get("arrival_y", npc.y)))
+	if point(npc).distance_squared_to(Vector2(goal)) < 0.04:
+		npc.arrived = true
+		npc.state = "idle"
+		npc.job_status = "idle"
+		npc.erase("arrival_x")
+		npc.erase("arrival_y")
+		routes.erase(id)
+		return
+	if not routes.has(id):
+		set_route(sim, id, npc, Vector2i(point(npc).round()), goal, "arriving", goal, 0.0)
+	if routes.has(id):
+		tick_worker(sim, id, npc, interval)
+
+func tick_worker(sim: RefCounted, id: String, npc: Dictionary, interval: float) -> void:
+	var routine: Dictionary = routes.get(id, {})
+	if routine.is_empty():
+		choose_work(sim, id, npc)
+		return
+	if routine.task == "chop" and sim.resource_left(routine.target, "wood") <= 0:
+		routes.erase(id)
+		choose_work(sim, id, npc)
+		return
+	var path: Array = routine.path
+	if not path.is_empty():
+		var waypoint := Vector2(path[0])
+		if not sim.can_move(waypoint) or sim.navigation_blockers().has(Vector2i(waypoint)):
+			routes.erase(id)
+			return
+		var moved := point(npc).move_toward(waypoint, interval * 3.2)
+		npc.x = moved.x
+		npc.y = moved.y
+		if moved.is_equal_approx(waypoint):
+			path.pop_front()
+		return
+	routine.remaining -= interval
+	if routine.remaining > 0.0:
+		return
+	if routine.task in ["build", "repair"]:
+		var target: Dictionary = sim.data.buildings.get(routine.target, {})
+		if not target.is_empty() and not target.has("upgrade_to") and sim.near_entrance(npc, target):
+			if not work(sim, target, interval * 1.4 * Services.work_factor(npc)):
+				return
+	match routine.task:
+		"chop":
+			var left: int = sim.resource_left(routine.target, "wood")
+			if left > 0:
+				sim.take_resource(routine.target, "wood", left)
+				var taken := mini(left, sim.world.resource_amount(routine.target, "wood"))
+				npc.carried_item = "log"
+				npc.carried += taken
+				npc.worked += taken
+		"deliver":
+			var building: Dictionary = sim.data.buildings.get(routine.target, {})
+			if building.is_empty():
+				routes.erase(id)
+				return
+			var item: String = npc.get("carried_item", "wood")
+			var cargo := {item: npc.carried}
+			var delivered := Items.transfer(cargo, building.stock, item, int(npc.carried), sim.storage_capacity(building))
+			npc.carried -= delivered
+			npc.delivered += delivered
+	routes.erase(id)
+
+func choose_work(sim: RefCounted, id: String, npc: Dictionary) -> void:
+	var from := Vector2i(point(npc).round())
+	if is_guard(npc) and settlement_under_attack(sim, npc.owner):
+		choose_guard_post(sim, id, npc, from, "defending")
+		return
+	if npc.carried > 0:
+		var storage: String = sim.storage_for(npc.owner, point(npc), true)
+		if not storage.is_empty() and route_to_building(sim, id, npc, from, "deliver", storage, 0.35):
+			return
+		idle(id, npc, "waiting")
+		return
+	if npc.role == "builder":
+		if sim.has_completed_building(npc.owner, "builder_hut") and choose_building_task(sim, id, npc, from):
+			return
+		choose_idle_activity(sim, id, npc, from)
+		return
+	if is_guard(npc):
+		choose_guard_post(sim, id, npc, from, "guard")
+		return
+	if npc.role != "lumberjack" or not sim.data.settlements.has(npc.owner):
+		choose_idle_activity(sim, id, npc, from)
+		return
+	if sim.storage_for(npc.owner, point(npc), true).is_empty():
+		idle(id, npc, "waiting")
+		return
+	var center := Vector2i(point(sim.data.settlements[npc.owner]))
+	var trees: Array[Vector2i] = []
+	for y in range(-10, 11):
+		for x in range(-10, 11):
+			var cell := center + Vector2i(x, y)
+			if sim.world.resource_at(cell) == "wood" and sim.resource_left(cell, "wood") > 0:
+				trees.append(cell)
+	trees.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.distance_squared_to(from) < b.distance_squared_to(from))
+	for index in range(mini(trees.size(), 12)):
+		var cell := trees[index]
+		var reserved := routes.values().any(func(route: Dictionary) -> bool: return route.task == "chop" and route.target == cell)
+		if not reserved and not jobs.claimed(id, ResidentJobs.resource_claim(cell)) and route_to_resource(sim, id, npc, from, cell):
+			return
+	idle(id, npc, "idle")
+
+func choose_guard_post(sim: RefCounted, id: String, npc: Dictionary, from: Vector2i, status: String) -> void:
+	var towers := {}
+	for bid: String in sim.by_owner.get(npc.owner, []):
+		var building: Dictionary = sim.data.buildings[bid]
+		if building.type == "watchtower" and float(building.progress) >= 100.0:
+			towers[bid] = Vector2(sim.entrance_of(building))
+	var occupied := {}
+	for route: Dictionary in routes.values():
+		if route.has("defense_cell"):
+			occupied[route.defense_cell] = true
+	for bid: String in ResidentJobs.nearest(towers, point(npc)):
+		var entry := Vector2i(towers[bid])
+		var choices: Array[Vector2i] = []
+		for offset: Vector2i in DEFENSE_OFFSETS:
+			var cell := entry + offset
+			if not occupied.has(cell):
+				choices.append(cell)
+		if occupied.has(entry):
+			choices.append(entry)
+		for cell in choices:
+			if set_route(sim, id, npc, from, cell, "guard", bid, 3.0):
+				routes[id].defense_cell = cell
+				npc.job_status = status
+				npc.job_detail = bid
+				return
+	npc.job_status = "station_required" if towers.is_empty() else "no_path"
+	npc.job_detail = "watchtower"
+	idle(id, npc, "waiting")
+
+func choose_idle_activity(sim: RefCounted, id: String, npc: Dictionary, from: Vector2i) -> void:
+	var settlement: Dictionary = sim.data.settlements.get(npc.owner, {})
+	if settlement.is_empty():
+		idle(id, npc, "idle")
+		return
+	var center := Vector2i(point(settlement).round())
+	var radius: int = floori(sim.TERRITORY)
+	var radius_squared := radius * radius
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([id, int(sim.clock), sim.data.seed])
+	var returning := from.distance_squared_to(center) > radius_squared
+	if returning or rng.randi_range(0, 2) != 0:
+		for _attempt in 6:
+			var goal := center + Vector2i(rng.randi_range(-radius, radius), rng.randi_range(-radius, radius))
+			if goal == from or goal.distance_squared_to(center) > radius_squared:
+				continue
+			if set_route(sim, id, npc, from, goal, "wandering", goal, rng.randf_range(1.5, 3.5)):
+				var path: Array = routes[id].path
+				if returning or path.all(func(cell: Vector2i) -> bool: return cell.distance_squared_to(center) <= radius_squared):
+					if npc.get("job_status") not in ["completed", "cancelled"]:
+						npc.job_status = "wandering"
+					return
+	if npc.get("job_status") == "wandering":
+		npc.job_status = "idle"
+	idle(id, npc, "idle")
+
+static func is_guard(npc: Dictionary) -> bool:
+	return npc.get("role") == "guard" or npc.get("task", {}).get("kind") == "guard"
+
+func idle(id: String, npc: Dictionary, state: String) -> void:
+	npc.state = state
+	routes[id] = {"task": "idle", "path": [], "remaining": 3.0}
+
+func choose_building_task(sim: RefCounted, id: String, npc: Dictionary, from: Vector2i) -> bool:
+	var buildings: Array = sim.by_owner.get(npc.owner, [])
+	for bid in buildings:
+		var building: Dictionary = sim.data.buildings[bid]
+		if float(building.progress) < 100.0 and route_to_building(sim, id, npc, from, "build", bid, 0.0):
+			return true
+	for bid in buildings:
+		var building: Dictionary = sim.data.buildings[bid]
+		if not building.has("upgrade_to") and float(building.hp) < float(sim.BUILDINGS[building.type].hit_points):
+			if route_to_building(sim, id, npc, from, "repair", bid, 0.0):
+				return true
+	return false
+
+func route_to_resource(sim: RefCounted, id: String, npc: Dictionary, from: Vector2i, cell: Vector2i) -> bool:
+	var candidates: Array[Vector2i] = []
+	for offset: Vector2i in ADJACENT:
+		var adjacent: Vector2i = cell + offset
+		if sim.can_move(Vector2(adjacent)) and not sim.navigation_blockers().has(adjacent):
+			candidates.append(adjacent)
+	candidates.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.distance_squared_to(from) < b.distance_squared_to(from))
+	for goal in candidates:
+		if set_route(sim, id, npc, from, goal, "chop", cell, 2.2):
+			return true
+	return false
+
+func route_to_building(sim: RefCounted, id: String, npc: Dictionary, from: Vector2i, task: String, target: String, duration: float) -> bool:
+	var building: Dictionary = sim.data.buildings[target]
+	if Placement.is_fence(building.type):
+		var approaches := Placement.fence_neighbors(sim.world, Vector2i(point(building)), sim.navigation_blockers())
+		approaches.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+			return a.distance_squared_to(from) < b.distance_squared_to(from))
+		for side in approaches:
+			if set_route(sim, id, npc, from, side, task, target, duration):
+				return true
+		return false
+	var goal: Vector2i = sim.entrance_of(building)
+	return set_route(sim, id, npc, from, goal, task, target, duration)
+
+func set_route(sim: RefCounted, id: String, npc: Dictionary, from: Vector2i, goal: Vector2i,
+		task: String, target: Variant, duration: float) -> bool:
+	if not sim.can_move(Vector2(goal)) or sim.navigation_blockers().has(goal):
+		return false
+	var path: Array[Vector2i] = sim.world.find_path(from, goal, sim.navigation_blockers())
+	if from != goal and path.is_empty():
+		return false
+	npc.state = task
+	routes[id] = {"task": task, "target": target, "path": path, "remaining": duration}
+	return true
+
+func assign_job(owner: String, id: String, role: String) -> String:
+	var sim: RefCounted = simulation.get_ref()
+	var npc: Dictionary = sim.data.npcs.get(id, {})
+	if npc.is_empty() or npc.owner != owner or role not in ["builder", "lumberjack", "guard", "idle"]:
+		return "denied"
+	if role == "builder" and not sim.has_completed_building(owner, "builder_hut"):
+		return "prerequisite"
+	if role == "guard" and not sim.has_completed_building(owner, "watchtower"):
+		return "prerequisite"
+	jobs.prepare(npc)
+	if not npc.task.is_empty() or not npc.pending_task.is_empty() or not npc.cargo.is_empty():
+		return "task_active"
+	npc.role = role
+	if not npc.get("arrived", true):
+		return "job_assigned"
+	npc.state = "idle"
+	routes.erase(id)
+	return "job_assigned"
+
+func order(owner: String, id: String, target: Vector2i) -> String:
+	var sim: RefCounted = simulation.get_ref()
+	var npc: Dictionary = sim.data.npcs.get(id, {})
+	if npc.is_empty() or npc.owner != owner:
+		return "denied"
+	if not npc.get("arrived", true) or not npc.get("task", {}).is_empty() or not npc.get("pending_task", {}).is_empty():
+		return "task_active"
+	var center := point(sim.data.settlements[owner])
+	if center.distance_to(Vector2(target)) > 12.0 or not sim.can_move(Vector2(target)):
+		return "territory"
+	var from := Vector2i(point(npc).round())
+	var path: Array[Vector2i] = sim.world.find_path(from, target, sim.navigation_blockers())
+	if from != target and path.is_empty():
+		return "no_path"
+	npc.state = "ordered"
+	routes[id] = {"task": "order", "path": path, "remaining": 2.0}
+	return "ordered"
+
+func construct(sim: RefCounted, building: Dictionary, work: float) -> void:
+	var previous := float(building.progress)
+	if previous >= 100.0:
+		return
+	var progress := minf(100.0, previous + 100.0 * work / sim.BUILDINGS[building.type].build_seconds)
+	if progress >= 100.0 and sim.BUILDINGS[building.type].blocking:
+		var cells := Placement.cells(Vector2i(point(building)), Placement.size_of(building))
+		for id in sim.sessions.values():
+			if Vector2i(point(sim.data.players[id]).round()) in cells:
+				progress = 99.0
+				break
+		for npc in sim.data.npcs.values():
+			if Vector2i(point(npc).round()) in cells:
+				progress = 99.0
+				break
+		for bandit in sim.data.bandits.values():
+			if Vector2i(point(bandit).round()) in cells:
+				progress = 99.0
+				break
+	building.progress = progress
+	if progress >= 100.0:
+		sim.building_finished(building)
+	if progress > previous:
+		construction_sound(sim, building, progress >= 100.0)
+
+func work(sim: RefCounted, building: Dictionary, interval: float) -> bool:
+	if building.has("upgrade_to"):
+		var design: Resource = sim.BUILDINGS[building.upgrade_to]
+		var previous := float(building.upgrade_progress)
+		var progress := minf(100.0, previous + interval * 100.0 / design.build_seconds)
+		building.upgrade_progress = progress
+		if progress > previous:
+			construction_sound(sim, building, progress >= 100.0)
+		if progress < 100.0:
+			return false
+		building.type = design.kind
+		building.hp = design.hit_points
+		building.erase("upgrade_to")
+		building.erase("upgrade_progress")
+		return true
+	if float(building.progress) < 100.0:
+		construct(sim, building, interval)
+		return float(building.progress) >= 100.0
+	var target := float(sim.BUILDINGS[building.type].hit_points)
+	building.hp = minf(target, float(building.hp) + interval * 10.0)
+	return float(building.hp) >= target
+
+func construction_sound(sim: RefCounted, building: Dictionary, completed: bool) -> void:
+	if completed:
+		sim.emit_world_sound("construction-complete", point(building))
+	else:
+		sim.emit_world_sound("construction-work", point(building), CONSTRUCTION_SOUND_INTERVAL)
+
+static func point(record: Dictionary) -> Vector2:
+	return Vector2(record.x, record.y)

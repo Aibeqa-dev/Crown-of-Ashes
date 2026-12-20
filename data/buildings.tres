@@ -1,0 +1,522 @@
+[gd_resource type="Resource" load_steps=30 format=3]
+
+[ext_resource type="Script" path="res://scripts/building_catalog_data.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/building_data.gd" id="2"]
+
+[sub_resource type="Resource" id="campfire"]
+script = ExtResource("2")
+kind = "campfire"
+name_ru = "Костёр"
+name_en = "Campfire"
+category = "village"
+sprite = "campfire"
+footprint = Vector2i(1, 1)
+entrance = Vector2i(0, 1)
+blocking = false
+materials = {"firewood": 3, "fiber": 2, "wood": 2}
+requires = PackedStringArray()
+before_settlement = true
+limit = 4
+function_id = "hearth"
+build_seconds = 1.5
+hit_points = 55
+
+[sub_resource type="Resource" id="shelter"]
+script = ExtResource("2")
+kind = "shelter"
+name_ru = "Шалаш путника"
+name_en = "Traveler shelter"
+category = "village"
+sprite = "shelter"
+footprint = Vector2i(1, 1)
+entrance = Vector2i(0, 1)
+blocking = true
+materials = {"wood": 4, "rope": 3, "reed": 5}
+requires = PackedStringArray()
+before_settlement = true
+limit = 4
+function_id = "rest"
+build_seconds = 3.0
+hit_points = 75
+
+[sub_resource type="Resource" id="settlement_center"]
+script = ExtResource("2")
+kind = "settlement_center"
+name_ru = "Центр деревни"
+name_en = "Village center"
+category = "village"
+sprite = "settlement_center"
+footprint = Vector2i(2, 2)
+entrance = Vector2i(0, 2)
+blocking = false
+materials = {"log": 10, "wood": 8, "rope": 4, "reed": 6}
+requires = PackedStringArray()
+before_settlement = true
+limit = 1
+function_id = "management"
+build_seconds = 3.0
+hit_points = 135
+
+[sub_resource type="Resource" id="house"]
+script = ExtResource("2")
+kind = "house"
+name_ru = "Дом жителя"
+name_en = "Resident house"
+category = "village"
+sprite = "house"
+footprint = Vector2i(1, 1)
+entrance = Vector2i(0, 1)
+blocking = true
+materials = {"log": 10, "wood": 8, "reed": 6, "rope": 3}
+requires = PackedStringArray("settlement_center")
+before_settlement = false
+limit = 12
+function_id = "housing"
+build_seconds = 3.75
+hit_points = 120
+beds = 1
+
+[sub_resource type="Resource" id="builder_hut"]
+script = ExtResource("2")
+kind = "builder_hut"
+name_ru = "Хижина строителя"
+name_en = "Builder hut"
+category = "village"
+sprite = "builder_hut"
+footprint = Vector2i(1, 1)
+entrance = Vector2i(0, 1)
+blocking = true
+materials = {"log": 12, "stone": 8, "wood": 8, "rope": 4}
+requires = PackedStringArray("settlement_center")
+before_settlement = false
+limit = 4
+function_id = "builder"
+build_seconds = 3.75
+hit_points = 110
+
+[sub_resource type="Resource" id="chest"]
+script = ExtResource("2")
+kind = "chest"
+name_ru = "Сундук"
+name_en = "Chest"
+category = "village"
+sprite = "chest"
+footprint = Vector2i(1, 1)
+entrance = Vector2i(0, 1)
+blocking = true
+materials = {"wood": 6, "rope": 2}
+requires = PackedStringArray("settlement_center")
+before_settlement = false
+limit = 8
+function_id = "storage"
+build_seconds = 2.25
+hit_points = 80
+storage = 60
+
+[sub_resource type="Resource" id="well"]
+script = ExtResource("2")
+kind = "well"
+name_ru = "Колодец"
+name_en = "Well"
+category = "village"
+sprite = "well"
+footprint = Vector2i(1, 1)
+entrance = Vector2i(0, 1)
+blocking = true
+materials = {"stone": 12, "wood": 6, "rope": 4, "reed": 4}
+requires = PackedStringArray("settlement_center")
+before_settlement = false
+limit = 3
+function_id = "water"
+build_seconds = 3.75
+hit_points = 150
+
+[sub_resource type="Resource" id="washhouse"]
+script = ExtResource("2")
+kind = "washhouse"
+name_ru = "Помывочная"
+name_en = "Washhouse"
+category = "village"
+sprite = "washhouse"
+footprint = Vector2i(1, 2)
+entrance = Vector2i(0, 2)
+blocking = true
+materials = {"log": 4, "wood": 6, "reed": 6, "fiber": 3}
+requires = PackedStringArray("well")
+before_settlement = false
+limit = 3
+function_id = "hygiene"
+build_seconds = 3.75
+hit_points = 100
+
+[sub_resource type="Resource" id="player_house"]
+script = ExtResource("2")
+kind = "player_house"
+name_ru = "Дом игрока"
+name_en = "Player house"
+category = "village"
+sprite = "player_house"
+footprint = Vector2i(2, 2)
+entrance = Vector2i(0, 2)
+blocking = true
+materials = {"log": 14, "wood": 12, "reed": 8, "rope": 4}
+requires = PackedStringArray("settlement_center")
+before_settlement = false
+limit = 1
+function_id = "home"
+build_seconds = 6.0
+hit_points = 170
+storage = 60
+
+[sub_resource type="Resource" id="watchtower"]
+script = ExtResource("2")
+kind = "watchtower"
+name_ru = "Смотровая башня"
+name_en = "Watchtower"
+category = "village"
+sprite = "watchtower"
+footprint = Vector2i(1, 1)
+entrance = Vector2i(0, 1)
+blocking = true
+materials = {"log": 14, "plank": 12, "nails": 8, "stone": 6}
+requires = PackedStringArray("carpenter", "smith")
+before_settlement = false
+limit = 4
+function_id = "guard"
+build_seconds = 6.0
+hit_points = 180
+
+[sub_resource type="Resource" id="bonfire"]
+script = ExtResource("2")
+kind = "bonfire"
+name_ru = "Большой костёр"
+name_en = "Bonfire"
+category = "village"
+sprite = "bonfire"
+footprint = Vector2i(1, 1)
+entrance = Vector2i(0, 1)
+blocking = false
+materials = {"firewood": 12, "stone": 6, "wood": 6}
+requires = PackedStringArray("carpenter", "smith")
+before_settlement = false
+limit = 3
+function_id = "hearth"
+build_seconds = 3.75
+hit_points = 110
+
+[sub_resource type="Resource" id="carpenter"]
+script = ExtResource("2")
+kind = "carpenter"
+name_ru = "Мастерская плотника"
+name_en = "Carpenter workshop"
+category = "production"
+sprite = "carpenter"
+footprint = Vector2i(2, 1)
+entrance = Vector2i(0, 1)
+blocking = true
+materials = {"log": 12, "wood": 10, "stone": 8, "rope": 6}
+requires = PackedStringArray("house", "builder_hut")
+before_settlement = false
+limit = 3
+function_id = "carpentry"
+build_seconds = 4.5
+hit_points = 125
+storage = 60
+
+[sub_resource type="Resource" id="smith"]
+script = ExtResource("2")
+kind = "smith"
+name_ru = "Кузница"
+name_en = "Smithy"
+category = "production"
+sprite = "smith"
+footprint = Vector2i(2, 1)
+entrance = Vector2i(0, 1)
+blocking = true
+materials = {"stone": 18, "clay": 8, "plank": 8, "log": 6}
+requires = PackedStringArray("carpenter")
+before_settlement = false
+limit = 3
+function_id = "forge"
+build_seconds = 6.0
+hit_points = 155
+storage = 60
+
+[sub_resource type="Resource" id="warehouse"]
+script = ExtResource("2")
+kind = "warehouse"
+name_ru = "Общий склад"
+name_en = "Communal warehouse"
+category = "production"
+sprite = "warehouse"
+footprint = Vector2i(2, 2)
+entrance = Vector2i(0, 2)
+blocking = true
+materials = {"log": 12, "plank": 16, "nails": 6, "stone": 8}
+requires = PackedStringArray("carpenter", "smith")
+before_settlement = false
+limit = 6
+function_id = "storage"
+build_seconds = 4.5
+hit_points = 160
+storage = 160
+
+[sub_resource type="Resource" id="kitchen"]
+script = ExtResource("2")
+kind = "kitchen"
+name_ru = "Кухня"
+name_en = "Kitchen"
+category = "production"
+sprite = "kitchen"
+footprint = Vector2i(2, 1)
+entrance = Vector2i(0, 1)
+blocking = true
+materials = {"stone": 12, "plank": 10, "reed": 8, "nails": 4}
+requires = PackedStringArray("carpenter", "smith")
+before_settlement = false
+limit = 3
+function_id = "cook"
+build_seconds = 5.25
+hit_points = 145
+storage = 60
+
+[sub_resource type="Resource" id="herbalist"]
+script = ExtResource("2")
+kind = "herbalist"
+name_ru = "Хижина знахаря"
+name_en = "Herbalist hut"
+category = "production"
+sprite = "herbalist"
+footprint = Vector2i(1, 1)
+entrance = Vector2i(0, 1)
+blocking = true
+materials = {"plank": 12, "log": 6, "reed": 8, "nails": 6}
+requires = PackedStringArray("carpenter", "smith")
+before_settlement = false
+limit = 3
+function_id = "medicine"
+build_seconds = 3.75
+hit_points = 105
+storage = 40
+
+[sub_resource type="Resource" id="tailor"]
+script = ExtResource("2")
+kind = "tailor"
+name_ru = "Хижина портного"
+name_en = "Tailor hut"
+category = "production"
+sprite = "tailor"
+footprint = Vector2i(1, 1)
+entrance = Vector2i(0, 1)
+blocking = true
+materials = {"plank": 8, "rope": 6, "cotton": 8, "nails": 4}
+requires = PackedStringArray("carpenter", "smith")
+before_settlement = false
+limit = 3
+function_id = "tailor"
+build_seconds = 4.5
+hit_points = 120
+storage = 60
+
+[sub_resource type="Resource" id="crematorium"]
+script = ExtResource("2")
+kind = "crematorium"
+name_ru = "Крематорий"
+name_en = "Crematorium"
+category = "production"
+sprite = "crematorium"
+footprint = Vector2i(2, 1)
+entrance = Vector2i(0, 1)
+blocking = true
+materials = {"stone": 24, "firewood": 10, "plank": 8, "nails": 6}
+requires = PackedStringArray("carpenter", "smith")
+before_settlement = false
+limit = 2
+function_id = "sanitation"
+build_seconds = 6.0
+hit_points = 175
+
+[sub_resource type="Resource" id="trader"]
+script = ExtResource("2")
+kind = "trader"
+name_ru = "Торговый пост"
+name_en = "Trade post"
+category = "production"
+sprite = "trader"
+footprint = Vector2i(1, 1)
+entrance = Vector2i(0, 1)
+blocking = true
+materials = {"wood": 10, "stone": 4, "rope": 2}
+requires = PackedStringArray("settlement_center")
+before_settlement = false
+limit = 3
+function_id = "barter"
+build_seconds = 3.75
+hit_points = 105
+
+[sub_resource type="Resource" id="garden"]
+script = ExtResource("2")
+kind = "garden"
+name_ru = "Грядка"
+name_en = "Garden bed"
+category = "farming"
+sprite = "garden"
+footprint = Vector2i(1, 1)
+entrance = Vector2i(0, 1)
+blocking = false
+materials = {"wood": 4, "rope": 2}
+requires = PackedStringArray("settlement_center")
+before_settlement = false
+limit = 12
+function_id = "crop"
+build_seconds = 2.25
+hit_points = 55
+storage = 30
+
+[sub_resource type="Resource" id="pen"]
+script = ExtResource("2")
+kind = "pen"
+name_ru = "Загон"
+name_en = "Animal pen"
+category = "farming"
+sprite = "pen"
+footprint = Vector2i(2, 2)
+entrance = Vector2i(0, 2)
+blocking = true
+materials = {"plank": 10, "log": 8, "rope": 6, "nails": 4}
+requires = PackedStringArray("carpenter", "smith")
+before_settlement = false
+limit = 4
+function_id = "livestock"
+build_seconds = 5.25
+hit_points = 125
+
+[sub_resource type="Resource" id="tavern"]
+script = ExtResource("2")
+kind = "tavern"
+name_ru = "Таверна"
+name_en = "Tavern"
+category = "social"
+sprite = "tavern"
+footprint = Vector2i(2, 2)
+entrance = Vector2i(0, 2)
+blocking = true
+materials = {"plank": 28, "log": 14, "stone": 12, "nails": 12}
+requires = PackedStringArray("carpenter", "smith")
+before_settlement = false
+limit = 2
+function_id = "tavern"
+build_seconds = 7.5
+hit_points = 190
+
+[sub_resource type="Resource" id="church"]
+script = ExtResource("2")
+kind = "church"
+name_ru = "Церковь"
+name_en = "Church"
+category = "social"
+sprite = "church"
+footprint = Vector2i(2, 2)
+entrance = Vector2i(0, 2)
+blocking = true
+materials = {"stone": 22, "plank": 14, "log": 10, "nails": 8}
+requires = PackedStringArray("carpenter", "smith")
+before_settlement = false
+limit = 2
+function_id = "morale"
+build_seconds = 6.75
+hit_points = 190
+
+[sub_resource type="Resource" id="floor_torch"]
+script = ExtResource("2")
+kind = "floor_torch"
+name_ru = "Напольный факел"
+name_en = "Standing torch"
+category = "decor"
+sprite = "floor_torch"
+footprint = Vector2i(1, 1)
+entrance = Vector2i(0, 1)
+blocking = false
+materials = {"wood": 3, "rope": 1, "animal_fat": 1}
+requires = PackedStringArray("carpenter", "smith")
+before_settlement = false
+limit = 12
+function_id = "light"
+build_seconds = 1.5
+hit_points = 45
+
+[sub_resource type="Resource" id="warning_sign"]
+script = ExtResource("2")
+kind = "warning_sign"
+name_ru = "Предупреждающий знак"
+name_en = "Warning sign"
+category = "decor"
+sprite = "warning_sign"
+footprint = Vector2i(1, 1)
+entrance = Vector2i(0, 1)
+blocking = false
+materials = {"plank": 2, "nails": 2}
+requires = PackedStringArray("carpenter", "smith")
+before_settlement = false
+limit = 12
+function_id = "marker"
+build_seconds = 1.5
+hit_points = 45
+
+[sub_resource type="Resource" id="wood_fence"]
+script = ExtResource("2")
+kind = "wood_fence"
+name_ru = "Деревянный забор"
+name_en = "Wooden fence"
+category = "village"
+sprite = "wood_fence"
+materials = {"wood": 2, "log": 1}
+requires = PackedStringArray("settlement_center")
+function_id = "fence"
+build_seconds = 1.6875
+hit_points = 95
+
+[sub_resource type="Resource" id="stone_fence"]
+script = ExtResource("2")
+kind = "stone_fence"
+name_ru = "Каменный забор"
+name_en = "Stone fence"
+category = "village"
+sprite = "stone_fence"
+materials = {"stone": 5, "clay": 1}
+requires = PackedStringArray("settlement_center")
+function_id = "fence_upgrade"
+build_seconds = 2.625
+hit_points = 260
+
+[resource]
+script = ExtResource("1")
+buildings = {
+"campfire": SubResource("campfire"),
+"shelter": SubResource("shelter"),
+"settlement_center": SubResource("settlement_center"),
+"house": SubResource("house"),
+"builder_hut": SubResource("builder_hut"),
+"chest": SubResource("chest"),
+"well": SubResource("well"),
+"washhouse": SubResource("washhouse"),
+"player_house": SubResource("player_house"),
+"watchtower": SubResource("watchtower"),
+"bonfire": SubResource("bonfire"),
+"carpenter": SubResource("carpenter"),
+"smith": SubResource("smith"),
+"warehouse": SubResource("warehouse"),
+"kitchen": SubResource("kitchen"),
+"herbalist": SubResource("herbalist"),
+"tailor": SubResource("tailor"),
+"crematorium": SubResource("crematorium"),
+"trader": SubResource("trader"),
+"garden": SubResource("garden"),
+"pen": SubResource("pen"),
+"tavern": SubResource("tavern"),
+"church": SubResource("church"),
+"wood_fence": SubResource("wood_fence"),
+"stone_fence": SubResource("stone_fence"),
+"floor_torch": SubResource("floor_torch"),
+"warning_sign": SubResource("warning_sign")
+}
