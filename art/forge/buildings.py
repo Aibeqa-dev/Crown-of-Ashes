@@ -200,6 +200,8 @@ def shade(parts, offsets, cull=True, rays=30, reach=.42):
         dirt = .74 + .26 * np.clip(P[..., 1] / .30, 0, 1) ** .7
         spot = 1 + patches(P) * {"plaster": .10, "timber": .10, "stone": .09}.get(p["mat"], 0)
         p["col"] = p["col"] * tone * (dirt * spot)[..., None]
+        if len(p["pos"]):
+            calm(p)
         if cull:
             # Backs of tiles and bricks, buried in the wall, are never seen.
             seen = ~blind[inv.ravel()].reshape(-1, 3).all(1)
@@ -208,6 +210,20 @@ def shade(parts, offsets, cull=True, rays=30, reach=.42):
                 seen[i] = any(any(tree.ray_cast(Vector(np.array(w) @ q + n * .004), Vector(d), reach)[0] is None for d in unit(d0 + n * 1.02)) for w in INSIDE)
             for key in ("pos", "nrm", "uv", "col"):
                 p[key] = p[key][seen]
+
+
+def calm(p, reach=.014):
+    """One tone across every sliver: antialiasing stretches a steep gradient into white sparks."""
+    pos, inv = np.unique(np.round(p["pos"].reshape(-1, 3), 4), axis=0, return_inverse=True)
+    t = inv.reshape(-1, 3)
+    e = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]])
+    e = e[np.linalg.norm(pos[e[:, 0]] - pos[e[:, 1]], axis=1) < reach]
+    _, lab = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), (len(pos),) * 2), False)
+    lab = lab[inv.ravel()]
+    c = p["col"].reshape(-1, 3)
+    seen = c.mean(1) ** 3 + 1e-9                    # corners buried in a neighbour count less
+    n = np.bincount(lab, seen)
+    p["col"] = np.stack([np.bincount(lab, c[:, k] * seen) / n for k in range(3)], 1)[lab].reshape(-1, 3, 3)
 
 
 def weld(parts, mat):
