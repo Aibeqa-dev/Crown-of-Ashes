@@ -2,6 +2,7 @@ extends RefCounted
 
 const DAY_SECONDS := preload("res://scripts/game_calendar.gd").DAY_SECONDS
 const IDS := ["", "wood", "stone", "branch", "loose_stone", "fiber", "reed", "clay", "iron_ore", "cotton", "seeds", "herbs"]
+const TOOL_BASES := {"iron_pickaxe": "pickaxe", "iron_shovel": "shovel"}
 
 # Weights are per thousand suitable tiles. Group size is the number of candidates
 # sharing a seeded patch, before spacing, terrain, and occupancy are applied.
@@ -67,3 +68,6 @@ const RULES := {
 		"spacing": 2, "amount": Vector2i(1, 3), "respawn_days": Vector2i(1, 2),
 	},
 }
+
+static func tool_matches(required: String, held: String) -> bool:
+	return required.is_empty() or TOOL_BASES.get(held, held) == required

@@ -4,7 +4,13 @@ const Pack = preload("res://scripts/pack_inventory.gd")
 const CALENDAR_VERSION := 7
 const STACK_VERSION := 8
 const RAID_VERSION := 9
-const VERSION := 10
+const TEAM_VERSION := 10
+const COMBAT_VERSION := 11
+const SMITH_VERSION := 12
+const TEAM_SETTLEMENT_VERSION := 13
+const QUICK_ACCESS_VERSION := 14
+const DEATH_PACK_VERSION := 15
+const VERSION := DEATH_PACK_VERSION
 const RESIDENT_VERSION := 6
 const CHARACTER_VERSION := 5
 const CONSTRUCTION_VERSION := 4
@@ -22,29 +28,50 @@ static func load_world(path: String) -> Dictionary:
 		if parsed is Dictionary:
 			var version := int(parsed.get("version", -1))
 			if version not in [LEGACY_VERSION, SLOT_VERSION, RESOURCE_VERSION, CONSTRUCTION_VERSION, CHARACTER_VERSION,
-					RESIDENT_VERSION, CALENDAR_VERSION, STACK_VERSION, RAID_VERSION, VERSION]:
+					RESIDENT_VERSION, CALENDAR_VERSION, STACK_VERSION, RAID_VERSION, TEAM_VERSION, COMBAT_VERSION,
+					SMITH_VERSION, TEAM_SETTLEMENT_VERSION, QUICK_ACCESS_VERSION, VERSION]:
 				return {"error": "Unsupported save version at " + candidate}
 			var valid := true
 			for key in ["players", "settlements", "buildings", "npcs", "deposits"]:
 				if not parsed.get(key) is Dictionary:
 					valid = false
-			if valid and version >= SLOT_VERSION:
-				valid = parsed.get("drops") is Dictionary and parsed.get("excavations") is Dictionary
-				for player in parsed.players.values():
-					if not player is Dictionary or not Pack.valid(player.get("bag")):
-						valid = false
-						break
-					var equipped: Variant = player.get("equipped")
-					if not (equipped is int or equipped is float) or int(equipped) != equipped or equipped < 0 or equipped >= Pack.HOTBAR_COUNT:
-						valid = false
-						break
+			if valid:
+				valid = valid_inventories(parsed, version)
 			if valid and version >= RESOURCE_VERSION:
-				valid = int(parsed.get("layout", 0)) in [1, 2, 3, 4]
+				valid = int(parsed.get("layout", 0)) in [1, 2, 3, 4, 5]
 			if valid and parsed.has("seed") and parsed.has("next_id"):
 				if candidate.ends_with(".bak"):
 					push_warning("Recovered world from " + candidate)
 				return {"data": parsed, "recovered": candidate.ends_with(".bak")}
 	return {"error": "No readable save at " + path} if exists else {}
+
+static func valid_inventories(data: Dictionary, version: int) -> bool:
+	var slots := Pack.LEGACY_SLOT_COUNT if version < QUICK_ACCESS_VERSION else Pack.SLOT_COUNT
+	if version >= SLOT_VERSION:
+		if not data.get("drops") is Dictionary or not data.get("excavations") is Dictionary:
+			return false
+		for player: Variant in data.players.values():
+			if not player is Dictionary or not Pack.valid(player.get("bag"), slots):
+				return false
+			var equipped: Variant = player.get("equipped")
+			if not (equipped is int or equipped is float) or int(equipped) != equipped or equipped < 0 or equipped >= Pack.HOTBAR_COUNT:
+				return false
+	for resident: Variant in data.npcs.values():
+		if not resident is Dictionary or (resident.has("bag") and not Pack.valid(resident.bag, slots)):
+			return false
+	if version >= DEATH_PACK_VERSION:
+		if not data.get("death_packs") is Dictionary:
+			return false
+		for pack: Variant in data.death_packs.values():
+			if not pack is Dictionary or not Pack.valid(pack.get("bag")) or not pack.get("clothing") is String:
+				return false
+			if not pack.clothing.is_empty() and pack.clothing not in Pack.GARMENTS:
+				return false
+			for key: String in ["x", "y"]:
+				var coordinate: Variant = pack.get(key)
+				if not (coordinate is int or coordinate is float) or not is_finite(float(coordinate)):
+					return false
+	return true
 
 static func write_world(path: String, data: Dictionary, preserve_backup := false) -> Error:
 	var target := ProjectSettings.globalize_path(path)

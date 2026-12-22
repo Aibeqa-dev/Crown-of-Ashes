@@ -1,7 +1,15 @@
 extends RefCounted
 
+const Animals = preload("res://art/models/medieval_animals.gd")
 const Motion = preload("res://scripts/asset_motion_3d.gd")
 const Catalogue = preload("res://data/asset_catalog_3d.gd")
+const Items = preload("res://scripts/inventory_system.gd")
+const Canopy = preload("res://art/ash/canopy.gdshader")
+const ASH_BUILDING_PATH := "res://art/ash/buildings/%s.glb"
+const ASH_NATURE_PATH := "res://art/ash/nature/%s.glb"
+const ASH_LOOT_PATH := "res://art/ash/loot/%s.glb"
+const NATURE_PROPS := ["pine", "spruce", "birch", "tree", "stump", "banner", "old_camp", "ruins", "old_mine"]
+const FOREST_TREES := ["pine", "spruce", "tree", "birch", "pine", "spruce"]
 
 const RESOURCES := {
 	"stone": "rock", "branch": "branch", "loose_stone": "stone", "fiber": "grass_tuft",
@@ -12,7 +20,7 @@ const BUILDINGS := {
 	"campfire": "campfire", "shelter": "tent", "settlement_center": "town_hall",
 	"house": "house", "builder_hut": "workshop", "chest": "chest", "well": "well",
 	"washhouse": "hut", "player_house": "stone_house", "watchtower": "watchtower",
-	"bonfire": "campfire", "carpenter": "sawmill", "smith": "smithy", "warehouse": "warehouse",
+	"bonfire": "bonfire", "carpenter": "sawmill", "smith": "smithy", "warehouse": "warehouse",
 	"kitchen": "bakery", "herbalist": "infirmary", "tailor": "weavery", "crematorium": "smelter",
 	"trader": "market", "garden": "field", "pen": "coop", "tavern": "tavern", "church": "temple",
 	"floor_torch": "torch", "warning_sign": "warning_sign", "wood_fence": "palisade", "stone_fence": "stone_wall",
@@ -24,6 +32,7 @@ const RESIDENTS := {
 }
 const ITEM_SUBSTITUTES := {
 	"fiber": "reed", "rope": "reed", "plank": "wood", "iron_ore": "ore", "iron_pickaxe": "pickaxe",
+	"iron_shovel": "shovel", "iron_sword": "stone_sword", "iron_knife": "stone_knife", "iron_shield": "shield",
 	"cotton": "wool", "cloth": "fabric", "clothing": "fabric", "padded_clothing": "fabric",
 	"animal_fat": "fat", "seeds": "wheat", "nails": "metal_fasteners", "metal_parts": "metal_fasteners",
 	"remedy": "medicine", "eggs": "eggs", "camp_meal": "bread", "meal": "bread",
@@ -31,13 +40,24 @@ const ITEM_SUBSTITUTES := {
 	"feather": "feather", "leather_clothing": "leather",
 }
 const TEMPORARY_MODELS := [
-	"pig", "chicken", "chest", "torch", "warning_sign", "captive_cage", "grass_tuft", "cotton_bush",
-	"ore_deposit", "fat", "eggs", "feather", "metal_fasteners", "parcel",
+	"chest", "torch", "warning_sign", "captive_cage", "grass_tuft", "cotton_bush",
+	"ore_deposit", "fat", "eggs", "feather", "metal_fasteners", "parcel", "death_backpack",
 ]
+const ANIMAL_SCALE := {"pig": 0.5, "chicken": 0.4}
+const PIG_LEGS: Array[Vector3] = [
+	Vector3(-0.25, 0.18, 0.30), Vector3(0.25, 0.18, 0.30),
+	Vector3(-0.25, 0.18, -0.49), Vector3(0.25, 0.18, -0.49),
+]
+const CHICKEN_LEGS: Array[Vector3] = [Vector3(-0.09, 0.11, 0.02), Vector3(0.09, 0.11, 0.02)]
 
 var _scenes: Dictionary = {}
 var _meshes: Dictionary = {}
+var _animal_meshes: Dictionary = {}
 var _animal_clips: Dictionary = {}
+var _canopies: Dictionary = {}
+var _wet := 0.0
+var _snow := 0.0
+var _calm := false
 var _cube := BoxMesh.new()
 var _orb := SphereMesh.new()
 var _paint := StandardMaterial3D.new()
@@ -48,15 +68,68 @@ func _init() -> void:
 	_paint.vertex_color_use_as_albedo = true
 	_paint.roughness = 0.88
 
+func climate(wet: float, snow: float, calm: bool) -> void:
+	if _wet == wet and _snow == snow and _calm == calm:
+		return
+	_wet = wet
+	_snow = snow
+	_calm = calm
+	for canopy: ShaderMaterial in _canopies.values():
+		_update_canopy(canopy)
+
+func _update_canopy(material: ShaderMaterial) -> void:
+	material.set_shader_parameter(&"rain", _wet)
+	material.set_shader_parameter(&"snow", _snow)
+	material.set_shader_parameter(&"wind", 0.0 if _calm else 1.0)
+
+func _apply_canopy(model: Node3D) -> void:
+	var parts := model.find_children("*", "MeshInstance3D", true, false)
+	if model is MeshInstance3D:
+		parts.push_front(model)
+	for part: MeshInstance3D in parts:
+		if part.mesh == null:
+			continue
+		for surface in part.mesh.get_surface_count():
+			var source := part.mesh.surface_get_material(surface) as StandardMaterial3D
+			if source == null or source.resource_name != "foliage" or source.albedo_texture == null:
+				continue
+			if not _canopies.has(source):
+				var canopy := ShaderMaterial.new()
+				canopy.shader = Canopy
+				canopy.set_shader_parameter(&"grain_tex", source.albedo_texture)
+				_update_canopy(canopy)
+				_canopies[source] = canopy
+			part.set_surface_override_material(surface, _canopies[source])
+
+func _ash_scene(path: String) -> PackedScene:
+	if not _scenes.has(path):
+		_scenes[path] = load(path) as PackedScene if ResourceLoader.exists(path, "PackedScene") else null
+	return _scenes[path]
+
 func instantiate_model(id: String, animated := false) -> Node3D:
+	if id in ["pig", "chicken"]:
+		return animal_model(id)
+	var nature := id in NATURE_PROPS or RESOURCES.find_key(id) != null
+	var art_path := ASH_BUILDING_PATH % id
+	if id.begins_with("loot_"):
+		art_path = ASH_LOOT_PATH % id.trim_prefix("loot_")
+	elif nature:
+		art_path = ASH_NATURE_PATH % id
+	var ash_scene := _ash_scene(art_path)
+	if ash_scene != null:
+		var model := ash_scene.instantiate() as Node3D
+		if nature:
+			_apply_canopy(model)
+		return model
 	if id in TEMPORARY_MODELS:
 		return _temporary_model(id)
 	var key := str(int(animated)) + ":" + id
 	if not _scenes.has(key):
-		var path := Motion.model_path(id, animated)
+		var fallback := "campfire" if id == "bonfire" else id
+		var path := Motion.model_path(fallback, animated)
 		if not ResourceLoader.exists(path, "PackedScene"):
 			# The fire and river from the pack were supplied only as animated GLBs.
-			path = Motion.model_path(id, true)
+			path = Motion.model_path(fallback, true)
 		_scenes[key] = load(path) as PackedScene if ResourceLoader.exists(path, "PackedScene") else null
 	var scene: PackedScene = _scenes[key]
 	if scene != null:
@@ -65,7 +138,10 @@ func instantiate_model(id: String, animated := false) -> Node3D:
 
 func resource_model(source: String, terrain: String, cell: Vector2i) -> String:
 	if source == "wood":
-		return "pine" if terrain == "forest" and posmod(cell.x * 7 + cell.y * 13, 4) < 2 else "tree"
+		var variant := posmod(hash(cell), FOREST_TREES.size())
+		if terrain == "forest":
+			return FOREST_TREES[variant]
+		return "birch" if variant < 2 else "tree"
 	return str(RESOURCES.get(source, ""))
 
 func building_model(kind: String, built: bool) -> String:
@@ -75,45 +151,51 @@ func resident_model(role: String) -> String:
 	return str(RESIDENTS.get(role, "worker"))
 
 func item_model(item: String) -> String:
+	if item in Items.STORABLE and _ash_scene(ASH_LOOT_PATH % item) != null:
+		return "loot_" + item
+	item = Items.base_item(item)
 	return str(ITEM_SUBSTITUTES.get(item, item if Catalogue.MODELS.has(item) else "parcel"))
 
 func animal_model(kind: String) -> Node3D:
 	if kind not in ["pig", "chicken"]:
 		return null
 	var pig := kind == "pig"
-	var parts := _parts(kind)
+	var leg_centers := PIG_LEGS if pig else CHICKEN_LEGS
+	var leg_length := 0.36 if pig else 0.22
+	if not _animal_meshes.has(kind):
+		var meshes: Array[ArrayMesh] = []
+		meshes.append(Animals.pig_body() if pig else Animals.chicken_body())
+		meshes.append(Animals.pig_head() if pig else Animals.chicken_head())
+		for center in leg_centers:
+			meshes.append(Animals.pig_leg(center) if pig else Animals.chicken_leg(center))
+		_animal_meshes[kind] = meshes
+		_animal_clips[kind] = _animal_library(leg_centers, leg_length, pig)
+	var meshes: Array[ArrayMesh] = _animal_meshes[kind]
 	var model := Node3D.new()
-	var body := _animal_part(model, kind, "Body", [parts[0], parts[7]] if pig else [parts[0], parts[4], parts[6], parts[7]])
+	var body := _animal_part(model, "Body", meshes[0])
 	var head := Vector3(0.0, 0.49, 0.29) if pig else Vector3(0.0, 0.42, 0.12)
-	_animal_part(body, kind, "Head", parts.slice(1, 7) if pig else [parts[1], parts[2], parts[3], parts[5], parts[8], parts[9]], head)
-	var legs := parts.slice(8 if pig else 10)
-	for index in legs.size():
-		var part: Array = legs[index]
-		var pivot: Vector3 = part[1] + Vector3.UP * float(part[2].y) * 0.5
-		_animal_part(model, kind, "Leg%d" % index, [part], pivot)
-	if not _animal_clips.has(kind):
-		_animal_clips[kind] = _animal_library(legs, pig)
+	_animal_part(body, "Head", meshes[1], head)
+	for index in leg_centers.size():
+		var pivot := leg_centers[index] + Vector3.UP * leg_length * 0.5
+		_animal_part(model, "Leg%d" % index, meshes[index + 2], pivot)
 	var animation := AnimationPlayer.new()
 	animation.root_node = NodePath("..")
 	model.add_child(animation)
 	animation.add_animation_library(&"", _animal_clips[kind])
 	return model
 
-func _animal_part(parent: Node3D, species: String, part_name: String, parts: Array, pivot := Vector3.ZERO) -> Node3D:
+func _animal_part(parent: Node3D, part_name: String, mesh: ArrayMesh, pivot := Vector3.ZERO) -> Node3D:
 	var joint := Node3D.new()
 	joint.name = part_name
 	joint.position = pivot
 	parent.add_child(joint)
-	var key := species + ":" + part_name
-	if not _meshes.has(key):
-		_meshes[key] = _build_mesh(parts)
 	var visual := MeshInstance3D.new()
-	visual.mesh = _meshes[key]
+	visual.mesh = mesh
 	visual.position = -pivot
 	joint.add_child(visual)
 	return joint
 
-func _animal_library(legs: Array, pig: bool) -> AnimationLibrary:
+func _animal_library(leg_centers: Array[Vector3], leg_length: float, pig: bool) -> AnimationLibrary:
 	var library := AnimationLibrary.new()
 	for clip: StringName in [&"Idle", &"Walk", &"Run"]:
 		var idle := clip == &"Idle"
@@ -125,7 +207,7 @@ func _animal_library(legs: Array, pig: bool) -> AnimationLibrary:
 		var head := _transform_track(animation, Animation.TYPE_ROTATION_3D, ^"Body/Head")
 		var rotations: Array[int] = []
 		var positions: Array[int] = []
-		for index in legs.size():
+		for index in leg_centers.size():
 			var path := NodePath("Leg%d" % index)
 			rotations.append(_transform_track(animation, Animation.TYPE_ROTATION_3D, path))
 			positions.append(_transform_track(animation, Animation.TYPE_POSITION_3D, path))
@@ -136,16 +218,14 @@ func _animal_library(legs: Array, pig: bool) -> AnimationLibrary:
 			var nod := sin(phase) * 0.08 if pig else (maxf(0.0, sin(phase - 1.2)) ** 5.0 * 0.9 if idle else sin(phase * 2.0) * 0.16)
 			animation.position_track_insert_key(body, time, Vector3.UP * bob)
 			animation.rotation_track_insert_key(head, time, Quaternion(Vector3.RIGHT, nod))
-			for index in legs.size():
+			for index in leg_centers.size():
 				var offset := PI if index in [1, 2] else 0.0
 				var amplitude := 0.0 if idle else (0.82 if running else 0.52)
 				var angle := cos(phase + offset) * amplitude
-				var length: float = legs[index][2].y
 				var lift := maxf(0.0, sin(phase + offset)) * (0.135 if running else 0.074) if not idle else 0.0
-				var center: Vector3 = legs[index][1]
-				var height := length * cos(angle) - length * 0.5 + lift
+				var height := leg_length * cos(angle) - leg_length * 0.5 + lift
 				animation.rotation_track_insert_key(rotations[index], time, Quaternion(Vector3.RIGHT, angle))
-				animation.position_track_insert_key(positions[index], time, center + Vector3.UP * height)
+				animation.position_track_insert_key(positions[index], time, leg_centers[index] + Vector3.UP * height)
 		library.add_animation(clip, animation)
 	return library
 
@@ -154,7 +234,7 @@ func _transform_track(animation: Animation, kind: Animation.TrackType, path: Nod
 	animation.track_set_path(track, path)
 	return track
 
-func fit_model(model: Node3D, footprint: Vector2, minimum_height := 0.0) -> void:
+func fit_model(model: Node3D, footprint: Vector2, target_height := 0.0) -> void:
 	var meshes := model.find_children("*", "MeshInstance3D", true, false)
 	if model is MeshInstance3D:
 		meshes.push_front(model)
@@ -174,7 +254,7 @@ func fit_model(model: Node3D, footprint: Vector2, minimum_height := 0.0) -> void
 	if not found:
 		return
 	var factor := minf(1.0, minf(footprint.x / maxf(0.01, bounds.size.x), footprint.y / maxf(0.01, bounds.size.z)))
-	var vertical := maxf(factor, minimum_height / maxf(0.01, bounds.size.y))
+	var vertical := target_height / maxf(0.01, bounds.size.y) if target_height > 0.0 else factor
 	var center := bounds.get_center()
 	model.scale = Vector3(factor, vertical, factor)
 	model.position = -Vector3(center.x, bounds.position.y, center.z) * model.scale
@@ -189,36 +269,6 @@ func _temporary_model(id: String) -> MeshInstance3D:
 # Each part specifies a primitive, its center, size, and paint color.
 func _parts(id: String) -> Array:
 	match id:
-		"pig":
-			return [
-				[true, Vector3(0, 0.52, -0.12), Vector3(0.84, 0.66, 1.35), "b16e5e"],
-				[true, Vector3(0, 0.56, 0.49), Vector3(0.57, 0.53, 0.61), "cf917a"],
-				[true, Vector3(0, 0.48, 0.77), Vector3(0.42, 0.26, 0.29), "d9a58c"],
-				[true, Vector3(-0.18, 0.84, 0.49), Vector3(0.19, 0.28, 0.17), "914e4b"],
-				[true, Vector3(0.18, 0.84, 0.49), Vector3(0.19, 0.28, 0.17), "914e4b"],
-				[true, Vector3(-0.23, 0.64, 0.65), Vector3(0.075, 0.075, 0.07), "342526"],
-				[true, Vector3(0.23, 0.64, 0.65), Vector3(0.075, 0.075, 0.07), "342526"],
-				[true, Vector3(0, 0.58, -0.79), Vector3(0.14, 0.17, 0.23), "be8371"],
-				[false, Vector3(-0.25, 0.18, 0.30), Vector3(0.15, 0.36, 0.16), "74453d"],
-				[false, Vector3(0.25, 0.18, 0.30), Vector3(0.15, 0.36, 0.16), "74453d"],
-				[false, Vector3(-0.25, 0.18, -0.49), Vector3(0.15, 0.36, 0.16), "74453d"],
-				[false, Vector3(0.25, 0.18, -0.49), Vector3(0.15, 0.36, 0.16), "74453d"],
-			]
-		"chicken":
-			return [
-				[true, Vector3(0, 0.34, -0.06), Vector3(0.43, 0.34, 0.56), "e6d4a5"],
-				[true, Vector3(0, 0.54, 0.16), Vector3(0.25, 0.30, 0.26), "e8dbb6"],
-				[true, Vector3(0, 0.73, 0.15), Vector3(0.09, 0.18, 0.19), "ab4440"],
-				[true, Vector3(0, 0.54, 0.31), Vector3(0.13, 0.10, 0.16), "d58b34"],
-				[true, Vector3(0, 0.51, -0.32), Vector3(0.29, 0.29, 0.24), "674641"],
-				[true, Vector3(0, 0.46, 0.22), Vector3(0.09, 0.11, 0.10), "a95348"],
-				[true, Vector3(-0.19, 0.35, -0.06), Vector3(0.12, 0.24, 0.38), "bc925d"],
-				[true, Vector3(0.19, 0.35, -0.06), Vector3(0.12, 0.24, 0.38), "bc925d"],
-				[true, Vector3(-0.11, 0.59, 0.23), Vector3(0.045, 0.045, 0.045), "302625"],
-				[true, Vector3(0.11, 0.59, 0.23), Vector3(0.045, 0.045, 0.045), "302625"],
-				[false, Vector3(-0.09, 0.11, 0.02), Vector3(0.06, 0.22, 0.08), "ad7934"],
-				[false, Vector3(0.09, 0.11, 0.02), Vector3(0.06, 0.22, 0.08), "ad7934"],
-			]
 		"chest":
 			return [
 				[false, Vector3(0, 0.28, 0), Vector3(0.99, 0.56, 0.70), "74462d"],
@@ -291,6 +341,19 @@ func _parts(id: String) -> Array:
 			return [
 				[false, Vector3(-0.09, 0.07, 0.05), Vector3(0.09, 0.09, 0.33), "757f80"],
 				[false, Vector3(0.08, 0.04, -0.04), Vector3(0.10, 0.07, 0.32), "9aa7a3"],
+			]
+		"death_backpack":
+			return [
+				[true, Vector3(0, 0.32, 0), Vector3(0.80, 0.67, 0.49), "916341"],
+				[true, Vector3(0, 0.42, 0.12), Vector3(0.78, 0.39, 0.40), "b98651"],
+				[true, Vector3(0, 0.21, 0.24), Vector3(0.50, 0.35, 0.26), "aa7647"],
+				[false, Vector3(-0.19, 0.34, 0.32), Vector3(0.056, 0.32, 0.046), "553329"],
+				[false, Vector3(0.19, 0.34, 0.32), Vector3(0.056, 0.32, 0.046), "553329"],
+				[false, Vector3(-0.19, 0.29, 0.35), Vector3(0.082, 0.067, 0.029), "dfaf62"],
+				[false, Vector3(0.19, 0.29, 0.35), Vector3(0.082, 0.067, 0.029), "dfaf62"],
+				[false, Vector3(-0.12, 0.56, -0.04), Vector3(0.045, 0.13, 0.051), "614030"],
+				[false, Vector3(0.12, 0.56, -0.04), Vector3(0.045, 0.13, 0.051), "614030"],
+				[false, Vector3(0, 0.616, -0.04), Vector3(0.28, 0.041, 0.051), "614030"],
 			]
 		_:
 			return [

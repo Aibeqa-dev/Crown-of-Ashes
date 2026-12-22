@@ -17,9 +17,12 @@ const Calendar = preload("res://scripts/game_calendar.gd")
 const Profiles = preload("res://scripts/character_profiles.gd")
 const Appearance = preload("res://art/character_sprites.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
+const Sites = preload("res://scripts/expedition_sites.gd")
+const Teams = preload("res://scripts/teams.gd")
 const BUILDINGS := Economy.BUILDINGS
 const REACH := 2.25
 const TERRITORY := Placement.TERRITORY
+const JOIN_SEARCH_RADIUS := 8
 const SNAPSHOT_RANGE := 50
 const WORLD_SOUND_RADIUS := 14.0
 const WORLD_SOUND_LIFETIME := 1.5
@@ -31,19 +34,36 @@ const CONSTRUCTION_STOCK := 80
 const UNLIMITED_STORAGE_TYPES := ["chest", "warehouse", "player_house"]
 const UNLIMITED_STOCK_CAPACITY := 1 << 40
 const MAX_STOCK_MOVE := Pack.STACK_LIMIT
+const LEGACY_RESIDENT_AXE_USES := 36
 const STARTER_OFFSETS := {"branch": Vector2(-0.9, 0.8), "stone": Vector2(0.9, 0.5)}
 const STARTER_STONE := Pack.RECIPES.axe.stone + Pack.RECIPES.pickaxe.stone
 const STARTER_STONE_REFILL_TIME := 30.0
-const MELEE_DAMAGE := {"axe": 18.0, "stone_knife": 14.0, "stone_sword": 26.0}
+const HARVEST_STRIKE_STAMINA := 8.0
+const MELEE_DAMAGE := Items.WEAPON_DAMAGE
 const MELEE_REACH := 1.85
+const BOW_DRAW_SECONDS := 0.45
+const MELEE_AIM_DOT := 0.40
+const BOW_TARGET_AIM_DOT := 0.90
+const BOW_UNTARGETED_WIDTH := 0.45
+const COMBAT_DISPLAY_TIME := 5.0
+const SATIETY_DECAY := StationWork.MAX_SATIETY / GAME_DAY_SECONDS
+const DEPLETED_NEED_DAMAGE := 1.0
+const LOW_SATIETY := 30.0
+const LOW_HYGIENE := 30.0
+const LOW_WARMTH := 35.0
+const LOW_MORALE := 35.0
+const MAX_MORALE_MISS_CHANCE := 0.45
+const MORALE_PER_DAMAGE := 0.4
+const HIT_MORALE := 5.0
+const VICTORY_MORALE := 15.0
 const COMMAND_INTERVALS := {
 	"gather": 0.30, "mine": 0.50, "attack": 0.64, "found": 0.40, "build": 0.30,
 	"rescue": 0.35, "transfer": 0.16, "order": 0.22, "slot_move": 0.10,
-	"stock_move": 0.10,
+	"stock_move": 0.10, "resident_item_move": 0.10,
 	"slot_split": 0.16, "slot_drop": 0.20, "craft": 0.25, "equip": 0.08,
 	"pickup": 0.20, "dig": 0.35, "plant": 0.3, "harvest_crop": 0.3, "use_item": 0.3,
-	"work": 0.30, "job": 0.25, "use_building": 0.25,
-	"upgrade_fence": 0.30,
+	"work": 0.30, "job": 0.25, "use_building": 0.25, "fence_line": 0.40,
+	"upgrade_fence": 0.30, "upgrade_weapon": 0.30,
 	"convert_gate": 0.30, "set_gate": 0.30,
 	"wear": 0.2, "unwear": 0.2,
 	"work_stop": 0.15, "resident_task": 0.25, "resident_cancel": 0.25, "resident_gear": 0.25,
@@ -58,6 +78,7 @@ var save_path: String
 var data: Dictionary
 var sessions := {}
 var intents := {}
+var combat_until := {}
 var footprint := {}
 var open_gate_cells := {}
 var _route_footprint := {}
@@ -72,6 +93,7 @@ var calendar_offset := 0.0
 var last_save := 0.0
 var recovered := false
 var services_elapsed := 0.0
+var _combat_rng := RandomNumberGenerator.new()
 
 func open(seed: int, path: String) -> String:
 	save_path = path
@@ -79,30 +101,48 @@ func open(seed: int, path: String) -> String:
 	if loaded.has("error"):
 		return loaded.error
 	world_sounds.clear()
+	combat_until.clear()
 	world_sound_serial = 0
 	recovered = loaded.get("recovered", false)
 	data = loaded.get("data", {
 		"version": Saves.VERSION, "layout": World.CURRENT_LAYOUT, "seed": seed, "next_id": 1, "clock": 0.0,
 		"players": {}, "settlements": {}, "buildings": {}, "npcs": {}, "deposits": {},
-		"drops": {}, "excavations": {},
+		"drops": {}, "death_packs": {}, "excavations": {},
 	})
+	var save_version := int(data.version)
+	var saved_winner: Variant = data.get("match_winner_team", 0)
+	data.match_winner_team = Teams.valid_id(int(saved_winner)) if saved_winner is int or saved_winner is float else 0
+	if not data.has("death_packs"):
+		data.death_packs = {}
+	if save_version == Saves.LEGACY_VERSION:
+		migrate_inventory()
+	if save_version < Saves.QUICK_ACCESS_VERSION:
+		for player: Dictionary in data.players.values():
+			Pack.extend_bag(player.bag)
+	for resident: Dictionary in data.npcs.values():
+		if not resident.has("bag"):
+			resident.bag = Pack.new_bag()
+		elif save_version < Saves.QUICK_ACCESS_VERSION:
+			Pack.extend_bag(resident.bag)
 	if not data.get("exploration") is Dictionary:
 		data.exploration = {}
+	Sites.restore(data)
 	_last_sight.clear()
-	if int(data.version) == Saves.LEGACY_VERSION:
-		migrate_inventory()
-	var old_characters := int(data.version) < Saves.CHARACTER_VERSION
+	var old_characters := save_version < Saves.CHARACTER_VERSION
 	if not Profiles.valid_id(data.get("world_id", "")):
 		data.world_id = Profiles.new_id()
 	for player in data.players.values():
 		player.appearance = Appearance.normalized(player.get("appearance", {}))
 		var garment := str(player.get("clothing", "clothing" if old_characters else ""))
 		player.clothing = garment if garment in Pack.GARMENTS else ""
+		player.satiety = clampf(float(player.get("satiety", StationWork.MAX_SATIETY)), 0.0, StationWork.MAX_SATIETY)
 	data.layout = int(data.get("layout", 1))
 	clock = float(data.get("clock", 0.0))
 	calendar_offset = float(data.get("calendar_offset", 0.0))
-	if int(data.version) < Saves.CALENDAR_VERSION:
+	if save_version < Saves.CALENDAR_VERSION:
 		migrate_calendar()
+	if save_version < Saves.TEAM_SETTLEMENT_VERSION:
+		_migrate_team_settlements()
 	data.version = Saves.VERSION
 	last_save = clock
 	world = World.new(int(data.seed), int(data.layout))
@@ -112,6 +152,7 @@ func open(seed: int, path: String) -> String:
 	by_owner.clear()
 	for id in data.buildings:
 		index_building(id)
+	_widen_saved_gates()
 	for id in data.buildings:
 		var building: Dictionary = data.buildings[id]
 		if not building.has("entry_dx"):
@@ -127,6 +168,7 @@ func open(seed: int, path: String) -> String:
 	wildlife = Wildlife.new(self)
 	raid = Raids.new(self)
 	rescue = Rescues.new(self)
+	worker_system.resume_construction(self)
 	return ""
 
 func migrate_inventory() -> void:
@@ -175,54 +217,165 @@ func next_id(prefix: String) -> String:
 	data.next_id = int(data.next_id) + 1
 	return id
 
-func login(peer: int, token: String, display_name: String, appearance: Dictionary = {}) -> String:
+func player_id_for_token(token: String) -> String:
+	var digest := token.sha256_text()
+	for id: String in data.players:
+		if data.players[id].credential == digest:
+			return id
+	return ""
+
+func settlement_owner(player_id: String) -> String:
+	var player: Dictionary = data.players.get(player_id, {})
+	return Teams.settlement_owner(player_id, int(player.get("team", 0)))
+
+func _migrate_team_settlements() -> void:
+	var owners := {}
+	for player_id: String in data.players:
+		var team_owner := settlement_owner(player_id)
+		if team_owner != player_id:
+			owners[player_id] = team_owner
+	if owners.is_empty():
+		return
+	var original: Dictionary = data.settlements
+	var ids := original.keys()
+	ids.sort_custom(func(a: String, b: String) -> bool:
+		var first := float(original[a].get("founded_at", -1.0))
+		var second := float(original[b].get("founded_at", -1.0))
+		return first < second if first != second else a.naturalnocasecmp_to(b) < 0)
+	var merged := {}
+	for id: String in ids:
+		var site: Dictionary = original[id]
+		var owner: String = owners.get(id, id)
+		site.owner = owner
+		if merged.has(owner):
+			_add_outpost(merged[owner], site)
+		else:
+			merged[owner] = site
+	data.settlements = merged
+	for group: String in ["buildings", "npcs", "captives"]:
+		for record: Dictionary in data.get(group, {}).values():
+			var previous: String = record.get("owner", "")
+			if owners.has(previous):
+				if group == "buildings" and record.type == "settlement_center":
+					record.founder = previous
+				record.owner = owners[previous]
+	var first_raid: Dictionary = data.get("first_raid", {})
+	if owners.has(first_raid.get("owner", "")):
+		first_raid.owner = owners[first_raid.owner]
+
+func login(peer: int, token: String, display_name: String, appearance: Dictionary = {}, team: int = 0,
+		use_selected_team := false) -> String:
 	var name := Profiles.clean_name(display_name)
 	if name.is_empty():
 		return ""
-	var digest := token.sha256_text()
-	for id in data.players:
-		if data.players[id].credential == digest:
-			if id in sessions.values():
-				return ""
-			sessions[peer] = id
-			intents[id] = {}
-			var player: Dictionary = data.players[id]
-			var fallback := Vector2i(int(player.spawn_x), int(player.spawn_y))
-			var cell := Vector2i(position(player).round())
-			var building: Dictionary = data.buildings.get(footprint.get(cell, ""), {})
-			if Placement.is_gate(building) and not Placement.gate_open(building):
-				var side := Vector2i.DOWN if building.gate_axis == "x" else Vector2i.RIGHT
-				var exit_point := fallback
-				for approach: Vector2i in [cell + side, cell - side]:
-					if can_move(Vector2(approach)):
-						exit_point = approach
-						break
-				player.x = exit_point.x
-				player.y = exit_point.y
-			var altar := altar_id(id)
+	team = Teams.valid_id(team)
+	var id := player_id_for_token(token)
+	if not id.is_empty():
+		if id in sessions.values():
+			return ""
+		sessions[peer] = id
+		intents[id] = {}
+		var player: Dictionary = data.players[id]
+		var saved_team := Teams.valid_id(int(player.get("team", 0)))
+		player.team = team if use_selected_team or saved_team == 0 else saved_team
+		var fallback := Vector2i(int(player.spawn_x), int(player.spawn_y))
+		var cell := Vector2i(position(player).round())
+		var building: Dictionary = data.buildings.get(footprint.get(cell, ""), {})
+		if not building.is_empty() and not can_move(position(player), true):
+			var exit_point := _clear_standing_cell(cell, fallback)
+			player.x = exit_point.x
+			player.y = exit_point.y
+		if int(data.layout) != World.LARGE_LAYOUT:
+			var altar := altar_id(settlement_owner(id))
 			rescue.ensure_near(fallback if altar.is_empty() else entrance_of(data.buildings[altar]))
-			return id
-	var id := next_id("p")
-	var spawn: Vector2i = world.find_spawn(data.players.size())
+			Sites.seed_near(self, fallback)
+		return id
+	id = next_id("p")
+	var spawn: Vector2i
+	var home: Vector2i
+	var adventure: Vector2i
+	if int(data.layout) == World.LARGE_LAYOUT:
+		var team_start: Vector2i = world.team_start(team)
+		var start: Vector2i = world.find_spawn(data.players.size()) if team_start == World.NO_START else team_start
+		home = start
+		if team > 0:
+			var altar := altar_id(Teams.settlement_owner(id, team))
+			if not altar.is_empty():
+				home = entrance_of(data.buildings[altar])
+		spawn = _free_join_cell(home, start)
+		if spawn == World.NO_START:
+			return ""
+		if team_start == World.NO_START:
+			home = spawn
+		else:
+			var separation := (spawn - home).abs()
+			if maxi(separation.x, separation.y) > JOIN_SEARCH_RADIUS:
+				home = start
+		adventure = spawn if team_start == World.NO_START else team_start
+	else:
+		spawn = _legacy_join_cell(id, team)
+		home = spawn
+		adventure = spawn
 	data.players[id] = {
-		"credential": digest, "name": name, "x": spawn.x, "y": spawn.y,
+		"credential": token.sha256_text(), "name": name, "x": spawn.x, "y": spawn.y, "team": team,
 		"appearance": Appearance.normalized(appearance), "clothing": "",
-		"spawn_x": spawn.x, "spawn_y": spawn.y, "health": 100.0, "stamina": 100.0,
+		"spawn_x": home.x, "spawn_y": home.y, "health": 100.0, "stamina": 100.0,
+		"satiety": StationWork.MAX_SATIETY,
 		"bag": Pack.new_bag(), "equipped": 0, "xp": 0, "respawns": 0,
 		"starter_stone": STARTER_STONE,
 	}
 	sessions[peer] = id
 	intents[id] = {}
-	rescue.ensure_near(spawn)
+	rescue.ensure_near(adventure)
+	Sites.seed_near(self, adventure)
 	return id
 
+func _legacy_join_cell(id: String, team: int) -> Vector2i:
+	var anchor: Vector2i = world.find_spawn(data.players.size())
+	if team > 0:
+		var altar := altar_id(Teams.settlement_owner(id, team))
+		if not altar.is_empty():
+			anchor = entrance_of(data.buildings[altar])
+		else:
+			for teammate: Dictionary in data.players.values():
+				if int(teammate.get("team", 0)) == team:
+					anchor = Vector2i(int(teammate.spawn_x), int(teammate.spawn_y))
+					break
+	return _clear_standing_cell(anchor, anchor)
+
+func _free_join_cell(arrival: Vector2i, start: Vector2i) -> Vector2i:
+	var occupied := {}
+	for id: String in sessions.values():
+		occupied[Vector2i(position(data.players[id]).round())] = true
+	for group: String in ["npcs", "bandits", "captives", "animals"]:
+		for actor: Dictionary in data[group].values():
+			occupied[Vector2i(position(actor).round())] = true
+	var origins: Array[Vector2i] = [arrival]
+	if start != arrival:
+		origins.append(start)
+	for origin: Vector2i in origins:
+		for radius in range(JOIN_SEARCH_RADIUS + 1):
+			for y in range(-radius, radius + 1):
+				for x in range(-radius, radius + 1):
+					if maxi(absi(x), absi(y)) != radius:
+						continue
+					var cell := origin + Vector2i(x, y)
+					if occupied.has(cell) or footprint.has(cell) or not world.contains_cell(cell) or not world.is_walkable(cell):
+						continue
+					var resource: String = world.resource_at(cell)
+					if resource.is_empty() or resource_left(cell, resource) == 0:
+						return cell
+	return World.NO_START
+
 func logout(peer: int) -> void:
-	intents.erase(sessions.get(peer, ""))
+	var id: String = sessions.get(peer, "")
+	intents.erase(id)
+	combat_until.erase(id)
 	sessions.erase(peer)
 
 func input_for(peer: int, direction: Vector2, sprint: bool, block: bool) -> void:
 	var id: String = sessions.get(peer, "")
-	if id.is_empty():
+	if id.is_empty() or data.match_winner_team != 0:
 		return
 	intents[id].merge({
 		"direction": direction.limit_length(), "sprint": sprint, "block": block,
@@ -232,6 +385,9 @@ func input_for(peer: int, direction: Vector2, sprint: bool, block: bool) -> void
 func advance(delta: float) -> void:
 	var last_day := floori(calendar_time() / GAME_DAY_SECONDS)
 	clock += delta
+	# Snapshot timestamps must keep advancing so clients can receive the finished match.
+	if data.match_winner_team != 0:
+		return
 	for id in intents:
 		var player: Dictionary = data.players[id]
 		var intent: Dictionary = intents[id]
@@ -243,34 +399,79 @@ func advance(delta: float) -> void:
 		var running: bool = not swimming and current and intent.get("sprint", false) and not blocking \
 			and direction.length_squared() > 0.01 and player.stamina > 8.0
 		var speed := World.SWIM_SPEED if swimming else (1.45 if blocking else (4.4 if running else 3.0))
-		var step := direction * speed * delta
-		if can_move(point + Vector2(step.x, 0.0), true):
-			point.x += step.x
-		if can_move(point + Vector2(0.0, step.y), true):
-			point.y += step.y
+		var travel := direction * speed * delta
+		# Keep each axis step shorter than a cell so a long update cannot skip a blocker.
+		var steps := maxi(1, ceili(maxf(absf(travel.x), absf(travel.y)) / 0.5))
+		var step := travel / float(steps)
+		for _index in steps:
+			if can_move(point + Vector2(step.x, 0.0), true):
+				point.x += step.x
+			if can_move(point + Vector2(0.0, step.y), true):
+				point.y += step.y
 		player.x = point.x
 		player.y = point.y
 		intent.running = running and not world.is_swimmable(Vector2i(point.round()))
 		var recovery := 12.0 * Services.recovery_factor(player)
 		player.stamina = clampf(player.stamina + (-18.0 if running else (-5.0 if blocking else recovery)) * delta, 0.0, 100.0)
+		if float(player.health) > 0.0:
+			Sites.visit(self, player, point)
 
 	wildlife.advance(delta)
 	raid.advance(delta)
 	rescue.advance(delta)
 	worker_system.advance(delta)
+	_retry_siege_loot()
 	services_elapsed += delta
 	if services_elapsed >= 0.5:
 		Services.advance(self, services_elapsed)
+		_advance_player_needs(services_elapsed)
 		services_elapsed = 0.0
 	var days := floori(calendar_time() / GAME_DAY_SECONDS) - last_day
 	if days > 0:
 		for building in data.buildings.values():
 			var design: Resource = BUILDINGS.get(building.type)
 			if design != null and design.blocking and float(building.progress) >= 100.0:
-				building.hp = maxf(design.hit_points * 0.5, float(building.hp) - 2.0 * days)
+				var health := float(building.hp)
+				building.hp = minf(health, maxf(design.hit_points * 0.5, health - 2.0 * days))
 	if clock - last_save >= SAVE_PERIOD:
 		last_save = clock
 		save()
+
+func _advance_player_needs(delta: float) -> void:
+	var night := Calendar.is_night(calendar_time())
+	for id: String in intents:
+		var player: Dictionary = data.players[id]
+		player.satiety = maxf(0.0, float(player.satiety) - SATIETY_DECAY * delta)
+		var needs := _player_needs(player, night)
+		var depleted := int(needs.has("hunger_damage")) + int(needs.has("hygiene_damage")) + int(needs.has("cold_damage"))
+		var damage := DEPLETED_NEED_DAMAGE * depleted * delta
+		if damage > 0.0:
+			_apply_player_damage(id, player, damage)
+
+func _player_needs(player: Dictionary, night: bool, include_warnings := false) -> Dictionary:
+	var satiety := float(player.get("satiety", StationWork.MAX_SATIETY))
+	var hygiene := float(player.get("hygiene", Services.DEFAULT_HYGIENE))
+	var warmth := float(player.get("warmth", Services.DEFAULT_WARMTH))
+	var warmth_limit := LOW_WARMTH if include_warnings else Services.COLD_DAMAGE_WARMTH
+	var cold := warmth <= warmth_limit and night and not Services.has_nearby_heat(self, position(player))
+	var needs := {}
+	if satiety <= 0.0:
+		needs.hunger_damage = true
+	# A player may enter water between service ticks. Bathing raises hygiene before damage is applied.
+	if hygiene <= 0.0 and (not include_warnings or not world.is_swimmable(Vector2i(position(player).round()))):
+		needs.hygiene_damage = true
+	if cold and warmth <= Services.COLD_DAMAGE_WARMTH:
+		needs.cold_damage = true
+	if include_warnings:
+		if satiety <= LOW_SATIETY:
+			needs.hunger = true
+		if hygiene <= LOW_HYGIENE:
+			needs.hygiene = true
+		if cold:
+			needs.cold = true
+		if float(player.get("morale", Services.DEFAULT_MORALE)) < LOW_MORALE:
+			needs.low_morale = true
+	return needs
 
 func active_block(id: String) -> bool:
 	var intent: Dictionary = intents.get(id, {})
@@ -281,9 +482,16 @@ func active_block(id: String) -> bool:
 func command(peer: int, action: String, args: Array) -> String:
 	if not sessions.has(peer):
 		return "denied"
+	if data.match_winner_team != 0:
+		return "match_over"
 	var id: String = sessions[peer]
 	var player: Dictionary = data.players[id]
+	var owner := settlement_owner(id)
 	var intent: Dictionary = intents[id]
+	if action in ["bow_draw", "bow_cancel", "bow_release"]:
+		return _bow_action(id, player, intent, action, args)
+	if action == "attack" and equipped_item(player) == "bow":
+		return "bow_not_ready"
 	if not COMMAND_INTERVALS.has(action):
 		return "denied"
 	if clock < float(intent.get(action, -1.0)):
@@ -304,41 +512,50 @@ func command(peer: int, action: String, args: Array) -> String:
 				var turns: Variant = args[2] if args.size() == 3 else 0
 				if turns is int and turns >= 0 and turns < 4:
 					return build(id, player, args[0], args[1], turns)
+		"fence_line":
+			if args.size() == 3 and args[0] is String and args[1] is Array and args[2] is bool:
+				var ends: Array = args[1]
+				if ends.size() == 2 and ends[0] is Vector2i and ends[1] is Vector2i:
+					return build_fence_line(id, player, args[0], ends[0], ends[1], args[2])
 		"work":
 			if args.size() == 1 and args[0] is String:
 				return work_at(id, player, args[0])
 		"upgrade_fence":
 			if args.size() == 1 and args[0] is String:
-				return upgrade_fence(id, player, args[0])
+				return upgrade_fence(owner, player, args[0])
 		"convert_gate":
 			if args.size() == 1 and args[0] is String and args[0].length() <= 24:
-				return convert_gate(id, player, args[0])
+				return convert_gate(owner, player, args[0])
 		"set_gate":
 			if args.size() == 2 and args[0] is String and args[0].length() <= 24 and args[1] is bool:
-				return set_gate(id, player, args[0], args[1])
+				return set_gate(owner, player, args[0], args[1])
 		"work_stop":
 			if args.is_empty():
 				intent.erase("work_on")
 				return "work_stopped"
 		"resident_task", "resident_cancel", "resident_gear":
-			return resident_command(id, player, action, args)
+			return resident_command(owner, player, action, args)
+		"resident_item_move":
+			if (args.size() == 5 and args[0] is String and args[0].length() <= 24 and args[1] is bool
+				and args[2] is int and args[3] is String and args[3].length() <= 24 and args[4] is int):
+				return resident_item_move(owner, player, args[0], args[1], args[2], args[3], args[4])
 		"job":
 			if args.size() == 2 and args[0] is String and args[1] is String:
-				return worker_system.assign_job(id, args[0], args[1])
+				return worker_system.assign_job(owner, args[0], args[1])
 		"use_building":
 			if args.size() == 2 and args[0] is String and args[1] is String:
-				return use_building(id, player, args[0], args[1])
+				return use_building(owner, player, args[0], args[1])
 		"rescue":
 			if args.size() == 1 and args[0] is String and args[0].length() <= 80:
-				return rescue.release(id, player, args[0])
+				return rescue.release(owner, player, args[0])
 		"transfer":
 			if args.size() == 2 and args[0] is String and args[1] is bool:
-				return warehouse_transfer(id, player, args[0], args[1])
+				return warehouse_transfer(owner, player, args[0], args[1])
 			if args.size() == 3 and args[0] is String and args[1] is bool and args[2] is String:
-				return warehouse_transfer(id, player, args[0], args[1], args[2])
+				return warehouse_transfer(owner, player, args[0], args[1], args[2])
 		"stock_move":
 			if args.size() == 3 and args[0] is String and args[0].length() <= 24 and args[1] is Array and args[2] is int:
-				return stock_move(id, player, args[0], args[1], args[2])
+				return stock_move(owner, player, args[0], args[1], args[2])
 		"attack":
 			if args.size() == 1 and args[0] is Vector2 and args[0].is_finite():
 				return attack(id, player, args[0].limit_length())
@@ -346,7 +563,7 @@ func command(peer: int, action: String, args: Array) -> String:
 				return attack(id, player, args[0].limit_length(), args[1])
 		"order":
 			if args.size() == 2 and args[0] is String and args[1] is Vector2i and safe_cell(args[1]):
-				return worker_system.order(id, args[0], args[1])
+				return worker_system.order(owner, args[0], args[1])
 		"slot_move":
 			if args.size() == 2 and Pack.valid_slot(args[0]) and Pack.valid_slot(args[1]):
 				return Pack.move_slot(player.bag, args[0], args[1])
@@ -359,11 +576,15 @@ func command(peer: int, action: String, args: Array) -> String:
 		"craft":
 			if args.size() in [1, 2] and args[0] is String:
 				if args.size() == 1:
-					return craft_item(id, player, args[0])
+					return craft_item(owner, player, args[0])
 				if args[1] is String and args[1].length() <= 24:
-					return craft_item(id, player, args[0], args[1])
+					return craft_item(owner, player, args[0], args[1])
+		"upgrade_weapon":
+			if args.size() == 2 and Pack.valid_slot(args[0]) and args[1] is String and args[1].length() <= 24:
+				return upgrade_weapon(player, args[0], args[1])
 		"equip":
 			if args.size() == 1 and Pack.valid_slot(args[0]) and int(args[0]) < Pack.HOTBAR_COUNT:
+				intent.erase("bow_draw")
 				player.equipped = args[0]
 				return ""
 		"wear":
@@ -381,22 +602,22 @@ func command(peer: int, action: String, args: Array) -> String:
 		"plant":
 			if args.size() in [1, 2] and args[0] is String:
 				if args.size() == 1:
-					return StationWork.plant(self, id, player, args[0])
+					return StationWork.plant(self, owner, player, args[0])
 				if args[1] is String and args[1].length() <= 24:
-					return StationWork.plant(self, id, player, args[0], args[1])
+					return StationWork.plant(self, owner, player, args[0], args[1])
 		"harvest_crop":
 			if args.is_empty():
-				return StationWork.harvest_crop(self, id, player)
+				return StationWork.harvest_crop(self, owner, player)
 			if args.size() == 1 and args[0] is String and args[0].length() <= 24:
-				return StationWork.harvest_crop(self, id, player, args[0])
+				return StationWork.harvest_crop(self, owner, player, args[0])
 		"use_item":
 			if args.size() == 1 and args[0] is String:
 				return StationWork.use_item(player, args[0])
 	return "denied"
 
 func resident_command(owner: String, player: Dictionary, action: String, args: Array) -> String:
-	var center := altar_id(owner)
-	if center.is_empty() or not near_entrance(player, data.buildings[center]):
+	var center := altar_id(owner, position(player))
+	if center.is_empty() or not near_ledger(player, entrance_of(data.buildings[center])):
 		return "near_altar"
 	if args.is_empty() or not args[0] is String or args[0].length() > 24:
 		return "denied"
@@ -412,6 +633,81 @@ func resident_command(owner: String, player: Dictionary, action: String, args: A
 				return worker_system.set_auto_gear(owner, args[0], args[1])
 	return "denied"
 
+func resident_item_move(owner: String, player: Dictionary, resident_id: String, give: bool,
+		source_slot: int, expected: String, qty: int) -> String:
+	var npc: Dictionary = data.npcs.get(resident_id, {})
+	if not accessible_resident(owner, npc):
+		return "denied"
+	if not resident_in_reach(player, npc):
+		return "near_resident"
+	if qty <= 0 or qty > Pack.STACK_LIMIT:
+		return "invalid_amount"
+	if source_slot in [-1, -2] and not give:
+		if qty != 1:
+			return "invalid_amount"
+		return take_resident_equipment(player.bag, npc, "tool" if source_slot == -1 else "clothing", expected)
+	if not Pack.valid_slot(source_slot):
+		return "invalid_slot"
+	if not npc.has("bag"):
+		npc.bag = Pack.new_bag()
+	if not Pack.valid(npc.bag):
+		return "denied"
+	worker_system.jobs.reconcile_bag_cargo(npc)
+	var source: Array = player.bag if give else npc.bag
+	var destination: Array = npc.bag if give else player.bag
+	var slot: Dictionary = source[source_slot]
+	if slot.is_empty() or slot.item != expected:
+		return "invalid_slot"
+	var limit := mini(qty, worker_system.jobs.carrying_capacity(npc, expected)) if give else qty
+	var moved := Pack.add_stack(destination, slot, limit)
+	if moved <= 0:
+		return "bag_full"
+	Pack.take_from_slot(source, source_slot, moved)
+	if not give:
+		worker_system.jobs.reconcile_bag_cargo(npc)
+	return ("stored:%d" if give else "withdrawn:%d") % moved
+
+func take_resident_equipment(bag: Array, npc: Dictionary, field: String, expected: String) -> String:
+	var item: String = npc.get(field, "")
+	var valid_items := Items.TOOLS + Items.WEAPON_VARIANTS if field == "tool" else Pack.GARMENTS
+	if item != expected or item not in valid_items:
+		return "invalid_slot"
+	var uses := resident_tool_durability(npc) if field == "tool" else 0
+	if Items.weapon_max_uses(item) > 0 and uses <= 0:
+		return "invalid_slot"
+	if Pack.add_with_durability(bag, item, uses) != 1:
+		return "bag_full"
+	npc[field] = ""
+	if field == "tool":
+		npc.erase("tool_durability")
+		var legacy_wear: Dictionary = npc.get("tool_wear", {})
+		legacy_wear.erase(item)
+	return "withdrawn:1"
+
+func accessible_resident(owner: String, npc: Dictionary) -> bool:
+	return npc.get("owner") == owner and npc.get("arrived", true) and float(npc.get("health", 100.0)) > 0.0
+
+func resident_in_reach(player: Dictionary, npc: Dictionary) -> bool:
+	var origin := position(player)
+	var target := position(npc)
+	if origin.distance_squared_to(target) > REACH * REACH:
+		return false
+	for fraction: float in [0.25, 0.5, 0.75, 1.0]:
+		if not can_move(origin.lerp(target, fraction)):
+			return false
+	return true
+
+func resident_tool_durability(npc: Dictionary) -> int:
+	var item: String = npc.get("tool", "")
+	var maximum := Items.weapon_max_uses(item)
+	if maximum <= 0:
+		return 0
+	var legacy_wear: Dictionary = npc.get("tool_wear", {})
+	var fallback := maximum
+	if item == "axe" and legacy_wear.has(item):
+		fallback = LEGACY_RESIDENT_AXE_USES - int(legacy_wear[item])
+	return clampi(int(npc.get("tool_durability", fallback)), 0, maximum)
+
 func gather(id: String, player: Dictionary, cell: Vector2i) -> String:
 	var kind: String = world.resource_at(cell)
 	var rule: Dictionary = Resources.RULES.get(kind, {})
@@ -419,6 +715,7 @@ func gather(id: String, player: Dictionary, cell: Vector2i) -> String:
 		return "no_resource" if can_reach_resource(player, cell) else "too_far"
 	var result := harvest_at(player, cell, kind, equipped_item(player), true)
 	if result.begins_with("chopped:") or result.begins_with("tree_felled:"):
+		Pack.wear_weapon(player.bag, int(player.get("equipped", 0)))
 		intents[id].gather = clock + 0.50
 		intents[id].swing_until = clock + 0.38
 	return result
@@ -430,23 +727,26 @@ func mine_stone(id: String, player: Dictionary, cell: Vector2i) -> String:
 	var rule: Dictionary = Resources.RULES.get(kind, {})
 	if rule.get("tool") != "pickaxe":
 		return "no_resource"
-	if equipped_item(player) not in ["pickaxe", "iron_pickaxe"]:
+	var tool := equipped_item(player)
+	if not Resources.tool_matches("pickaxe", tool):
 		return "pickaxe_required"
-	intents[id].swing_until = clock + 0.38
-	return harvest_at(player, cell, kind, equipped_item(player), true)
+	var result := harvest_at(player, cell, kind, tool, true)
+	if result.begins_with("rock_hit:") or result.begins_with("rock_broken:"):
+		intents[id].swing_until = clock + 0.38
+	return result
 
-func harvest_at(actor: Dictionary, cell: Vector2i, kind: String, tool: String, drop_on_ground := false) -> String:
+func harvest_at(actor: Dictionary, cell: Vector2i, kind: String, tool: String, drop_on_ground := false, maximum := -1) -> String:
 	if not can_reach_resource(actor, cell):
 		return "too_far"
 	var rule: Dictionary = Resources.RULES.get(kind, {})
 	if rule.is_empty() or world.resource_at(cell) != kind:
 		return "no_resource"
 	var required: String = rule.tool
-	if not required.is_empty() and tool != required and not (required == "pickaxe" and tool == "iron_pickaxe"):
+	if not Resources.tool_matches(required, tool):
 		return {"axe": "axe_required", "pickaxe": "pickaxe_required"}.get(required, "tool_required")
 	if rule.has("break_hits"):
-		return strike_deposit(actor, cell, kind, rule, drop_on_ground)
-	return harvest_resource(actor, cell, kind, rule.item)
+		return strike_deposit(actor, cell, kind, rule, drop_on_ground, maximum)
+	return harvest_resource(actor, cell, kind, rule.item, maximum)
 
 func can_reach_resource(player: Dictionary, cell: Vector2i) -> bool:
 	var origin := position(player)
@@ -459,8 +759,10 @@ func can_reach_resource(player: Dictionary, cell: Vector2i) -> bool:
 			return false
 	return true
 
-func harvest_resource(player: Dictionary, cell: Vector2i, kind: String, item: String) -> String:
+func harvest_resource(player: Dictionary, cell: Vector2i, kind: String, item: String, maximum := -1) -> String:
 	var yield_count := mini(world.resource_amount(cell, kind), Pack.capacity(player.bag, item))
+	if maximum >= 0:
+		yield_count = mini(yield_count, maximum)
 	if yield_count <= 0:
 		return "bag_full"
 	var amount := take_resource(cell, kind, yield_count)
@@ -469,10 +771,13 @@ func harvest_resource(player: Dictionary, cell: Vector2i, kind: String, item: St
 	Pack.add(player.bag, item, amount)
 	return "stone:%d" % amount if kind == "stone" else "harvested:%s:%d" % [item, amount]
 
-func strike_deposit(actor: Dictionary, cell: Vector2i, kind: String, rule: Dictionary, drop_on_ground: bool) -> String:
+func strike_deposit(actor: Dictionary, cell: Vector2i, kind: String, rule: Dictionary, drop_on_ground: bool, maximum := -1) -> String:
 	var left := resource_left(cell, kind)
 	if left == 0:
 		return "depleted"
+	var stamina_cost := HARVEST_STRIKE_STAMINA if actor.has("stamina") else 0.0
+	if float(actor.get("stamina", 0.0)) < stamina_cost:
+		return "tired"
 	var key := cell_key(cell)
 	var entry: Dictionary = data.deposits.get(key, {})
 	var tree := kind == "wood"
@@ -485,26 +790,35 @@ func strike_deposit(actor: Dictionary, cell: Vector2i, kind: String, rule: Dicti
 	remaining -= 1
 	var cycle := resource_cycle(entry)
 	var updated := {"x": cell.x, "y": cell.y, "kind": kind, "left": left, hits_field: remaining, "cycle": cycle}
+	var result: String
+	var cue: String
 	if remaining > 0:
-		data.deposits[key] = updated
-		emit_world_sound("wood-chop" if tree else "stone-hit", Vector2(cell))
-		return ("chopped:%d" if tree else "rock_hit:%d") % remaining
-	var item: String = rule.item
-	var quantity := mini(left, world.resource_amount(cell, kind))
-	if drop_on_ground:
-		if not drop_deposit_yield(cell, item, quantity):
-			return "ground_full"
+		result = ("chopped:%d" if tree else "rock_hit:%d") % remaining
+		cue = "wood-chop" if tree else "stone-hit"
 	else:
-		if Pack.capacity(actor.bag, item) < quantity:
-			return "full"
-		Pack.add(actor.bag, item, quantity)
-	updated.left = 0
-	updated.regrow_at = clock + GAME_DAY_SECONDS * world.resource_respawn_days(cell, kind, cycle)
-	if tree:
-		updated.felled_at = clock
+		var item: String = rule.item
+		var quantity := mini(left, world.resource_amount(cell, kind))
+		if drop_on_ground:
+			if not drop_deposit_yield(cell, item, quantity):
+				return "ground_full"
+		else:
+			var carried := quantity if maximum < 0 else mini(quantity, maximum)
+			if Pack.capacity(actor.bag, item) < carried:
+				return "full"
+			if quantity > carried and not drop_deposit_yield(cell, item, quantity - carried):
+				return "ground_full"
+			Pack.add(actor.bag, item, carried)
+		updated.left = 0
+		updated.regrow_at = clock + GAME_DAY_SECONDS * world.resource_respawn_days(cell, kind, cycle)
+		if tree:
+			updated.felled_at = clock
+		result = "tree_felled:%d" % quantity if tree else "rock_broken:%s:%d" % [item, quantity]
+		cue = "tree-fall" if tree else "stone-break"
+	if stamina_cost > 0.0:
+		actor.stamina = float(actor.stamina) - stamina_cost
 	data.deposits[key] = updated
-	emit_world_sound("tree-fall" if tree else "stone-break", Vector2(cell))
-	return "tree_felled:%d" % quantity if tree else "rock_broken:%s:%d" % [item, quantity]
+	emit_world_sound(cue, Vector2(cell))
+	return result
 
 func emit_world_sound(cue: String, point: Vector2, cooldown := 0.0) -> void:
 	if cooldown > 0.0:
@@ -549,7 +863,7 @@ func drop_materials(point: Vector2, items: Dictionary, group := "") -> bool:
 	return true
 
 func equipped_item(player: Dictionary) -> String:
-	return player.bag[int(player.get("equipped", 0))].get("item", "")
+	return Items.base_item(player.bag[int(player.get("equipped", 0))].get("item", ""))
 
 func wear_clothing(player: Dictionary, slot: int) -> String:
 	var garment: String = player.bag[slot].get("item", "")
@@ -598,6 +912,28 @@ func craft_item(owner: String, player: Dictionary, item: String, station_id := "
 	commit_payment(player, payment)
 	return "crafted:" + item
 
+func upgrade_weapon(player: Dictionary, slot_index: int, expected: String) -> String:
+	var slot: Dictionary = player.bag[slot_index]
+	var item: String = slot.get("item", "")
+	var cost := Items.weapon_upgrade_cost(item)
+	if item != expected or cost == 0:
+		return "invalid_slot"
+	var bag: Array = player.bag.duplicate(true)
+	if not Pack.charge_materials(bag, {"stone": cost}):
+		return "cost"
+	var level := Items.weapon_level(item) + 1
+	var upgrade := "%s_%d" % [Items.base_item(item), level]
+	var upgraded := {"item": upgrade, "qty": 1}
+	var durability := Pack.remaining_durability(slot)
+	if durability < Items.weapon_max_uses(upgrade):
+		upgraded.durabilities = [durability]
+	Pack.take_from_slot(bag, slot_index, 1)
+	var added := Pack.add_stack(bag, upgraded, 1, slot_index if bag[slot_index].is_empty() else -1)
+	if added != 1:
+		return "bag_full"
+	player.bag.assign(bag)
+	return "weapon_upgraded:%d" % level
+
 func drop_item(player: Dictionary, from: int, qty: int) -> String:
 	var slot: Dictionary = player.bag[from]
 	if slot.is_empty():
@@ -607,7 +943,10 @@ func drop_item(player: Dictionary, from: int, qty: int) -> String:
 	if data.drops.size() >= MAX_GROUND_PILES:
 		return "ground_full"
 	var point := position(player)
-	data.drops[next_id("d")] = {"x": point.x, "y": point.y, "item": slot.item, "qty": qty}
+	var pile := Pack.stack_portion(slot, qty)
+	pile.x = point.x
+	pile.y = point.y
+	data.drops[next_id("d")] = pile
 	Pack.take_from_slot(player.bag, from, qty)
 	return "dropped:%d" % qty
 
@@ -615,24 +954,51 @@ func pickup_item(player: Dictionary, drop_id: String, maximum := 2147483647) -> 
 	if drop_id.begins_with("starter_"):
 		var item := drop_id.trim_prefix("starter_")
 		return pickup_starter(player, item)
+	if data.death_packs.has(drop_id):
+		return _pickup_death_pack(player, drop_id, maximum)
 	var drop: Dictionary = data.drops.get(drop_id, {})
 	if drop.is_empty():
 		return "drop_missing"
 	if position(player).distance_to(position(drop)) > REACH:
 		return "too_far"
-	var amount := Pack.add(player.bag, drop.item, mini(maximum, int(drop.qty)))
+	var amount := Pack.add_stack(player.bag, drop, maximum)
 	if amount <= 0:
 		return "bag_full"
-	drop.qty = int(drop.qty) - amount
-	if drop.qty == 0:
+	Pack.remove_stack_portion(drop, amount)
+	if int(drop.qty) == 0:
 		data.drops.erase(drop_id)
 	return "picked_up:%d" % amount
+
+func _pickup_death_pack(player: Dictionary, pack_id: String, maximum: int) -> String:
+	var pack: Dictionary = data.death_packs[pack_id]
+	if position(player).distance_to(position(pack)) > REACH:
+		return "too_far"
+	var recovered_items := 0
+	var remaining := false
+	for stack: Dictionary in pack.bag:
+		if stack.is_empty():
+			continue
+		var moved := Pack.add_stack(player.bag, stack, maximum - recovered_items)
+		if moved > 0:
+			Pack.remove_stack_portion(stack, moved)
+			recovered_items += moved
+		if int(stack.qty) > 0:
+			remaining = true
+		else:
+			stack.clear()
+	var garment := str(pack.clothing)
+	if not garment.is_empty() and recovered_items < maximum and Pack.add(player.bag, garment, 1) == 1:
+		pack.clothing = ""
+		recovered_items += 1
+	if not remaining and str(pack.clothing).is_empty():
+		data.death_packs.erase(pack_id)
+	return "picked_up:%d" % recovered_items if recovered_items > 0 else "bag_full"
 
 func starter_drop(player: Dictionary, item: String) -> Dictionary:
 	if not STARTER_OFFSETS.has(item):
 		return {}
 	var qty := 0
-	var has_axe: bool = player.bag.any(func(slot: Dictionary) -> bool: return slot.get("item") == "axe")
+	var has_axe: bool = player.bag.any(func(slot: Dictionary) -> bool: return Items.base_item(slot.get("item", "")) == "axe")
 	var totals := Pack.summary(player.bag)
 	if item == "stone":
 		qty = int(player.get("starter_stone", 0))
@@ -664,7 +1030,7 @@ func pickup_starter(player: Dictionary, item: String) -> String:
 	return "picked_up:%d" % amount
 
 func dig(id: String, player: Dictionary, cell: Vector2i) -> String:
-	if equipped_item(player) != "shovel":
+	if not Resources.tool_matches("shovel", equipped_item(player)):
 		return "tool_required"
 	if world.resource_at(cell) != "clay":
 		return "dig_site"
@@ -711,24 +1077,68 @@ func found(id: String, player: Dictionary) -> String:
 	return build(id, player, "settlement_center", Vector2i(position(player).round()) - BUILDINGS.settlement_center.entrance)
 
 func build(id: String, player: Dictionary, kind: String, cell: Vector2i, turns: int = 0) -> String:
-	var online_players := {}
-	for online in sessions.values():
-		online_players[online] = data.players[online]
-	var status := building_counts(id)
-	var frame := {"players": online_players, "npcs": data.npcs, "bandits": data.bandits, "captives": data.captives, "buildings": data.buildings,
-		"known_settlements": data.settlements, "own_settlement": data.settlements.get(id, {}),
-		"completed": status.completed, "build_counts": status.counts,
-		"available_materials": available_materials(id, player)}
+	var owner := settlement_owner(id)
+	var frame := _placement_frame(owner, player)
 	var problem := Placement.preview(world, frame, id, kind, cell, resource_left, turns)
 	if not problem.is_empty():
 		return problem
 	var price: Dictionary = BUILDINGS[kind].cost()
-	var payment := prepare_payment(id, player, price)
+	var payment := prepare_payment(owner, player, price)
 	if payment.is_empty():
 		return "cost"
 	commit_payment(player, payment)
-	place_building(id, kind, cell, price, turns)
+	var site := place_building(owner, kind, cell, price, turns, id)
+	worker_system.queue_construction(site)
 	return "placed"
+
+func build_fence_line(actor: String, player: Dictionary, kind: String, first: Vector2i, last: Vector2i, horizontal_first: bool) -> String:
+	var owner := settlement_owner(actor)
+	var path := Placement.fence_path(first, last, horizontal_first)
+	var frame := _placement_frame(owner, player)
+	var problem := Placement.preview_fence_line(world, frame, actor, kind, path, resource_left)
+	if not problem.is_empty():
+		return problem
+	var payment := prepare_payment(owner, player, Placement.fence_cost(kind, path.size()))
+	if payment.is_empty():
+		return "cost"
+	commit_payment(player, payment)
+	var unit_price: Dictionary = BUILDINGS[kind].cost()
+	var line := ""
+	for index in path.size():
+		var id := place_building(owner, kind, path[index], unit_price, 0, actor)
+		if index == 0:
+			line = id
+		data.buildings[id].fence_line = line
+		data.buildings[id].fence_step = index
+		worker_system.queue_construction(id)
+	return "fence_placed:%d" % path.size()
+
+func _placement_frame(owner: String, player: Dictionary) -> Dictionary:
+	var online_players := {}
+	for online in sessions.values():
+		online_players[online] = data.players[online]
+	var status := building_counts(owner)
+	return {"players": online_players, "npcs": data.npcs, "bandits": data.bandits, "captives": data.captives, "buildings": data.buildings,
+		"known_settlements": data.settlements, "own_settlement": data.settlements.get(owner, {}), "settlement_owner": owner,
+		"center_rebuild_required": center_rebuild_required(owner), "center_rebuild_placed": center_rebuild_placed(owner),
+		"completed": status.completed, "build_counts": status.counts,
+		"available_materials": available_materials(owner, player)}
+
+func center_rebuild_required(owner: String) -> bool:
+	# An empty site ID keeps recovery active until a replacement has been placed.
+	return data.settlements.get(owner, {}).has("center_rebuild_site")
+
+func center_rebuild_placed(owner: String) -> bool:
+	return data.buildings.has(data.settlements.get(owner, {}).get("center_rebuild_site", ""))
+
+func construction_allowed(building: Dictionary) -> bool:
+	var settlement: Dictionary = data.settlements.get(building.owner, {})
+	if not settlement.has("center_rebuild_site"):
+		return true
+	return building.type == "settlement_center" and is_same(building, data.buildings.get(settlement.center_rebuild_site))
+
+func building_needs_repair(building: Dictionary) -> bool:
+	return float(building.progress) >= 100.0 and float(building.hp) < float(BUILDINGS[building.type].hit_points)
 
 func can_build_at(cell: Vector2i) -> bool:
 	if not world.is_buildable(cell) or footprint.has(cell):
@@ -736,14 +1146,14 @@ func can_build_at(cell: Vector2i) -> bool:
 	var kind: String = world.resource_at(cell)
 	return kind.is_empty() or resource_left(cell, kind) == 0
 
-func place_building(owner: String, kind: String, cell: Vector2i, paid: Dictionary, turns: int = 0) -> String:
+func place_building(owner: String, kind: String, cell: Vector2i, paid: Dictionary, turns: int = 0, builder := "") -> String:
 	var building_id := next_id("b")
 	var design: Resource = BUILDINGS[kind]
 	var original_size: Vector2i = design.footprint
 	var size := Placement.rotated_size(original_size, turns)
 	var entrance := Placement.rotated_offset(design.entrance, original_size, turns)
 	if Placement.is_fence(kind):
-		var player: Dictionary = data.players.get(owner, {})
+		var player: Dictionary = data.players.get(builder if not builder.is_empty() else owner, {})
 		var origin := Vector2i(position(player).round()) if not player.is_empty() else cell + entrance
 		var blocked := footprint.duplicate()
 		blocked[cell] = true
@@ -760,15 +1170,41 @@ func place_building(owner: String, kind: String, cell: Vector2i, paid: Dictionar
 		"entry_dx": entrance.x, "entry_dy": entrance.y,
 		"hp": design.hit_points, "progress": 0.0, "paid": paid.duplicate(), "stock": {},
 	}
+	if kind == "settlement_center":
+		if not builder.is_empty():
+			data.buildings[building_id].founder = builder
+		if center_rebuild_required(owner) and not center_rebuild_placed(owner):
+			data.settlements[owner].center_rebuild_site = building_id
 	index_building(building_id)
 	return building_id
 
 func building_finished(building: Dictionary) -> void:
-	if building.type != "settlement_center" or data.settlements.has(building.owner):
+	if building.type != "settlement_center":
 		return
 	var owner: String = building.owner
-	data.settlements[owner] = {"owner": owner, "name": data.players.get(owner, {}).get("name", "Village"),
+	var settlement: Dictionary = data.settlements.get(owner, {})
+	if settlement.has("center_rebuild_site"):
+		if construction_allowed(building) and float(building.progress) >= 100.0:
+			settlement.x = building.x
+			settlement.y = building.y
+			settlement.erase("center_rebuild_site")
+			worker_system.next_construction_dispatch = 0.0
+		return
+	if not settlement.is_empty():
+		if owner.begins_with("team_"):
+			_add_outpost(settlement, building)
+		return
+	var founder: String = building.get("founder", owner)
+	data.settlements[owner] = {"owner": owner, "name": data.players.get(founder, {}).get("name", "Village"),
 		"x": building.x, "y": building.y, "founded_at": clock}
+
+func _add_outpost(settlement: Dictionary, center: Dictionary) -> void:
+	if position(settlement) == position(center):
+		return
+	var outposts: Array = settlement.get_or_add("outposts", [])
+	var anchor := {"x": center.x, "y": center.y}
+	if anchor not in outposts:
+		outposts.append(anchor)
 
 func building_counts(owner: String) -> Dictionary:
 	var counts := {}
@@ -779,13 +1215,15 @@ func building_counts(owner: String) -> Dictionary:
 		counts[kind] = int(counts.get(kind, 0)) + 1
 		if float(building.progress) >= 100.0:
 			completed[kind] = int(completed.get(kind, 0)) + 1
-	if data.settlements.has(owner):
+	if center_rebuild_required(owner):
+		completed.erase("settlement_center")
+	elif data.settlements.has(owner):
 		completed.settlement_center = 1
 	return {"counts": counts, "completed": completed}
 
 func has_completed_building(owner: String, kind: String) -> bool:
 	if kind == "settlement_center":
-		return data.settlements.has(owner)
+		return data.settlements.has(owner) and not center_rebuild_required(owner)
 	for id in by_owner.get(owner, []):
 		var building: Dictionary = data.buildings[id]
 		if building.type == kind and float(building.progress) >= 100.0:
@@ -814,12 +1252,21 @@ func reachable_station(owner: String, player: Dictionary, id: String) -> Diction
 func entrance_of(building: Dictionary) -> Vector2i:
 	var preferred := Placement.entrance_of(building)
 	if Placement.is_fence(building.type):
-		var approaches := Placement.fence_neighbors(world, Vector2i(position(building)), footprint)
+		var approaches := Placement.fence_approaches(world, building, footprint)
 		if not approaches.is_empty() and preferred not in approaches:
 			return approaches[0]
 	return preferred
 
 func near_entrance(player: Dictionary, building: Dictionary) -> bool:
+	if Placement.is_gate(building):
+		var across := Placement.gate_across(building.gate_axis)
+		for tile in Placement.building_cells(building):
+			if not can_reach_resource(player, tile):
+				continue
+			for side: Vector2i in [tile - across, tile + across]:
+				if not footprint.has(side) and world.is_walkable(side) and can_reach_resource(player, side):
+					return true
+		return false
 	if Placement.is_fence(building.type):
 		var anchor := Vector2i(position(building))
 		if not can_reach_resource(player, anchor):
@@ -831,28 +1278,65 @@ func near_entrance(player: Dictionary, building: Dictionary) -> bool:
 	var entrance := entrance_of(building)
 	return position(player).distance_squared_to(Vector2(entrance)) <= REACH * REACH and can_reach_resource(player, entrance)
 
-func altar_id(owner: String) -> String:
+func near_ledger(player: Dictionary, entrance: Vector2i) -> bool:
+	return Placement.ledger_in_reach(position(player), entrance) and can_reach_resource(player, entrance)
+
+func altar_id(owner: String, near := Vector2.INF) -> String:
+	var settlement: Dictionary = data.settlements.get(owner, {})
+	var reference := position(settlement) if near == Vector2.INF and not settlement.is_empty() else near
+	var closest := ""
+	var distance := INF
 	for id in by_owner.get(owner, []):
 		var building: Dictionary = data.buildings[id]
 		if building.type == "settlement_center" and float(building.progress) >= 100.0:
-			return id
-	return ""
+			if reference == Vector2.INF:
+				return id
+			var offset := position(building) if near == Vector2.INF else Vector2(entrance_of(building))
+			var separation := reference.distance_squared_to(offset)
+			if separation < distance:
+				closest = id
+				distance = separation
+	return closest
 
-func work_at(owner: String, player: Dictionary, id: String) -> String:
+func work_at(actor: String, player: Dictionary, id: String) -> String:
 	var building: Dictionary = data.buildings.get(id, {})
+	var owner := settlement_owner(actor)
 	if building.is_empty() or building.owner != owner:
 		return "denied"
 	if not near_entrance(player, building):
 		return "near_entrance"
-	if not building.has("upgrade_to") and float(building.progress) >= 100.0 and float(building.hp) >= float(BUILDINGS[building.type].hit_points):
+	var line: String = building.get("fence_line", "")
+	var repairing := building_needs_repair(building)
+	var upgrading := building.has("upgrade_to")
+	var work_line := not repairing and not upgrading and not next_fence_segment(owner, line).is_empty()
+	var constructing := work_line or upgrading or float(building.progress) < 100.0
+	if constructing and not repairing and not construction_allowed(building):
+		return "rebuild_center_first"
+	if not constructing and not repairing:
 		return "healthy_building"
-	intents[owner].work_on = id
+	intents[actor].work_on = id
+	intents[actor].work_line = line if work_line else ""
 	return "working"
+
+func next_fence_segment(owner: String, line: String) -> String:
+	if line.is_empty():
+		return ""
+	var next := ""
+	var step := Placement.MAX_FENCE_SECTIONS
+	for id: String in by_owner.get(owner, []):
+		var building: Dictionary = data.buildings[id]
+		var index := int(building.get("fence_step", Placement.MAX_FENCE_SECTIONS))
+		if building.get("fence_line") == line and float(building.progress) < 100.0 and index < step:
+			next = id
+			step = index
+	return next
 
 func upgrade_fence(owner: String, player: Dictionary, id: String) -> String:
 	var building: Dictionary = data.buildings.get(id, {})
 	if building.get("owner") != owner or building.get("type") != "wood_fence":
 		return "denied"
+	if center_rebuild_required(owner):
+		return "rebuild_center_first"
 	if float(building.progress) < 100.0 or building.has("upgrade_to"):
 		return "build_in_progress"
 	if not near_entrance(player, building):
@@ -871,8 +1355,10 @@ func upgrade_fence(owner: String, player: Dictionary, id: String) -> String:
 
 func convert_gate(owner: String, player: Dictionary, id: String) -> String:
 	var building: Dictionary = data.buildings.get(id, {})
-	if building.get("owner") != owner or not Placement.is_fence(str(building.get("type", ""))) or Placement.is_gate(building):
+	if building.get("owner") != owner or not Placement.is_fence(str(building.get("type", ""))) or Placement.gate_span(building) > 1:
 		return "denied"
+	if center_rebuild_required(owner):
+		return "rebuild_center_first"
 	if float(building.progress) < 100.0 or building.has("upgrade_to"):
 		return "build_in_progress"
 	if not near_entrance(player, building):
@@ -880,13 +1366,46 @@ func convert_gate(owner: String, player: Dictionary, id: String) -> String:
 	var axis := Placement.gate_axis(building, data.buildings, footprint)
 	if axis.is_empty():
 		return "gate_straight_required"
+	if Placement.is_gate(building):
+		_widen_gate(id, axis)
+		return "gate_widened"
 	var payment := prepare_payment(owner, player, Placement.GATE_COSTS[building.type])
 	if payment.is_empty():
 		return "cost"
 	commit_payment(player, payment)
-	building.gate_axis = axis
 	building.gate_open = false
+	_widen_gate(id, axis)
 	return "gate_converted"
+
+func _widen_saved_gates() -> void:
+	for id: String in data.buildings.keys():
+		var building: Dictionary = data.buildings.get(id, {})
+		if not Placement.is_gate(building) or Placement.gate_span(building) > 1 \
+				or float(building.get("progress", 0.0)) < 100.0 or building.has("upgrade_to"):
+			continue
+		var axis := Placement.gate_axis(building, data.buildings, footprint)
+		if not axis.is_empty():
+			_widen_gate(id, axis)
+
+func _widen_gate(id: String, axis: String) -> void:
+	var building: Dictionary = data.buildings[id]
+	var center := Vector2i(position(building))
+	var along := Placement.gate_along(axis)
+	for cell: Vector2i in [center - along, center + along]:
+		var section: String = footprint[cell]
+		data.buildings.erase(section)
+		by_owner[building.owner].erase(section)
+		for action: Dictionary in intents.values():
+			if action.get("work_on") == section:
+				action.erase("work_on")
+	building.gate_axis = axis
+	building.gate_span = Placement.WIDE_GATE_SPAN
+	var size := Placement.size_of(building)
+	building.width = size.x
+	building.height = size.y
+	for cell in Placement.building_cells(building):
+		footprint[cell] = id
+	_sync_gate_passage(building)
 
 func set_gate(owner: String, player: Dictionary, id: String, open: bool) -> String:
 	var building: Dictionary = data.buildings.get(id, {})
@@ -896,30 +1415,36 @@ func set_gate(owner: String, player: Dictionary, id: String, open: bool) -> Stri
 		return "near_entrance"
 	if Placement.gate_open(building) == open:
 		return ""
-	var cell := Vector2i(position(building))
-	if not open and _gate_occupied(cell):
+	if not open and _gate_occupied(building):
 		return "gate_occupied"
 	building.gate_open = open
-	if open:
-		open_gate_cells[cell] = true
-	else:
-		open_gate_cells.erase(cell)
-	_route_footprint_dirty = true
+	_sync_gate_passage(building)
 	return "gate_opened" if open else "gate_closed"
 
-func _gate_occupied(cell: Vector2i) -> bool:
+func _sync_gate_passage(building: Dictionary) -> void:
+	var open := Placement.gate_open(building)
+	for cell in Placement.building_cells(building):
+		if open:
+			open_gate_cells[cell] = true
+		else:
+			open_gate_cells.erase(cell)
+	_route_footprint_dirty = true
+
+func _gate_occupied(building: Dictionary) -> bool:
+	var center := position(building)
+	var extent := Vector2(Placement.size_of(building)) * 0.5 + Vector2.ONE * 0.06
 	for id: String in sessions.values():
-		if _actor_in_gate(data.players[id], cell):
+		if _actor_in_gate(data.players[id], center, extent):
 			return true
 	for group in ["npcs", "animals", "bandits", "captives"]:
 		for actor: Dictionary in data.get(group, {}).values():
-			if _actor_in_gate(actor, cell):
+			if _actor_in_gate(actor, center, extent):
 				return true
 	return false
 
-static func _actor_in_gate(actor: Dictionary, cell: Vector2i) -> bool:
-	var offset := (position(actor) - Vector2(cell)).abs()
-	return offset.x <= 0.56 and offset.y <= 0.56 and float(actor.get("health", actor.get("hp", 100.0))) > 0.0
+static func _actor_in_gate(actor: Dictionary, center: Vector2, extent: Vector2) -> bool:
+	var offset := (position(actor) - center).abs()
+	return offset.x <= extent.x and offset.y <= extent.y and float(actor.get("health", actor.get("hp", 100.0))) > 0.0
 
 func navigation_blockers() -> Dictionary:
 	if open_gate_cells.is_empty():
@@ -946,7 +1471,7 @@ func index_building(id: String) -> void:
 	building.width = int(building.get("width", 1))
 	building.height = int(building.get("height", 1))
 	building.stock = building.get("stock", {})
-	for cell in Placement.cells(Vector2i(position(building)), Placement.size_of(building)):
+	for cell in Placement.building_cells(building):
 		footprint[cell] = id
 		if Placement.gate_open(building):
 			open_gate_cells[cell] = true
@@ -978,6 +1503,28 @@ func can_move(point: Vector2, allow_swimming := false) -> bool:
 		var building: Dictionary = data.buildings[footprint[cell]]
 		return open_gate_cells.has(cell) or float(building.progress) < 100.0 or not BUILDINGS[building.type].blocking
 	return true
+
+func _clear_standing_cell(cell: Vector2i, fallback: Vector2i) -> Vector2i:
+	if can_move(Vector2(cell)):
+		return cell
+	var building: Dictionary = data.buildings.get(footprint.get(cell, ""), {})
+	if not building.is_empty():
+		var approaches: Array[Vector2i] = [entrance_of(building)]
+		if Placement.is_gate(building):
+			var side := Placement.gate_across(building.gate_axis)
+			approaches = [cell + side, cell - side]
+		for approach in approaches:
+			if can_move(Vector2(approach)):
+				return approach
+	for radius in range(1, 9):
+		for y in range(-radius, radius + 1):
+			for x in range(-radius, radius + 1):
+				if maxi(absi(x), absi(y)) != radius:
+					continue
+				var candidate := cell + Vector2i(x, y)
+				if can_move(Vector2(candidate)):
+					return candidate
+	return fallback if can_move(Vector2(fallback)) else world.find_spawn(data.players.size())
 
 func accept_rescued_resident(owner: String, captive: Dictionary) -> String:
 	if altar_id(owner).is_empty():
@@ -1021,7 +1568,7 @@ func send_rescued_resident(owner: String, captive: Dictionary, home: String, sta
 	data.npcs[npc_id] = {
 		"owner": owner, "name": captive.name,
 		"x": start.x, "y": start.y, "health": 100.0, "role": "idle", "home": home,
-		"state": "idle", "carried": 0, "worked": 0, "delivered": 0,
+		"state": "idle", "carried": 0, "worked": 0, "delivered": 0, "bag": Pack.new_bag(),
 	}
 	if start != destination and not worker_system.send_to(npc_id, destination):
 		data.npcs.erase(npc_id)
@@ -1077,9 +1624,15 @@ func warehouse_transfer(id: String, player: Dictionary, kind: String, deposit: b
 		return "denied"
 	if not deposit:
 		return withdraw_stock(player.bag, building.stock, kind, 10)
-	var carry: Dictionary = Pack.summary(player.bag)
-	var moved := Items.transfer(carry, building.stock, kind, 10, capacity)
-	Pack.remove(player.bag, kind, moved)
+	var remaining := mini(10, capacity - Items.count(building.stock))
+	var moved := 0
+	for index in range(Pack.SLOT_COUNT - 1, -1, -1):
+		if remaining <= 0:
+			break
+		if player.bag[index].get("item") == kind:
+			var amount := store_stack(player.bag, building.stock, index, remaining)
+			moved += amount
+			remaining -= amount
 	return "stored:%d" % moved if moved > 0 else "nothing_moved"
 
 func stock_move(owner: String, player: Dictionary, id: String, entry: Array, qty: int) -> String:
@@ -1105,12 +1658,26 @@ func store_bag_slot(bag: Array, stock: Dictionary, capacity: int, index: int, ex
 	var slot: Dictionary = bag[index]
 	if slot.get("item") != expected_item:
 		return "invalid_slot"
-	var moved := mini(mini(qty, int(slot.qty)), capacity - Items.count(stock))
+	var moved := store_stack(bag, stock, index, mini(qty, capacity - Items.count(stock)))
 	if moved <= 0:
 		return "nothing_moved"
-	Pack.take_from_slot(bag, index, moved)
-	stock[expected_item] = int(stock.get(expected_item, 0)) + moved
 	return "stored:%d" % moved
+
+func store_stack(bag: Array, stock: Dictionary, index: int, limit: int) -> int:
+	var slot: Dictionary = bag[index]
+	var moved := mini(limit, int(slot.qty))
+	if moved <= 0:
+		return 0
+	var item: String = slot.item
+	var wear: Array = slot.get("durabilities", [])
+	var worn_count := mini(moved, wear.size())
+	for offset in worn_count:
+		var key := Items.stock_key(item, int(wear[offset]))
+		stock[key] = int(stock.get(key, 0)) + 1
+	if moved > worn_count:
+		stock[item] = int(stock.get(item, 0)) + moved - worn_count
+	Pack.take_from_slot(bag, index, moved)
+	return moved
 
 func withdraw_stock(bag: Array, stock: Dictionary, item: String, qty: int, target_slot := -1) -> String:
 	if target_slot != -1:
@@ -1119,14 +1686,35 @@ func withdraw_stock(bag: Array, stock: Dictionary, item: String, qty: int, targe
 		var slot: Dictionary = bag[target_slot]
 		if not slot.is_empty() and slot.item != item:
 			return "invalid_slot"
-	var available := int(stock.get(item, 0))
+	var available := Items.stock_quantity(stock, item)
 	if available <= 0:
 		return "nothing_moved"
 	var requested := mini(qty, available)
-	var moved := Pack.add(bag, item, requested) if target_slot == -1 else Pack.add_to_slot(bag, item, requested, target_slot)
+	var moved := 0
+	if Items.weapon_max_uses(item) > 0:
+		for key: String in stock.keys():
+			if not key.begins_with(item + "@"):
+				continue
+			var count := mini(requested - moved, int(stock[key]))
+			if count <= 0:
+				continue
+			var wear := []
+			wear.resize(count)
+			wear.fill(Items.stock_durability(key))
+			var added := Pack.add_stack(bag, {"item": item, "qty": count, "durabilities": wear}, count, target_slot)
+			stock[key] = int(stock[key]) - added
+			if int(stock[key]) == 0:
+				stock.erase(key)
+			moved += added
+			if moved == requested:
+				break
+	var pristine := mini(requested - moved, int(stock.get(item, 0)))
+	if pristine > 0:
+		var added := Pack.add_stack(bag, {"item": item, "qty": pristine}, pristine, target_slot)
+		stock[item] = int(stock[item]) - added
+		moved += added
 	if moved <= 0:
 		return "bag_full"
-	stock[item] = available - moved
 	return "withdrawn:%d" % moved
 
 func shared_storage(owner: String) -> Array[String]:
@@ -1140,8 +1728,9 @@ func shared_storage(owner: String) -> Array[String]:
 func available_materials(owner: String, player: Dictionary, nearby_stocks: Array[String] = []) -> Dictionary:
 	var totals := Pack.summary(player.bag)
 	for id in payment_stocks(owner, nearby_stocks):
-		for item in data.buildings[id].stock:
-			totals[item] = int(totals.get(item, 0)) + int(data.buildings[id].stock[item])
+		var stock := Items.stock_totals(data.buildings[id].stock)
+		for item: String in stock:
+			totals[item] = int(totals.get(item, 0)) + int(stock[item])
 	return totals
 
 func payment_stocks(owner: String, nearby_stocks: Array[String]) -> Array[String]:
@@ -1181,21 +1770,414 @@ func commit_payment(player: Dictionary, payment: Dictionary) -> void:
 	for id in payment.stocks:
 		data.buildings[id].stock = payment.stocks[id]
 
+func _bow_action(id: String, player: Dictionary, intent: Dictionary, action: String, args: Array) -> String:
+	if action in ["bow_draw", "bow_cancel"]:
+		if args.size() != 1 or not args[0] is int or args[0] <= 0:
+			return "denied"
+		if action == "bow_cancel":
+			if intent.get("bow_draw", {}).get("id") == args[0]:
+				intent.erase("bow_draw")
+			return ""
+		var index := int(player.equipped)
+		var slot: Dictionary = player.bag[index]
+		if slot.get("item") != "bow" or float(player.health) <= 0.0:
+			return "bow_not_ready"
+		intent.bow_draw = {"id": args[0], "slot": index, "weapon": slot,
+			"ready_at": maxf(clock + BOW_DRAW_SECONDS, float(intent.get("attack", 0.0)))}
+		return ""
+	if (args.size() != 3 or not args[0] is Vector2 or not args[0].is_finite()
+			or not args[1] is String or args[1].length() > 48 or not args[2] is int or args[2] <= 0):
+		return "denied"
+	var draw := _active_bow_draw(player, intent)
+	if draw.get("id") != args[2]:
+		return "bow_not_ready"
+	intent.erase("bow_draw")
+	if clock < float(draw.ready_at):
+		return "bow_not_ready"
+	intent.attack = clock + float(COMMAND_INTERVALS.attack)
+	return attack(id, player, args[0].limit_length(), args[1])
+
+func _active_bow_draw(player: Dictionary, intent: Dictionary) -> Dictionary:
+	var draw: Dictionary = intent.get("bow_draw", {})
+	if draw.is_empty():
+		return {}
+	var index := int(player.equipped)
+	var slot: Dictionary = player.bag[index]
+	if slot.get("item") == "bow" and index == draw.slot and is_same(slot, draw.weapon) and float(player.health) > 0.0:
+		return draw
+	intent.erase("bow_draw")
+	return {}
+
 func attack(id: String, player: Dictionary, direction: Vector2, target_id := "") -> String:
+	if data.match_winner_team != 0:
+		return "match_over"
+	var index := int(player.get("equipped", 0))
+	var tool: String = player.bag[index].get("item", "")
+	var ranged := tool == "bow"
+	var building: Dictionary = data.buildings.get(target_id, {})
+	if not building.is_empty():
+		if building.owner == settlement_owner(id):
+			return "building_allied"
+		if not ranged and not Items.WEAPON_DAMAGE.has(Items.base_item(tool)):
+			return "building_weapon_required"
+		if direction.length_squared() < 0.01:
+			return "miss"
 	if direction.length_squared() < 0.01 or player.stamina < 14.0:
 		return "tired"
+	if ranged:
+		if data.players.has(target_id) and (target_id == id or Teams.allied(player, data.players[target_id])):
+			return "miss"
+		if not Pack.has_materials(player.bag, {"arrow": 1}):
+			return "no_arrows"
+		Pack.remove(player.bag, "arrow", 1)
+		Pack.wear_weapon(player.bag, index)
 	player.stamina = maxf(0.0, float(player.stamina) - 14.0)
 	intents[id].swing_until = clock + 0.38
-	var tool := equipped_item(player)
+	combat_until[id] = clock + COMBAT_DISPLAY_TIME
+	var morale := float(player.get("morale", Services.DEFAULT_MORALE))
+	var miss_chance := MAX_MORALE_MISS_CHANCE * clampf(1.0 - morale / LOW_MORALE, 0.0, 1.0)
+	if miss_chance > 0.0 and _combat_rng.randf() < miss_chance:
+		return "miss"
+	var result: String
+	if not building.is_empty():
+		var reach := Items.BOW_REACH if ranged else MELEE_REACH
+		if not can_attack_building(position(player), building, direction, reach):
+			return "miss"
+		result = _damage_building(target_id, Items.BOW_DAMAGE if ranged else Items.melee_damage(tool))
+	elif ranged:
+		result = _bow_hit(id, player, direction, target_id)
+	else:
+		result = _melee_hit(id, player, direction, target_id, tool)
+	match result:
+		"building_hit", "hit", "blocked", "bandit_hit", "animal_hit":
+			if not ranged:
+				Pack.wear_weapon(player.bag, index)
+			_adjust_morale(player, HIT_MORALE)
+		"building_destroyed", "defeated", "bandit_defeated", "animal_killed":
+			if not ranged:
+				Pack.wear_weapon(player.bag, index)
+			_adjust_morale(player, VICTORY_MORALE)
+	if result == "building_destroyed":
+		_check_team_victory(Teams.valid_id(int(player.get("team", 0))), building)
+	return result
+
+func _check_team_victory(attacking_team: int, destroyed: Dictionary) -> void:
+	if attacking_team == 0 or Placement.is_fence(destroyed.type):
+		return
+	var rival_destroyed := false
+	for team in range(1, Teams.COUNT + 1):
+		if team == attacking_team:
+			continue
+		var owner := Teams.settlement_owner("", team)
+		rival_destroyed = rival_destroyed or destroyed.owner == owner
+		for id: String in by_owner.get(owner, []):
+			if not Placement.is_fence(data.buildings[id].type):
+				return
+	if not rival_destroyed:
+		return
+	data.match_winner_team = attacking_team
+	for intent: Dictionary in intents.values():
+		intent.clear()
+	save()
+
+func _building_attack_bounds(building: Dictionary) -> Rect2:
+	var anchor := position(building)
+	if Placement.gate_span(building) == Placement.WIDE_GATE_SPAN:
+		anchor -= Vector2(Placement.gate_along(building.gate_axis))
+	return Rect2(anchor - Vector2.ONE * 0.5, Vector2(Placement.size_of(building)))
+
+func building_attack_point(origin: Vector2, building: Dictionary) -> Vector2:
+	var bounds := _building_attack_bounds(building)
+	return origin.clamp(bounds.position, bounds.end)
+
+func can_attack_building(origin: Vector2, building: Dictionary, direction: Vector2, reach: float) -> bool:
+	if building.is_empty() or not origin.is_finite() or not direction.is_finite() or reach <= 0.0:
+		return false
+	var nearest := building_attack_point(origin, building)
+	if origin.distance_squared_to(nearest) > reach * reach:
+		return false
+	var target: String = footprint.get(Vector2i(position(building)), "")
+	var ranged := reach > MELEE_REACH
+	if nearest.is_equal_approx(origin):
+		return _attack_path_clear(origin, nearest, target, ranged)
+	var bounds := _building_attack_bounds(building)
+	var volume := AABB(Vector3(bounds.position.x, -0.5, bounds.position.y), Vector3(bounds.size.x, 1.0, bounds.size.y))
+	var ray: Variant = volume.intersects_ray(Vector3(origin.x, 0.0, origin.y), Vector3(direction.x, 0.0, direction.y))
+	if ray is Vector3:
+		var point := Vector2(ray.x, ray.z)
+		if origin.distance_squared_to(point) <= reach * reach:
+			return _attack_path_clear(origin, point, target, ranged)
+	var aim := BOW_TARGET_AIM_DOT if ranged else MELEE_AIM_DOT
+	return direction.normalized().dot(origin.direction_to(nearest)) > aim and _attack_path_clear(origin, nearest, target, ranged)
+
+func npc_attack_building(origin: Vector2, target_id: String, damage: float) -> String:
+	var building: Dictionary = data.buildings.get(target_id, {})
+	if building.is_empty() or not is_finite(damage) or damage <= 0.0:
+		return "miss"
+	var heading := building_attack_point(origin, building) - origin
+	if not can_attack_building(origin, building, heading, MELEE_REACH):
+		return "miss"
+	return _damage_building(target_id, damage)
+
+func _damage_building(id: String, damage: float) -> String:
+	var building: Dictionary = data.buildings[id]
+	building.hp = maxf(0.0, float(building.hp) - damage)
+	if float(building.hp) > 0.0:
+		return "building_hit"
+	_destroy_building(id, building)
+	return "building_destroyed"
+
+func _destroy_building(id: String, building: Dictionary) -> void:
+	for cell: Vector2i in Placement.building_cells(building):
+		if footprint.get(cell) == id:
+			footprint.erase(cell)
+			open_gate_cells.erase(cell)
+	_route_footprint_dirty = true
+	var owner: String = building.owner
+	var owned: Array = by_owner.get(owner, [])
+	owned.erase(id)
+	if owned.is_empty():
+		by_owner.erase(owner)
+	data.buildings.erase(id)
+	if building.type == "settlement_center":
+		_update_settlement_after_destruction(owner, id, building)
+	if data.first_raid.get("target") == id:
+		data.first_raid.target = altar_id(owner)
+	_clear_building_assignments(id, owner, building.get("fence_line", ""))
+	_queue_siege_stock(id, position(building), building.stock)
+
+func _update_settlement_after_destruction(owner: String, id: String, building: Dictionary) -> void:
+	var settlement: Dictionary = data.settlements.get(owner, {})
+	if settlement.is_empty():
+		return
+	if settlement.get("center_rebuild_site") == id:
+		settlement.center_rebuild_site = ""
+		return
+	var lost := position(building)
+	if not center_rebuild_required(owner) and position(settlement) == lost and float(building.progress) >= 100.0:
+		settlement.center_rebuild_site = ""
+		worker_system.pause_construction(self, owner)
+	var outposts: Array = settlement.get("outposts", [])
+	var surviving := outposts.filter(func(outpost: Dictionary) -> bool: return position(outpost) != lost)
+	if surviving.is_empty():
+		settlement.erase("outposts")
+	else:
+		settlement.outposts = surviving
+
+func _clear_building_assignments(id: String, owner: String, fence_line: String) -> void:
+	var line_finished := not fence_line.is_empty() and next_fence_segment(owner, fence_line).is_empty()
+	for action: Dictionary in intents.values():
+		if action.get("work_on") == id or (line_finished and action.get("work_line") == fence_line):
+			action.erase("work_on")
+			action.erase("work_line")
+	for player: Dictionary in data.players.values():
+		if player.get("home_building") == id:
+			player.erase("home_building")
+	worker_system.construction_sites.erase(id)
+	for resident_id: String in data.npcs:
+		var npc: Dictionary = data.npcs[resident_id]
+		var route: Dictionary = worker_system.routes.get(resident_id, {})
+		var route_target: Variant = route.get("target")
+		if route_target is String and route_target == id:
+			if route.task == "auto_build":
+				worker_system.release_construction_helper(resident_id, npc)
+			else:
+				worker_system.routes.erase(resident_id)
+				if npc.get("state") == route.task:
+					worker_system.jobs.status(npc, "idle")
+		if npc.get("home") == id:
+			npc.erase("home")
+			if not npc.get("arrived", true):
+				_relocate_arriving_resident(resident_id, npc)
+		if npc.get("priority_target") == id:
+			worker_system.priorities.clear(resident_id, npc)
+		if npc.get("production", {}).get("station") == id:
+			npc.erase("production")
+			worker_system.jobs.reset(resident_id)
+		if npc.get("assist_target") == id:
+			npc.erase("assist_target")
+			worker_system.jobs.reset(resident_id)
+		var pending: Dictionary = npc.get("pending_task", {})
+		if _task_targets_building(pending, id):
+			npc.pending_task = {}
+		var task: Dictionary = npc.get("task", {})
+		if task.get("destination") == id:
+			if task.get("auto_destination", false) or task.has("work_anchor"):
+				task.destination = ""
+				task.auto_destination = true
+				worker_system.jobs.reset(resident_id)
+			else:
+				_return_siege_cargo(id, resident_id, npc)
+		if _task_targets_building(task, id):
+			# A pending order can take over after the resident unloads any existing cargo.
+			if npc.get("pending_task", {}).is_empty():
+				worker_system.clear_task(npc.owner, resident_id)
+			else:
+				worker_system.jobs.reset(resident_id)
+			for field: String in ["source", "target", "destination"]:
+				if task.get(field) == id:
+					task[field] = ""
+		if npc.get("job_detail") == id:
+			npc.job_detail = ""
+
+func _task_targets_building(task: Dictionary, id: String) -> bool:
+	return task.get("target") == id or task.get("source") == id or task.get("destination") == id
+
+func _return_siege_cargo(building_id: String, resident_id: String, npc: Dictionary) -> void:
+	var jobs: RefCounted = worker_system.jobs
+	jobs.prepare(npc)
+	jobs.clear_legacy_cargo(npc)
+	jobs.unload_bag(npc, npc.bag, "", 0)
+	var remainder: Dictionary = jobs.cargo_categories(npc).duplicate()
+	npc.cargo.clear()
+	npc.erase("cargo_durabilities")
+	_queue_siege_stock("%s:%s" % [building_id, resident_id], position(npc), remainder)
+
+func _relocate_arriving_resident(id: String, npc: Dictionary) -> void:
+	var altar := altar_id(npc.owner, position(npc))
+	if not altar.is_empty() and worker_system.send_to(id, entrance_of(data.buildings[altar])):
+		return
+	worker_system.routes.erase(id)
+	npc.arrived = true
+	npc.erase("arrival_x")
+	npc.erase("arrival_y")
+	worker_system.jobs.status(npc, "idle")
+
+func _queue_siege_stock(id: String, point: Vector2, stock: Dictionary) -> void:
+	_scatter_siege_stock(point, stock)
+	if Items.count(stock) > 0:
+		data.get_or_add("siege_loot", {})[id] = {"x": point.x, "y": point.y, "stock": stock}
+
+func _scatter_siege_stock(point: Vector2, stock: Dictionary) -> void:
+	for key: String in stock.keys():
+		if data.drops.size() >= MAX_GROUND_PILES:
+			return
+		var item := key.get_slice("@", 0)
+		var quantity := int(stock[key])
+		if quantity <= 0 or item not in Items.STORABLE:
+			stock.erase(key)
+			continue
+		var durability := Items.stock_durability(key)
+		while quantity > 0 and data.drops.size() < MAX_GROUND_PILES:
+			var moved := mini(quantity, Pack.STACK_LIMIT) if durability > 0 else quantity
+			var drop := {"x": point.x, "y": point.y, "item": item, "qty": moved}
+			if durability > 0:
+				var wear := []
+				wear.resize(moved)
+				wear.fill(durability)
+				drop.durabilities = wear
+			data.drops[next_id("d")] = drop
+			quantity -= moved
+		if quantity == 0:
+			stock.erase(key)
+		else:
+			stock[key] = quantity
+
+func _retry_siege_loot() -> void:
+	var pending: Dictionary = data.get("siege_loot", {})
+	for id: String in pending.keys():
+		if data.drops.size() >= MAX_GROUND_PILES:
+			return
+		var parcel: Dictionary = pending[id]
+		_scatter_siege_stock(position(parcel), parcel.stock)
+		if parcel.stock.is_empty():
+			pending.erase(id)
+
+func _attack_path_clear(origin: Vector2, target: Vector2, building_id: String, ranged: bool) -> bool:
+	# Cell centers are integers. Walk the ray through the boundaries at half-integer coordinates.
+	var start := origin + Vector2.ONE * 0.5
+	var delta := target - origin
+	var cell := Vector2i(start.floor())
+	var step := Vector2i(delta.sign())
+	var boundary := Vector2(cell) + Vector2(maxi(0, step.x), maxi(0, step.y))
+	var interval := Vector2(1.0 / absf(delta.x) if step.x else INF, 1.0 / absf(delta.y) if step.y else INF)
+	var next := Vector2((boundary.x - start.x) / delta.x if step.x else INF,
+		(boundary.y - start.y) / delta.y if step.y else INF)
+	while minf(next.x, next.y) < 1.0:
+		if not _attack_cell_clear(cell, building_id, ranged):
+			return false
+		if is_equal_approx(next.x, next.y):
+			var horizontal := cell + Vector2i(step.x, 0)
+			var vertical := cell + Vector2i(0, step.y)
+			if not _attack_cell_clear(horizontal, building_id, ranged) or not _attack_cell_clear(vertical, building_id, ranged):
+				return false
+			cell += step
+			next += interval
+		elif next.x < next.y:
+			cell.x += step.x
+			next.x += interval.x
+		else:
+			cell.y += step.y
+			next.y += interval.y
+	return _attack_cell_clear(cell, building_id, ranged) and _attack_cell_clear(Vector2i((target + Vector2.ONE * 0.5).floor()), building_id, ranged)
+
+func _attack_cell_clear(cell: Vector2i, building_id: String, ranged: bool) -> bool:
+	if not building_id.is_empty() and footprint.get(cell) == building_id:
+		return true
+	return can_move(Vector2(cell), ranged)
+
+func _bow_hit(id: String, player: Dictionary, direction: Vector2, target_id: String) -> String:
+	var origin := position(player)
+	if target_id.is_empty():
+		target_id = _bow_target(id, player, origin, direction.normalized())
+	var target := _bow_actor(target_id)
+	if target.is_empty():
+		return "miss"
+	var offset := position(target) - origin
+	if offset.length_squared() > Items.BOW_REACH * Items.BOW_REACH:
+		return "miss"
+	if offset.length_squared() > 0.0064 and direction.normalized().dot(offset.normalized()) <= BOW_TARGET_AIM_DOT:
+		return "miss"
+	if not _attack_path_clear(origin, position(target), "", true):
+		return "miss"
+	if data.players.has(target_id):
+		if target_id == id or Teams.allied(player, target):
+			return "miss"
+		return damage_player(target_id, Items.BOW_DAMAGE)
+	if data.bandits.has(target_id):
+		return _damage_bandit(target_id, Items.BOW_DAMAGE, origin, true)
+	return _damage_animal(target_id, Items.BOW_DAMAGE, origin)
+
+func _bow_target(id: String, player: Dictionary, origin: Vector2, direction: Vector2) -> String:
+	var candidates: Array = sessions.values() + data.bandits.keys() + wildlife.nearby(origin, Items.BOW_REACH)
+	var nearest := Items.BOW_REACH
+	var result := ""
+	for candidate: String in candidates:
+		var target := _bow_actor(candidate)
+		if target.is_empty() or candidate == id or (data.players.has(candidate) and Teams.allied(player, target)):
+			continue
+		var offset := position(target) - origin
+		var projection := offset.dot(direction)
+		if projection >= 0.0 and projection < nearest and absf(offset.cross(direction)) <= BOW_UNTARGETED_WIDTH:
+			result = candidate
+			nearest = projection
+	return result
+
+func _bow_actor(id: String) -> Dictionary:
+	if data.players.has(id):
+		return data.players[id] if intents.has(id) and clock >= float(intents[id].get("grace_until", 0.0)) else {}
+	if data.bandits.has(id):
+		return data.bandits[id] if float(data.bandits[id].health) > 0.0 else {}
+	var animal: Dictionary = data.animals.get(id, {})
+	return animal if not animal.is_empty() and wildlife.visible(animal) else {}
+
+func _melee_hit(id: String, player: Dictionary, direction: Vector2, target_id: String, tool: String) -> String:
 	if not target_id.is_empty():
 		if data.bandits.has(target_id):
 			return attack_bandit(player, target_id, direction, tool)
+		if data.players.has(target_id):
+			var opponent: Dictionary = data.players[target_id]
+			if target_id == id or Teams.allied(player, opponent) or not in_melee_range(position(player), position(opponent), direction):
+				return "miss"
+			return damage_player(target_id, Items.melee_damage(tool))
 		return attack_wildlife(player, target_id, direction, tool)
 	var attacker := position(player)
 	var closest := MELEE_REACH
 	var target := ""
 	for other in sessions.values():
 		if other == id or clock < float(intents[other].get("grace_until", 0.0)):
+			continue
+		if Teams.allied(player, data.players[other]):
 			continue
 		var distance := position(data.players[other]).distance_to(attacker)
 		if distance <= closest and in_melee_range(attacker, position(data.players[other]), direction):
@@ -1220,25 +2202,36 @@ func attack(id: String, player: Dictionary, direction: Vector2, target_id := "")
 				closest = distance
 				target = animal
 		return "miss" if target.is_empty() else attack_wildlife(player, target, direction, tool)
-	var result := damage_player(target, float(MELEE_DAMAGE.get(tool, 6.0)))
-	if result != "miss":
-		player.xp = int(player.xp) + (1 if result == "blocked" else 3)
-	return result
+	return damage_player(target, Items.melee_damage(tool))
 
 func damage_player(id: String, damage: float) -> String:
 	if not intents.has(id) or clock < float(intents[id].get("grace_until", 0.0)):
 		return "miss"
 	var victim: Dictionary = data.players[id]
+	combat_until[id] = clock + COMBAT_DISPLAY_TIME
 	var blocked := active_block(id)
 	if blocked:
-		damage = maxf(1.0, floorf(damage * 0.25))
+		var damage_fraction := 0.15 if equipped_item(victim) == "iron_shield" else 0.25
+		damage = maxf(1.0, floorf(damage * damage_fraction))
 		victim.stamina = maxf(0.0, float(victim.stamina) - 15.0)
-	damage = Services.defended_damage(self, id, victim, damage)
-	victim.health = maxf(0.0, float(victim.health) - damage)
-	if float(victim.health) <= 0.0:
-		respawn(id, victim)
+	damage = Services.defended_damage(self, settlement_owner(id), victim, damage)
+	var intent: Dictionary = intents[id]
+	intent.combat_hits = int(intent.get("combat_hits", 0)) + 1
+	if _apply_player_damage(id, victim, damage):
 		return "defeated"
 	return "blocked" if blocked else "hit"
+
+func _apply_player_damage(id: String, player: Dictionary, damage: float) -> bool:
+	var health := float(player.health)
+	player.health = maxf(0.0, health - damage)
+	_adjust_morale(player, -(health - float(player.health)) * MORALE_PER_DAMAGE)
+	if float(player.health) > 0.0:
+		return false
+	respawn(id, player)
+	return true
+
+func _adjust_morale(player: Dictionary, amount: float) -> void:
+	player.morale = clampf(float(player.get("morale", Services.DEFAULT_MORALE)) + amount, 0.0, 100.0)
 
 func in_melee_range(origin: Vector2, target: Vector2, direction: Vector2) -> bool:
 	var offset := target - origin
@@ -1251,9 +2244,12 @@ func attack_wildlife(actor: Dictionary, animal_id: String, direction: Vector2, t
 	var origin := position(actor)
 	if record.is_empty() or not wildlife.visible(record) or not in_melee_range(origin, position(record), direction):
 		return "miss"
-	var result: String = wildlife.hit(animal_id, float(MELEE_DAMAGE.get(tool, 6.0)), origin)
-	if result == "animal_killed" and actor.has("xp"):
-		actor.xp = int(actor.xp) + 3
+	return _damage_animal(animal_id, Items.melee_damage(tool), origin)
+
+func _damage_animal(animal_id: String, damage: float, origin: Vector2) -> String:
+	var result: String = wildlife.hit(animal_id, damage, origin)
+	if result == "animal_hit":
+		combat_until[animal_id] = clock + COMBAT_DISPLAY_TIME
 	return result
 
 func attack_bandit(actor: Dictionary, bandit_id: String, direction: Vector2, tool: String) -> String:
@@ -1261,37 +2257,53 @@ func attack_bandit(actor: Dictionary, bandit_id: String, direction: Vector2, too
 	var origin := position(actor)
 	if bandit.is_empty() or float(bandit.health) <= 0.0 or not in_melee_range(origin, position(bandit), direction):
 		return "miss"
-	var damage := float(MELEE_DAMAGE.get(tool, 6.0))
-	var result: String = rescue.hit(bandit_id, damage, origin) if bandit.has("camp_id") else raid.hit(bandit_id, damage, origin)
-	if result == "bandit_defeated" and actor.has("xp"):
-		actor.xp = int(actor.xp) + 3
+	return _damage_bandit(bandit_id, Items.melee_damage(tool), origin)
+
+func _damage_bandit(bandit_id: String, damage: float, origin: Vector2, ranged := false) -> String:
+	var system: RefCounted = rescue if data.bandits[bandit_id].has("camp_id") else raid
+	var result: String = system.hit(bandit_id, damage, origin, true) if ranged else system.hit(bandit_id, damage, origin)
+	if result == "bandit_hit":
+		combat_until[bandit_id] = clock + COMBAT_DISPLAY_TIME
 	return result
 
 func respawn(id: String, player: Dictionary) -> void:
-	var anchor: Dictionary = data.settlements.get(id, {"x": player.spawn_x, "y": player.spawn_y})
+	player.respawn_dropped_bag = _drop_death_pack(player)
+	player.equipped = 0
+	var owner := settlement_owner(id)
+	var anchor: Dictionary = data.settlements.get(owner, {"x": player.spawn_x, "y": player.spawn_y})
 	var center := position(anchor)
 	var home: Dictionary = data.buildings.get(player.get("home_building", ""), {})
-	if not home.is_empty() and home.owner == id and home.type == "player_house" and float(home.progress) >= 100.0:
+	if not home.is_empty() and home.owner == owner and home.type == "player_house" and float(home.progress) >= 100.0:
 		center = Vector2(entrance_of(home))
-	var point := center
-	for offset in [Vector2.ZERO, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT, Vector2.UP, Vector2.ONE]:
-		if can_move(center + offset):
-			point = center + offset
-			break
+	var point := _clear_standing_cell(Vector2i(center.round()), Vector2i(int(player.spawn_x), int(player.spawn_y)))
 	player.x = point.x
 	player.y = point.y
 	player.health = 100.0
 	player.stamina = 65.0
+	player.warmth = Services.DEFAULT_WARMTH
+	player.hygiene = Services.DEFAULT_HYGIENE
+	player.satiety = StationWork.MAX_SATIETY
 	player.respawns = int(player.respawns) + 1
-	var carry := Pack.summary(player.bag)
-	for kind in ["wood", "stone"]:
-		var count := int(carry[kind])
-		Pack.remove(player.bag, kind, count - floori(count * 0.75))
 	intents[id].merge({"grace_until": clock + 5.0, "input_until": 0.0}, true)
 	intents[id].erase("work_on")
+	intents[id].erase("bow_draw")
+	combat_until.erase(id)
+
+func _drop_death_pack(player: Dictionary) -> bool:
+	var garment := str(player.get("clothing", ""))
+	if garment.is_empty() and not player.bag.any(func(slot: Dictionary) -> bool: return not slot.is_empty()):
+		return false
+	var point := position(player)
+	data.death_packs[next_id("d")] = {"x": point.x, "y": point.y, "bag": player.bag, "clothing": garment}
+	player.bag = Pack.new_bag()
+	player.clothing = ""
+	return true
 
 func refresh_spatial() -> void:
 	spatial.clear()
+	for id: String in combat_until.keys():
+		if float(combat_until[id]) <= clock:
+			combat_until.erase(id)
 	for id in sessions.values():
 		var player: Dictionary = data.players[id]
 		var record := player.duplicate(false)
@@ -1301,10 +2313,11 @@ func refresh_spatial() -> void:
 		record.erase("starter_stone")
 		record.erase("starter_stone_refill_at")
 		var item := equipped_item(player)
-		record.held_item = item if item in ["axe", "pickaxe", "iron_pickaxe", "shovel", "stone_knife", "stone_sword"] else ""
+		record.held_item = item if item in Items.TOOLS else ""
 		record.working = intents[id].get("work_on", "")
 		record.running = bool(intents[id].get("running", false))
 		record.swimming = world.is_swimmable(Vector2i(position(player).round()))
+		record.combat_hits = int(intents[id].get("combat_hits", 0))
 		record.swing = clock < float(intents[id].get("swing_until", 0.0))
 		record.block = active_block(id)
 		index_snapshot("players", id, record)
@@ -1322,6 +2335,9 @@ func refresh_spatial() -> void:
 			if kind == "captives":
 				record = rescue.public_captive(record)
 			index_snapshot(kind, id, record)
+	for id: String in data.death_packs:
+		var pack: Dictionary = data.death_packs[id]
+		index_snapshot("drops", id, {"x": pack.x, "y": pack.y, "item": "death_backpack", "qty": 1})
 	for id: String in data.bandits:
 		var bandit: Dictionary = data.bandits[id]
 		if float(bandit.health) <= 0.0:
@@ -1336,15 +2352,18 @@ func index_snapshot(kind: String, id: String, record: Dictionary) -> void:
 	var chunk: Vector2i = world.chunk_coord(Vector2i(position(record)))
 	if not spatial.has(chunk):
 		spatial[chunk] = []
+	if combat_until.has(id):
+		record = record.duplicate(false)
+		record.combat_until = combat_until[id]
 	spatial[chunk].append([kind, id, record])
 
-func _survey_snapshot(id: String, player: Dictionary) -> Dictionary:
+func _survey_snapshot(id: String, player: Dictionary, owner: String) -> Dictionary:
 	var center := Vector2i(position(player).round())
 	var sight: Array[Vector3i] = []
 	if float(player.get("health", 0.0)) > 0.0:
 		sight.append(Vector3i(center.x, center.y, Fog.PLAYER_RADIUS))
 	for resident: Dictionary in data.npcs.values():
-		if resident.owner != id or not resident.get("arrived", true) or resident.get("job_status") == "sheltered" \
+		if resident.owner != owner or not resident.get("arrived", true) or resident.get("job_status") == "sheltered" \
 				or float(resident.get("health", 100.0)) <= 0.0:
 			continue
 		var tile := Vector2i(position(resident).round())
@@ -1360,36 +2379,49 @@ func _survey_snapshot(id: String, player: Dictionary) -> Dictionary:
 
 func snapshot(id: String) -> Dictionary:
 	var player: Dictionary = data.players[id]
+	var owner := settlement_owner(id)
 	var point := position(player)
 	var start: Vector2i = world.chunk_coord(Vector2i(point) - Vector2i.ONE * SNAPSHOT_RANGE)
 	var end: Vector2i = world.chunk_coord(Vector2i(point) + Vector2i.ONE * SNAPSHOT_RANGE)
-	var fog := _survey_snapshot(id, player)
+	var fog := _survey_snapshot(id, player, owner)
 	var sight: Array = fog.sight
 	var explored: Dictionary = fog.explored
 	var settlements := {}
 	for sid: String in data.settlements:
 		var settlement: Dictionary = data.settlements[sid]
-		if sid == id or Fog.has_explored(Vector2i(position(settlement).round()), explored):
+		if sid == owner or Fog.has_explored(Vector2i(position(settlement).round()), explored):
 			settlements[sid] = settlement
-	var status := building_counts(id)
-	var center := altar_id(id)
-	var book := {"available": not center.is_empty() and near_entrance(player, data.buildings[center]),
-		"clock": clock, "residents": {}, "sites": {}}
+	var status := building_counts(owner)
+	var center := altar_id(owner, point)
+	var book := {"available": false, "clock": clock, "residents": {}, "sites": {}}
 	if not center.is_empty():
-		book.altar = entrance_of(data.buildings[center])
+		var entrance := entrance_of(data.buildings[center])
+		book.altar = entrance
+		book.available = near_ledger(player, entrance)
 	var result := {
 		"game_time": clock, "calendar_time": calendar_time(), "players": {}, "npcs": {}, "buildings": {}, "deposits": {}, "drops": {}, "animals": {},
+		"match_winner_team": data.match_winner_team,
 		"bandits": {}, "raid": raid.summary(),
 		"captives": {}, "camps": rescue.overview(point), "fog": fog,
 		"sound_events": nearby_world_sounds(point),
 		"settlements": {}, "known_settlements": settlements,
 		"inventory": Pack.summary(player.bag), "bag": player.bag.duplicate(true), "equipped": int(player.equipped),
 		"clothing": player.clothing,
-		"stock": Items.empty_stock(), "stations": {}, "craft_stations": {}, "storages": {}, "residents": {}, "map_marks": {},
-		"completed": status.completed, "build_counts": status.counts, "available_materials": available_materials(id, player),
-		"delivered": 0, "population": 0, "own_settlement": data.settlements.get(id, {}),
+		"stock": Items.empty_stock(), "stations": {}, "craft_stations": {}, "storages": {}, "residents": {}, "resident_inventories": {}, "map_marks": {},
+		"completed": status.completed, "build_counts": status.counts, "available_materials": available_materials(owner, player),
+		"delivered": 0, "population": 0, "own_settlement": data.settlements.get(owner, {}), "settlement_owner": owner,
+		"center_rebuild_required": center_rebuild_required(owner), "center_rebuild_placed": center_rebuild_placed(owner),
 		"resident_book": book, "manual_work": intents[id].get("work_on", ""),
 	}
+	var needs := _player_needs(player, Calendar.is_night(result.calendar_time), true)
+	if not needs.is_empty():
+		result.needs = needs
+	var sites := Sites.known(self, explored, sight)
+	if not sites.is_empty():
+		result.sites = sites
+	var draw := _active_bow_draw(player, intents[id])
+	if not draw.is_empty():
+		result.bow_draw = {"id": draw.id, "ready_at": draw.ready_at}
 	for item: String in STARTER_OFFSETS:
 		var drop := starter_drop(player, item)
 		if not drop.is_empty() and Fog.is_in_sight(Vector2i(position(drop).round()), sight):
@@ -1398,6 +2430,8 @@ func snapshot(id: String) -> Dictionary:
 		for y in range(start.y, end.y + 1):
 			for entry in spatial.get(Vector2i(x, y), []):
 				var kind: String = entry[0]
+				if kind == "buildings" and not data.buildings.has(entry[1]):
+					continue
 				var record: Dictionary = entry[2]
 				var location := position(record)
 				if location.distance_squared_to(point) > SNAPSHOT_RANGE * SNAPSHOT_RANGE:
@@ -1406,51 +2440,81 @@ func snapshot(id: String) -> Dictionary:
 				if kind in Fog.MOVING_GROUPS:
 					if (kind != "players" or entry[1] != id) and not Fog.is_in_sight(cell, sight):
 						continue
-				elif (kind != "buildings" or record.owner != id) and not Fog.has_explored(cell, explored):
+				elif (kind != "buildings" or record.owner != owner) and not Fog.has_explored(cell, explored):
 					continue
-				if kind == "buildings" and record.owner != id:
+				if kind == "buildings":
 					record = record.duplicate(false)
-					record.erase("stock")
+					if record.owner == owner:
+						record.stock = Items.stock_totals(record.stock)
+					else:
+						record.erase("stock")
 				result[kind][entry[1]] = record
-	for bid in by_owner.get(id, []):
+	for bid in by_owner.get(owner, []):
 		var building: Dictionary = data.buildings[bid]
-		if Pack.is_workstation(building.type) and not reachable_station(id, player, bid).is_empty():
-			result.craft_stations[bid] = {"type": building.type, "stock": building.stock, "crop": building.get("crop", {})}
+		var stock := Items.stock_totals(building.stock)
+		if Pack.is_workstation(building.type) and not reachable_station(owner, player, bid).is_empty():
+			result.craft_stations[bid] = {"type": building.type, "stock": stock, "crop": building.get("crop", {})}
 		if building.type == "warning_sign" and float(building.progress) >= 100.0 and building.get("marked", true):
 			result.map_marks[bid] = {"x": building.x, "y": building.y, "type": building.type, "marked": true}
 		var entry := entrance_of(building)
 		var capacity := resident_storage_capacity(building)
 		if book.available:
 			book.sites[bid] = {"type": building.type, "x": building.x, "y": building.y, "progress": building.progress,
-				"entry_x": entry.x, "entry_y": entry.y, "capacity": capacity, "stock": building.stock}
+				"entry_x": entry.x, "entry_y": entry.y, "capacity": capacity, "stock": stock}
 		if capacity > 0:
-			result.storages[bid] = {"type": building.type, "stock": building.stock, "near": near_entrance(player, building),
+			result.storages[bid] = {"type": building.type, "stock": stock, "near": near_entrance(player, building),
 				"capacity": capacity, "unlimited": capacity == UNLIMITED_STOCK_CAPACITY, "progress": building.progress}
 			for kind in Items.STORABLE:
-				result.stock[kind] += int(building.stock.get(kind, 0))
+				result.stock[kind] += int(stock.get(kind, 0))
 	for kind in ["carpenter", "smith", "garden", "herbalist", "trader", "campfire", "bonfire", "kitchen", "tailor"]:
-		var station := station_near(id, player, kind)
+		var station := station_near(owner, player, kind)
 		if not station.is_empty():
-			result.stations[kind] = {"id": station, "crop": data.buildings[station].get("crop", {}), "stock": data.buildings[station].stock}
+			result.stations[kind] = {"id": station, "crop": data.buildings[station].get("crop", {}), "stock": Items.stock_totals(data.buildings[station].stock)}
 	for nid in data.npcs:
 		var npc: Dictionary = data.npcs[nid]
-		if npc.owner == id and npc.get("arrived", true):
+		if npc.owner == owner and npc.get("arrived", true):
 			result.residents[nid] = spatial_npc(npc)
+			if accessible_resident(owner, npc) and resident_in_reach(player, npc):
+				result.resident_inventories[nid] = resident_inventory(npc)
 			if book.available:
-				book.residents[nid] = npc
+				var record: Dictionary = npc.duplicate(false)
+				# The ledger displays material totals. Real slots are published only within reach.
+				record.erase("cargo_durabilities")
+				record.erase("bag_cargo")
+				record.erase("cargo_delivery")
+				var supplies := []
+				var totals := Pack.summary(npc.get("bag", []))
+				for item: String in totals:
+					if int(totals[item]) > 0:
+						supplies.append({"item": item, "qty": totals[item]})
+				record.bag = supplies
+				book.residents[nid] = record
 			result.population += 1
 			result.delivered += int(npc.delivered)
 	return result
 
+func resident_inventory(npc: Dictionary) -> Dictionary:
+	var bag: Variant = npc.get("bag")
+	return {"bag": bag.duplicate(true) if Pack.valid(bag) else Pack.new_bag(),
+		"name": npc.get("name", ""), "health": npc.get("health", 100.0), "max_health": npc.get("max_health", 100.0),
+		"role": npc.get("role", "idle"), "state": npc.get("state", "idle"), "job_status": npc.get("job_status", "idle"),
+		"tool": npc.get("tool", ""), "tool_durability": resident_tool_durability(npc), "clothing": npc.get("clothing", "")}
+
 func spatial_npc(npc: Dictionary) -> Dictionary:
 	var public := {}
-	for field in ["owner", "name", "x", "y", "health", "role", "state", "job_status", "carried", "worked", "delivered",
+	for field in ["owner", "name", "x", "y", "health", "max_health", "role", "state", "job_status", "carried", "worked", "delivered",
 			"home", "tool", "clothing", "working", "swing"]:
 		if npc.has(field):
 			public[field] = npc[field]
-	if npc.get("working", false) and npc.get("task", {}).get("kind") == "build_assist":
-		public.building_work = true
-	elif npc.get("state") in ["build", "repair"]:
+	var job_status: String = npc.get("job_status", "")
+	# A pending unload uses "moving" while following its delivery route.
+	if job_status in ["delivering", "unloading"] or (job_status == "moving" and npc.get("cargo_delivery", false)):
+		var cargo := Workers.ResidentJobs.amount(npc.get("cargo", {}))
+		if cargo > 0:
+			public.carried = int(public.get("carried", 0)) + cargo
+	var state: String = npc.get("state", "")
+	var assisting: bool = state == "auto_build" or npc.get("task", {}).get("kind") == "build_assist"
+	if state in ["build", "repair"] or (assisting and npc.get("working", false)):
 		public.building_work = true
 	return public
 

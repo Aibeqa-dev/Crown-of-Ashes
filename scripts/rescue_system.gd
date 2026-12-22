@@ -3,6 +3,7 @@ extends RefCounted
 const Rules = preload("res://scripts/raid_rules.gd")
 const Raid = preload("res://scripts/raid_system.gd")
 const World = preload("res://scripts/world_system.gd")
+const Placement = preload("res://scripts/building_placement.gd")
 const CAMP_COUNT := 4
 const CAMP_SPACING := 10.0
 const ORIGIN_SPACING := 10.0
@@ -12,6 +13,7 @@ const CAMP_MARK_RANGE := 40.0
 const CAMP_ACTIVE_RANGE := 24.0
 const CAMP_LEASH := 9.0
 const ALERT_RANGE := 6.5
+const FIRE_OFFSETS: Array[Vector2i] = [Vector2i.UP, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.DOWN]
 const RESCUE_NAMES := ["Mira", "Radek", "Vera", "Tarin", "Darya", "Ivar", "Lada", "Edwin"]
 const ENEMIES := {
 	"sentry": {"health": 34.0, "damage": 6.0, "weapon": "stone_knife"},
@@ -87,7 +89,7 @@ func camp_site_open(sim: RefCounted, cell: Vector2i) -> bool:
 	if cell.distance_squared_to(nearest_start) < START_BUFFER * START_BUFFER:
 		return false
 	for settlement: Dictionary in sim.data.settlements.values():
-		if point(settlement).distance_squared_to(Vector2(cell)) <= pow(sim.TERRITORY + 2.0, 2):
+		if Placement.within_territory(Placement.territory_centers(settlement), Vector2(cell), sim.TERRITORY + 2.0):
 			return false
 	for camp: Dictionary in sim.data.rescue_camps.values():
 		if point(camp).distance_squared_to(Vector2(cell)) < CAMP_SPACING * CAMP_SPACING:
@@ -118,13 +120,13 @@ func place_camp(sim: RefCounted, cell: Vector2i, steps: Array[Vector2i], has_enf
 			"state": "waiting", "attack_at": 0.0, "swing_until": 0.0}
 	sim.data.rescue_camps[camp_id] = camp
 
-func hit(id: String, damage: float, attacker_position: Vector2) -> String:
+func hit(id: String, damage: float, attacker_position: Vector2, ranged := false) -> String:
 	var sim: RefCounted = _simulation.get_ref()
 	var bandit: Dictionary = sim.data.bandits.get(id, {})
 	if bandit.get("camp_id", "").is_empty() or not is_finite(damage) or damage <= 0.0 or not attacker_position.is_finite():
 		return "miss"
 	var where := point(bandit)
-	if float(bandit.health) <= 0.0 or not sim.in_melee_range(attacker_position, where, where - attacker_position):
+	if float(bandit.health) <= 0.0 or (not ranged and not sim.in_melee_range(attacker_position, where, where - attacker_position)):
 		return "miss"
 	bandit.health = maxf(0.0, float(bandit.health) - damage)
 	if bandit.health > 0.0:
@@ -232,8 +234,35 @@ func overview(origin: Vector2) -> Dictionary:
 	for id: String in sim.data.rescue_camps:
 		var camp: Dictionary = sim.data.rescue_camps[id]
 		if not camp.captives.is_empty() and point(camp).distance_squared_to(origin) <= CAMP_MARK_RANGE * CAMP_MARK_RANGE:
-			camps[id] = {"x": camp.x, "y": camp.y, "remaining": camp.guards.size(), "captives": camp.captives.size()}
+			camps[id] = {"x": camp.x, "y": camp.y, "remaining": camp.guards.size(), "captives": camp.captives.size(),
+				"fire_position": _fire_position(sim, camp)}
 	return camps
+
+func has_nearby_fire(position: Vector2, radius: float) -> bool:
+	var sim: RefCounted = _simulation.get_ref()
+	var max_distance := radius + 1.0
+	for camp: Dictionary in sim.data.rescue_camps.values():
+		if camp.captives.is_empty() or point(camp).distance_squared_to(position) > max_distance * max_distance:
+			continue
+		if _fire_position(sim, camp).distance_squared_to(position) <= radius * radius:
+			return true
+	return false
+
+static func _fire_position(sim: RefCounted, camp: Dictionary) -> Vector2:
+	var center := point(camp)
+	for offset: Vector2i in FIRE_OFFSETS:
+		var cell := Vector2i(center.round()) + offset
+		if not sim.world.is_walkable(cell) or sim.footprint.has(cell) or not sim.world.resource_at(cell).is_empty():
+			continue
+		var captive_here := false
+		for id: String in camp.captives:
+			var captive: Dictionary = sim.data.captives.get(id, {})
+			if not captive.is_empty() and point(captive).distance_squared_to(Vector2(cell)) < 0.4:
+				captive_here = true
+				break
+		if not captive_here:
+			return Vector2(cell)
+	return center + Vector2(-0.62, -0.52)
 
 static func camp_score(cell: Vector2i, depth: int, seed_value: int) -> int:
 	return absi(depth - 15) * 12 + posmod(hash([seed_value, cell]), 43)

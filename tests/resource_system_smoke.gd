@@ -3,6 +3,7 @@ extends SceneTree
 const Sim = preload("res://scripts/simulation.gd")
 const World = preload("res://scripts/world_system.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
+const Items = preload("res://scripts/inventory_system.gd")
 const Rules = preload("res://scripts/resource_rules.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
 const Saves = preload("res://scripts/save_system.gd")
@@ -39,6 +40,9 @@ func _run() -> void:
 	if not save_and_regrow(file, stump):
 		return
 	print("RESOURCE_SMOKE persisted crop/depletion, restored an open node and kept the built-over node depleted")
+	if not ranged_recipes_and_wear(file):
+		return
+	print("RESOURCE_SMOKE crafted ranged gear by hand and reloaded worn equipment")
 	print("RESOURCE_SMOKE_OK")
 	quit(0)
 
@@ -171,6 +175,54 @@ func start_partial_chest() -> bool:
 	sim.advance(1.0)
 	return check(float(building.progress) > 0.0 and float(building.progress) < 100.0, "leave a paid chest under construction")
 
+func ranged_recipes_and_wear(file: String) -> bool:
+	if not check("bow" in Items.TOOLS and not Items.WEAPON_DAMAGE.has("bow")
+			and Items.BOW_DAMAGE == 16.0 and Items.BOW_REACH == 12.0, "bow is a ranged tool with the expected damage and reach"):
+		return false
+	player.bag.assign(Pack.new_bag())
+	supply({"wood": 7, "rope": 3, "branch": 3, "stone": 3})
+	if not expect("craft", ["bow"], "crafted:bow") or not equip("bow"):
+		return false
+	var bow_slot := int(player.equipped)
+	if not check(amount("bow") == 1 and amount("wood") == 4 and amount("rope") == 2
+			and Pack.remaining_durability(player.bag[bow_slot]) == 75, "three wood and one rope make a bow with 75 uses"):
+		return false
+	Pack.wear_weapon(player.bag, bow_slot)
+	if not expect("craft", ["bow"], "crafted:bow") or not expect("craft", ["arrow"], "crafted:arrow"):
+		return false
+	if not check(amount("arrow") == 5 and amount("branch") == 2 and amount("stone") == 2, "one branch and one stone make five arrows"):
+		return false
+	if not expect("craft", ["arrow"], "crafted:arrow"):
+		return false
+	var arrow_stacks: Array = player.bag.filter(func(slot: Dictionary) -> bool: return slot.get("item") == "arrow")
+	if not check(arrow_stacks.size() == 1 and int(arrow_stacks[0].qty) == 10
+			and int(player.bag[bow_slot].qty) == 2 and Pack.remaining_durability(player.bag[bow_slot]) == 74,
+			"arrows stack and the second bow preserves the first bow's wear"):
+		return false
+	var chest := find_owned("chest")
+	var axe_slot := Pack.SLOT_COUNT - 1
+	Pack.add_stack(player.bag, {"item": "axe_2", "qty": 1, "durabilities": [12]}, 1, axe_slot)
+	move_to(sim.entrance_of(sim.data.buildings[chest]))
+	if not expect("stock_move", [chest, [bow_slot, "bow"], 1], "stored:1"):
+		return false
+	if not check(sim.save() == OK, "save the chest with a worn bow and the bag with an older worn weapon"):
+		return false
+	sim = Sim.new()
+	if not check(sim.open(0, file).is_empty(), "reload the saved ranged gear"):
+		return false
+	owner = sim.login(PEER, "resource-smoke-profile", "Resource Test")
+	player = sim.data.players[owner]
+	var stock: Dictionary = sim.data.buildings[chest].stock
+	if not check(int(stock.get("bow@74", 0)) == 1 and player.bag[axe_slot].get("item") == "axe_2"
+			and Pack.remaining_durability(player.bag[axe_slot]) == 12
+			and Pack.remaining_durability(player.bag[bow_slot]) == 75 and amount("arrow") == 10,
+			"reload the worn bow stock key, full bow, arrows and worn upgraded axe"):
+		return false
+	move_to(sim.entrance_of(sim.data.buildings[chest]))
+	return expect("stock_move", [chest, ["bow", bow_slot], 1], "withdrawn:1") and check(
+		int(player.bag[bow_slot].qty) == 2 and Pack.remaining_durability(player.bag[bow_slot]) == 74,
+		"withdraw the worn bow into the stack with its durability intact")
+
 func save_and_regrow(file: String, stump: Vector2i) -> bool:
 	var open_cell := NONE
 	for record in sim.data.deposits.values():
@@ -288,6 +340,7 @@ func break_rock(cell: Vector2i, kind: String, reload_path := "") -> String:
 	var item: String = Rules.RULES[kind].item
 	var deposit_amount: int = sim.resource_left(cell, kind)
 	var pocket_amount := amount(item)
+	rest_if_needed()
 	sim.clock += 0.6
 	var first: String = sim.command(PEER, "mine", [cell])
 	if not check(first in ["rock_hit:3", "rock_hit:4"], "the deposit takes four or five pickaxe strikes, got " + first):
@@ -439,9 +492,15 @@ func amount(item: String) -> int:
 	return int(Pack.summary(player.bag).get(item, 0))
 
 func expect(action: String, arguments: Array, expected: String) -> bool:
+	if expected.get_slice(":", 0) in ["chopped", "tree_felled", "rock_hit", "rock_broken"]:
+		rest_if_needed()
 	sim.clock += 0.6
 	var actual: String = sim.command(PEER, action, arguments)
 	return check(actual == expected, "%s expected %s, got %s" % [action, expected, actual])
+
+func rest_if_needed() -> void:
+	if float(player.stamina) < Sim.HARVEST_STRIKE_STAMINA:
+		sim.advance(1.2)
 
 func check(condition: bool, description: String) -> bool:
 	if not condition and not failed:

@@ -5,6 +5,9 @@ const Pack = preload("res://scripts/pack_inventory.gd")
 const World = preload("res://scripts/world_system.gd")
 const Saves = preload("res://scripts/save_system.gd")
 const Session = preload("res://scripts/network_system.gd")
+const Calendar = preload("res://scripts/game_calendar.gd")
+const Services = preload("res://scripts/settlement_services.gd")
+const WorldScene = preload("res://World3D.tscn")
 const HOST_TOKEN := "010101010101010101010101010101010101010101010101"
 const GUEST_TOKEN := "020202020202020202020202020202020202020202020202"
 
@@ -17,23 +20,29 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var base := "user://rescue-test-%d" % Time.get_ticks_usec()
-	if not check_rescue(base + ".json") or not check_old_world(base + "-legacy.json") or not await check_network(base + "-net.json"):
+	if not check_rescue(base + ".json") \
+			or not check_old_world(base + "-legacy.json", World.SETTLEMENT_LAYOUT, Saves.RAID_VERSION) \
+			or not check_old_world(base + "-compact.json", World.COMPACT_LAYOUT, Saves.TEAM_SETTLEMENT_VERSION) \
+			or not await check_campfire(base + "-fire.json") or not await check_network(base + "-net.json"):
 		return
-	for suffix in [".json", "-legacy.json", "-net.json"]:
+	for suffix in [".json", "-legacy.json", "-compact.json", "-fire.json", "-net.json"]:
 		for backup in ["", ".bak"]:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(base + suffix + backup))
-	print("RESCUE_SMOKE_OK compact world, reachable camps, guards and loot, rescue before housing, saved claim, arrival ledger, legacy terrain and ENet")
+	print("RESCUE_SMOKE_OK large world, reachable camps, guard loot, rescue, saved claim, ledger, campfire, old map boundaries and ENet")
 	quit(0)
 
 func check_rescue(path: String) -> bool:
 	var sim := Sim.new()
-	if not check(sim.open(1848, path).is_empty() and int(sim.data.layout) == World.COMPACT_LAYOUT, "a new world uses the compact layout"):
+	if not check(sim.open(1848, path).is_empty() and int(sim.data.layout) == World.LARGE_LAYOUT
+			and sim.world.map_bounds() == Rect2i(-48, -32, 224, 176), "a new world uses the large layout"):
 		return false
 	var owner := sim.login(1, HOST_TOKEN, "Алёна")
 	var player: Dictionary = sim.data.players[owner]
 	var spawn := Vector2i(Sim.position(player))
-	var shore := World.COMPACT_BOUNDS.end
-	if not check(sim.world.contains_cell(spawn) and not sim.world.contains_cell(shore) and not sim.can_move(Vector2(shore)), "a player cannot move beyond the island"):
+	var bounds: Rect2i = sim.world.map_bounds()
+	if not check(sim.world.contains_cell(spawn) and sim.world.contains_cell(World.COMPACT_BOUNDS.end)
+			and not sim.world.contains_cell(bounds.end) and not sim.can_move(Vector2(bounds.end)),
+			"the larger island extends beyond the old boundary and has a blocked outer edge"):
 		return false
 	if not check(sim.command(1, "hire", []) == "denied" and sim.data.rescue_camps.size() >= 2, "camps are available before the raid and the hire command is gone"):
 		return false
@@ -81,7 +90,8 @@ func check_rescue(path: String) -> bool:
 	if not check(sim.save() == OK, "save the rescued person who is waiting for a home"):
 		return false
 	sim = Sim.new()
-	if not check(sim.open(0, path).is_empty(), "reload the compact world"):
+	if not check(sim.open(0, path).is_empty() and int(sim.data.layout) == World.LARGE_LAYOUT
+			and sim.world.map_bounds() == bounds, "reload the large world with the same boundaries"):
 		return false
 	owner = sim.login(1, HOST_TOKEN, "Алёна")
 	player = sim.data.players[owner]
@@ -113,23 +123,71 @@ func check_rescue(path: String) -> bool:
 	return check(sim.snapshot(owner).resident_book.residents.has(resident_id), "arrival adds the rescued resident to the altar book") \
 		and check(Pack.summary(player.bag) == supplies, "releasing the captive and settling their home charges no materials")
 
-func check_old_world(path: String) -> bool:
+func check_old_world(path: String, layout: int, version: int) -> bool:
 	var legacy := Sim.new()
 	if not check(legacy.open(1848, path).is_empty(), "make a legacy-format fixture"):
 		return false
-	legacy.data.version = Saves.RAID_VERSION
-	legacy.data.layout = World.SETTLEMENT_LAYOUT
+	legacy.data.version = version
+	legacy.data.layout = layout
 	legacy.data.erase("rescue_camps")
 	legacy.data.erase("captives")
 	legacy.data.erase("rescue_origins")
 	if not check(legacy.save() == OK, "write the legacy-format world"):
 		return false
 	var loaded := Sim.new()
-	if not check(loaded.open(0, path).is_empty() and int(loaded.data.layout) == World.SETTLEMENT_LAYOUT
-			and loaded.world.contains_cell(World.COMPACT_BOUNDS.end), "old worlds retain their original map boundaries"):
+	var compact := layout == World.COMPACT_LAYOUT
+	var bounds := World.COMPACT_BOUNDS if compact else Rect2i()
+	if not check(loaded.open(0, path).is_empty() and int(loaded.data.layout) == layout
+			and loaded.world.map_bounds() == bounds
+			and loaded.world.contains_cell(World.COMPACT_BOUNDS.end - Vector2i.ONE)
+			and loaded.world.contains_cell(World.COMPACT_BOUNDS.end) == (not compact),
+			"layout %d retains its original map boundaries" % layout):
 		return false
 	loaded.login(1, HOST_TOKEN, "Алёна")
 	return check(not loaded.data.rescue_camps.is_empty(), "an old world also receives camps")
+
+func check_campfire(path: String) -> bool:
+	var sim := Sim.new()
+	if not check(sim.open(1848, path).is_empty(), "open a world with a bandit camp"):
+		return false
+	var owner := sim.login(1, HOST_TOKEN, "Алёна")
+	var player: Dictionary = sim.data.players[owner]
+	var camp_id := closest_camp(sim, Vector2i(Sim.position(player)))
+	var camp: Dictionary = sim.data.rescue_camps[camp_id]
+	var center := Sim.position(camp)
+	move(player, center)
+	var frame := sim.snapshot(owner)
+	var fire: Vector2 = frame.camps[camp_id].fire_position
+	var view := WorldScene.instantiate()
+	root.add_child(view)
+	view.setup(sim.world)
+	view.set_process(false)
+	view.snap_focus(center)
+	view.set_snapshot(frame, owner)
+	var visual: Dictionary = view._entities.get("camps:" + camp_id, {})
+	var fixture: Node3D = visual.get("node")
+	var light: OmniLight3D = visual.get("fire")
+	var drawn := fixture != null and light != null and light.visible \
+		and Vector2(fixture.position.x, fixture.position.z).is_equal_approx(fire)
+	view.queue_free()
+	await process_frame
+	if not check(drawn, "clients show a lit campfire at the authoritative position"):
+		return false
+	if not check(Services.has_nearby_heat(sim, fire + Vector2(3.0, 0.0))
+			and not Services.has_nearby_heat(sim, fire + Vector2(3.1, 0.0)), "campfire heat uses the normal three-tile radius"):
+		return false
+	move(player, fire)
+	player.warmth = 5.0
+	var health := float(player.health)
+	sim.intents[owner].grace_until = sim.clock + 10.0
+	sim.calendar_offset = (20 * 60 - Calendar.START_MINUTE) * Calendar.DAY_SECONDS / float(Calendar.MINUTES_PER_DAY) - sim.clock
+	sim.advance(1.0)
+	if not check(is_equal_approx(float(player.warmth), 9.0) and is_equal_approx(float(player.health), health),
+			"a guarded campfire warms players and prevents cold damage at night"):
+		return false
+	camp.captives.clear()
+	return check(not sim.rescue.overview(center).has(camp_id) and not Services.has_nearby_heat(sim, fire),
+		"an expired camp provides neither a marker nor phantom heat")
 
 func check_network(path: String) -> bool:
 	var sim := Sim.new()
@@ -137,7 +195,7 @@ func check_network(path: String) -> bool:
 		return false
 	var owner := sim.login(1, HOST_TOKEN, "Алёна")
 	var guest := sim.login(2, GUEST_TOKEN, "Богдан")
-	var camp_id := closest_camp(sim, Vector2i.ZERO)
+	var camp_id := closest_camp(sim, Vector2i(Sim.position(sim.data.players[owner])))
 	var captive_id: String = sim.data.rescue_camps[camp_id].captives[0]
 	var where := Sim.position(sim.data.captives[captive_id])
 	move(sim.data.players[owner], where)
@@ -154,6 +212,7 @@ func check_network(path: String) -> bool:
 	host.snapshot_received.connect(func(frame: Dictionary) -> void: host_frame = frame)
 	observer.snapshot_received.connect(func(frame: Dictionary) -> void: guest_frame = frame)
 	observer.feedback.connect(func(code: String) -> void: guest_feedback = code)
+	observer.lobby_updated.connect(func(_state: Dictionary) -> void: observer.enter_running_world(), CONNECT_ONE_SHOT)
 	if not check(host.host_named("Лагерь", "127.0.0.1", port, "Алёна", HOST_TOKEN, {}, path, 1848).is_empty()
 			and host.confirm_host_start() and observer.connect_to("127.0.0.1", port, "Богдан", GUEST_TOKEN) == OK, "connect a second client to the same world"):
 		return false

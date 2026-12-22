@@ -19,19 +19,24 @@ func setup(models: WorldModels, model_id: String, height: float, animated := fal
 	_collides = collides
 	_full = _make_model(animated)
 	$Visual.add_child(_full)
-	$Barrier/CollisionShape3D.disabled = not collides
+	var barrier := $Barrier/CollisionShape3D as CollisionShape3D
+	var box := barrier.shape.duplicate() as BoxShape3D
+	box.size.y = height
+	barrier.shape = box
+	barrier.position.y = height * 0.5
+	barrier.disabled = not collides
 	return _full
 
 func has_junction() -> bool:
 	return not _directions.is_empty()
 
-func set_connections(neighbors: Array[Vector2i]) -> void:
+func set_connections(neighbors: Array[Vector2i]) -> bool:
 	var junction := neighbors.size() > 2 or (neighbors.size() == 2 and neighbors[0] + neighbors[1] != Vector2i.ZERO)
 	var directions: Array[Vector2i] = []
 	if junction:
 		directions = neighbors
 	if directions == _directions:
-		return
+		return false
 	_directions = directions.duplicate()
 	for arm in _arms:
 		$Visual.remove_child(arm)
@@ -45,6 +50,7 @@ func set_connections(neighbors: Array[Vector2i]) -> void:
 	$Barrier/CollisionShape3D.set_deferred("disabled", junction or not _collides)
 	for direction in _directions:
 		_add_arm(direction)
+	return true
 
 func _add_arm(direction: Vector2i) -> void:
 	# Each arm reaches the cell edge and overlaps the center to close the joint.

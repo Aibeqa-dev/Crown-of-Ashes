@@ -1,32 +1,27 @@
 extends Control
-## The settlement is a render of the game's own 3D scene.
-const VILLAGE = preload("res://art/royal/ashvale.png")
+
+const PANORAMA = preload("res://art/royal/citadel.png")
+
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	resized.connect(queue_redraw)
 
 func _draw() -> void:
-	var span := maxf(size.x * 0.81, size.y * VILLAGE.get_width() / VILLAGE.get_height())
-	var extent := Vector2(span,span * VILLAGE.get_height() / VILLAGE.get_width())
-	draw_rect(Rect2(Vector2.ZERO,size), Color("081e29"))
-	draw_texture_rect(VILLAGE, Rect2(Vector2(size.x*0.69-extent.x*0.5,(size.y-extent.y)*0.5),extent),false)
-	# A continuous dusk gradient protects both short and long menu labels.
-	var offsets := [0.0,0.20,0.32,0.45,0.65,1.0]
-	var shades := ["081e29","081e29","081e29e8","081e2977","081e2900","081e2900"]
-	for i in range(offsets.size()-1):
-		var l: float = size.x*offsets[i]
-		var r: float = size.x*offsets[i+1]
-		var a := Color(shades[i])
-		var b := Color(shades[i+1])
-		draw_polygon(PackedVector2Array([Vector2(l,0), Vector2(r,0),Vector2(r,size.y),Vector2(l,size.y)]), PackedColorArray([a,b,b,a]))
-	for side in [0.0,1.0]:
-		var y: float = size.y * side
-		var edge := y + (155.0 if side==0 else -155.0)
-		var c := Color("061923ac")
-		var d := Color("06192300")
-		draw_polygon(PackedVector2Array([Vector2(0,y),Vector2(size.x,y),Vector2(size.x,edge),Vector2(0,edge)]),PackedColorArray([c,c,d,d]))
-	for margin in [18.0,23.0]:
-		draw_rect(Rect2(Vector2.ONE*margin,size-Vector2.ONE*margin*2),Color("e9bd7466") if margin==18 else Color("e9bd7433"),false,1)
-	for x in [21.0,size.x-21]:
-		for y in [21.0,size.y-21]:
-			draw_colored_polygon(PackedVector2Array([Vector2(x-7,y),Vector2(x,y-7),Vector2(x+7,y),Vector2(x,y+7)]),Color("e5b56a"))
+	var image := PANORAMA.get_size()
+	var extent := image * maxf(size.x/image.x, size.y/image.y)
+	var origin := (size - extent) * Vector2(.74, .4)
+	origin.y = maxf(origin.y, -extent.y * .025)
+	draw_texture_rect(PANORAMA, Rect2(origin, extent), false)
+	var edge := Color("080908ba")
+	var clear := Color("08090800")
+	draw_polygon(PackedVector2Array([Vector2.ZERO,Vector2(size.x*.53,0),Vector2(size.x*.53,size.y),Vector2(0,size.y)]),PackedColorArray([edge,clear,clear,edge]))
+	draw_polygon(PackedVector2Array([Vector2(0,size.y*.78),Vector2(size.x,size.y*.78),size,Vector2(0,size.y)]),PackedColorArray([clear,clear,edge,edge]))
+	draw_rect(Rect2(Vector2(17,17),size-Vector2(34,34)), Color("deb67442"),false,1.)
+	for x in [17.,size.x-17]:
+		for y in [17.,size.y-17]:
+			var at := Vector2(x,y)
+			var h := Vector2(44. if x<20 else -44.,0.)
+			var v := Vector2(0.,44. if y<20 else -44.)
+			draw_line(at,at+h,Color("caae78"))
+			draw_line(at,at+v,Color("caae78"))
+			draw_line(at+h*.4,at+v*.4,Color("caae78"))

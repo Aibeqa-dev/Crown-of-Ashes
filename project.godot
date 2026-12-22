@@ -3,7 +3,7 @@ config_version=5
 
 [application]
 config/name="Crown of Ashes"
-config/version="0.1.14"
+config/version="0.1.16"
 config/icon="res://art/crown-icon.png"
 config/windows_native_icon="res://art/crown.ico"
 run/main_scene="res://Game3D.tscn"
@@ -25,5 +25,4 @@ environment/defaults/default_clear_color=Color(0.075, 0.083, 0.071, 1)
 
 
 [crown]
-steam/app_id=0
 network/default_port=24680

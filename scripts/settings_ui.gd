@@ -32,7 +32,6 @@ const ACTIONS := {
 	"mode": ["Сменить режим", "Switch mode"],
 	"reset_camera": ["Сброс камеры", "Reset camera"],
 	"rotate_build": ["Повернуть постройку", "Rotate building"],
-	"invite": ["Приглашение Steam", "Steam invite"],
 }
 const RESOLUTIONS := [
 	"960x600", "1152x720", "1280x720", "1280x800", "1440x900", "1600x900",
@@ -129,7 +128,7 @@ func _build() -> void:
 	root_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	var shade := ColorRect.new()
-	shade.color = Color(0.025, 0.036, 0.026, 0.82)
+	shade.color = Color(0.035, 0.035, 0.032, 0.72)
 	shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	root_frame.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -140,7 +139,7 @@ func _build() -> void:
 	shell.add_child(content)
 	var header := _row(13)
 	content.add_child(header)
-	header.add_child(Royal.image("crest", Vector2(38, 31)))
+	header.add_child(Royal.image("standard", Vector2(33, 43)))
 	var title := _label(_t("Настройки", "Settings"), 35, BONE, true)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
@@ -258,7 +257,7 @@ func _build_controls() -> void:
 	var blocks := _row(11)
 	form.add_child(blocks)
 	_key_group(blocks, _t("Персонаж", "Character"), ["move_up", "move_down", "move_left", "move_right", "sprint", "interact"])
-	_key_group(blocks, _t("Интерфейс", "Interface"), ["inventory", "build", "rotate_build", "settlement", "map", "mode", "reset_camera", "invite"])
+	_key_group(blocks, _t("Интерфейс", "Interface"), ["inventory", "build", "rotate_build", "settlement", "map", "mode", "reset_camera"])
 	form.add_child(_label(_t("Панель быстрого доступа", "Hotbar"), 18, BONE, true))
 	var quick := GridContainer.new()
 	quick.columns = 4
@@ -554,7 +553,7 @@ func _line() -> HSeparator:
 
 func _plate(fill: Color, stroke: Color, margins: Vector4, shadow_size := 0) -> PanelContainer:
 	var plate := PanelContainer.new()
-	var box := Royal.card(margins) if shadow_size > 0 else Royal.flat(fill, stroke, 1, margins)
+	var box: StyleBox = Royal.card(margins) if shadow_size > 0 else Royal.flat(fill, stroke, 1, margins)
 	plate.add_theme_stylebox_override("panel", box)
 	return plate
 
@@ -563,7 +562,7 @@ func _style(fill: Color, stroke: Color, border: int, margins := Vector4.ZERO) ->
 	style.bg_color = fill
 	style.border_color = stroke
 	style.set_border_width_all(border)
-	style.set_corner_radius_all(5)
+	style.set_corner_radius_all(1)
 	style.content_margin_left = margins.x
 	style.content_margin_top = margins.y
 	style.content_margin_right = margins.z
@@ -579,7 +578,7 @@ func _button(label: String, accented: bool) -> Button:
 
 func _skin_button(button: Button, accented: bool) -> void:
 	Royal.button(button, accented)
-	button.add_theme_color_override("font_disabled_color", Color("807c69"))
+	button.add_theme_color_override("font_disabled_color", Color("a7a399"))
 	button.add_theme_font_size_override("font_size", 15)
 
 func _row(gap: int) -> HBoxContainer:

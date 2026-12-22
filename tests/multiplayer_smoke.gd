@@ -124,6 +124,7 @@ func _connect_client(branch_name: String, account: int) -> Client:
 	client.session.snapshot_received.connect(client.receive_snapshot)
 	client.session.feedback.connect(client.receive_feedback)
 	client.session.disconnected.connect(client.disconnected)
+	client.session.lobby_updated.connect(func(_state: Dictionary) -> void: client.session.enter_running_world(), CONNECT_ONE_SHOT)
 	client.session.connect_to("127.0.0.1", port, TEST_ACCOUNTS[account][0], TEST_ACCOUNTS[account][1])
 	if not await _wait_for(
 		func() -> bool: return not client.id.is_empty() and not client.player().is_empty(),
@@ -282,7 +283,7 @@ func _populate(first: Client, second: Client) -> void:
 	if not await _action(first, "attack", [heading], "blocked"):
 		return
 	if not await _wait_for(
-		func() -> bool: return float(second.player().health) == health_before - 6.0 and int(first.player().xp) == experience_before + 1,
+		func() -> bool: return float(second.player().health) == health_before - 6.0 and int(first.player().xp) == experience_before,
 		"blocking reduced sword damage from 26 to 6"
 	):
 		return
@@ -291,8 +292,8 @@ func _populate(first: Client, second: Client) -> void:
 	if not await _action(first, "attack", [heading], "hit"):
 		return
 	if not await _wait_for(
-		func() -> bool: return float(second.player().health) == health_before - 32.0 and int(first.player().xp) == experience_before + 4,
-		"server-authoritative damage and combat experience"
+		func() -> bool: return float(second.player().health) == health_before - 32.0 and int(first.player().xp) == experience_before,
+		"server-authoritative damage without character experience"
 	):
 		return
 	print("SMOKE_STEP moved across the shared world and hit the second player")
@@ -304,10 +305,10 @@ func _populate(first: Client, second: Client) -> void:
 	if resumed == null:
 		return
 	if not _check(first_id == resumed.id and position_before.distance_to(resumed.position()) < 0.25
-			and int(resumed.player().xp) == experience_before + 4 and int(resumed.frame.population) == 1,
+			and int(resumed.player().xp) == experience_before and int(resumed.frame.population) == 1,
 			"same account restored on reconnect"):
 		return
-	print("SMOKE_STEP reconnected with the original identity and progression")
+	print("SMOKE_STEP reconnected with the original identity and settlement")
 
 	var first_delivered_before := int(resumed.frame.delivered)
 	var second_delivered_before := int(second.frame.delivered)
@@ -335,6 +336,7 @@ func _populate(first: Client, second: Client) -> void:
 		"first_x": returned_first.position().x, "first_y": returned_first.position().y,
 		"first_wood": returned_first.amount("wood"), "second_wood": returned_second.amount("wood"),
 		"first_logs": returned_first.amount("log"), "second_logs": returned_second.amount("log"),
+		"first_bag": returned_first.frame.bag.duplicate(true), "second_bag": returned_second.frame.bag.duplicate(true),
 		"first_stored_stone": first_stone, "second_stored_stone": second_stone,
 		"first_delivered": returned_first.frame.delivered, "second_delivered": returned_second.frame.delivered,
 		"second_health": returned_second.player().health, "first_xp": returned_first.player().xp,
@@ -742,6 +744,19 @@ func _move_near(client: Client, target: Vector2, stop_distance: float, max_dista
 	return _check(client.position().distance_to(target) <= max_distance, "%s reached %s" % [client.id, target])
 
 
+func _inventory_state(bag: Array) -> Array:
+	var state := []
+	for slot: Dictionary in bag:
+		if slot.is_empty():
+			state.append({})
+			continue
+		var durabilities: Array[int] = []
+		for remaining in slot.get("durabilities", []):
+			durabilities.append(int(remaining))
+		state.append({"item": str(slot.item), "qty": int(slot.qty), "durabilities": durabilities})
+	return state
+
+
 func _restore(first: Client, second: Client) -> void:
 	var receipt = JSON.parse_string(FileAccess.get_file_as_string(receipt_path))
 	if not _check(receipt is Dictionary, "read phase receipt"):
@@ -761,12 +776,10 @@ func _restore(first: Client, second: Client) -> void:
 	if not _check(first.amount("log") == int(receipt.first_logs) and second.amount("log") == int(receipt.second_logs),
 			"raw logs survived restart"):
 		return
-	for client in [first, second]:
-		if not _check(client.item_slot("axe") >= 0 and client.item_slot("pickaxe") >= 0
-				and client.item_slot("stone_knife") >= 0 and client.item_slot("stone_sword") >= 0
-				and client.amount("firewood") == 3,
-				"crafted tools, weapons, and log products survived restart"):
-			return
+	if not _check(_inventory_state(first.frame.bag) == _inventory_state(receipt.first_bag)
+			and _inventory_state(second.frame.bag) == _inventory_state(receipt.second_bag),
+			"all inventory slots and surviving weapon durability match the state before restart"):
+		return
 	if not _check(first.frame.own_settlement.owner == first.id and second.frame.own_settlement.owner == second.id
 			and first.frame.known_settlements.size() == 2 and _completed(first, [first, second]),
 			"both settlements and all completed buildings survived restart"):

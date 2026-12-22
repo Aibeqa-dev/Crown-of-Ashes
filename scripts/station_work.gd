@@ -7,8 +7,14 @@ const CROPS := {
 	"cotton": {"inputs": {"seeds": 1, "cotton": 1}, "days": 2, "amount": 3},
 }
 const REMEDY_HEALING := 25.0
+const BANDAGE_HEALING := 15.0
 const MAX_HEALTH := 100.0
-const FOOD_RECOVERY := {"camp_meal": Vector2(5.0, 30.0), "meal": Vector2(15.0, 55.0), "roast_meat": Vector2(18.0, 50.0)}
+const MAX_SATIETY := 100.0
+const FOOD_RECOVERY := {
+	"camp_meal": {"health": 5.0, "stamina": 30.0, "satiety": 35.0},
+	"meal": {"health": 15.0, "stamina": 55.0, "satiety": 65.0},
+	"roast_meat": {"health": 18.0, "stamina": 50.0, "satiety": 60.0},
+}
 
 static func plant(sim: RefCounted, owner: String, player: Dictionary, crop: String, station_id := "") -> String:
 	if not CROPS.has(crop):
@@ -61,21 +67,24 @@ static func harvest_from(sim: RefCounted, actor: Dictionary, garden: Dictionary)
 
 static func use_item(player: Dictionary, item: String) -> String:
 	if FOOD_RECOVERY.has(item):
-		var recovery: Vector2 = FOOD_RECOVERY[item]
-		if float(player.health) >= MAX_HEALTH and float(player.stamina) >= 100.0:
+		var recovery: Dictionary = FOOD_RECOVERY[item]
+		var satiety := float(player.get("satiety", MAX_SATIETY))
+		if float(player.health) >= MAX_HEALTH and float(player.stamina) >= 100.0 and satiety >= MAX_SATIETY:
 			return "healthy"
 		if not Pack.charge_materials(player.bag, {item: 1}):
 			return "cost"
-		player.health = minf(MAX_HEALTH, float(player.health) + recovery.x)
-		player.stamina = minf(100.0, float(player.stamina) + recovery.y)
+		player.health = minf(MAX_HEALTH, float(player.health) + float(recovery.health))
+		player.stamina = minf(100.0, float(player.stamina) + float(recovery.stamina))
+		player.satiety = minf(MAX_SATIETY, satiety + float(recovery.satiety))
 		return "meal_eaten"
-	if item != "remedy":
+	if item not in ["remedy", "bandage"]:
 		return "denied"
 	var health := float(player.health)
-	if health >= MAX_HEALTH:
+	var maximum := float(player.get("max_health", MAX_HEALTH))
+	if health >= maximum:
 		return "healthy"
-	if not Pack.charge_materials(player.bag, {"remedy": 1}):
+	if not Pack.charge_materials(player.bag, {item: 1}):
 		return "cost"
-	var healed := minf(MAX_HEALTH - health, REMEDY_HEALING)
+	var healed := minf(maximum - health, BANDAGE_HEALING if item == "bandage" else REMEDY_HEALING)
 	player.health = health + healed
 	return "healed:%d" % roundi(healed)

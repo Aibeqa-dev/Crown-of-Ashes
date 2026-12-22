@@ -2,8 +2,10 @@ extends RefCounted
 
 const Materials = preload("res://scripts/inventory_system.gd")
 
-const SLOT_COUNT := 24
 const HOTBAR_COUNT := 8
+const BACKPACK_COUNT := 24
+const SLOT_COUNT := HOTBAR_COUNT + BACKPACK_COUNT
+const LEGACY_SLOT_COUNT := 24
 const STACK_LIMIT := 99
 const MATERIAL_ITEMS := Materials.TYPES
 const GARMENTS := ["clothing", "leather_clothing", "padded_clothing"]
@@ -15,11 +17,14 @@ const RECIPES := {
 	"shovel": {"wood": 5, "stone": 2},
 	"stone_knife": {"wood": 1, "stone": 2},
 	"stone_sword": {"wood": 2, "stone": 5},
+	"bow": {"wood": 3, "rope": 1},
+	"arrow": {"branch": 1, "stone": 1},
 	"rope": {"fiber": 2},
 	"plank": {"log": 1},
 	"iron_ingot": {"iron_ore": 2},
 	"nails": {"iron_ingot": 1},
 	"remedy": {"herbs": 2},
+	"bandage": {"fiber": 2, "herbs": 1},
 	"animal_fat": {"rope": 2},
 	"camp_meal": {"seeds": 2, "herbs": 1},
 	"meal": {"eggs": 2, "water": 1, "herbs": 1},
@@ -27,27 +32,35 @@ const RECIPES := {
 	"clothing": {"cloth": 3, "rope": 1},
 	"metal_parts": {"iron_ingot": 1},
 	"iron_pickaxe": {"iron_ingot": 2, "wood": 2, "rope": 1},
+	"iron_shovel": {"iron_ingot": 2, "wood": 2, "rope": 1},
+	"iron_sword": {"iron_ingot": 3, "wood": 1, "rope": 1},
+	"iron_knife": {"iron_ingot": 1, "wood": 1},
+	"iron_shield": {"iron_ingot": 3, "plank": 2, "rope": 1},
 	"roast_meat": {"raw_meat": 2, "herbs": 1},
 	"leather": {"pig_hide": 1, "water": 1},
 	"leather_clothing": {"leather": 2, "rope": 1},
 	"padded_clothing": {"chicken_skin": 2, "feather": 4, "cloth": 1},
 }
 const ALTERNATE_RECIPES := {"axe": {"wood": 3, "stone": 2}}
-const RECIPE_YIELDS := {"wood": 4, "firewood": 3, "plank": 4, "nails": 2, "metal_parts": 2}
+const RECIPE_YIELDS := {"wood": 4, "firewood": 3, "plank": 4, "nails": 2, "metal_parts": 2, "arrow": 5}
 const RECIPE_STATIONS := {
 	"plank": "carpenter", "iron_ingot": "smith", "nails": "smith",
 	"remedy": "herbalist", "animal_fat": "trader",
 	"camp_meal": "campfire", "meal": "kitchen", "cloth": "tailor", "clothing": "tailor",
 	"metal_parts": "smith", "iron_pickaxe": "smith",
+	"iron_shovel": "smith", "iron_sword": "smith", "iron_knife": "smith", "iron_shield": "smith",
 	"roast_meat": "kitchen", "leather": "tailor", "leather_clothing": "tailor", "padded_clothing": "tailor",
 }
 const ALTERNATE_STATIONS := {"camp_meal": ["bonfire"]}
 
 static func new_bag() -> Array:
 	var bag := []
-	for index in SLOT_COUNT:
-		bag.append({})
+	extend_bag(bag)
 	return bag
+
+static func extend_bag(bag: Array) -> void:
+	while bag.size() < SLOT_COUNT:
+		bag.append({})
 
 static func from_legacy(inventory: Dictionary) -> Array:
 	var bag := new_bag()
@@ -55,8 +68,8 @@ static func from_legacy(inventory: Dictionary) -> Array:
 		add(bag, item, int(inventory.get(item, 0)))
 	return bag
 
-static func valid(bag: Variant) -> bool:
-	if not bag is Array or bag.size() != SLOT_COUNT:
+static func valid(bag: Variant, slot_count := SLOT_COUNT) -> bool:
+	if not bag is Array or bag.size() != slot_count:
 		return false
 	for slot in bag:
 		if not slot is Dictionary:
@@ -69,6 +82,13 @@ static func valid(bag: Variant) -> bool:
 			return false
 		if int(qty) != qty or int(qty) < 1 or int(qty) > stack_limit(item):
 			return false
+		var wear: Variant = slot.get("durabilities", [])
+		if not wear is Array or wear.size() > int(qty):
+			return false
+		var maximum := Materials.weapon_max_uses(item)
+		for uses: Variant in wear:
+			if not (uses is int or uses is float) or not is_finite(float(uses)) or int(uses) != uses or uses <= 0 or uses >= maximum:
+				return false
 	return true
 
 static func valid_slot(index: Variant) -> bool:
@@ -76,6 +96,38 @@ static func valid_slot(index: Variant) -> bool:
 
 static func stack_limit(item: String) -> int:
 	return STACK_LIMIT if item in Materials.STORABLE else 0
+
+# Worn copies are at the front of the stack. The remaining copies are at full durability.
+static func remaining_durability(slot: Dictionary) -> int:
+	var maximum := Materials.weapon_max_uses(slot.get("item", ""))
+	if maximum <= 0:
+		return 0
+	var uses: Array = slot.get("durabilities", [])
+	return maximum if uses.is_empty() else int(uses[0])
+
+static func add_with_durability(bag: Array, item: String, durability: int) -> int:
+	var maximum := Materials.weapon_max_uses(item)
+	if maximum > 0 and durability <= 0:
+		return 0
+	var slot := {"item": item, "qty": 1}
+	if durability > 0 and durability < maximum:
+		slot.durabilities = [durability]
+	return add_stack(bag, slot, 1)
+
+static func wear_weapon(bag: Array, index: int) -> void:
+	var slot: Dictionary = bag[index]
+	if Materials.weapon_max_uses(slot.get("item", "")) <= 0:
+		return
+	var remaining := remaining_durability(slot) - 1
+	if remaining <= 0:
+		take_from_slot(bag, index, 1)
+		return
+	var uses: Array = slot.get("durabilities", [])
+	if uses.is_empty():
+		uses.append(remaining)
+	else:
+		uses[0] = remaining
+	slot.durabilities = uses
 
 static func summary(bag: Array) -> Dictionary:
 	var totals := Materials.empty_stock()
@@ -105,41 +157,66 @@ static func capacity(bag: Array, item: String) -> int:
 	return space
 
 static func add_to_slot(bag: Array, item: String, requested: int, index: int) -> int:
-	if requested <= 0 or not valid_slot(index) or index >= bag.size():
+	if not valid_slot(index):
 		return 0
-	var slot: Dictionary = bag[index]
-	if not slot.is_empty() and slot.item != item:
-		return 0
-	var previous := int(slot.get("qty", 0))
-	var added := mini(requested, stack_limit(item) - previous)
-	if added <= 0:
-		return 0
-	bag[index] = {"item": item, "qty": previous + added}
-	return added
+	return add_stack(bag, {"item": item, "qty": requested}, requested, index)
 
 static func add(bag: Array, item: String, requested: int) -> int:
-	var inserted := clampi(requested, 0, capacity(bag, item))
-	if inserted == 0:
+	return add_stack(bag, {"item": item, "qty": requested}, requested)
+
+static func add_stack(bag: Array, source: Dictionary, requested: int, target_slot := -1) -> int:
+	var item: String = source.get("item", "")
+	var count := mini(requested, int(source.get("qty", 0)))
+	var limit := stack_limit(item)
+	if count <= 0 or limit == 0:
 		return 0
-	var left := inserted
-	var stack := stack_limit(item)
-	if stack > 1:
-		for slot in bag:
-			if slot.get("item") != item:
-				continue
-			var added := mini(left, stack - int(slot.qty))
-			slot.qty = int(slot.qty) + added
-			left -= added
-			if left == 0:
-				return inserted
-	for index in SLOT_COUNT:
+	var wear: Array = source.get("durabilities", [])
+	if target_slot != -1:
+		if not valid_slot(target_slot) or target_slot >= bag.size():
+			return 0
+		return _append_stack(bag[target_slot], item, limit, count, wear, 0)
+	var moved := 0
+	for slot: Dictionary in bag:
+		if slot.get("item") == item:
+			moved += _append_stack(slot, item, limit, count - moved, wear, moved)
+			if moved == count:
+				return moved
+	for index in bag.size():
 		if bag[index].is_empty():
-			var added := mini(left, stack)
-			bag[index] = {"item": item, "qty": added}
-			left -= added
-			if left == 0:
-				return inserted
-	return inserted - left
+			moved += _append_stack(bag[index], item, limit, count - moved, wear, moved)
+			if moved == count:
+				break
+	return moved
+
+static func _append_stack(slot: Dictionary, item: String, limit: int, requested: int, wear: Array, offset: int) -> int:
+	if slot.get("item", item) != item:
+		return 0
+	var previous := int(slot.get("qty", 0))
+	var added := mini(requested, limit - previous)
+	if added <= 0:
+		return 0
+	slot.item = item
+	slot.qty = previous + added
+	if offset < wear.size():
+		var saved: Array = slot.get("durabilities", [])
+		saved.append_array(wear.slice(offset, offset + added))
+		slot.durabilities = saved
+	return added
+
+static func stack_portion(source: Dictionary, count: int) -> Dictionary:
+	var portion := {"item": source.item, "qty": count}
+	var wear: Array = source.get("durabilities", [])
+	if not wear.is_empty():
+		portion.durabilities = wear.slice(0, count)
+	return portion
+
+static func remove_stack_portion(stack: Dictionary, count: int) -> void:
+	stack.qty = int(stack.qty) - count
+	var wear: Array = stack.get("durabilities", [])
+	if count >= wear.size():
+		stack.erase("durabilities")
+	else:
+		stack.durabilities = wear.slice(count)
 
 static func charge(bag: Array, wood: int, stone: int) -> bool:
 	return charge_materials(bag, {"wood": wood, "stone": stone})
@@ -226,11 +303,12 @@ static func remove(bag: Array, item: String, amount: int) -> void:
 			amount -= taken
 
 static func take_from_slot(bag: Array, index: int, qty: int) -> void:
-	var left := int(bag[index].qty) - qty
-	if left == 0:
+	if qty <= 0:
+		return
+	var slot: Dictionary = bag[index]
+	remove_stack_portion(slot, qty)
+	if int(slot.qty) <= 0:
 		bag[index] = {}
-	else:
-		bag[index].qty = left
 
 static func move_slot(bag: Array, from: int, to: int) -> String:
 	if not valid_slot(from) or not valid_slot(to) or from == to or bag[from].is_empty():
@@ -238,10 +316,9 @@ static func move_slot(bag: Array, from: int, to: int) -> String:
 	var source: Dictionary = bag[from]
 	var target: Dictionary = bag[to]
 	if target.get("item") == source.item and stack_limit(source.item) > 1:
-		var moved := mini(int(source.qty), stack_limit(source.item) - int(target.qty))
+		var moved := add_stack(bag, source, int(source.qty), to)
 		if moved <= 0:
 			return "bag_full"
-		target.qty = int(target.qty) + moved
 		take_from_slot(bag, from, moved)
 	else:
 		bag[from] = target
@@ -256,6 +333,6 @@ static func split_slot(bag: Array, from: int, qty: int) -> String:
 	var empty := bag.find({})
 	if empty < 0:
 		return "bag_full"
-	bag[empty] = {"item": bag[from].item, "qty": qty}
+	bag[empty] = stack_portion(bag[from], qty)
 	take_from_slot(bag, from, qty)
 	return "split"

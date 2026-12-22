@@ -1,7 +1,11 @@
 extends RefCounted
 
 const Royal = preload("res://art/royal/royal.gd")
-const ROYAL_ITEMS := ["wood", "stone", "log", "firewood", "branch", "axe", "pickaxe", "shovel", "stone_knife", "stone_sword"]
+const Items = preload("res://scripts/inventory_system.gd")
+const ROYAL_ITEMS := [
+	"wood", "stone", "log", "firewood", "branch", "axe", "pickaxe", "shovel", "stone_knife", "stone_sword",
+	"iron_shovel", "iron_sword", "iron_knife", "iron_shield",
+]
 
 const COLORS := {
 	"k": Color("211914"), "d": Color("614731"), "b": Color("936c43"),
@@ -91,6 +95,22 @@ const PIXELS := {
 		".....klbsk......", "......khbkk.....", ".....klbkhk.....",
 		"....klbk.kk.....", "...klbk.........", "..khbk..........",
 		"...kk...........",
+	],
+	"bow": [
+		"................", "...........kk...", "..........kbhk..",
+		"..........wkkhk.", ".........w..khk.", "........w....klk",
+		"........w....khk", ".......w....khk.", "......w.....khk.",
+		".....w.....klk..", ".....w....kdk...", "....w....kdk....",
+		"..kw...kkdk.....", ".kbkkkkhlk......", "..khlhhkk.......",
+		"...kkkk.........",
+	],
+	"arrow": [
+		"................", "............kkk.", "..........kkaawk",
+		".........kaaakmk", "..........kakmmk", ".........kakmmk.",
+		"........khksmk..", ".......khk.kk...", "......khk.......",
+		"...k.khk........", "..kwkhk.........", ".kwkhk..........",
+		".kwhwwk.........", ".kmmmk..........", "..kkk...........",
+		"................",
 	],
 	"fiber": [
 		".............kk", ".......kk...kyk", "..kk..kyk..kvk", "..kyk.kvk.kvk.",
@@ -219,7 +239,14 @@ const PIXELS := {
 static var cache: Dictionary = {}
 
 static func texture(item: String) -> Texture2D:
-	var base: String = {"iron_pickaxe": "pickaxe", "roast_meat": "raw_meat", "leather": "pig_hide",
+	if cache.has(item):
+		return cache[item]
+	var model := Royal.relief(item)
+	if model != null:
+		cache[item] = model
+		return model
+	item = Items.base_item(item)
+	var base: String = {"iron_pickaxe": "pickaxe", "bandage": "cloth", "roast_meat": "raw_meat", "leather": "pig_hide",
 		"leather_clothing": "clothing", "padded_clothing": "clothing"}.get(item, item)
 	if base in ROYAL_ITEMS:
 		if not cache.has(item):

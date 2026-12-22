@@ -1,10 +1,14 @@
 extends Node
 
+enum Track { MENU, WORLD, BATTLE }
+
 const AUDIO_PATH := "res://art/audio/"
 const MUSIC_TRACKS := ["menu-theme", "world-theme"]
-const MUSIC_LEVELS := [-10.0, -12.0]
+const MUSIC_LEVELS := [-10.0, -12.0, -20.0]
+const COMBAT_MUSIC_HOLD := 10.0
 const CUES := ["ui", "gather", "craft", "drop", "pickup", "hit", "build"]
 const WORLD_CUES := ["wood-chop", "tree-fall", "stone-hit", "stone-break", "construction-work", "construction-complete"]
+const BREAK_IMPACTS := {"tree-fall": "wood-chop", "stone-break": "stone-hit"}
 const VARIABLE_PITCH_CUES := ["wood-chop", "stone-hit", "construction-work"]
 const DEFAULT_CUE_DB := -6.0
 const SILENT_DB := -60.0
@@ -17,6 +21,7 @@ var _last_cue := {}
 var _last_world_sound := 0
 var _track := -1
 var _in_world := false
+var _combat_music_until := -INF
 var _music_fade: Tween
 
 
@@ -30,6 +35,10 @@ func _ready() -> void:
 			stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 			stream.loop_end = roundi(stream.get_length() * stream.mix_rate)
 		_music.append(_add_player(stream, &"Music", SILENT_DB))
+	var battle_theme := load(AUDIO_PATH + "battle-theme.mp3") as AudioStreamMP3
+	if battle_theme != null:
+		battle_theme.loop = true
+	_music.append(_add_player(battle_theme, &"Music", SILENT_DB))
 	for cue: String in CUES + WORLD_CUES:
 		var stream := load(AUDIO_PATH + cue + ".wav") as AudioStream
 		if stream != null:
@@ -65,6 +74,9 @@ func observe_world_sounds(events: Array, listener: Vector2, initial: bool) -> vo
 		if not initial and event.cue in WORLD_CUES:
 			var distance := listener.distance_to(event.position)
 			nearest[event.cue] = minf(distance, float(nearest.get(event.cue, INF)))
+			var impact: String = BREAK_IMPACTS.get(event.cue, "")
+			if not impact.is_empty():
+				nearest[impact] = minf(distance, float(nearest.get(impact, INF)))
 	for cue: String in nearest:
 		play_cue(cue, -1.65 * float(nearest[cue]))
 
@@ -90,13 +102,25 @@ func _exit_tree() -> void:
 func set_in_world(active: bool) -> void:
 	_in_world = active
 	if not active:
+		_combat_music_until = -INF
 		for cue: String in WORLD_CUES:
 			var player: AudioStreamPlayer = _cues.get(cue)
 			if player != null:
 				player.stop()
+	_select_music(Track.WORLD if active else Track.MENU)
+
+
+func observe_attack(raid_active: bool, took_hit: bool, world_time: float) -> void:
+	if not _in_world:
+		return
+	if took_hit:
+		_combat_music_until = world_time + COMBAT_MUSIC_HOLD
+	_select_music(Track.BATTLE if raid_active or world_time < _combat_music_until else Track.WORLD)
+
+
+func _select_music(index: Track) -> void:
 	if _music.is_empty():
 		return
-	var index := 1 if active else 0
 	var next_track := _music[index]
 	if index == _track or next_track.stream == null:
 		return
@@ -110,11 +134,12 @@ func set_in_world(active: bool) -> void:
 	if previous == -1:
 		next_track.volume_db = MUSIC_LEVELS[index]
 		return
-	var old_track := _music[previous]
 	_music_fade = create_tween().set_parallel().set_trans(Tween.TRANS_SINE)
 	_music_fade.tween_property(next_track, "volume_db", MUSIC_LEVELS[index], FADE_SECONDS)
-	_music_fade.tween_property(old_track, "volume_db", SILENT_DB, FADE_SECONDS)
-	_music_fade.finished.connect(old_track.stop)
+	for player in _music:
+		if player != next_track and player.playing:
+			_music_fade.tween_property(player, "volume_db", SILENT_DB, FADE_SECONDS)
+			_music_fade.finished.connect(player.stop)
 
 
 func _add_player(stream: AudioStream, channel: StringName, level: float) -> AudioStreamPlayer:

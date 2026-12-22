@@ -9,6 +9,7 @@ const Pack = preload("res://scripts/pack_inventory.gd")
 const Rules = preload("res://scripts/resource_rules.gd")
 const ResidentFixture = preload("res://tests/resident_fixture.gd")
 const NONE := Vector2i(1000000, 1000000)
+const IRON_GEAR := ["iron_shovel", "iron_sword", "iron_knife", "iron_shield"]
 
 var client: Node
 var sim: RefCounted
@@ -28,6 +29,7 @@ func _run() -> void:
 	var main := Main.instantiate()
 	root.add_child(main)
 	client = main.get_node("Client")
+	client.session.lobby_updated.connect(func(_state: Dictionary) -> void: client._enter_lobby_world(), CONNECT_ONE_SHOT)
 	if not await wait_for(func() -> bool: return not client.frame.is_empty(), "fresh local game"):
 		return
 	sim = client.session.simulation
@@ -245,6 +247,23 @@ func advance_village() -> bool:
 	await stand(Placement.entrance_of(sim.data.buildings[forge_id]))
 	if not await craft_gui("iron_ingot") or not await craft_gui("nails") or not check(amount("nails") == 2, "forge recipes from the crafting interface"):
 		return false
+	for item in IRON_GEAR:
+		var recipe: Dictionary = Pack.RECIPES[item]
+		for ingredient in recipe:
+			Pack.add(player.bag, ingredient, maxi(0, int(recipe[ingredient]) - amount(ingredient)))
+		var before := Pack.summary(player.bag)
+		if not check(action("craft", [item]) == "station_required", "the forge is required for " + item):
+			return false
+		if not await craft_gui(item):
+			return false
+		for ingredient in recipe:
+			if not check(before[ingredient] - amount(ingredient) == recipe[ingredient], "charge the exact recipe for " + item):
+				return false
+	if not equip("iron_shovel") or not check(client._resource_tool_ready("clay", "iron_shovel"), "the client accepts an iron shovel for clay"):
+		return false
+	if not collect("clay", amount("clay") + 1, 40):
+		return false
+	print("SMITH_UI_OK crafted all four recipes and gathered clay with an iron shovel")
 	var house := owned_building("house")
 	var durability := float(Economy.BUILDINGS.house.hit_points)
 	house.hp = durability - 18.0
@@ -331,6 +350,12 @@ func mine_with_interact() -> bool:
 			if working == NONE:
 				continue
 			await stand(working)
+			if not await wait_for(func() -> bool:
+					var actor: Node3D = client.view._entities["players:" + owner].node
+					return Vector2(actor.position.x, actor.position.z).distance_to(Vector2(working)) < 0.001 \
+						and client.view._camera_center.distance_to(Vector2(working)) < 0.001,
+					"camera reaches the mining position"):
+				return false
 			await pointer(cell, Vector2(0, -12))
 			var target: Dictionary = client._interaction_target()
 			if target.get("cell") != cell:
@@ -523,7 +548,7 @@ func frame_sync() -> void:
 	await process_frame
 
 func world_pixel(cell: Vector2i) -> Vector2:
-	return client.view.camera.unproject_position(Vector3(cell.x, 0, cell.y))
+	return client.view.camera.unproject_position(client.view._ground(Vector2(cell)))
 
 func pointer(cell: Vector2i, offset := Vector2.ZERO) -> void:
 	var event := InputEventMouseMotion.new()

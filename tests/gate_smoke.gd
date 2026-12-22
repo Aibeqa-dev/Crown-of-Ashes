@@ -7,11 +7,12 @@ const Placement = preload("res://scripts/building_placement.gd")
 const Models = preload("res://scripts/world_models_3d.gd")
 const Navigation = preload("res://scripts/gate_navigation_3d.gd")
 const Gate = preload("res://GateSegment.tscn")
+const View = preload("res://scripts/world_view_3d.gd")
 const NONE := Vector2i.MAX
 
 class Corridor:
 	func is_walkable(tile: Vector2i) -> bool:
-		return tile.x == 0 and absi(tile.y) <= 2
+		return absi(tile.x) <= 1 and absi(tile.y) <= 2
 
 var client: Node
 var sim: RefCounted
@@ -28,6 +29,7 @@ func _run() -> void:
 	var main := Main.instantiate()
 	root.add_child(main)
 	client = main.get_node("Client")
+	client.session.lobby_updated.connect(func(_state: Dictionary) -> void: client._enter_lobby_world(), CONNECT_ONE_SHOT)
 	if not await wait_for(func() -> bool: return not client.frame.is_empty(), "start the local 3D client"):
 		return
 	sim = client.session.simulation
@@ -54,6 +56,12 @@ func _run() -> void:
 	sim.data.buildings.erase(corner)
 	sim.footprint.erase(center + Vector2i.DOWN)
 	sim.by_owner[owner].erase(corner)
+	var fork := build(center + Vector2i.RIGHT + Vector2i.DOWN, "wood_fence")
+	if not check(sim.convert_gate(owner, player, gate_id) == "gate_straight_required", "preserve a corner at the edge of the gate"):
+		return
+	sim.data.buildings.erase(fork)
+	sim.footprint.erase(center + Vector2i.RIGHT + Vector2i.DOWN)
+	sim.by_owner[owner].erase(fork)
 	sim.data.buildings[right].progress = 50.0
 	if not check(sim.convert_gate(owner, player, gate_id) == "gate_straight_required", "require finished neighbors"):
 		return
@@ -81,16 +89,28 @@ func _run() -> void:
 		return
 	var gate: Node3D = client.view._entities[key].visual
 	if not check(feedback == "gate_converted" and before.is_equal_approx(client.view._entities[key].node.transform)
-			and sim.footprint[center] == gate_id and sim.footprint[center + Vector2i.LEFT] == left
+			and sim.footprint[center] == gate_id and sim.footprint[center + Vector2i.LEFT] == gate_id
+			and sim.footprint[center + Vector2i.RIGHT] == gate_id and not sim.data.buildings.has(left)
+			and not sim.data.buildings.has(right) and is_equal_approx(gate.barrier.shape.size.x, 3.0)
+			and is_equal_approx(gate.barrier.shape.size.y, View.WIDE_GATE_HEIGHT)
 			and Pack.summary(player.bag).wood == 0 and Pack.summary(player.bag).rope == 0,
-			"keep the transform and IDs, and charge materials once"):
+			"keep the center and heading, take over three cells and charge materials once"):
 		return
+	var gate_bounds := AABB()
+	for mesh: MeshInstance3D in client.view._meshes(gate):
+		var box := mesh.global_transform * mesh.get_aabb()
+		gate_bounds = gate_bounds.merge(box) if gate_bounds.has_volume() else box
+	if not check(gate_bounds.size.x >= 2.85 and is_equal_approx(gate_bounds.size.y, View.STRUCTURE_HEIGHT),
+			"the visible gate spans three sections at the supplied model height (%s)" % gate_bounds.size):
+		return
+	var wing := center + Vector2i.RIGHT
 	if not check(sim.convert_gate(owner, player, gate_id) == "denied" and not sim.can_move(Vector2(center))
-			and not gate.barrier.disabled and not gate.passage.enabled, "start closed and reject repeat conversion"):
+			and not sim.can_move(Vector2(wing)) and not sim.can_move(Vector2(center + Vector2i.LEFT))
+			and not gate.barrier.disabled and not gate.passage.enabled, "start closed across all lanes and reject repeat conversion"):
 		return
-	var resident := {"owner": owner, "x": center.x, "y": center.y - 1}
+	var resident := {"owner": owner, "x": wing.x, "y": wing.y - 1}
 	sim.data.npcs["gate-test"] = resident
-	if not check(sim.worker_system.order(owner, "gate-test", center) == "territory", "a resident cannot route onto a closed gate"):
+	if not check(sim.worker_system.order(owner, "gate-test", wing) == "territory", "a resident cannot route onto a closed wing"):
 		return
 	sim.data.npcs.erase("gate-test")
 
@@ -98,15 +118,16 @@ func _run() -> void:
 	if not await wait_for(func() -> bool: return gate.barrier.disabled and gate.passage.enabled,
 			"open the collider and navigation link through the interface"):
 		printerr("feedback=%s gate_open=%s approaches=%s shape_disabled=%s link_enabled=%s" % [
-			feedback, sim.data.buildings[gate_id].gate_open, gate._has_approaches, gate.barrier.disabled, gate.passage.enabled])
+			feedback, sim.data.buildings[gate_id].gate_open, gate._approaches, gate.barrier.disabled, gate.passage.enabled])
 		return
 	sim.data.npcs["gate-test"] = resident
 	if not check(sim.can_move(Vector2(center)) and not sim.navigation_blockers().has(center)
-			and sim.worker_system.order(owner, "gate-test", center) == "ordered",
-			"an open gate admits the player and the resident route"):
+			and sim.can_move(Vector2(wing)) and sim.can_move(Vector2(center + Vector2i.LEFT))
+			and sim.worker_system.order(owner, "gate-test", wing) == "ordered",
+			"an open gate admits the player and the resident route through an outer lane"):
 		return
 	sim.worker_system.tick_worker(sim, "gate-test", resident, 0.4)
-	if not check(Vector2i(Sim.position(resident)) == center
+	if not check(Vector2i(Sim.position(resident)) == wing
 			and sim.set_gate(owner, player, gate_id, false) == "gate_occupied", "a resident crosses onto the tile and protects the busy passage"):
 		return
 	sim.data.npcs.erase("gate-test")
@@ -121,12 +142,42 @@ func _run() -> void:
 		return
 	var loaded := Sim.new()
 	if not check(loaded.open(0, sim.save_path).is_empty() and loaded.footprint[center] == gate_id
-			and loaded.data.buildings[gate_id].gate_axis == "x" and loaded.can_move(Vector2(center)), "restore the gate and its open state from disk"):
+			and loaded.data.buildings[gate_id].gate_axis == "x" and loaded.can_move(Vector2(wing))
+			and loaded.footprint[wing] == gate_id, "restore the three-cell gate and its open state from disk"):
 		return
 	if not await verify_native_navigation():
 		return
+	if not verify_saved_single_gate():
+		return
+	if not verify_drag_preview():
+		return
 	print("GATE_SMOKE_OK clicking, price, transform, ownership, resident path, occupancy, reload, collision, link and animation")
 	client._quit_client()
+
+func verify_drag_preview() -> bool:
+	client._ui_action("select_build", "wood_fence")
+	var origin: Vector2i = center + Vector2i(-2, 2)
+	var end: Vector2i = origin + Vector2i(2, 2)
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	client.pointer_position = client.view.camera.unproject_position(Vector3(origin.x, 0.0, origin.y))
+	client._unhandled_input(press)
+	client.pointer_position = client.view.camera.unproject_position(Vector3(end.x, 0.0, end.y))
+	client._physics_process(0.0)
+	if not check(client.fence_drag_start == origin and client.view._preview_line == Placement.fence_path(origin, end, true),
+			"hold LMB to draw a fence corner"):
+		return false
+	var alt := InputEventKey.new()
+	alt.physical_keycode = KEY_ALT
+	alt.pressed = true
+	client._unhandled_input(alt)
+	client._physics_process(0.0)
+	if not check(client.view._preview_line == Placement.fence_path(origin, end, false),
+			"Alt reroutes the fence from the same start to the same end"):
+		return false
+	client.clear_build()
+	return check(client.fence_drag_start == Vector2i.MAX and client.view._preview_line.is_empty(), "cancel clears the line preview")
 
 func verify_native_navigation() -> bool:
 	var viewport := SubViewport.new()
@@ -134,16 +185,17 @@ func verify_native_navigation() -> bool:
 	root.add_child(viewport)
 	var region := Navigation.new()
 	viewport.add_child(region)
-	region.update_tiles(Corridor.new(), Vector2i.ZERO, 2, {Vector2i.ZERO: "gate"})
+	region.update_tiles(Corridor.new(), Vector2i.ZERO, 4, {Vector2i.LEFT: "gate", Vector2i.ZERO: "gate", Vector2i.RIGHT: "gate"})
 	var gate := Gate.instantiate()
 	viewport.add_child(gate)
-	gate.setup(Models.new(), 2.34)
-	gate.set_approaches(true)
+	gate.setup(Models.new(), View.WIDE_GATE_HEIGHT, 3)
+	var lanes: Array[int] = [1]
+	gate.set_approaches(lanes)
 	gate.set_open(false)
 	var map := viewport.find_world_3d().navigation_map
-	var from := Vector3(0.0, 0.0, -1.8)
-	var target := Vector3(0.0, 0.0, 1.8)
-	var same_side := Vector3(0.0, 0.0, -0.8)
+	var from := Vector3(1.0, 0.0, -1.8)
+	var target := Vector3(1.0, 0.0, 1.8)
+	var same_side := Vector3(1.0, 0.0, -0.8)
 	if not await wait_for(func() -> bool:
 		var path := NavigationServer3D.map_get_path(map, from, same_side, true)
 		return not path.is_empty() and path[-1].distance_to(same_side) < 0.1,
@@ -171,11 +223,56 @@ func verify_native_navigation() -> bool:
 	viewport.queue_free()
 	return true
 
+func verify_saved_single_gate() -> bool:
+	var legacy := Sim.new()
+	var path := "user://single-gate-upgrade-%d.json" % Time.get_ticks_usec()
+	if not check(legacy.open(1848, path).is_empty(), "create an isolated legacy gate fixture"):
+		return false
+	var key := legacy.login(1, "single-gate-owner", "Строитель")
+	var at := Vector2i(11, 10)
+	var middle := put_legacy_fence(legacy, key, at)
+	put_legacy_fence(legacy, key, at + Vector2i.UP)
+	put_legacy_fence(legacy, key, at + Vector2i.DOWN)
+	legacy.data.buildings[middle].gate_axis = "z"
+	legacy.data.buildings[middle].gate_open = true
+	var isolated_cell := at + Vector2i(5, 0)
+	var isolated := put_legacy_fence(legacy, key, isolated_cell)
+	legacy.data.buildings[isolated].gate_axis = "x"
+	legacy.data.buildings[isolated].gate_open = false
+	if not check(legacy.save() == OK, "save fixtures with original single-cell records"):
+		return false
+	var reopened := Sim.new()
+	if not check(reopened.open(0, path).is_empty()
+			and Placement.gate_span(reopened.data.buildings[middle]) == 3
+			and reopened.footprint.get(at + Vector2i.UP) == middle
+			and reopened.footprint.get(at + Vector2i.DOWN) == middle
+			and reopened.open_gate_cells.has(at + Vector2i.DOWN)
+			and Placement.gate_span(reopened.data.buildings[isolated]) == 1,
+			"expand the old Z-axis gate safely and preserve the isolated one"):
+		return false
+	var player_id := reopened.login(1, "single-gate-owner", "Строитель")
+	var mover: Dictionary = reopened.data.players[player_id]
+	for direction: Vector2 in [Vector2.UP, Vector2.DOWN]:
+		var start := Vector2(isolated_cell) - direction * 0.51
+		mover.x = start.x
+		mover.y = start.y
+		mover.stamina = 100.0
+		reopened.input_for(1, direction, true, false)
+		reopened.advance(0.25)
+		if not check(Sim.position(mover).is_equal_approx(start), "a long sprint step cannot skip a closed gate"):
+			return false
+	return true
+
+func put_legacy_fence(legacy: RefCounted, key: String, cell: Vector2i) -> String:
+	var id: String = legacy.place_building(key, "stone_fence", cell, {})
+	legacy.data.buildings[id].progress = 100.0
+	return id
+
 func clear_row(spawn: Vector2i) -> Vector2i:
 	for y in range(-6, 7):
 		for x in range(-6, 7):
 			var cell := spawn + Vector2i(x, y)
-			if [Vector2i.ZERO, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN].all(
+			if [Vector2i.ZERO, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN, Vector2i(1, 1), Vector2i(1, -1)].all(
 					func(offset: Vector2i) -> bool: return sim.can_build_at(cell + offset)):
 				return cell
 	return NONE

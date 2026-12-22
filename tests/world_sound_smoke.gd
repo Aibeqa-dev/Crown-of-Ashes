@@ -3,6 +3,7 @@ extends SceneTree
 const Sim = preload("res://scripts/simulation.gd")
 const World = preload("res://scripts/world_system.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
+const Items = preload("res://scripts/inventory_system.gd")
 const Mixer = preload("res://scripts/game_audio.gd")
 const PROFILE := "world-sound-smoke-profile"
 const SEED := 1848
@@ -51,20 +52,43 @@ func check_resource(cell: Vector2i, action: String, tool: String, hit_result: St
 	sim.advance(0.60)
 	move(player, Vector2(cell))
 	player.equipped = Pack.HOTBAR_COUNT - 1
+	var before := float(player.stamina)
 	if not check(sim.command(1, action, [cell]).ends_with("_required") and new_events().is_empty(),
 			"a barehanded attempt neither strikes nor emits a work cue"):
 		return false
-	if not check(Pack.add(player.bag, tool, 1) == 1, "put the required tool in the inventory"):
+	if not check(float(player.stamina) == before, "an attempt without the required tool is free"):
+		return false
+	var axe_uses := 4 + posmod(hash(cell), 2) if tool == "axe" else 0
+	if not check(Pack.add_with_durability(player.bag, tool, axe_uses) == 1, "put the required tool in the inventory"):
+		return false
+	if tool == "axe" and not check(Pack.add(player.bag, tool, 1) == 1, "keep a pristine replacement behind the worn axe"):
 		return false
 	for slot in Pack.HOTBAR_COUNT:
 		if player.bag[slot].get("item") == tool:
 			player.equipped = slot
 			break
+	sim.clock += 0.60
+	var key := Sim.cell_key(cell)
+	var swing_before: float = sim.intents[owner].get("swing_until", 0.0)
+	var too_little := Sim.HARVEST_STRIKE_STAMINA - 1.0
+	player.stamina = too_little
+	if not check(sim.command(1, action, [cell]) == "tired" and float(player.stamina) == too_little
+			and not sim.data.deposits.has(key) and new_events().is_empty()
+			and Pack.remaining_durability(player.bag[player.equipped]) == axe_uses
+			and sim.intents[owner].get("swing_until", 0.0) == swing_before,
+			"an exhausted player cannot damage a source, swing, spend stamina, or make a work sound"):
+		return false
+	sim.advance(1.2)
+	if not check(float(player.stamina) >= Sim.HARVEST_STRIKE_STAMINA, "waiting restores enough stamina for another hit"):
+		return false
+	player.stamina = 100.0
 	var hits := 0
 	for _attempt in 8:
 		sim.advance(0.60)
+		before = float(player.stamina)
 		var result: String = sim.command(1, action, [cell]).get_slice(":", 0)
-		if not check(result in [hit_result, break_result], "perform the regular tool action"):
+		if not check(result in [hit_result, break_result] and is_equal_approx(player.stamina, before - Sim.HARVEST_STRIKE_STAMINA),
+				"each successful strike, including the final one, spends stamina once"):
 			return false
 		var events := new_events()
 		var cue := break_cue if result == break_result else hit_cue
@@ -75,9 +99,21 @@ func check_resource(cell: Vector2i, action: String, tool: String, hit_result: St
 			return false
 		last_id = int(events[0].id)
 		hits += 1
+		if tool == "axe":
+			var slot: Dictionary = player.bag[player.equipped]
+			var remaining := axe_uses - hits
+			var expected := remaining if remaining > 0 else Items.weapon_max_uses(tool)
+			if not check(Pack.remaining_durability(slot) == expected and int(slot.qty) == (2 if remaining > 0 else 1),
+					"each real chop wears the axe, and the final chop breaks it after felling the tree"):
+				return false
 		if result == break_result:
-			return check(hits in [4, 5] and sim.resource_left(cell, kind) == 0,
-				"the final cue coincides with depletion on the normal last hit")
+			if not check(hits in [4, 5] and sim.resource_left(cell, kind) == 0,
+					"the final cue coincides with depletion on the normal last hit"):
+				return false
+			sim.clock += 0.60
+			before = float(player.stamina)
+			return check(sim.command(1, action, [cell]) == "depleted" and player.stamina == before and new_events().is_empty(),
+				"a depleted source costs no stamina")
 	return check(false, "the source breaks within the allowed strikes")
 
 func check_proximity(source: Vector2i) -> bool:

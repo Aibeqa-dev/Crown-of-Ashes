@@ -20,6 +20,7 @@ func _run() -> void:
 	var main := Main.instantiate()
 	root.add_child(main)
 	client = main.get_node("Client")
+	client.session.lobby_updated.connect(func(_state: Dictionary) -> void: client._enter_lobby_world(), CONNECT_ONE_SHOT)
 	if not await wait_for(func() -> bool: return not client.frame.is_empty(), "start the world"):
 		return
 	sim = client.session.simulation
@@ -74,7 +75,7 @@ func check_build_rotation() -> bool:
 		return false
 	client._ui_action("select_build", kind)
 	client.view.snap_focus(Vector2(entry))
-	client.pointer_position = client.view.camera.unproject_position(Vector3(cell.x, 0, cell.y))
+	client.pointer_position = client.view.camera.unproject_position(client.view._ground(Vector2(cell)))
 	if not check(client.placement_code(cell).is_empty(), "the unrotated preview accepts this site"):
 		return false
 	var key := InputEventKey.new()
@@ -87,8 +88,8 @@ func check_build_rotation() -> bool:
 	var preview: Node3D = client.view._preview
 	var holder: Node3D = preview.get_child(2)
 	var entrance_marker: Node3D = preview.get_child(3)
-	if not check(preview.get_child(1).position.is_equal_approx(Vector3(cell.x + 1, 0, cell.y))
-			and entrance_marker.position.is_equal_approx(Vector3(entry.x, 0, entry.y))
+	if not check(preview.get_child(1).position.is_equal_approx(client.view._ground(Vector2(cell + Vector2i.RIGHT)))
+			and entrance_marker.position.is_equal_approx(client.view._ground(Vector2(entry)))
 			and is_equal_approx(holder.rotation.y, -PI * 0.5), "preview rotates footprint, entrance marker and model together"):
 		return false
 	client.primary()

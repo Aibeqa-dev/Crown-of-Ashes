@@ -2,6 +2,7 @@ extends Node
 
 const Network = preload("res://scripts/network_system.gd")
 const ResourceAudit = preload("res://scripts/resource_audit.gd")
+const StartupIntro = preload("res://StartupIntro.tscn")
 const DEFAULT_PORT := 24680
 
 var session: Node
@@ -18,6 +19,19 @@ func _ready() -> void:
 		print(JSON.stringify(report, "  "))
 		get_tree().quit(0 if report.passed else 1)
 		return
+	if DisplayServer.get_name() != "headless" and not options.has("server") and not OS.has_feature("dedicated_server"):
+		var intro := StartupIntro.instantiate()
+		intro.connect(&"completed", _close_intro.bind(intro), CONNECT_ONE_SHOT)
+		add_child(intro)
+		return
+	_start_session()
+
+func _close_intro(intro: Control) -> void:
+	intro.hide()
+	intro.queue_free()
+	_start_session()
+
+func _start_session() -> void:
 	session = Network.new()
 	session.name = "Session"
 	add_child(session)

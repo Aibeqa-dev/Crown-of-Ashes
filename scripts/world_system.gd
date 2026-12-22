@@ -9,8 +9,16 @@ const LEGACY_LAYOUT := 1
 const RESOURCE_LAYOUT := 2
 const SETTLEMENT_LAYOUT := 3
 const COMPACT_LAYOUT := 4
-const CURRENT_LAYOUT := COMPACT_LAYOUT
+const LARGE_LAYOUT := 5
+const CURRENT_LAYOUT := LARGE_LAYOUT
 const COMPACT_BOUNDS := Rect2i(-48, -32, 128, 112)
+const LARGE_BOUNDS := Rect2i(-48, -32, 224, 176)
+const TEAM_STARTS := {
+	1: Vector2i(22, 44),
+	2: Vector2i(132, 44),
+	3: Vector2i(22, 110),
+	4: Vector2i(132, 110),
+}
 const COMPACT_SPAWN_SLOTS := 16
 const GROUP_SIDE := 5
 const CANDIDATE_CACHE_LIMIT := 480
@@ -93,8 +101,20 @@ func terrain(cell: Vector2i) -> String:
 	return TERRAIN_NAMES[_terrain_value(cell)]
 
 
+func map_tile(cell: Vector2i) -> int:
+	# The overview needs terrain only. Avoid filling the chunk and resource caches for the whole map.
+	return _base_tile(cell) if layout_revision == LARGE_LAYOUT else _terrain_value(cell)
+
+
+func map_bounds() -> Rect2i:
+	if layout_revision >= LARGE_LAYOUT:
+		return LARGE_BOUNDS
+	return COMPACT_BOUNDS if layout_revision == COMPACT_LAYOUT else Rect2i()
+
+
 func contains_cell(cell: Vector2i) -> bool:
-	return layout_revision < COMPACT_LAYOUT or COMPACT_BOUNDS.has_point(cell)
+	var bounds := map_bounds()
+	return not bounds.has_area() or bounds.has_point(cell)
 
 
 func resource_at(cell: Vector2i) -> String:
@@ -128,6 +148,10 @@ func is_buildable(cell: Vector2i) -> bool:
 	return tile == Tile.PLAIN or tile == Tile.FOREST or tile == Tile.HILL
 
 
+func team_start(team: int) -> Vector2i:
+	return TEAM_STARTS.get(team, NO_START) if layout_revision == LARGE_LAYOUT else NO_START
+
+
 func find_spawn(ordinal: int) -> Vector2i:
 	var index := maxi(ordinal, 0)
 	if layout_revision >= COMPACT_LAYOUT:
@@ -154,7 +178,8 @@ func _generate_chunk(chunk: Vector2i) -> Dictionary:
 	tiles.resize(CHUNK_SIZE * CHUNK_SIZE)
 	deposits.resize(CHUNK_SIZE * CHUNK_SIZE)
 	var origin := chunk * CHUNK_SIZE
-	if layout_revision >= COMPACT_LAYOUT and not COMPACT_BOUNDS.intersects(Rect2i(origin, Vector2i.ONE * CHUNK_SIZE)):
+	var bounds := map_bounds()
+	if bounds.has_area() and not bounds.intersects(Rect2i(origin, Vector2i.ONE * CHUNK_SIZE)):
 		tiles.fill(Tile.WATER)
 		var ocean := {"terrain": tiles, "resources": deposits}
 		ocean.make_read_only()
@@ -569,12 +594,16 @@ func start_resources(spawn: Vector2i, survey_distance: int = 100) -> Dictionary:
 
 
 func find_path(
-	start: Vector2i, goal: Vector2i, blocked: Dictionary = {}, max_nodes: int = 400
+	start: Vector2i, goal: Vector2i, blocked: Dictionary = {}, max_nodes: int = 400,
+	area_center := Vector2i.ZERO, area_radius := 0
 ) -> Array[Vector2i]:
 	var distance := _manhattan(start, goal)
 	if start == goal or distance > max_nodes or not is_walkable(start):
 		return []
 	if blocked.has(goal) or not is_walkable(goal):
+		return []
+	var area_limit := area_radius * area_radius
+	if area_radius > 0 and goal.distance_squared_to(area_center) > area_limit:
 		return []
 	var frontier: Array[Vector4i] = [_queue_entry(start, 0, distance)]
 	var reached := {start: 0}
@@ -597,6 +626,11 @@ func find_path(
 		expanded += 1
 		for direction in DIRECTIONS:
 			var neighbor := cell + direction
+			if area_radius > 0:
+				var next_distance := neighbor.distance_squared_to(area_center)
+				# A resident already outside the area can walk back toward it.
+				if next_distance > area_limit and next_distance >= cell.distance_squared_to(area_center):
+					continue
 			var cost := entry.z + 1
 			if cost >= int(reached.get(neighbor, max_nodes + 1)):
 				continue

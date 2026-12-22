@@ -7,21 +7,35 @@ const OPEN_CLIP := &"Open"
 var _animation: AnimationPlayer
 var _initialized := false
 var _open := false
-var _has_approaches := false
+var _approaches: Array[int] = []
+var _links: Dictionary[int, NavigationLink3D] = {}
 
 @onready var barrier: CollisionShape3D = $Barrier/CollisionShape3D
 @onready var passage: NavigationLink3D = $Passage
 
-func setup(models: WorldModels, height: float) -> void:
-	var model := models.instantiate_model("gate", true)
-	models.fit_model(model, Vector2.ONE, height)
+func setup(models: WorldModels, height: float, span: int = 1) -> void:
+	var model := models.instantiate_model("gate_wide" if span > 1 else "gate", true)
+	models.fit_model(model, Vector2(span, 1.26 if span > 1 else 1.0), height)
 	$Visual.add_child(model)
 	_animation = Motion.player_for(model)
+	var box := barrier.shape.duplicate() as BoxShape3D
+	box.size = Vector3(span, height, 0.26)
+	barrier.shape = box
+	barrier.position.y = height * 0.5
+	_links[0] = passage
+	if span > 1:
+		for lane: int in [-1, 1]:
+			var link := NavigationLink3D.new()
+			link.enabled = false
+			link.start_position = passage.start_position + Vector3.RIGHT * lane
+			link.end_position = passage.end_position + Vector3.RIGHT * lane
+			add_child(link)
+			_links[lane] = link
 
-func set_approaches(available: bool) -> void:
-	if _has_approaches != available:
-		_has_approaches = available
-		passage.enabled = _open and available
+func set_approaches(lanes: Array[int]) -> void:
+	if _approaches != lanes:
+		_approaches = lanes
+		_update_links()
 
 func set_open(open: bool, animate: bool = true) -> void:
 	if _initialized and _open == open:
@@ -31,7 +45,7 @@ func set_open(open: bool, animate: bool = true) -> void:
 	_initialized = true
 	_open = open
 	barrier.set_deferred("disabled", open)
-	passage.enabled = open and _has_approaches
+	_update_links()
 
 	if not is_instance_valid(_animation) or not _animation.has_animation(OPEN_CLIP):
 		return
@@ -47,3 +61,7 @@ func set_open(open: bool, animate: bool = true) -> void:
 		_animation.play(OPEN_CLIP, 0.0)
 		_animation.seek(length if open else 0.0, true)
 		_animation.pause()
+
+func _update_links() -> void:
+	for lane: int in _links:
+		_links[lane].enabled = _open and lane in _approaches

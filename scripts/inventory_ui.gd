@@ -5,10 +5,12 @@ signal inventory_closed
 
 const ICONS = preload("res://art/item_icons.gd")
 const PACK = preload("res://scripts/pack_inventory.gd")
+const Items = preload("res://scripts/inventory_system.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
 const CharacterPreview = preload("res://scripts/character_preview_3d.gd")
 const SLOT_COUNT := PACK.SLOT_COUNT
 const QUICK_COUNT := PACK.HOTBAR_COUNT
+const BAG_SLOT_COUNT := PACK.BACKPACK_COUNT
 const Royal = preload("res://art/royal/royal.gd")
 const INK := Royal.INK
 const CELL := Royal.SURFACE
@@ -27,16 +29,22 @@ const ITEM_NAMES := {
 	"shovel": ["Лопата", "Shovel"],
 	"stone_knife": ["Каменный нож", "Stone knife"],
 	"stone_sword": ["Каменный меч", "Stone sword"],
+	"bow": ["Лук", "Bow"], "arrow": ["Стрела", "Arrow"],
 	"fiber": ["Растительное волокно", "Plant fiber"], "reed": ["Тростник", "Reeds"],
 	"clay": ["Глина", "Clay"], "iron_ore": ["Железная руда", "Iron ore"],
 	"cotton": ["Хлопок", "Cotton"], "seeds": ["Семена", "Seeds"],
 	"herbs": ["Лечебные травы", "Medicinal herbs"], "animal_fat": ["Животный жир", "Animal fat"],
 	"rope": ["Верёвка", "Rope"], "plank": ["Доска", "Plank"],
 	"iron_ingot": ["Железный слиток", "Iron ingot"], "nails": ["Набор гвоздей", "Set of nails"],
-	"remedy": ["Снадобье", "Remedy"], "water": ["Вода", "Water"], "eggs": ["Яйца", "Eggs"],
+	"remedy": ["Снадобье", "Remedy"], "bandage": ["Бинт", "Bandage"],
+	"water": ["Вода", "Water"], "eggs": ["Яйца", "Eggs"],
 	"camp_meal": ["Походная еда", "Camp meal"], "meal": ["Блюдо", "Meal"],
 	"cloth": ["Ткань", "Cloth"], "clothing": ["Одежда", "Clothing"],
 	"metal_parts": ["Металлические детали", "Metal parts"], "iron_pickaxe": ["Железная кирка", "Iron pickaxe"],
+	"iron_shovel": ["Железная лопата", "Iron shovel"],
+	"iron_sword": ["Железный меч", "Iron sword"],
+	"iron_knife": ["Железный нож", "Iron knife"],
+	"iron_shield": ["Железный щит", "Iron shield"],
 	"raw_meat": ["Сырое мясо", "Raw meat"], "pig_hide": ["Свиная шкура", "Pig hide"],
 	"chicken_skin": ["Куриная кожа", "Chicken skin"], "feather": ["Перья", "Feathers"],
 	"roast_meat": ["Жареное мясо", "Roast meat"], "leather": ["Выделанная кожа", "Cured leather"],
@@ -74,7 +82,7 @@ class ItemSlot extends Button:
 			return null
 		var preview := TextureRect.new()
 		preview.texture = ICONS.texture(kind)
-		preview.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		preview.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 		preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		preview.size = Vector2(43, 43)
@@ -91,18 +99,24 @@ class ItemSlot extends Button:
 	func _draw() -> void:
 		var area := Rect2(Vector2(3, 3), size - Vector2(6, 6))
 		if held:
-			draw_rect(area, Color("5b492b"))
+			draw_rect(area, Color("563024"))
 		if highlighted or held:
 			draw_rect(area, GOLD if highlighted else Color("bf874b"), false, 2.0)
 		if not kind.is_empty():
 			var icon := ICONS.texture(kind)
 			if icon:
-				var icon_size := 40.0 if size.y >= 55.0 else 34.0
+				var icon_size := minf(size.x, size.y) * .77
 				var position := ((size - Vector2.ONE * icon_size) / 2.0).floor()
-				draw_texture_rect(icon, Rect2(position, Vector2.ONE * icon_size), false)
+				draw_texture_rect(icon, Rect2(position + Vector2(0,2), Vector2.ONE * icon_size), false, Color("000000a8"))
+				draw_texture_rect(icon, Rect2(position, Vector2.ONE * icon_size), false,Color(1.12,1.12,1.12))
 		var font := get_theme_default_font()
 		if not key_label.is_empty():
-			draw_string(font, Vector2(8, 17), key_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, GOLD if held else DIM)
+			var num := font.get_string_size(key_label,HORIZONTAL_ALIGNMENT_LEFT,-1,12).x
+			draw_rect(Rect2(2,2,num+8,16),Color("191916dd"))
+			draw_string(font,Vector2(6,15),key_label,HORIZONTAL_ALIGNMENT_LEFT,-1,12,GOLD if held else DIM)
+		var level := Items.weapon_level(kind)
+		if level > 1:
+			draw_string(font, Vector2(8, size.y - 7), "II" if level == 2 else "III", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, GOLD)
 		if quantity > 1:
 			var count := str(quantity)
 			var width := font.get_string_size(count, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
@@ -121,9 +135,13 @@ class GarmentSlot extends ItemSlot:
 
 var language := "ru"
 var display_font := Royal.FACE
+var scrim: TextureRect
 var pane: PanelContainer
+var world_hotbar: PanelContainer
 var quick_slots: Array[ItemSlot] = []
+var inventory_quick_slots: Array[ItemSlot] = []
 var bag_slots: Array[ItemSlot] = []
+var capacity_label: Label
 var quick_hint: Label
 var selected_title: Label
 var selected_note: Label
@@ -153,6 +171,8 @@ var plant_herbs: Button
 var plant_cotton: Button
 var gather_crop: Button
 var use_consumable: Button
+var upgrade_button: Button
+var upgrade_stone := 0
 var bag: Array = []
 var equipped := 0
 var worn_clothing := ""
@@ -168,17 +188,35 @@ func setup(selected_language: String) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	theme = Royal.theme()
+	scrim = TextureRect.new()
+	var shadow := GradientTexture2D.new()
+	shadow.gradient = Gradient.new()
+	shadow.gradient.offsets = PackedFloat32Array([0.,.65,.84,1.])
+	shadow.gradient.colors = PackedColorArray([Color("09090897"), Color("090908aa"), Color("0909084f"),Color("09090800")])
+	shadow.fill_to = Vector2.DOWN
+	scrim.texture = shadow
+	scrim.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(scrim)
+	scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_hotbar()
 	_build_inventory()
+	resized.connect(_layout_inventory)
+	_layout_inventory()
 	show_inventory(false)
 	refresh({})
+
+func _layout_inventory() -> void:
+	var middle := size.y * 0.5
+	pane.offset_top = maxf(76.0 - middle, -364.0)
+	pane.offset_bottom = minf(middle - 90.0, 300.0)
 
 func show_inventory(open: bool) -> void:
 	if not is_instance_valid(pane):
 		return
 	pane.visible = open
-	for slot in quick_slots:
-		slot.can_drag = open
+	scrim.visible = open
+	world_hotbar.visible = not open
 	if not open:
 		station_id = ""
 		_show_recipes(false)
@@ -189,10 +227,12 @@ func set_bindings(labels: Dictionary) -> void:
 	for index in range(QUICK_COUNT):
 		var key := _slot_key(index)
 		var short := key.left(4)
-		quick_slots[index].key_label = short
-		bag_slots[index].key_label = short
-		quick_slots[index].queue_redraw()
-		bag_slots[index].queue_redraw()
+		var tooltip := _quick_tooltip(index, _slot_description(_entry(index)))
+		for slot: ItemSlot in [quick_slots[index], inventory_quick_slots[index]]:
+			slot.key_label = short
+			slot.tooltip_text = tooltip
+			slot.queue_redraw()
+	_refresh_quick_hint()
 	close_button.tooltip_text = _t("Закрыть инвентарь (%s)", "Close inventory (%s)") % str(bindings.get("inventory", "I"))
 	_update_use_hint()
 	_refresh_selected()
@@ -205,21 +245,27 @@ func _update_use_hint() -> void:
 
 func refresh(frame: Dictionary, own_id := "") -> void:
 	bag = frame.get("bag", [])
+	upgrade_stone = int(frame.get("inventory", {}).get("stone", 0))
 	equipped = clampi(int(frame.get("equipped", 0)), 0, QUICK_COUNT - 1)
 	worn_clothing = str(frame.get("clothing", ""))
+	var filled := 0
 	for index in range(SLOT_COUNT):
 		var entry := _entry(index)
 		var item := str(entry.get("item", ""))
 		var qty := int(entry.get("qty", 0))
-		var label := _item_name(item)
+		var label := _slot_description(entry)
 		var current := index == equipped
-		bag_slots[index].refresh(item, qty, index == selected, current)
-		bag_slots[index].tooltip_text = label
+		var slot := _inventory_slot(index)
+		slot.refresh(item, qty, index == selected, current)
 		if index < QUICK_COUNT:
 			quick_slots[index].refresh(item, qty, false, current)
-			quick_slots[index].tooltip_text = "%s · %s" % [_slot_key(index), label if not label.is_empty() else _t("Пусто", "Empty")]
-	var held_name := _item_name(str(_entry(equipped).get("item", "")))
-	quick_hint.text = "%s  ·  %s" % [_slot_key(equipped), held_name if not held_name.is_empty() else _t("Пустые руки", "Empty hands")]
+			label = _quick_tooltip(index, label)
+			quick_slots[index].tooltip_text = label
+		elif not item.is_empty():
+			filled += 1
+		slot.tooltip_text = label
+	capacity_label.text = _t("Занято  %d / %d", "Used  %d / %d") % [filled, BAG_SLOT_COUNT]
+	_refresh_quick_hint()
 	var player: Dictionary = frame.get("players", {}).get(own_id, {})
 	_refresh_equipment(player)
 	var station: Dictionary = frame.get("craft_stations", {}).get(station_id, {})
@@ -259,6 +305,25 @@ func refresh(frame: Dictionary, own_id := "") -> void:
 	_refresh_garden(station, float(frame.get("game_time", 0.0)))
 	_refresh_selected()
 
+func _slot_description(entry: Dictionary) -> String:
+	var item := str(entry.get("item", ""))
+	var label := _item_name(item)
+	if item == "bow":
+		label += "\n" + _t("Урон %d · дальность %d кл.", "Damage %d · range %d tiles") % [Items.BOW_DAMAGE, Items.BOW_REACH]
+	elif Items.weapon_level(item) > 0:
+		label += "\n" + _t("Урон %s", "Damage %s") % String.num(Items.melee_damage(item), 1).trim_suffix(".0")
+	var durability := _weapon_durability(entry)
+	if not durability.is_empty():
+		label += "\n" + durability
+	return label
+
+func _quick_tooltip(index: int, label: String) -> String:
+	return "%s · %s" % [_slot_key(index), label if not label.is_empty() else _t("Пусто", "Empty")]
+
+func _refresh_quick_hint() -> void:
+	var held_name := _item_name(str(_entry(equipped).get("item", "")))
+	quick_hint.text = "%s  ·  %s" % [_slot_key(equipped), held_name if not held_name.is_empty() else _t("Пустые руки", "Empty hands")]
+
 func _refresh_garden(station: Dictionary, clock: float) -> void:
 	garden_panel.visible = station.get("type") == "garden"
 	if not garden_panel.visible:
@@ -280,20 +345,27 @@ func _refresh_garden(station: Dictionary, clock: float) -> void:
 		garden_status.text = "%s · %s" % [_item_name(str(crop.get("item", ""))), condition]
 
 func select_slot(index: int) -> void:
-	if selected >= 0:
-		var old := bag_slots[selected]
+	var old := _inventory_slot(selected)
+	if old != null:
 		old.refresh(old.kind, old.quantity, false, selected == equipped)
-	selected = index
-	if selected >= 0:
-		var slot := bag_slots[selected]
+	var slot := _inventory_slot(index)
+	selected = index if slot != null else -1
+	if slot != null:
 		slot.refresh(slot.kind, slot.quantity, true, selected == equipped)
 	_refresh_selected()
+
+func _inventory_slot(index: int) -> ItemSlot:
+	if index < 0 or index >= SLOT_COUNT:
+		return null
+	return inventory_quick_slots[index] if index < QUICK_COUNT else bag_slots[index - QUICK_COUNT]
 
 func _refresh_selected() -> void:
 	var entry := _entry(selected)
 	var item := str(entry.get("item", ""))
 	var qty := int(entry.get("qty", 0))
 	var has_item := qty > 0 and not item.is_empty()
+	var weapon_level := Items.weapon_level(item)
+	var upgrade_cost := Items.weapon_upgrade_cost(item)
 	var identity := "%d:%s" % [selected, item]
 	selected_title.text = "%s  ×  %d" % [_item_name(item), qty] if has_item else _t("Выберите предмет", "Select an item")
 	amount_box.editable = has_item
@@ -309,14 +381,29 @@ func _refresh_selected() -> void:
 	split_button.disabled = not has_item or qty < 2 or not room or amount_box.value >= qty
 	drop_button.disabled = not has_item
 	all_button.disabled = not has_item or amount_box.value == qty
-	use_consumable.visible = item in ["remedy", "camp_meal", "meal", "roast_meat"]
-	use_consumable.text = _t("Использовать снадобье", "Use remedy") if item == "remedy" else _t("Съесть", "Eat")
+	use_consumable.visible = has_item and item in ["remedy", "bandage", "camp_meal", "meal", "roast_meat"]
+	match item:
+		"remedy": use_consumable.text = _t("Использовать снадобье", "Use remedy")
+		"bandage": use_consumable.text = _t("Наложить бинт", "Apply bandage")
+		_: use_consumable.text = _t("Съесть", "Eat")
+	upgrade_button.visible = upgrade_cost > 0
+	upgrade_button.disabled = upgrade_stone < upgrade_cost
+	if upgrade_cost > 0:
+		upgrade_button.text = _t("Улучшить · камень ×%d", "Upgrade · stone ×%d") % upgrade_cost
+		var next_item := "%s_%d" % [Items.base_item(item), weapon_level + 1]
+		var next_damage := String.num(Items.melee_damage(next_item), 1).trim_suffix(".0")
+		upgrade_button.tooltip_text = _t("Урон после улучшения %s. Камень в сумке %d.", "Upgraded damage %s. Stone in bag %d.") % [next_damage, upgrade_stone]
 	clothing_button.visible = item in PACK.GARMENTS or not worn_clothing.is_empty()
 	if item in PACK.GARMENTS and item != worn_clothing:
 		clothing_button.text = _t("Надеть", "Equip") if worn_clothing.is_empty() else _t("Заменить одежду", "Change outfit")
 	else:
 		clothing_button.text = _t("Снять одежду", "Take off clothing")
-	if item == "log":
+	if item in ["bow", "arrow"]:
+		selected_note.text = _item_use(item)
+	elif weapon_level > 0:
+		var damage := String.num(Items.melee_damage(item), 1).trim_suffix(".0")
+		selected_note.text = _t("Уровень %d из 3 · урон %s", "Level %d of 3 · damage %s") % [weapon_level, damage]
+	elif item == "log":
 		selected_note.text = _t("Распилите бревно на древесину вручную или на доски в плотницкой. Можно также расколоть его на дрова.", "Saw the log into timber by hand or planks at a carpenter’s workshop. You can also split it into firewood.")
 	elif has_item:
 		if qty > 1 and not room:
@@ -325,17 +412,26 @@ func _refresh_selected() -> void:
 			selected_note.text = _t("Выброшенное можно поднять рядом клавишей %s.", "Press %s nearby to pick dropped items back up.") % str(bindings.get("interact", "E"))
 	else:
 		selected_note.text = _t("Щёлкните по ячейке, чтобы разделить или выбросить предмет.", "Click a slot to split or drop the item.")
+	var durability := _weapon_durability(entry)
+	if not durability.is_empty():
+		selected_note.text += "\n" + durability
+
+func _weapon_durability(entry: Dictionary) -> String:
+	var maximum := Items.weapon_max_uses(str(entry.get("item", "")))
+	if maximum <= 0:
+		return ""
+	return _t("Прочность %d / %d", "Durability %d / %d") % [PACK.remaining_durability(entry), maximum]
 
 func _build_hotbar() -> void:
-	var plate := _plate(INK, EDGE, Vector4(9, 3, 9, 3))
-	_pin(plate, Vector2(0.5, 1), Rect2(-228, -154, 456, 69))
+	world_hotbar = _plate(INK, EDGE, Vector4(15, 9, 15, 9))
+	_pin(world_hotbar, Vector2(0.5, 1), Rect2(-262, -178, 524, 88))
 	var stack := _column(2)
-	plate.add_child(stack)
+	world_hotbar.add_child(stack)
 	var row := _row(6)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	stack.add_child(row)
 	for index in range(QUICK_COUNT):
-		var slot := _slot(index, Vector2(47, 47), str(index + 1))
+		var slot := _slot(index, Vector2(55, 50), str(index + 1))
 		slot.chosen.connect(func(chosen: int) -> void: action_requested.emit("equip", [chosen]))
 		row.add_child(slot)
 		quick_slots.append(slot)
@@ -343,10 +439,25 @@ func _build_hotbar() -> void:
 	quick_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	stack.add_child(quick_hint)
 
+func _build_inventory_hotbar(parent: VBoxContainer) -> void:
+	parent.add_child(HSeparator.new())
+	var row := _row(6)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	parent.add_child(row)
+	var caption := _label(_t("Быстрый доступ", "Hotbar"), 17, GOLD, true)
+	caption.name = "InventoryQuickLabel"
+	row.add_child(caption)
+	for index in range(QUICK_COUNT):
+		var slot := _slot(index, Vector2(55, 46), str(index + 1))
+		slot.can_drag = true
+		slot.chosen.connect(select_slot)
+		row.add_child(slot)
+		inventory_quick_slots.append(slot)
+
 func _build_inventory() -> void:
 	pane = _plate(INK, EDGE, Vector4(23, 18, 23, 19))
 	pane.mouse_filter = Control.MOUSE_FILTER_STOP
-	_pin(pane, Vector2(0.5, 0.5), Rect2(-466, -324, 932, 585))
+	_pin(pane, Vector2(0.5, 0.5), Rect2(-484, -364, 968, 664))
 	var stack := _column(12)
 	pane.add_child(stack)
 	var heading := _row(18)
@@ -368,16 +479,28 @@ func _build_inventory() -> void:
 	var left := _column(9)
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	columns.add_child(left)
-	left.add_child(_label(_t("Сумка", "Backpack"), 23, GOLD, true))
+	var pack_row := _row(9)
+	left.add_child(pack_row)
+	var pack_title := _label(_t("Сумка", "Backpack"), 22, GOLD, true)
+	pack_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pack_row.add_child(pack_title)
+	capacity_label = _label("", 14, DIM)
+	pack_row.add_child(capacity_label)
 	left.add_child(_label(_t("Перетащите предмет в ячейку или на нижнюю панель.", "Drag items between slots or onto the hotbar."), 14, DIM))
+	var bag_scroll := ScrollContainer.new()
+	bag_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	bag_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	bag_scroll.custom_minimum_size.y = 75.0
+	bag_scroll.follow_focus = true
+	left.add_child(bag_scroll)
 	var grid := GridContainer.new()
 	grid.columns = 6
 	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 7)
-	left.add_child(grid)
-	for index in range(SLOT_COUNT):
-		var slot := _slot(index, Vector2(63, 58), str(index + 1) if index < QUICK_COUNT else "")
+	bag_scroll.add_child(grid)
+	for index in range(QUICK_COUNT, SLOT_COUNT):
+		var slot := _slot(index, Vector2(65, 59), "")
 		slot.can_drag = true
 		slot.chosen.connect(select_slot)
 		grid.add_child(slot)
@@ -418,6 +541,9 @@ func _build_inventory() -> void:
 	var personal_actions := _row(7)
 	left.add_child(personal_actions)
 	personal_actions.add_child(use_consumable)
+	upgrade_button = _button(_t("Улучшить оружие", "Upgrade weapon"), true)
+	upgrade_button.pressed.connect(func() -> void: action_requested.emit("upgrade_weapon", [selected, str(_entry(selected).get("item", ""))]))
+	personal_actions.add_child(upgrade_button)
 	columns.add_child(VSeparator.new())
 	var right := _column(8)
 	right.custom_minimum_size.x = 390
@@ -431,6 +557,7 @@ func _build_inventory() -> void:
 	for tab: Button in [equipment_tab, crafting_tab]:
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tab.toggle_mode = true
+		tab.add_theme_stylebox_override("pressed",Royal.frame("oath",Vector4(10,4,10,4)))
 		tab.button_group = pages
 		mode_tabs.add_child(tab)
 	equipment_tab.pressed.connect(_show_recipes.bind(false))
@@ -457,6 +584,7 @@ func _build_inventory() -> void:
 	use_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	recipe_page.add_child(use_hint)
 	_update_use_hint()
+	_build_inventory_hotbar(stack)
 
 func _build_equipment(parent: VBoxContainer) -> void:
 	equipment_page = _column(8)
@@ -511,17 +639,22 @@ func _equipment_label(text: String, font_size: int, tint: Color) -> Label:
 	return label
 
 func _refresh_equipment(player: Dictionary) -> void:
-	var held := str(_entry(equipped).get("item", ""))
+	var held_entry := _entry(equipped)
+	var held := str(held_entry.get("item", ""))
 	character_name.text = str(player.get("name", _t("Выживший", "Survivor")))
 	garment_slot.refresh(worn_clothing, 1 if not worn_clothing.is_empty() else 0, false, false)
 	garment_caption.text = _item_name(worn_clothing) if not worn_clothing.is_empty() else _t("Пусто", "Empty")
 	garment_slot.tooltip_text = garment_caption.text
 	held_slot.index = equipped
-	held_slot.refresh(held, int(_entry(equipped).get("qty", 0)), false, not held.is_empty())
+	held_slot.refresh(held, int(held_entry.get("qty", 0)), false, not held.is_empty())
 	held_caption.text = _item_name(held) if not held.is_empty() else _t("Пусто", "Empty")
+	var durability := _weapon_durability(held_entry)
+	if not durability.is_empty():
+		held_caption.text += "\n" + durability
 	held_slot.tooltip_text = held_caption.text
 	if pane.visible and equipment_page.visible:
-		avatar_preview.set_equipment(player.get("appearance", {}), worn_clothing, held)
+		avatar_preview.set_equipment(player.get("appearance", {}), worn_clothing, Items.base_item(held),
+			CharacterPreview.Avatar.is_undressed(player))
 
 func _change_clothing() -> void:
 	var garment := str(_entry(selected).get("item", ""))
@@ -628,12 +761,12 @@ func _slot(index: int, minimum: Vector2, key: String) -> ItemSlot:
 	slot.key_label = key
 	slot.custom_minimum_size = minimum
 	slot.focus_mode = Control.FOCUS_NONE
-	slot.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	slot.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	slot.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	slot.add_theme_stylebox_override("normal", _style(CELL, EDGE, 1))
+	slot.add_theme_stylebox_override("normal", _style(Color("111312"),Color("514939"), 1))
 	slot.add_theme_stylebox_override("hover", _style(Color("3b3c2e"), GOLD, 1))
 	slot.add_theme_stylebox_override("pressed", _style(Color("4c4331"), GOLD, 1))
-	slot.pressed.connect(func() -> void: slot.chosen.emit(index))
+	slot.pressed.connect(func() -> void: slot.chosen.emit(slot.index))
 	slot.moved.connect(func(source: int, target: int) -> void:
 		select_slot(target)
 		action_requested.emit("slot_move", [source, target]))
@@ -648,8 +781,11 @@ func _item_name(item: String) -> String:
 	return item_name(item, language)
 
 static func item_name(item: String, selected_language: String) -> String:
-	var names: Array = ITEM_NAMES.get(item, [item, item])
-	return names[0 if selected_language == "ru" else 1]
+	var base := Items.base_item(item)
+	var names: Array = ITEM_NAMES.get(base, [base, base])
+	var label: String = names[0 if selected_language == "ru" else 1]
+	var level := Items.weapon_level(item)
+	return "%s %s" % [label, "II" if level == 2 else "III"] if level > 1 else label
 
 func open_station(id: String, frame: Dictionary, own_id: String) -> void:
 	if frame.get("craft_stations", {}).has(id):
@@ -663,14 +799,19 @@ func _item_use(item: String) -> String:
 		"wood": return _t("Из бревна. Для строительства и крафта.", "From a log. Used to build and craft.")
 		"firewood": return _t("Расколоть бревно на дрова.", "Split a log into firewood.")
 		"pickaxe": return _t("Добывает камень и железную руду из залежей", "Mines deposits of stone and iron ore")
+		"bow": return _t("Выберите лук на панели быстрого доступа. На выстрел нужна одна стрела.",
+			"Select the bow on the hotbar. Each shot requires one arrow.")
+		"arrow": return _t("Боеприпас для лука.", "Ammunition for the bow.")
 		"iron_pickaxe": return _t("Металлический инструмент для камня и руды", "Metal tool for stone and ore deposits")
-		"camp_meal", "meal", "roast_meat": return _t("Восстанавливает силы", "Restores stamina")
+		"camp_meal", "meal", "roast_meat": return _t("Утоляет голод, восстанавливает здоровье и выносливость", "Satisfies hunger and restores health and stamina")
 		"cloth": return _t("Ткань из хлопка", "Cotton fabric")
 		"clothing": return _t("Портной шьёт одежду из ткани", "The tailor sews clothing from cloth")
 		"metal_parts": return _t("Металлические детали из слитка", "Metal parts forged from an ingot")
-		"shovel": return _t("Помогает выкапывать глину", "Digs clay from wet ground")
+		"shovel", "iron_shovel": return _t("Помогает выкапывать глину", "Digs clay from wet ground")
 		"stone_knife": return _t("Лёгкое оружие ближнего боя", "Light melee weapon")
-		"stone_sword": return _t("Бьёт сильнее и дальше ножа", "Strikes harder and farther than a knife")
+		"stone_sword": return _t("Бьёт сильнее ножа", "Strikes harder than a knife")
+		"iron_knife", "iron_sword": return _t("Урон в ближнем бою: %d", "Melee damage: %d") % int(Items.melee_damage(item))
+		"iron_shield": return _t("Выберите на панели и удерживайте ПКМ для усиленного блока.", "Select on the hotbar and hold RMB to strengthen your block.")
 		"rope": return _t("Свивается вручную из волокон", "Twist by hand from plant fibers")
 		"plank": return _t("Из бревна на верстаке", "Saw a log at the workbench")
 		"iron_ingot": return _t("Из железной руды", "Smelt from iron ore")
@@ -680,15 +821,19 @@ func _item_use(item: String) -> String:
 		"chicken_skin", "feather": return _t("Для стёганой одежды у портного.", "Used for padded clothing at the tailor.")
 		"animal_fat": return _t("Добывается со свиней или меняется на верёвки у торговца.", "Obtain from pigs or barter for rope at the trader.")
 		"remedy": return _t("Из лечебных трав", "Prepare from medicinal herbs")
+		"bandage": return _t("Восстанавливает здоровье", "Restores health")
 	return ""
+
+static func item_icon(item: String) -> Texture2D:
+	return ICONS.texture(item)
 
 func _item_texture(item: String, minimum: Vector2) -> TextureRect:
 	var icon := TextureRect.new()
-	icon.texture = ICONS.texture(item)
+	icon.texture = item_icon(item)
 	icon.custom_minimum_size = minimum
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return icon
 
@@ -705,7 +850,7 @@ func _pin(control: Control, anchor: Vector2, box: Rect2) -> void:
 
 func _plate(fill: Color, line: Color, padding: Vector4) -> PanelContainer:
 	var plate := PanelContainer.new()
-	var style := Royal.card(padding) if fill == INK else Royal.flat(fill, line, 1, padding)
+	var style: StyleBox = Royal.card(padding) if fill == INK else Royal.flat(fill, line, 1, padding)
 	plate.add_theme_stylebox_override("panel", style)
 	return plate
 
@@ -714,7 +859,7 @@ func _style(fill: Color, line: Color, thickness: int, padding := Vector4.ZERO) -
 	style.bg_color = fill
 	style.border_color = line
 	style.set_border_width_all(thickness)
-	style.set_corner_radius_all(5)
+	style.set_corner_radius_all(1)
 	style.content_margin_left = padding.x
 	style.content_margin_top = padding.y
 	style.content_margin_right = padding.z
@@ -728,7 +873,7 @@ func _button(title: String, accented: bool) -> Button:
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.custom_minimum_size.y = 35
 	button.add_theme_color_override("font_color", BONE)
-	button.add_theme_color_override("font_disabled_color", Color("777666"))
+	button.add_theme_color_override("font_disabled_color", Color("aaa699"))
 	button.add_theme_font_size_override("font_size", 14)
 	Royal.button(button, accented)
 	return button

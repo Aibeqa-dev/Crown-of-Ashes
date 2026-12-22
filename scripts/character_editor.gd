@@ -6,9 +6,10 @@ signal back_requested
 const CharacterSprites = preload("res://art/character_sprites.gd")
 const Preview3D = preload("res://scripts/character_preview_3d.gd")
 const Profiles = preload("res://scripts/character_profiles.gd")
-const GOLD := Color("#d4ae72")
-const IVORY := Color("#f1e6d0")
-const DIM := Color("#bfc0ab")
+const Royal = preload("res://art/royal/royal.gd")
+const GOLD := Royal.GOLD
+const IVORY := Royal.BONE
+const DIM := Royal.DIM
 const LOCAL_LABELS := {
 	"editor": ["Создание персонажа", "Character creation"],
 	"name": ["Имя персонажа", "Character name"],
@@ -46,22 +47,22 @@ var current_error := ""
 func setup(initial_language: String, defaults: Dictionary = {}) -> void:
 	language = initial_language
 	initial = CharacterSprites.normalized(defaults)
-	add_theme_stylebox_override("panel", _box(Color("#1a1d18f8"), Color("#716348"), 9, 20))
+	add_theme_stylebox_override("panel", Royal.card(Vector4(24,22,24,22)))
 	var stack := VBoxContainer.new()
 	stack.add_theme_constant_override("separation", 12)
 	add_child(stack)
 	var heading := _label(31, IVORY)
-	var title_font := SystemFont.new()
-	title_font.font_names = PackedStringArray(["Georgia", "Times New Roman"])
-	heading.add_theme_font_override("font", title_font)
+	heading.add_theme_font_override("font", Royal.FACE)
 	labels.editor = heading
 	stack.add_child(heading)
+	stack.add_child(HSeparator.new())
 
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation", 18)
 	stack.add_child(columns)
 	var form := VBoxContainer.new()
 	form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	form.alignment = BoxContainer.ALIGNMENT_CENTER
 	form.add_theme_constant_override("separation", 8)
 	columns.add_child(form)
 	name_field = LineEdit.new()
@@ -101,8 +102,8 @@ func setup(initial_language: String, defaults: Dictionary = {}) -> void:
 	_option(form, "hair_color")
 
 	var preview_stage := PanelContainer.new()
-	preview_stage.custom_minimum_size = Vector2(190, 0)
-	preview_stage.add_theme_stylebox_override("panel", _box(Color("#272c23"), Color("#56503a"), 7, 12))
+	preview_stage.custom_minimum_size = Vector2(215, 263)
+	preview_stage.add_theme_stylebox_override("panel", Royal.flat(Color("101211"),Royal.EDGE,1,Vector4(8,8,8,8)))
 	columns.add_child(preview_stage)
 	if DisplayServer.get_name() != "headless":
 		preview_3d = Preview3D.new()
@@ -129,8 +130,7 @@ func setup(initial_language: String, defaults: Dictionary = {}) -> void:
 	create_button = Button.new()
 	create_button.custom_minimum_size.y = 40
 	create_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	create_button.add_theme_stylebox_override("normal", _box(Color("#765c36"), GOLD, 6, 7))
-	create_button.add_theme_stylebox_override("hover", _box(Color("#8b6e41"), GOLD, 6, 7))
+	Royal.button(create_button, true)
 	create_button.pressed.connect(_confirm)
 	buttons.add_child(create_button)
 	set_language(language)

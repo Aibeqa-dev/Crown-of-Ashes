@@ -3,15 +3,16 @@ extends Control
 signal transfer_requested(entry: Array, qty: int)
 signal closed
 
-const Icons = preload("res://art/item_icons.gd")
 const Inventory = preload("res://scripts/inventory_ui.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
+const Items = preload("res://scripts/inventory_system.gd")
 const STACK_SIZE := Pack.STACK_LIMIT
 const SLOT_SIZE := 52
 const GAP := 5
-const GOLD := Color("e4b777")
-const BONE := Color("f5e7c9")
-const DIM := Color("b2b19a")
+const Royal = preload("res://art/royal/royal.gd")
+const GOLD := Royal.GOLD
+const BONE := Royal.BONE
+const DIM := Royal.DIM
 
 
 class Slot extends Button:
@@ -33,8 +34,8 @@ class Slot extends Button:
 		if int(entry.get("qty", 0)) <= 0:
 			return null
 		var preview := TextureRect.new()
-		preview.texture = Icons.texture(entry.item)
-		preview.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		preview.texture = Inventory.item_icon(entry.item)
+		preview.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 		preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		preview.size = Vector2(38, 38)
@@ -56,7 +57,7 @@ class Slot extends Button:
 		var count := int(entry.get("qty", 0))
 		if count <= 0:
 			return
-		var icon := Icons.texture(entry.item)
+		var icon := Inventory.item_icon(entry.item)
 		if icon != null:
 			var bounds := Rect2(((size - Vector2(36, 36)) * 0.5).floor(), Vector2(36, 36))
 			draw_texture_rect(icon, bounds, false)
@@ -108,10 +109,10 @@ func setup(language: String) -> void:
 	_language = language
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	theme = _theme()
 	var shade := ColorRect.new()
-	shade.color = Color(0.04, 0.055, 0.045, 0.75)
+	shade.color = Color("090908b9")
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -120,7 +121,7 @@ func setup(language: String) -> void:
 	add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_frame = PanelContainer.new()
-	_frame.add_theme_stylebox_override("panel", _box(Color("181e19"), Color("756348"), 15, 8))
+	_frame.add_theme_stylebox_override("panel", Royal.card(Vector4(18,16,18,16)))
 	center.add_child(_frame)
 	var page := VBoxContainer.new()
 	page.add_theme_constant_override("separation", 8)
@@ -129,9 +130,8 @@ func setup(language: String) -> void:
 	page.add_child(heading)
 	_title = _label("", 25, GOLD)
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var serif := SystemFont.new()
-	serif.font_names = PackedStringArray(["Georgia", "Times New Roman"])
-	_title.add_theme_font_override("font", serif)
+	_title.add_theme_font_override("font", Royal.FACE)
+	heading.add_child(Royal.image("inventory", Vector2(25,25)))
 	heading.add_child(_title)
 	var close := _button(heading, "×", func() -> void: closed.emit())
 	close.custom_minimum_size.x = 36
@@ -211,8 +211,9 @@ func refresh(title: String, bag: Array, stock: Dictionary, equipped: int) -> voi
 	_title.text = title
 	_bag = bag
 	_equipped = equipped
-	if _stock != stock:
-		_stock = stock.duplicate()
+	var totals := Items.stock_totals(stock)
+	if _stock != totals:
+		_stock = totals
 		_index_stock()
 	_revalidate_selection()
 	_refresh_slots()
@@ -294,6 +295,9 @@ func _set_slot(slot: Slot, entry: Dictionary, selected: bool, held: bool) -> voi
 		slot.tooltip_text = _t("Пустая ячейка", "Empty slot")
 	else:
 		slot.tooltip_text = "%s ×%d" % [Inventory.item_name(item, _language), entry.qty]
+		var durability := int(entry.get("durability", 0))
+		if durability > 0:
+			slot.tooltip_text += "\n" + _t("Прочность %d / %d", "Durability %d / %d") % [durability, Items.weapon_max_uses(item)]
 
 
 func _stock_entry(index: int) -> Dictionary:
@@ -308,7 +312,8 @@ func _stock_entry(index: int) -> Dictionary:
 
 func _bag_entry(index: int) -> Dictionary:
 	var slot: Dictionary = _bag[index] if index >= 0 and index < _bag.size() else {}
-	return {"side": "bag", "slot": index, "item": str(slot.get("item", "")), "qty": int(slot.get("qty", 0))}
+	return {"side": "bag", "slot": index, "item": str(slot.get("item", "")),
+		"qty": int(slot.get("qty", 0)), "durability": Pack.remaining_durability(slot)}
 
 
 func _stock_quantity(item: String, stack: int) -> int:
@@ -434,7 +439,7 @@ func _new_slot(parent: GridContainer, is_bag: bool) -> Slot:
 	slot.panel = self
 	slot.is_bag = is_bag
 	slot.custom_minimum_size = Vector2(SLOT_SIZE, SLOT_SIZE)
-	slot.add_theme_stylebox_override("normal", _box(Color("242920"), Color("685b41"), 0, 4))
+	slot.add_theme_stylebox_override("normal", Royal.flat(Color("111312"),Royal.EDGE,1))
 	slot.pressed.connect(_pick.bind(slot))
 	parent.add_child(slot)
 	return slot
@@ -453,36 +458,14 @@ func _button(parent: HBoxContainer, text: String, callback: Callable) -> Button:
 	var button := Button.new()
 	button.text = text
 	button.custom_minimum_size.y = 35
+	Royal.button(button)
 	button.pressed.connect(callback)
 	parent.add_child(button)
 	return button
 
 
 func _theme() -> Theme:
-	var palette := Theme.new()
-	palette.set_stylebox("normal", "Button", _box(Color("242920"), Color("685b41"), 7, 4))
-	palette.set_stylebox("hover", "Button", _box(Color("383124"), Color("ac8e60"), 7, 4))
-	palette.set_stylebox("pressed", "Button", _box(Color("4c402d"), GOLD, 7, 4))
-	palette.set_stylebox("disabled", "Button", _box(Color("20251e"), Color("4d4939"), 7, 4))
-	palette.set_stylebox("focus", "Button", _box(Color.TRANSPARENT, GOLD, 7, 4))
-	palette.set_stylebox("normal", "LineEdit", _box(Color("232822"), Color("685b41"), 5, 4))
-	palette.set_color("font_color", "Button", BONE)
-	palette.set_color("font_disabled_color", "Button", DIM.darkened(0.32))
-	return palette
-
-
-func _box(fill: Color, edge: Color, padding: int, radius: int) -> StyleBoxFlat:
-	var box := StyleBoxFlat.new()
-	box.bg_color = fill
-	box.border_color = edge
-	box.set_border_width_all(1)
-	box.set_corner_radius_all(radius)
-	box.content_margin_left = padding
-	box.content_margin_right = padding
-	box.content_margin_top = padding * 0.65
-	box.content_margin_bottom = padding * 0.65
-	return box
-
+	return Royal.theme()
 
 func _t(ru: String, en: String) -> String:
 	return ru if _language == "ru" else en

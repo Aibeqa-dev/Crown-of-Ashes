@@ -124,23 +124,35 @@ func verify_rendering() -> bool:
 	camera.look_at(Vector3.ZERO, Vector3.FORWARD)
 	camera.make_current()
 	if not check(terrain._ground_material.get_shader_parameter("visibility_mask") == fog.texture
-			and terrain._water_material.get_shader_parameter("visibility_mask") == fog.texture and map.fog == fog,
-			"map, ground and water share the same texture source"):
+			and terrain._water_material.get_shader_parameter("visibility_mask") == fog.texture
+			and terrain._cover_material.get_shader_parameter("visibility_mask") == fog.texture and map.fog == fog,
+			"map, ground, water and ground cover share the same texture source"):
 		return false
 	if DisplayServer.get_name() == "headless":
 		return true
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
 	var map_image := map_view.get_texture().get_image()
-	var ground_image := ground_view.get_texture().get_image()
 	if not check(map.fog_overlay.texture == fog.texture
-			and terrain_brightness(ground_image, camera, Vector2i.ZERO) > terrain_brightness(ground_image, camera, MEMORY) + 0.10
-			and terrain_brightness(ground_image, camera, MEMORY) > terrain_brightness(ground_image, camera, UNKNOWN) + 0.10,
-			"the real renderer shades visible, remembered and unknown terrain differently"):
-		return false
-	if not check(map_brightness(map_image, Vector2i.ZERO) > map_brightness(map_image, MEMORY) + 0.06
+			and map_brightness(map_image, Vector2i.ZERO) > map_brightness(map_image, MEMORY) + 0.06
 			and map_brightness(map_image, MEMORY) > map_brightness(map_image, UNKNOWN) + 0.06,
 			"the drawn minimap matches the three values of the terrain mask"):
+		return false
+	# Compare the same textured ground pixel as its fog state changes.
+	var visible := terrain_brightness(ground_view.get_texture().get_image(), camera, Vector2i.ZERO)
+	Fog.survey(history, [Vector3i(0, 0, 1)], AREA)
+	fog.apply_snapshot({"bounds": AREA, "explored": Fog.chunks_in(history, AREA), "sight": []})
+	terrain.set_visibility(fog)
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	var remembered := terrain_brightness(ground_view.get_texture().get_image(), camera, Vector2i.ZERO)
+	fog.apply_snapshot({"bounds": AREA, "explored": {}, "sight": []})
+	terrain.set_visibility(fog)
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	var unknown := terrain_brightness(ground_view.get_texture().get_image(), camera, Vector2i.ZERO)
+	if not check(visible > remembered + 0.10 and remembered > unknown + 0.10,
+			"the renderer shades the same terrain differently in all three fog states (%s)" % [Vector3(visible, remembered, unknown)]):
 		return false
 	print("FOG_RENDER_OK rendered terrain and minimap agree on all three states")
 	return true

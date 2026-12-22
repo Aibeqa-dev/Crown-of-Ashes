@@ -1,0 +1,123 @@
+extends SceneTree
+
+const Client = preload("res://Client.tscn")
+const Network = preload("res://scripts/network_system.gd")
+const World = preload("res://scripts/world_system.gd")
+const KEY := "abababababababababababababababababababababababab"
+const CAMP := Vector2i(2, 2)
+const BRANCH := Vector2i(-2, 2)
+
+class FlatWorld extends World:
+	func _terrain_value(_cell: Vector2i) -> int:
+		return Tile.PLAIN
+
+	func resource_at(cell: Vector2i) -> String:
+		return "branch" if cell == BRANCH else ""
+
+	func resource_amount(cell: Vector2i, kind: String) -> int:
+		return 1 if cell == BRANCH and kind == "branch" else 0
+
+var session: Node
+var client: Node
+var sim: RefCounted
+var owner: String
+var player: Dictionary
+var resident_id: String
+var feedback := ""
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _run() -> void:
+	session = Network.new()
+	root.add_child(session)
+	client = Client.instantiate()
+	client.bind(session, {"lang": "ru"})
+	root.add_child(client)
+	var world_path := "user://ledger-reach-%d.json" % Time.get_ticks_usec()
+	if not _expect(session.host_solo("Builder", KEY, {}, world_path).is_empty(), "open isolated solo fixture"):
+		return
+	session.set_physics_process(false)
+	session.feedback.connect(func(code: String) -> void: feedback = code)
+	sim = session.simulation
+	sim.last_save = INF
+	var terrain := FlatWorld.new(1848)
+	sim.world = terrain
+	await process_frame
+	client.world = terrain
+	client.view._world = terrain
+	owner = session.local_player_id
+	player = sim.data.players[owner]
+	player.spawn_x = 20
+	player.spawn_y = 20
+	var center := _place("settlement_center", Vector2i.ZERO)
+	var camp := _place("campfire", CAMP)
+	var entry: Vector2i = sim.entrance_of(sim.data.buildings[center])
+	var spawn := Vector2i(1, 4)
+	sim.send_rescued_resident(owner, {"name": "Resident"}, "", spawn, spawn)
+	sim.advance(0.25)
+	resident_id = sim.data.npcs.keys()[0]
+	_position(Vector2(entry))
+	var stand: Vector3 = client.view._book.global_position
+	var book_position := Vector2(stand.x, stand.z)
+	if not _check_building_priority(book_position, camp) or not _check_book(book_position) or not _check_resource_priority(book_position):
+		return
+	session.close(false)
+	print("LEDGER_REACH_SMOKE_OK book reach, aimed building and resource, server commands and panel closing")
+	quit(0)
+
+func _check_building_priority(book_position: Vector2, camp: String) -> bool:
+	var far := book_position + Vector2(1.35, 0.0)
+	_position(far)
+	if not _expect(not bool(client.frame.resident_book.available)
+			and sim.resident_command(owner, player, "resident_gear", [resident_id, false]) == "near_altar",
+			"reject the book and resident commands from across the path"):
+		return false
+	_interact_at(Vector2(CAMP))
+	if not _expect(client.panel == "building_use" and client.active_building == camp, "E opens the building outside book reach"):
+		return false
+	client.toggle_panel("")
+	_position(book_position)
+	_interact_at(Vector2(CAMP))
+	var pointed_building: bool = client.panel == "building_use" and client.active_building == camp
+	client.toggle_panel("")
+	return _expect(pointed_building, "aimed building wins while standing at the book")
+
+func _check_book(book_position: Vector2) -> bool:
+	_position(book_position)
+	_interact_at(book_position)
+	if not _expect(client.panel == "resident_book"
+			and sim.resident_command(owner, player, "resident_gear", [resident_id, true]) == "gear_enabled",
+			"E opens the book and resident commands work at its stand"):
+		return false
+	_position(book_position + Vector2(1.35, 0.0))
+	return _expect(client.panel != "resident_book", "the book closes after moving out of reach")
+
+func _check_resource_priority(book_position: Vector2) -> bool:
+	_position(book_position)
+	feedback = ""
+	_interact_at(Vector2(BRANCH))
+	return _expect(feedback.begins_with("harvested:branch") and sim.resource_left(BRANCH, "branch") == 0,
+		"E gathers the aimed branch instead of defaulting to the book (%s)" % feedback)
+
+func _place(kind: String, cell: Vector2i) -> String:
+	var id: String = sim.place_building(owner, kind, cell, {})
+	sim.data.buildings[id].progress = 100.0
+	sim.building_finished(sim.data.buildings[id])
+	return id
+
+func _position(point: Vector2) -> void:
+	player.x = point.x
+	player.y = point.y
+	sim.refresh_spatial()
+	session.snapshot_received.emit(sim.snapshot(owner).duplicate(true))
+
+func _interact_at(point: Vector2) -> void:
+	client.pointer_position = client.view.camera.unproject_position(client.view._ground(point))
+	client._play_key(client.settings.key("interact"))
+
+func _expect(ok: bool, message: String) -> bool:
+	if not ok:
+		printerr("LEDGER_REACH_SMOKE_FAILED ", message)
+		quit(1)
+	return ok

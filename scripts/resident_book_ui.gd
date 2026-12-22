@@ -11,20 +11,20 @@ const Pack = preload("res://scripts/pack_inventory.gd")
 const Items = preload("res://scripts/inventory_system.gd")
 const Resources = preload("res://scripts/resource_rules.gd")
 const Wildlife = preload("res://scripts/wildlife_catalog.gd")
-const GOLD := Color("e0b876")
-const BONE := Color("f2e6cc")
-const DIM := Color("b1b2a1")
+const Royal = preload("res://art/royal/royal.gd")
+const GOLD := Royal.GOLD
+const BONE := Royal.BONE
+const DIM := Royal.DIM
 const JOBS := {
-	"pickup": ["Собирать с земли", "Pick up items"],
-	"gather": ["Добывать ресурсы", "Gather resources"],
+	"pickup": ["Подбирать предметы с земли", "Pick up items from the ground"],
+	"gather": ["Добывать ресурсы", "Harvest resources"],
 	"transfer": ["Перевозить припасы", "Move supplies"],
 	"farm": ["Ухаживать за грядкой", "Tend a garden"],
-	"hunt": ["Охотиться", "Hunt"],
 	"craft": ["Изготавливать", "Craft"],
 	"build_assist": ["Помогать на стройке", "Assist construction"],
 	"guard": ["Охранять поселение", "Guard the settlement"],
 }
-const ZONE_JOBS := ["pickup", "gather", "hunt"]
+const ZONE_JOBS := ["pickup"]
 const ROLES := {"builder": ["Строитель", "Builder"], "lumberjack": ["Лесоруб", "Lumberjack"], "guard": ["Охранник", "Guard"]}
 const STATUS := {
 	"idle": ["Нет поручения", "No assignment"], "working": ["Работает", "Working"],
@@ -55,6 +55,7 @@ const STATUS := {
 	"missing_tool": ["Не хватает инструмента", "Required tool is missing"],
 	"tool_broken": ["Инструмент сломался", "Tool broke"],
 	"missing_materials": ["Не хватает материалов", "Missing materials"],
+	"gathering_materials": ["Собирает материалы для инструмента", "Gathering tool materials"],
 	"station_required": ["Нужна готовая мастерская", "A completed workshop is required"],
 	"waiting_specialist": ["Ждёт снаряжение от мастерской", "Waiting for equipment from a workshop"],
 	"unloading": ["Разгружает припасы перед сменой задания", "Unloading before changing assignments"],
@@ -109,7 +110,7 @@ func setup(selected_language: String) -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var dim := ColorRect.new()
-	dim.color = Color(0.04, 0.06, 0.04, 0.75)
+	dim.color = Color("090908b9")
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(dim)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -117,16 +118,7 @@ func setup(selected_language: String) -> void:
 	add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var paper := PanelContainer.new()
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("181e19")
-	style.border_color = Color("756348")
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(8)
-	style.content_margin_left = 21
-	style.content_margin_right = 21
-	style.content_margin_top = 16
-	style.content_margin_bottom = 16
-	paper.add_theme_stylebox_override("panel", style)
+	paper.add_theme_stylebox_override("panel", Royal.card(Vector4(21,16,21,16)))
 	paper.custom_minimum_size = Vector2(880, 570)
 	center.add_child(paper)
 	var page := _column(9)
@@ -134,6 +126,8 @@ func setup(selected_language: String) -> void:
 	var heading := _row(page)
 	var title := _label(_t("Книга поселения", "Settlement ledger"), 27, GOLD)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_font_override("font",Royal.FACE)
+	heading.add_child(Royal.image("settlement",Vector2(27,27)))
 	heading.add_child(title)
 	_button(heading, _t("Закрыть", "Close"), func() -> void: close_requested.emit())
 	page.add_child(HSeparator.new())
@@ -239,33 +233,35 @@ func _resident_changed() -> void:
 	last_resident = _selected(resident_picker)
 	var resident: Dictionary = _residents().get(last_resident, {})
 	var task: Dictionary = resident.get("pending_task", {})
-	if task.is_empty():
+	if task.is_empty() or task.get("kind") == "cancel":
 		task = resident.get("task", {})
-	var task_kind := str(task.get("kind", "guard" if resident.get("role") == "guard" else ""))
+	var task_kind := _form_kind(str(task.get("kind", "guard" if resident.get("role") == "guard" else "")))
 	has_zone = false
 	if JOBS.has(task_kind):
 		_select(job_picker, task_kind)
 	_update_form()
 	if JOBS.has(task_kind) and task_kind != "guard":
-		_select(mode_picker, str(task.get("mode", "")))
 		_select(item_picker, str(task.get("item", "")))
-		_update_locations()
-		_select(source_picker, str(task.get("source", "")))
-		_select(destination_picker, "" if task.get("auto_destination", false) else str(task.get("destination", "")))
-		_select(target_picker, str(task.get("target", "")))
 		amount.value = int(task.get("amount", 5))
-		radius.value = int(task.get("radius", 8))
-		var cell: Variant = task.get("cell", null)
-		if cell is Vector2i:
-			set_zone(cell)
-		elif cell is Array and cell.size() == 2:
-			set_zone(Vector2i(int(cell[0]), int(cell[1])))
+		if task_kind != "gather":
+			_select(mode_picker, str(task.get("mode", "")))
+			_update_locations()
+			_select(source_picker, str(task.get("source", "")))
+			_select(destination_picker, "" if task.get("auto_destination", false) else str(task.get("destination", "")))
+			_select(target_picker, str(task.get("target", "")))
+			radius.value = int(task.get("radius", 8))
+			var cell: Variant = task.get("cell", null)
+			if cell is Vector2i:
+				set_zone(cell)
+			elif cell is Array and cell.size() == 2:
+				set_zone(Vector2i(int(cell[0]), int(cell[1])))
 	_update_count()
 	_update_zone_caption()
 	_render_resident()
 
 func _update_form() -> void:
 	var kind := _selected(job_picker)
+	var collecting := kind == "gather"
 	var zone_job := kind in ZONE_JOBS
 	var items: Array = Items.STORABLE
 	match kind:
@@ -276,7 +272,6 @@ func _update_form() -> void:
 		"gather":
 			for source: Dictionary in Resources.RULES.values():
 				item_choices[source.item] = _item(source.item)
-		"hunt":
 			for species: Dictionary in Wildlife.SPECIES.values():
 				for item: String in species.loot:
 					item_choices[item] = _item(item)
@@ -290,11 +285,14 @@ func _update_form() -> void:
 	_options(mode_picker, _translated_options(modes))
 	if kind == "farm":
 		_select(mode_picker, "cycle")
+	var item_label: Label = item_row.get_child(0)
+	item_label.text = _t("Ресурс", "Resource") if collecting else _t("Предмет или рецепт", "Item or recipe")
+	amount.max_value = 10000 if collecting else 500
 	item_row.visible = kind not in ["build_assist", "guard"]
 	mode_row.visible = zone_job or kind in ["transfer", "farm"]
 	zone_row.visible = zone_job
-	source_row.visible = kind in ["transfer", "craft", "pickup", "gather", "hunt"]
-	destination_row.visible = kind not in ["build_assist", "guard"]
+	source_row.visible = kind in ["transfer", "craft", "pickup"]
+	destination_row.visible = kind not in ["gather", "build_assist", "guard"]
 	target_row.visible = kind in ["build_assist", "farm"]
 	guard_hint.visible = kind == "guard"
 	_update_count()
@@ -307,7 +305,7 @@ func _update_count() -> void:
 	var title: Label = count_row.get_child(0)
 	if kind == "craft":
 		title.text = _t("Число изготовлений по рецепту", "Number of recipe batches")
-	elif _selected(mode_picker) == "maintain":
+	elif mode_row.visible and _selected(mode_picker) == "maintain":
 		title.text = _t("Целевой запас", "Target stock")
 	else:
 		title.text = _t("Количество", "Quantity")
@@ -319,6 +317,8 @@ func _update_locations() -> void:
 	var kind := _selected(job_picker)
 	if kind == "guard":
 		guard_hint.text = _t("Житель будет защищать поселение.", "This resident will defend the settlement.") if _watchtower_ready() else _t("Для охраны поселения достройте смотровую башню.", "Finish a watchtower to assign a guard.")
+		return
+	if kind == "gather":
 		return
 	var item := _selected(item_picker)
 	var recipe_stations: Array[String] = []
@@ -343,18 +343,6 @@ func _update_locations() -> void:
 	match kind:
 		"transfer": _options(source_picker, storage)
 		"craft": _options(source_picker, workshops, _t("Подходящая мастерская", "Any suitable workshop"))
-		"hunt":
-			var animals := {}
-			for species: String in Wildlife.SPECIES:
-				if Wildlife.SPECIES[species].loot.has(item):
-					animals[species] = _endpoint(species)
-			_options(source_picker, animals, _t("Любая подходящая добыча", "Any eligible prey"))
-		"gather":
-			var sources := {}
-			for source: String in Resources.RULES:
-				if Resources.RULES[source].item == item:
-					sources[source] = _resource_name(source)
-			_options(source_picker, sources, _t("Любой подходящий источник", "Any eligible source"))
 		"pickup":
 			var matches := {}
 			for id: String in drops:
@@ -390,10 +378,13 @@ func _render_resident() -> void:
 	gear_toggle.set_pressed_no_signal(bool(npc.get("auto_gear", false)))
 	var lines := PackedStringArray()
 	var tool := str(npc.get("tool", ""))
-	var tool_left := Jobs.tool_remaining(npc)
 	var tool_label := _item(tool)
-	if tool_left >= 0:
-		tool_label += _t(" · прочность %d / %d", " · durability %d / %d") % [tool_left, Jobs.TOOL_SWINGS[tool]]
+	var maximum := Items.weapon_max_uses(tool)
+	var remaining := Jobs.weapon_remaining(npc) if maximum > 0 else Jobs.tool_remaining(npc)
+	if remaining >= 0:
+		if maximum <= 0:
+			maximum = int(Jobs.TOOL_SWINGS.get(tool, 0))
+		tool_label += _t(" · прочность %d / %d", " · durability %d / %d") % [remaining, maximum]
 	lines.append(_t("Инструмент · %s", "Tool · %s") % tool_label)
 	lines.append(_t("Одежда · %s", "Clothing · %s") % _item(str(npc.get("clothing", ""))))
 	var health := roundi(float(npc.get("health", 100.0)))
@@ -406,7 +397,7 @@ func _render_resident() -> void:
 		lines.append(_t("В сумке · %s", "Bag · %s") % supplies)
 	var cargo := _amounts(npc.get("cargo", {}))
 	if not cargo.is_empty():
-		lines.append(_t("Несёт · %s", "Carrying · %s") % cargo)
+		lines.append(_t("К доставке · %s", "For delivery · %s") % cargo)
 	var gear_state := str(npc.get("gear_status", ""))
 	if not gear_state.is_empty():
 		lines.append(_t("Снаряжение · %s", "Equipment · %s") % _status(gear_state))
@@ -436,7 +427,8 @@ func _render_resident() -> void:
 	progress.tooltip_text = _t("Ход поручения", "Assignment progress")
 	if not task.is_empty():
 		var kind := str(task.get("kind", ""))
-		var names: Array = JOBS.get(kind, [kind, kind])
+		var form_kind := _form_kind(kind)
+		var names: Array = JOBS.get(form_kind, [kind, kind])
 		var item := str(task.get("item", ""))
 		lines.append(_t(names[0], names[1]) + (" · " + _item(item) if not item.is_empty() else ""))
 		var done := int(task.get("done", 0))
@@ -458,16 +450,16 @@ func _render_resident() -> void:
 			progress.value = clampf(fraction if fraction > 1.0 else fraction * 100.0, 0.0, 100.0)
 		else:
 			progress.value = 100.0 * done / maxi(1, goal)
-		var source := str(task.get("source", ""))
-		if not source.is_empty():
-			var source_name := _resource_name(source) if kind == "gather" and Resources.RULES.has(source) else _endpoint(source)
-			lines.append(_t("Источник · %s", "Source · %s") % source_name)
-		var destination := str(npc.get("gear_delivery", task.get("destination", "")))
-		if not destination.is_empty():
-			lines.append(_t("Получатель · %s", "Recipient · %s") % _endpoint(destination))
-		var target := str(task.get("target", ""))
-		if not target.is_empty():
-			lines.append(_t("Цель · %s", "Target · %s") % _endpoint(target))
+		if form_kind != "gather":
+			var source := str(task.get("source", ""))
+			if not source.is_empty():
+				lines.append(_t("Источник · %s", "Source · %s") % _endpoint(source))
+			var destination := str(npc.get("gear_delivery", task.get("destination", "")))
+			if not destination.is_empty():
+				lines.append(_t("Получатель · %s", "Recipient · %s") % _endpoint(destination))
+			var target := str(task.get("target", ""))
+			if not target.is_empty():
+				lines.append(_t("Цель · %s", "Target · %s") % _endpoint(target))
 		var missing_items: Dictionary = task.get("missing", npc.get("missing", {}))
 		if missing_items.is_empty() and state == "missing_materials" and kind == "craft":
 			missing_items = _missing_recipe(item, bag)
@@ -491,7 +483,7 @@ func _render_resident() -> void:
 			var captions := {"executor": ["Исполнитель", "Craftsperson"], "recipient": ["Получатель партии", "Batch recipient"], "station": ["Мастерская", "Workshop"]}
 			lines.append("%s · %s" % [_t(captions[field][0], captions[field][1]), _endpoint(endpoint)])
 	if not pending.is_empty():
-		var pending_kind := str(pending.get("kind", ""))
+		var pending_kind := _form_kind(str(pending.get("kind", "")))
 		var names: Array = JOBS.get(pending_kind, ["Отмена", "Cancel"])
 		lines.append(_t("Следующее поручение · %s", "Next assignment · %s") % _t(names[0], names[1]))
 	details.text = "\n".join(lines)
@@ -501,6 +493,11 @@ func _submit() -> void:
 	if id.is_empty():
 		return
 	var kind := _selected(job_picker)
+	if kind == "gather":
+		var item := _selected(item_picker)
+		var order_kind := "gather" if Jobs.resource_exists(item, "") else "hunt"
+		action_requested.emit("resident_task", [id, {"kind": order_kind, "item": item, "amount": int(amount.value)}])
+		return
 	if kind == "guard":
 		if _watchtower_ready():
 			action_requested.emit("resident_task", [id, {"kind": "guard"}])
@@ -558,12 +555,8 @@ func _endpoint(id: String) -> String:
 		"chicken": return _t("Курица", "Chicken")
 	return _item(id)
 
-func _resource_name(source: String) -> String:
-	match source:
-		"wood": return _t("Деревья", "Trees")
-		"stone": return _t("Каменная залежь", "Stone deposit")
-		"loose_stone": return _t("Мелкие камни", "Loose stones")
-	return _item(str(Resources.RULES[source].item))
+func _form_kind(kind: String) -> String:
+	return "gather" if kind == "hunt" else kind
 
 func _missing_recipe(item: String, bag: Dictionary) -> Dictionary:
 	var missing := {}
@@ -653,6 +646,7 @@ func _button(parent: BoxContainer, title: String, action: Callable) -> Button:
 	var button := Button.new()
 	button.text = title
 	button.custom_minimum_size.y = 34
+	Royal.button(button)
 	button.pressed.connect(action)
 	parent.add_child(button)
 	return button
@@ -666,31 +660,7 @@ func _spin(minimum: int, maximum: int, value: int) -> SpinBox:
 	return spin
 
 func _palette() -> Theme:
-	var palette := Theme.new()
-	var edge := Color("675a40")
-	var surface := Color("262c23")
-	for kind in ["Button", "OptionButton", "CheckButton"]:
-		palette.set_stylebox("normal", kind, _box(surface, edge))
-		palette.set_stylebox("hover", kind, _box(Color("3b3e2e"), GOLD))
-		palette.set_stylebox("pressed", kind, _box(Color("50422c"), GOLD))
-		palette.set_stylebox("disabled", kind, _box(Color("21251f"), Color("3b3f33")))
-		palette.set_color("font_color", kind, BONE)
-		palette.set_color("font_hover_color", kind, Color("fff6df"))
-	palette.set_stylebox("normal", "LineEdit", _box(surface, edge))
-	palette.set_stylebox("background", "ProgressBar", _box(Color("2d3329"), edge))
-	palette.set_stylebox("fill", "ProgressBar", _box(Color("8c693b"), GOLD))
-	palette.set_color("font_color", "ProgressBar", BONE)
-	return palette
-
-func _box(fill: Color, edge: Color) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = fill
-	style.border_color = edge
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(4)
-	style.content_margin_left = 9
-	style.content_margin_right = 9
-	return style
+	return Royal.theme()
 
 func _t(ru: String, en: String) -> String:
 	return ru if language == "ru" else en

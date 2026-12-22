@@ -8,6 +8,7 @@ static var _founder_scene: PackedScene
 var _appearance: Dictionary = {}
 var _clothing := ""
 var _held_item := ""
+var _undressed := false
 var _avatar: Node3D
 
 func _ready() -> void:
@@ -28,7 +29,7 @@ func _ready() -> void:
 	var backdrop := WorldEnvironment.new()
 	var lighting := Environment.new()
 	lighting.background_mode = Environment.BG_COLOR
-	lighting.background_color = Color("242b24")
+	lighting.background_color = Color("161817")
 	lighting.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	lighting.ambient_light_color = Color("f0e9da")
 	lighting.ambient_light_energy = 0.50
@@ -38,14 +39,14 @@ func _ready() -> void:
 	var key := DirectionalLight3D.new()
 	key.rotation_degrees = Vector3(-43, -33, 0)
 	key.light_color = Color("fff1da")
-	key.light_energy = 0.76
+	key.light_energy = 0.96
 	key.shadow_enabled = true
 	key.directional_shadow_max_distance = 9.0
 	studio.add_child(key)
 	var fill := DirectionalLight3D.new()
 	fill.rotation_degrees = Vector3(-27, 142, 0)
-	fill.light_color = Color("b8d9df")
-	fill.light_energy = 0.30
+	fill.light_color = Color("ffd9a1")
+	fill.light_energy = 0.64
 	studio.add_child(fill)
 
 	var pedestal := MeshInstance3D.new()
@@ -53,9 +54,9 @@ func _ready() -> void:
 	stage.top_radius = 0.56
 	stage.bottom_radius = 0.59
 	stage.height = 0.09
-	stage.radial_segments = 24
+	stage.radial_segments = 48
 	var surface := StandardMaterial3D.new()
-	surface.albedo_color = Color("4e624b")
+	surface.albedo_color = Color("554938")
 	surface.roughness = 0.94
 	stage.material = surface
 	pedestal.mesh = stage
@@ -84,15 +85,18 @@ func _ready() -> void:
 func set_appearance(look: Dictionary) -> void:
 	set_equipment(look, "", "")
 
-func set_equipment(look: Dictionary, clothing: String, held_item: String) -> void:
-	if _appearance == look and _clothing == clothing and _held_item == held_item:
+func set_equipment(look: Dictionary, clothing: String, held_item: String, undressed := false) -> void:
+	if _appearance == look and _clothing == clothing and _held_item == held_item and _undressed == undressed:
 		return
 	_appearance = look.duplicate()
 	_clothing = clothing
 	_held_item = held_item
+	_undressed = undressed
 	_apply_equipment()
 
 func _apply_equipment() -> void:
 	if is_instance_valid(_avatar):
-		Avatar.apply(_avatar, _appearance, _clothing)
+		# The close-up uses the imported rig at full standing height.
+		_avatar.scale = Avatar.visual_scale(_appearance) / Avatar.HEIGHT_SCALE
+		Avatar.apply(_avatar, _appearance, _clothing, "", false, _undressed)
 		Avatar.set_held_item(_avatar, _held_item)

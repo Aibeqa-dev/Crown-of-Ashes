@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Catalog = preload("res://scripts/wildlife_catalog.gd")
+const ResidentJobs = preload("res://scripts/resident_jobs.gd")
 const STEP := 0.10
 const REGION_SWEEP := 0.65
 const REGIONS_PER_SWEEP := 4
@@ -113,10 +114,9 @@ func _update_regions(sim: RefCounted) -> void:
 		var task: Dictionary = npc.get("task", {})
 		if npc.get("role", "") == "hunter" or task.get("kind", "") == "hunt":
 			_add_active(next_active, _position(npc))
-			var cell: Array = task.get("cell", [])
-			if cell.size() == 2:
-				var center := Vector2i(int(cell[0]), int(cell[1]))
-				var reach := Vector2i.ONE * clampi(int(task.get("radius", 20)), 1, 48)
+			if task.has("work_anchor"):
+				var center := ResidentJobs.work_center(task)
+				var reach := Vector2i.ONE * ResidentJobs.WORK_RADIUS
 				var first := _region(center - reach)
 				var last := _region(center + reach)
 				for y in range(first.y, last.y + 1):

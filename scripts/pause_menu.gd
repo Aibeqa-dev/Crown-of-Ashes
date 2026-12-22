@@ -17,7 +17,7 @@ func setup(language: String) -> void:
 	mouse_filter = MOUSE_FILTER_STOP
 	theme = Royal.theme()
 	var shade := ColorRect.new()
-	shade.color = Color("04141fc7")
+	shade.color = Color("0a0908c2")
 	shade.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(shade)
 	shade.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -37,7 +37,7 @@ func setup(language: String) -> void:
 	title = Frame.label("", 34, IVORY)
 	title.add_theme_font_override("font", Royal.FACE)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	content.add_child(Royal.image("banner",Vector2(320,56)))
+	content.add_child(Royal.image("insignia",Vector2(320,56)))
 	content.add_child(title)
 	hint = Frame.label("", 15, DIM)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

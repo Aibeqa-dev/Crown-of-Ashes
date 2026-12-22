@@ -3,14 +3,22 @@ extends RefCounted
 const Pack = preload("res://scripts/pack_inventory.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
+const Teams = preload("res://scripts/teams.gd")
 const DAY_SECONDS := Calendar.DAY_SECONDS
-const HEAT_RADIUS := {"campfire": 3.0, "bonfire": 5.0, "floor_torch": 2.0}
+const MAX_HEAT_RADIUS := 5
+const HEAT_RADIUS := {"campfire": 3.0, "bonfire": MAX_HEAT_RADIUS, "floor_torch": 2.0}
+const FIRE_WARMING := 4.0
+const DAY_WARMING := 0.8
+const NIGHT_COOLING_AT_DUSK := 0.30
+const NIGHT_COOLING_AT_DAWN := 0.75
+const COLD_DAMAGE_WARMTH := 20.0
 const WATCH_RADIUS := 6.0
 const WATCH_TIME := 60.0
 const PEN_LIMIT := 4
 const PEN_CYCLE := DAY_SECONDS / 2.0
 const DEFAULT_WARMTH := 70.0
 const DEFAULT_HYGIENE := 90.0
+const SWIMMING_HYGIENE_PER_SECOND := 10.0
 const DEFAULT_SANITATION := 75.0
 const DEFAULT_MORALE := 50.0
 
@@ -61,8 +69,6 @@ static func perform(sim: RefCounted, owner: String, player: Dictionary, building
 			var collected := Pack.add(player.bag, "water", 3)
 			return "water_drawn:%d" % collected if collected > 0 else "bag_full"
 		"wash":
-			if not Pack.charge_materials(player.bag, {"water": 1}):
-				return "cost"
 			player.hygiene = 100.0
 			return "washed"
 		"watch":
@@ -119,28 +125,49 @@ static func raise_morale(sim: RefCounted, owner: String, player: Dictionary, amo
 			npc.morale = minf(100.0, float(npc.get("morale", DEFAULT_MORALE)) + amount)
 
 static func advance(sim: RefCounted, delta: float) -> void:
-	var ambient := 57.0 + 14.0 * Calendar.daylight(sim.calendar_time())
-	for owner in sim.intents:
-		var player: Dictionary = sim.data.players[owner]
-		var warm := has_nearby_heat(sim, owner, point(player))
-		player.warmth = move_toward(float(player.get("warmth", DEFAULT_WARMTH)), 100.0 if warm else ambient,
-			delta * (4.0 if warm else 0.12))
-		var village: Dictionary = sim.data.settlements.get(owner, {})
-		var hygiene_decay := lerpf(0.10, 0.025, float(village.get("sanitation", DEFAULT_SANITATION)) / 100.0)
-		player.hygiene = maxf(0.0, float(player.get("hygiene", DEFAULT_HYGIENE)) - hygiene_decay * delta)
+	var elapsed: float = sim.calendar_time()
+	var night := Calendar.is_night(elapsed)
+	var cold := inverse_lerp(Calendar.DAY_AIR_TEMPERATURE, Calendar.NIGHT_AIR_TEMPERATURE, Calendar.air_temperature(elapsed))
+	var cooling := lerpf(NIGHT_COOLING_AT_DUSK, NIGHT_COOLING_AT_DAWN, cold)
+	for id: String in sim.intents:
+		var player: Dictionary = sim.data.players[id]
+		var owner := Teams.settlement_owner(id, int(player.get("team", 0)))
+		var location := point(player)
+		var warmth := float(player.get("warmth", DEFAULT_WARMTH))
+		if has_nearby_heat(sim, location):
+			player.warmth = move_toward(warmth, 100.0, FIRE_WARMING * delta)
+		elif night:
+			player.warmth = move_toward(warmth, 0.0, cooling * delta)
+		else:
+			player.warmth = move_toward(warmth, maxf(warmth, DEFAULT_WARMTH), DAY_WARMING * delta)
+		var hygiene := float(player.get("hygiene", DEFAULT_HYGIENE))
+		if sim.world.is_swimmable(Vector2i(location.round())):
+			player.hygiene = minf(100.0, hygiene + SWIMMING_HYGIENE_PER_SECOND * delta)
+		else:
+			var village: Dictionary = sim.data.settlements.get(owner, {})
+			var hygiene_decay := lerpf(0.10, 0.025, float(village.get("sanitation", DEFAULT_SANITATION)) / 100.0)
+			player.hygiene = maxf(0.0, hygiene - hygiene_decay * delta)
 		player.morale = move_toward(float(player.get("morale", DEFAULT_MORALE)), DEFAULT_MORALE, 0.055 * delta)
 	for settlement in sim.data.settlements.values():
 		settlement.sanitation = maxf(0.0, float(settlement.get("sanitation", DEFAULT_SANITATION)) - 0.04 * delta)
 	for npc in sim.data.npcs.values():
 		npc.morale = move_toward(float(npc.get("morale", DEFAULT_MORALE)), DEFAULT_MORALE, 0.055 * delta)
 
-static func has_nearby_heat(sim: RefCounted, owner: String, position: Vector2) -> bool:
-	for id in sim.by_owner.get(owner, []):
-		var building: Dictionary = sim.data.buildings[id]
-		var radius := float(HEAT_RADIUS.get(building.type, 0.0))
-		if radius > 0.0 and float(building.progress) >= 100.0 and point(building).distance_squared_to(position) <= radius * radius:
-			return true
-	return false
+static func has_nearby_heat(sim: RefCounted, position: Vector2) -> bool:
+	var center := Vector2i(position.round())
+	for offset_x in range(-MAX_HEAT_RADIUS, MAX_HEAT_RADIUS + 1):
+		for offset_y in range(-MAX_HEAT_RADIUS, MAX_HEAT_RADIUS + 1):
+			var cell := center + Vector2i(offset_x, offset_y)
+			var id: String = sim.footprint.get(cell, "")
+			if id.is_empty():
+				continue
+			var building: Dictionary = sim.data.buildings.get(id, {})
+			var radius := float(HEAT_RADIUS.get(building.get("type", ""), 0.0))
+			if radius > 0.0 and float(building.progress) >= 100.0 \
+					and point(building).distance_squared_to(position) <= radius * radius:
+				return true
+	var rescue: Variant = sim.get("rescue")
+	return rescue != null and rescue.has_nearby_fire(position, float(HEAT_RADIUS.campfire))
 
 static func recovery_factor(player: Dictionary) -> float:
 	var need := minf(float(player.get("warmth", DEFAULT_WARMTH)), float(player.get("hygiene", DEFAULT_HYGIENE)))

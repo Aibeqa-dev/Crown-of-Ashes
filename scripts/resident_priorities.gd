@@ -4,6 +4,7 @@ const Pack = preload("res://scripts/pack_inventory.gd")
 const Services = preload("res://scripts/settlement_services.gd")
 const Station = preload("res://scripts/station_work.gd")
 const World = preload("res://scripts/world_system.gd")
+const Jobs = preload("res://scripts/resident_jobs.gd")
 
 const COVER_TYPES := ["shelter", "house", "player_house"]
 const STATUSES := ["seeking_shelter", "sheltered", "shelter_unreachable",
@@ -18,13 +19,15 @@ const ARRIVAL_TOLERANCE := 0.06
 const FALLBACK_SEARCH_NODES := 1600
 
 var routes := {}
+var care_retry_at := {}
 
 func tick(sim: RefCounted, id: String, npc: Dictionary, interval: float) -> bool:
-	var health := float(npc.get("health", 100.0))
-	if health <= CRITICAL_HEALTH:
-		npc.needs_care = true
-	elif health >= RECOVERED_HEALTH:
+	var maximum := float(npc.get("max_health", Station.MAX_HEALTH))
+	var health := float(npc.get("health", maximum))
+	if health >= minf(RECOVERED_HEALTH, maximum):
 		npc.erase("needs_care")
+	elif health <= CRITICAL_HEALTH:
+		npc.needs_care = true
 	var raid: Dictionary = sim.data.first_raid
 	var guard: bool = npc.get("role") == "guard" or npc.get("task", {}).get("kind") == "guard"
 	if raid.state == "active" and raid.owner == npc.owner:
@@ -34,10 +37,13 @@ func tick(sim: RefCounted, id: String, npc: Dictionary, interval: float) -> bool
 		enter(id, npc, "shelter")
 		seek_shelter(sim, id, npc, interval)
 		return true
-	if npc.get("needs_care", false):
-		enter(id, npc, "care")
-		seek_care(sim, id, npc, interval)
+	if npc.get("priority") == "shelter":
+		clear(id, npc)
+	if health < maximum and seek_care(sim, id, npc, interval):
+		npc.priority = "care"
 		return true
+	if health >= maximum:
+		care_retry_at.erase(id)
 	clear(id, npc)
 	return false
 
@@ -79,36 +85,96 @@ func seek_shelter(sim: RefCounted, id: String, npc: Dictionary, interval: float)
 	else:
 		status(npc, "seeking_shelter")
 
-func seek_care(sim: RefCounted, id: String, npc: Dictionary, interval: float) -> void:
+func seek_care(sim: RefCounted, id: String, npc: Dictionary, interval: float) -> bool:
 	if not npc.has("bag"):
 		npc.bag = Pack.new_bag()
-	if str(Station.use_item(npc, "remedy")).begins_with("healed:"):
+	if treat_with_bandage(npc) or (npc.get("needs_care", false) and str(Station.use_item(npc, "remedy")).begins_with("healed:")):
+		routes.erase(id)
+		npc.erase("priority_target")
 		status(npc, "recovering_care")
-		return
+		return true
 	var route: Dictionary = routes.get(id, {})
 	if route.has("goal") and not care_target_usable(sim, npc, route):
 		routes.erase(id)
 		route = {}
-	if route.is_empty() or (not route.has("goal") and sim.clock >= float(route.retry_at)):
-		if Pack.capacity(npc.bag, "remedy") > 0:
-			route = nearest_route(sim, npc, building_targets(sim, npc, true), "medicine")
-		if not route.has("goal"):
-			route = nearest_route(sim, npc, building_targets(sim, npc, false), "rest")
+	if route.is_empty():
+		if sim.clock < float(care_retry_at.get(id, 0.0)):
+			return false
+		route = bandage_supply_route(sim, npc)
+		if route.is_empty() and npc.get("needs_care", false):
+			if Pack.capacity(npc.bag, "remedy") > 0:
+				route = nearest_route(sim, npc, building_targets(sim, npc, true), "medicine")
+			if route.is_empty():
+				route = nearest_route(sim, npc, building_targets(sim, npc, false), "rest")
+		if route.is_empty():
+			care_retry_at[id] = sim.clock + REPLAN_SECONDS
+			return false
+		care_retry_at.erase(id)
 		cache_route(sim, id, npc, route)
-	if not route.has("goal"):
-		status(npc, "care_unreachable")
-		return
+	elif route.kind != "supply" and sim.clock >= float(route.retry_at):
+		var supply := bandage_supply_route(sim, npc)
+		if not supply.is_empty():
+			route = supply
+		cache_route(sim, id, npc, route)
 	if not move(sim, id, npc, route, WALK_SPEED * interval):
 		status(npc, "seeking_care")
-		return
+		return true
 	status(npc, "recovering_care")
-	if route.kind == "medicine":
-		var stock: Dictionary = sim.data.buildings[route.id].stock
-		if Pack.add(npc.bag, "remedy", 1) == 1:
-			stock.remedy = int(stock.remedy) - 1
-			Station.use_item(npc, "remedy")
-	else:
-		Services.use(sim, npc.owner, npc, route.id, "rest")
+	match route.kind:
+		"supply":
+			var stock: Dictionary = sim.data.buildings[route.id].stock
+			var amount := mini(int(route.amount), int(stock.get(route.item, 0)))
+			var taken := Pack.add(npc.bag, route.item, amount)
+			stock[route.item] = int(stock.get(route.item, 0)) - taken
+			routes.erase(id)
+			npc.erase("priority_target")
+			treat_with_bandage(npc)
+		"medicine":
+			var stock: Dictionary = sim.data.buildings[route.id].stock
+			if Pack.add(npc.bag, "remedy", 1) == 1:
+				stock.remedy = int(stock.remedy) - 1
+				Station.use_item(npc, "remedy")
+		"rest":
+			Services.use(sim, npc.owner, npc, route.id, "rest")
+	return true
+
+static func treat_with_bandage(npc: Dictionary) -> bool:
+	if str(Station.use_item(npc, "bandage")).begins_with("healed:"):
+		return true
+	return Pack.craft(npc.bag, "bandage") == "crafted:bandage" \
+		and str(Station.use_item(npc, "bandage")).begins_with("healed:")
+
+func bandage_supply_route(sim: RefCounted, npc: Dictionary) -> Dictionary:
+	if Pack.capacity(npc.bag, "bandage") > 0:
+		var ready := nearest_route(sim, npc, Jobs.stock_candidates(sim, npc, "bandage"), "supply", true)
+		if not ready.is_empty():
+			ready.merge({"item": "bandage", "amount": 1})
+			return ready
+	var recipe: Dictionary = Pack.RECIPES.get("bandage", {})
+	var bag: Array = npc.bag.duplicate(true)
+	var totals := Pack.summary(bag)
+	var next_supply := {}
+	for item: String in recipe:
+		var missing := int(recipe[item]) - int(totals.get(item, 0))
+		if missing <= 0:
+			continue
+		if Pack.add(bag, item, missing) != missing:
+			return {}
+		var candidates := Jobs.stock_candidates(sim, npc, item)
+		while missing > 0:
+			var supply := nearest_route(sim, npc, candidates, "supply", true)
+			if supply.is_empty():
+				return {}
+			var stock: Dictionary = sim.data.buildings[supply.id].stock
+			var amount := mini(missing, int(stock.get(item, 0)))
+			if next_supply.is_empty():
+				supply.merge({"item": item, "amount": amount})
+				next_supply = supply
+			missing -= amount
+			candidates.erase(supply.id)
+	if next_supply.is_empty() or Pack.craft(bag, "bandage") != "crafted:bandage":
+		return {}
+	return next_supply
 
 func shelter_target_usable(sim: RefCounted, npc: Dictionary, route: Dictionary) -> bool:
 	if not open_cell(sim, route.goal):
@@ -119,6 +185,13 @@ func shelter_target_usable(sim: RefCounted, npc: Dictionary, route: Dictionary) 
 
 func care_target_usable(sim: RefCounted, npc: Dictionary, route: Dictionary) -> bool:
 	if not open_cell(sim, route.goal):
+		return false
+	if route.kind == "supply":
+		var task: Dictionary = npc.get("task", {})
+		var store := Jobs.storage(sim, npc.owner, route.id)
+		return not store.is_empty() and float(store.progress) >= 100.0 and int(store.stock.get(route.item, 0)) > 0 \
+			and Pack.capacity(npc.bag, route.item) > 0 and route.work_anchor == task.get("work_anchor", [])
+	if not npc.get("needs_care", false):
 		return false
 	if route.kind == "medicine" and Pack.capacity(npc.bag, "remedy") <= 0:
 		return false
@@ -178,8 +251,9 @@ func fallback_safe(sim: RefCounted, tile: Vector2i) -> bool:
 			return false
 	return true
 
-func nearest_route(sim: RefCounted, npc: Dictionary, candidates: Dictionary, kind: String) -> Dictionary:
+func nearest_route(sim: RefCounted, npc: Dictionary, candidates: Dictionary, kind: String, local := false) -> Dictionary:
 	var from := Vector2i(point(npc).round())
+	var task: Dictionary = npc.get("task", {})
 	var ordered := candidates.keys()
 	ordered.sort_custom(func(a: Variant, b: Variant) -> bool:
 		return grid_distance(from, candidates[a]) < grid_distance(from, candidates[b]))
@@ -189,10 +263,15 @@ func nearest_route(sim: RefCounted, npc: Dictionary, candidates: Dictionary, kin
 		var goal: Vector2i = candidates[key]
 		if grid_distance(from, goal) >= best_steps:
 			break
-		var path: Array[Vector2i] = sim.world.find_path(from, goal, sim.navigation_blockers(), 850)
+		if not open_cell(sim, goal):
+			continue
+		var path: Array[Vector2i] = Jobs.work_path(sim, task, from, goal) if local and task.has("work_anchor") \
+			else sim.world.find_path(from, goal, sim.navigation_blockers(), 850)
 		if (from == goal or not path.is_empty()) and path.size() < best_steps:
 			best_steps = path.size()
 			best = {"goal": goal, "path": path, "id": str(key) if key is String else "", "kind": kind}
+	if local and not best.is_empty():
+		best.work_anchor = task.get("work_anchor", [])
 	return best
 
 func cache_route(sim: RefCounted, id: String, npc: Dictionary, route: Dictionary) -> void:

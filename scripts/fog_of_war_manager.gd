@@ -70,14 +70,12 @@ func _pixel_index(tile: Vector2i) -> int:
 	return (pixel.y * bounds.size.x + pixel.x) * 2
 
 static func snapshot_bounds(world: RefCounted, center: Vector2i) -> Rect2i:
-	if int(world.layout_revision) >= World.COMPACT_LAYOUT:
-		return World.COMPACT_BOUNDS
-	return _disc_bounds(center, LEGACY_RADIUS)
+	var area: Rect2i = world.map_bounds()
+	return area if area.has_area() else _disc_bounds(center, LEGACY_RADIUS)
 
 static func world_limits(world: RefCounted) -> Rect2i:
-	if int(world.layout_revision) >= World.COMPACT_LAYOUT:
-		return World.COMPACT_BOUNDS
-	return Rect2i(-20000, -20000, 40001, 40001)
+	var area: Rect2i = world.map_bounds()
+	return area if area.has_area() else Rect2i(-20000, -20000, 40001, 40001)
 
 static func is_in_sight(tile: Vector2i, sight: Array) -> bool:
 	for disc: Vector3i in sight:

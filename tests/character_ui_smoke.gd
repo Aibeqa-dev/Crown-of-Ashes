@@ -2,6 +2,7 @@ extends SceneTree
 
 const ClientScene = preload("res://Client.tscn")
 const Network = preload("res://scripts/network_system.gd")
+const Teams = preload("res://scripts/teams.gd")
 const Discovery = preload("res://scripts/lan_discovery.gd")
 const Appearance = preload("res://art/character_sprites.gd")
 const Avatar3D = preload("res://scripts/world_avatar_3d.gd")
@@ -121,18 +122,22 @@ func _run() -> void:
 		return
 	occupied_socket.close()
 	client.menu.host_name.text_submitted.emit(server_name)
-	if not _check(client.menu.page == "confirmation" and client.menu.confirm_name.text == server_name and client.own_id.is_empty() and client.frame.is_empty(), "show the server confirmation before entering the world"):
+	if not await _wait_for(func() -> bool: return client.menu.page == "lobby", "enter the host lobby before the world"):
 		return
-	var endpoint: String = client.menu.confirm_address.text
-	if not _check(endpoint.get_slice(":", 0).is_valid_ip_address() and endpoint.get_slice(":", 1).to_int() == port, "the confirmation gives the usable IP:port"):
+	var endpoint: String = client.menu.lobby_endpoint.text
+	if not _check(client.menu.lobby_name.text == server_name and client.own_id.is_empty() and client.frame.is_empty()
+			and endpoint.get_slice(":", 0).is_valid_ip_address() and endpoint.get_slice(":", 1).to_int() == port,
+			"the lobby shows the server name and copyable endpoint while gameplay waits"):
 		return
-	if not _press(client.menu.confirm_page, "Запустить мир"):
+	var team_picker: OptionButton = client.menu.team_picker
+	if not _check(team_picker.item_count == 5 and client.menu.selected_team() == 0, "offer four teams and free-for-all in the lobby"):
 		return
-	if not await _wait_for(func() -> bool: return _matches(client, client.own_id, HOST), "enter the network world as the chosen host after confirmation"):
+	team_picker.select(3)
+	team_picker.item_selected.emit(3)
+	client.menu.set_language("en")
+	if not _check(client.menu.selected_team() == 3 and team_picker.get_item_text(3) == "Green team", "keep team selection when changing language"):
 		return
-	var host_world_id: String = _world_id(client, "network", server_name)
-	if not _check(not host_world_id.is_empty(), "save the network world independently of solo worlds"):
-		return
+	client.menu.set_language("ru")
 
 	var guest := _client("Гость")
 	guest.profiles = GuestProfiles.new()
@@ -145,14 +150,35 @@ func _run() -> void:
 		return
 	if not _confirm_character(guest, GUEST, "network"):
 		return
+	if not await _wait_for(func() -> bool: return guest.menu.page == "lobby" and guest.menu.lobby_state.rows.size() == 2,
+			"the guest sees the host and their own profile in the lobby"):
+		return
+	if not _check(guest.own_id.is_empty() and not guest.menu.lobby_enter.visible, "the waiting guest has no early entry button"):
+		return
+	guest.menu.team_picker.select(3)
+	guest.menu.team_picker.item_selected.emit(3)
+	if not await _wait_for(func() -> bool:
+		return (_listed_together(client, "Зелёная команда · 2", HOST.name, GUEST.name)
+			and _listed_together(guest, "Зелёная команда · 2", HOST.name, GUEST.name)),
+		"both players see the two names under the green team"):
+		return
+	if not _press(client.menu.lobby_page, "Запустить мир"):
+		return
 	if not await _wait_for(func() -> bool:
 		return _matches(client, guest.own_id, GUEST) and _matches(guest, client.own_id, HOST) and _matches(guest, guest.own_id, GUEST),
 		"join by the advertised address and receive both players' names and appearances on both clients"):
+		return
+	var host_world_id: String = _world_id(client, "network", server_name)
+	if not _check(not host_world_id.is_empty(), "save the network world independently of solo worlds"):
 		return
 	var guest_id: String = guest.own_id
 	if not _check(_nameplate_matches(client, guest_id, GUEST.name)
 			and _nameplate_matches(guest, guest_id, GUEST.name) and _nameplate_matches(guest, client.own_id, HOST.name),
 			"network players see readable names above themselves and other players"):
+		return
+	var ally_nameplate: Label3D = guest.view._entities["players:" + client.own_id].nameplate
+	if not _check(guest.hud.team_badge.visible and guest.hud.team_label.text == Teams.title(3, "ru")
+			and ally_nameplate.modulate == Teams.tint(3), "show the selected team in the HUD and above allies"):
 		return
 	if not await _wear_clothing(client, guest):
 		return
@@ -166,9 +192,9 @@ func _run() -> void:
 	client.menu.host_name.text = next_server_name
 	client.menu.host_port.value = port
 	client.menu.host_name.text_submitted.emit(next_server_name)
-	if not _check(client.menu.page == "confirmation", "create a second network world after the first has shut down"):
+	if not await _wait_for(func() -> bool: return client.menu.page == "lobby", "create a second network lobby after the first has shut down"):
 		return
-	if not _press(client.menu.confirm_page, "Запустить мир"):
+	if not _press(client.menu.lobby_page, "Запустить мир"):
 		return
 	if not await _wait_for(func() -> bool: return _matches(client, client.own_id, SECOND), "the second network world uses its own character"):
 		return
@@ -182,7 +208,10 @@ func _run() -> void:
 			"Continue restores the saved network world's title and port"):
 		return
 	client.menu.host_name.text_submitted.emit(server_name)
-	if not _press(client.menu.confirm_page, "Запустить мир"):
+	if not await _wait_for(func() -> bool: return client.menu.page == "lobby" and client.menu.selected_team() == 3,
+			"reopen the saved world with the host's previous team selected"):
+		return
+	if not _press(client.menu.lobby_page, "Запустить мир"):
 		return
 	if not await _wait_for(func() -> bool: return _matches(client, client.own_id, HOST), "restore the host's own character"):
 		return
@@ -190,6 +219,11 @@ func _run() -> void:
 	guest.profiles.has_draft = false
 	guest.menu.address.text = endpoint
 	guest.menu.address.text_submitted.emit(endpoint)
+	if not await _wait_for(func() -> bool: return (guest.menu.page == "lobby" and guest.menu.selected_team() == 3
+			and guest.menu.lobby_enter.visible), "show the saved team and entry button in the running world's lobby"):
+		return
+	if not _press(guest.menu.lobby_page, "Войти в мир"):
+		return
 	if not await _wait_for(func() -> bool:
 		return guest.own_id == guest_id and _matches(guest, guest_id, GUEST, "clothing") and _matches(client, guest_id, GUEST, "clothing"),
 		"reload the guest's saved character and outfit on both clients"):
@@ -201,7 +235,7 @@ func _run() -> void:
 		return
 	guest._ui_action("exit", "")
 	guest.audio.stop_playback()
-	print("CHARACTER_UI_OK direct world selection, optional editor, remembered characters, deletion recovery, host, guest reconnect and clothing")
+	print("CHARACTER_UI_OK solo, shared team lobby, launch, late entry, saved characters, clothing and deletion recovery")
 	client._quit_client()
 
 func _client(label: String) -> Node:
@@ -325,6 +359,15 @@ func _wear_clothing(host: Node, guest: Node) -> bool:
 	return await _wait_for(func() -> bool:
 		return (_matches(host, id, GUEST, "clothing") and _matches(guest, id, GUEST, "clothing")
 			and guest.inventory_view.garment_slot.kind == "clothing"), "equip from the character slot and show the outfit on both clients")
+
+func _listed_together(client: Node, heading: String, first: String, second: String) -> bool:
+	var roster: ItemList = client.menu.lobby_roster
+	for index in range(roster.item_count - 2):
+		if roster.get_item_text(index) == heading:
+			var next := roster.get_item_text(index + 1)
+			var last := roster.get_item_text(index + 2)
+			return (first in next and second in last) or (second in next and first in last)
+	return false
 
 func _press(container: Node, label: String) -> bool:
 	for child: Node in container.find_children("*", "Button", true, false):

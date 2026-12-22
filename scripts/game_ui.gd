@@ -2,6 +2,7 @@ extends Control
 
 signal ui_action(action: String, value: String)
 
+const Models = preload("res://scripts/world_models_3d.gd")
 const Royal = preload("res://art/royal/royal.gd")
 const INK := Royal.INK
 const SURFACE := Royal.SURFACE
@@ -15,17 +16,33 @@ const InventoryUI = preload("res://scripts/inventory_ui.gd")
 const Items = preload("res://scripts/inventory_system.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
+const Teams = preload("res://scripts/teams.gd")
 const World = preload("res://scripts/world_system.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
+const Sites = preload("res://scripts/expedition_sites.gd")
 const MAP_FOG_SHADER = preload("res://art/map_fog.gdshader")
 const BUILD_CATEGORIES := {
 	"village": ["Деревня", "Village"], "production": ["Производство", "Production"],
 	"farming": ["Фермерство", "Farming"], "social": ["Общественные", "Social"], "decor": ["Декор", "Decor"],
 }
+const NEED_ALERTS := [
+	["hunger", "hunger_damage", ["Вы голодны · Поешьте", "You are hungry · Eat something"],
+		["Голод отнимает здоровье · Поешьте", "Hunger is draining health · Eat something"]],
+	["cold", "cold_damage", ["Вам холодно · Подойдите к огню", "You are cold · Get to a fire"],
+		["Холод отнимает здоровье · Подойдите к огню", "Cold is draining health · Get to a fire"]],
+	["hygiene", "hygiene_damage", ["Низкая гигиена · Помойтесь или искупайтесь", "Low hygiene · Wash or bathe"],
+		["Гигиена на нуле, здоровье падает · Помойтесь или искупайтесь", "Zero hygiene is draining health · Wash or bathe"]],
+	["low_morale", "", ["Низкая мораль · Вы чаще промахиваетесь", "Low morale · You are more likely to miss"], []],
+]
+const NEED_DAMAGE_COLOR := Color("ffd0b5")
+const PANEL_HOTBAR_CLEARANCE := 186.0
+const STARTER_TIP_HEIGHT := 77.0
+const TEAM_BADGE_GAP := 14.0
+
 class TerrainMap extends Control:
 	const LAND := {
-		"plain": Color("6e7752"), "forest": Color("3f6149"), "hill": Color("8a8460"),
-		"mountain": Color("777970"), "river": Color("436c70"), "water": Color("35585d"),
+		"plain": Color("93905f"), "forest": Color("435a3c"), "hill": Color("9c8359"),
+		"mountain": Color("777970"), "river": Color("436c70"), "water": Color("355762"),
 		"swamp": Color("5d7057"),
 	}
 	var world: RefCounted
@@ -33,6 +50,8 @@ class TerrainMap extends Control:
 	var known: Dictionary = {}
 	var warnings: Dictionary = {}
 	var camps: Dictionary = {}
+	var sites: Dictionary = {}
+	var resident_positions: Dictionary = {}
 	var identity := ""
 	var radius := 26
 	var show_world := false
@@ -52,6 +71,7 @@ class TerrainMap extends Control:
 		fog_overlay.stretch_mode = TextureRect.STRETCH_SCALE
 		fog_material = ShaderMaterial.new()
 		fog_material.shader = MAP_FOG_SHADER
+		fog_material.set_shader_parameter("regional",show_world)
 		fog_overlay.material = fog_material
 		add_child(fog_overlay)
 		fog_overlay.hide()
@@ -60,8 +80,15 @@ class TerrainMap extends Control:
 		var player: Dictionary = frame.get("players", {}).get(own_id, {})
 		var next_center := Vector2i(roundi(float(player.get("x", 0))), roundi(float(player.get("y", 0))))
 		var next_known: Dictionary = frame.get("known_settlements", {})
+		var settlement_owner: String = frame.get("settlement_owner", own_id)
 		var next_warnings: Dictionary = frame.get("map_marks", {})
 		var next_camps: Dictionary = frame.get("camps", {})
+		var next_sites: Dictionary = frame.get("sites", {})
+		var next_resident_positions := {}
+		if show_world:
+			var residents: Dictionary = frame.get("residents", {})
+			for id: String in residents:
+				next_resident_positions[id] = Placement.point(residents[id])
 		if not frame.has("map_marks"):
 			for id: String in frame.get("buildings", {}):
 				var building: Dictionary = frame.buildings[id]
@@ -69,7 +96,9 @@ class TerrainMap extends Control:
 					next_warnings[id] = building
 		var next_fog_revision := visibility.revision if visibility != null else -1
 		if world == source and center == next_center and known == next_known and warnings == next_warnings \
-				and camps == next_camps and identity == own_id and fog == visibility and fog_revision == next_fog_revision:
+				and camps == next_camps and sites == next_sites and resident_positions == next_resident_positions \
+				and identity == settlement_owner \
+				and fog == visibility and fog_revision == next_fog_revision:
 			return
 		if world != source:
 			overview_texture = null
@@ -78,7 +107,9 @@ class TerrainMap extends Control:
 		known = next_known
 		warnings = next_warnings
 		camps = next_camps
-		identity = own_id
+		sites = next_sites
+		resident_positions = next_resident_positions
+		identity = settlement_owner
 		fog = visibility
 		fog_revision = next_fog_revision
 		queue_redraw()
@@ -88,9 +119,10 @@ class TerrainMap extends Control:
 			return
 		var count := radius * 2 + 1
 		var area := Rect2i(center - Vector2i(radius, radius), Vector2i(count, count))
-		var compact: bool = show_world and world.layout_revision >= World.COMPACT_LAYOUT
-		if compact:
-			area = World.COMPACT_BOUNDS
+		var bounds: Rect2i = world.map_bounds() if show_world else Rect2i()
+		var finite := bounds.has_area()
+		if finite:
+			area = bounds
 		var cell_size := minf(size.x / area.size.x, size.y / area.size.y)
 		var board := Vector2(area.size) * cell_size
 		var origin := (size - board) * 0.5
@@ -98,16 +130,17 @@ class TerrainMap extends Control:
 		var map_zero := origin + (Vector2.ONE * 0.5 - Vector2(area.position)) * cell_size
 		if overview_texture == null or overview_area != area:
 			var terrain_image := Image.create_empty(area.size.x, area.size.y, false, Image.FORMAT_RGB8)
+			var survey: bool = finite and world.layout_revision == World.LARGE_LAYOUT
 			for y in range(area.size.y):
 				for x in range(area.size.x):
-					terrain_image.set_pixel(x, y, tile_color(area.position + Vector2i(x, y)))
+					terrain_image.set_pixel(x, y, tile_color(area.position + Vector2i(x, y), survey))
 			if overview_texture != null and overview_texture.get_size() == Vector2(area.size):
 				overview_texture.update(terrain_image)
 			else:
 				overview_texture = ImageTexture.create_from_image(terrain_image)
 			overview_area = area
 		draw_texture_rect(overview_texture, board_rect, false)
-		if not compact:
+		if not finite:
 			for offset in range(0, count + 1, 8):
 				var line := float(offset) * cell_size
 				var grid := Color(0.07, 0.08, 0.06, 0.20)
@@ -121,12 +154,25 @@ class TerrainMap extends Control:
 			var tint := Color("f6d291") if id == identity else Color("dd946e")
 			draw_circle(marker, 5.5, Color("252820"))
 			draw_circle(marker, 3.3, tint)
+		for position: Vector2 in resident_positions.values():
+			var marker := (map_zero + position * cell_size).round()
+			if board_rect.has_point(marker):
+				draw_rect(Rect2(marker - Vector2(4, 4), Vector2(8, 8)), Color("252820"))
+				draw_rect(Rect2(marker - Vector2(2.5, 2.5), Vector2(5, 5)), Color("9de0dc"))
 		for warning: Dictionary in warnings.values():
 			var marker := map_zero + Placement.point(warning) * cell_size
 			if not board_rect.has_point(marker):
 				continue
 			draw_colored_polygon(PackedVector2Array([marker + Vector2(0, -7), marker + Vector2(-6, 4), marker + Vector2(6, 4)]), Color("ed9d72"))
 			draw_line(marker + Vector2(0, -3), marker + Vector2(0, 1), Color("4a302a"), 1.4)
+		for site: Dictionary in sites.values():
+			var marker := (map_zero + Placement.point(site) * cell_size).round()
+			var letter: String = Sites.MARKERS.get(site.get("kind"), "")
+			if letter.is_empty() or not board_rect.has_point(marker):
+				continue
+			var tint := Color("a3a79d") if site.get("opened", false) else Color("ffdc91")
+			draw_circle(marker, 6.5, Color("262322"))
+			draw_string(ThemeDB.fallback_font, marker + Vector2(-5, 3.7), letter, HORIZONTAL_ALIGNMENT_CENTER, 10, 10, tint)
 		for camp: Dictionary in camps.values():
 			if int(camp.get("captives", 0)) <= 0:
 				continue
@@ -143,7 +189,11 @@ class TerrainMap extends Control:
 		var avatar := map_zero + Vector2(center) * cell_size
 		draw_arc(avatar, 7.0, 0.0, TAU, 16, Color("282a1d"), 2.4, true)
 		draw_arc(avatar, 5.6, 0.0, TAU, 16, Color("faefc8"), 1.8, true)
-		draw_rect(board_rect, Color("91845d"), false, 1.0)
+		draw_rect(board_rect, Color("af8e55"), false, 1.0)
+		if not show_world:
+			var north := Vector2(board_rect.get_center().x, board_rect.position.y)
+			draw_colored_polygon(PackedVector2Array([north + Vector2(-10,0), north + Vector2(0,15),north + Vector2(10,0)]), Color("c4a168"))
+			draw_line(north,north+Vector2(0,9), Color("272721"),2.)
 		_draw_fog(area, board_rect)
 
 	func _draw_fog(area: Rect2i, board_rect: Rect2) -> void:
@@ -158,13 +208,16 @@ class TerrainMap extends Control:
 		fog_material.set_shader_parameter("fog_origin", Vector2(fog.bounds.position))
 		fog_material.set_shader_parameter("fog_size", Vector2(fog.bounds.size))
 
-	func tile_color(tile: Vector2i) -> Color:
-		var terrain: String = world.terrain(tile)
+	func tile_color(tile: Vector2i, survey := false) -> Color:
+		var terrain: String = World.TERRAIN_NAMES[world.map_tile(tile)] if survey else world.terrain(tile)
 		var tint: Color = LAND.get(terrain, Color("515747"))
 		return tint.darkened(0.10) if posmod(tile.x * 13 + tile.y * 7, 5) == 0 else tint
 
 var language := "ru"
 var display_font := Royal.FACE
+var resource_plate: PanelContainer
+var vitals: PanelContainer
+var minimap_frame: PanelContainer
 var panel_buttons: Dictionary = {}
 var panel_views: Dictionary = {}
 var active_panel := ""
@@ -174,15 +227,22 @@ var health_value: Label
 var stamina_value: Label
 var survivor: Label
 var needs: Label
+var needs_alerts_dock: VBoxContainer
+var needs_alerts: VBoxContainer
+var needs_alerts_plate: PanelContainer
 var timber: Label
 var stone: Label
 var world_time: Label
+var team_badge: PanelContainer
+var team_label: Label
 var raid_badge: PanelContainer
 var raid_count: Label
 var coords: Label
 var settled_name: Label
 var settlement_stock: Label
 var settlement_status: Label
+var settlement_bottom := 395.0
+var construction_bottom := 566.0
 var settlement_controls: VBoxContainer
 var founding_hint: Label
 var founding_cost: Label
@@ -210,10 +270,8 @@ var interaction_actions: VBoxContainer
 var interaction_stock: VBoxContainer
 var interaction_keys: Array = []
 var strategy_button: Button
-var invite_button: Button
 var bindings := {}
 var strategy_active := false
-var steam_actions: HBoxContainer
 var map_summary: Label
 var mini_map: TerrainMap
 var main_map: TerrainMap
@@ -221,6 +279,7 @@ var map_source: RefCounted
 var map_frame: Dictionary = {}
 var map_player := ""
 var map_fog: Fog
+var tip_heading: Label
 var starter_tip: PanelContainer
 var starter_label: Label
 var starter_hint := ""
@@ -238,34 +297,56 @@ func setup(selected_language: String) -> void:
 	_build_header()
 	_build_vitals()
 	_build_minimap()
+	_build_needs_alerts()
 	_build_navigation()
 	_build_panels()
 	_build_preview_info()
-	starter_tip = _plate(INK, EDGE, Vector4(14, 6, 14, 6))
-	_pin(starter_tip, 0.5, 0, Rect2(-298, 91, 596, 33))
-	starter_label = _label("", 14, BONE)
-	starter_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	starter_tip = _plate(INK, EDGE, Vector4(16, 11, 16, 12))
+	_pin(starter_tip, 0, 0, Rect2(20, 20, 360, STARTER_TIP_HEIGHT))
+	var quest := _row(13)
+	starter_tip.add_child(quest)
+	quest.add_child(Royal.image("standard",Vector2(42,57)))
+	var task := _column(2)
+	task.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	quest.add_child(task)
+	tip_heading = _label("",15,GOLD,true)
+	task.add_child(tip_heading)
+	starter_label = _label("", 15, BONE)
 	starter_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	starter_tip.add_child(starter_label)
+	task.add_child(starter_label)
 	starter_tip.hide()
 	toast = _plate(INK, EDGE, Vector4(18, 9, 18, 9))
 	toast.z_index = 10
-	_pin(toast, 0.5, 1.0, Rect2(-245, -208, 490, 49))
+	_pin(toast, 0.5, 1.0, Rect2(-254, -250, 508, 49))
 	toast_label = _label("", 15, BONE)
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	toast.add_child(toast_label)
 	toast.hide()
+	starter_tip.resized.connect(_layout_team_badge)
+	preview_info.visibility_changed.connect(_layout_notice)
+	resized.connect(_layout_panels)
+	_layout_team_badge()
+	_layout_panels()
 
 func refresh(frame: Dictionary, own_id: String, strategy: bool) -> void:
 	var player: Dictionary = frame.get("players", {}).get(own_id, {})
+	var team := Teams.valid_id(int(player.get("team", 0)))
+	team_badge.visible = team > 0
+	team_label.text = Teams.title(team, language)
+	team_label.add_theme_color_override("font_color", Teams.tint(team))
 	var pocket: Dictionary = frame.get("inventory", {})
 	var available_materials: Dictionary = frame.get("available_materials", pocket)
 	var stock: Dictionary = frame.get("stock", {})
 	var settlement: Dictionary = frame.get("own_settlement", {})
 	var has_settlement := not settlement.is_empty()
-	var center_placed := has_settlement or int(frame.get("build_counts", {}).get("settlement_center", 0)) > 0
+	var rebuild_required := bool(frame.get("center_rebuild_required", false))
+	var rebuild_placed := bool(frame.get("center_rebuild_placed", false))
+	var rebuild_hint := _rebuild_hint(rebuild_placed) if rebuild_required else ""
+	var center_placed := rebuild_placed if rebuild_required \
+		else has_settlement or int(frame.get("build_counts", {}).get("settlement_center", 0)) > 0
 	var center_ready := bool(frame.get("completed", {}).get("settlement_center", false)) if frame.has("completed") else has_settlement
+	center_ready = center_ready and not rebuild_required
 	var wood_count := int(pocket.get("wood", 0))
 	var stone_count := int(pocket.get("stone", 0))
 	var population := int(frame.get("population", 0))
@@ -279,9 +360,14 @@ func refresh(frame: Dictionary, own_id: String, strategy: bool) -> void:
 	stamina_bar.value = float(player.get("stamina", 100))
 	health_value.text = str(roundi(health_bar.value))
 	stamina_value.text = str(roundi(stamina_bar.value))
-	needs.text = _t("Тепло %d · Гигиена %d · Мораль %d", "Warmth %d · Hygiene %d · Morale %d") % [
-		roundi(float(player.get("warmth", 70))), roundi(float(player.get("hygiene", 90))), roundi(float(player.get("morale", 50)))]
-	var game_minutes := Calendar.minutes(float(frame.get("calendar_time", frame.get("game_time", 0.0))))
+	var calendar_time := float(frame.get("calendar_time", frame.get("game_time", 0.0)))
+	var air := "%+d °C" % roundi(Calendar.air_temperature(calendar_time))
+	needs.text = _t("Тепло %d · На улице %s\nГигиена %d · Сытость %d · Мораль %d",
+		"Warmth %d · Outside %s\nHygiene %d · Satiety %d · Morale %d") % [
+		roundi(float(player.get("warmth", 70))), air, ceili(float(player.get("hygiene", 90))),
+		ceili(float(player.get("satiety", 100.0))), roundi(float(player.get("morale", 50)))]
+	_refresh_needs_alerts(frame.get("needs", {}))
+	var game_minutes := Calendar.minutes(calendar_time)
 	var day_minutes := posmod(game_minutes, Calendar.MINUTES_PER_DAY)
 	var clock_label := "%02d:%02d" % [floori(day_minutes / 60.0), day_minutes % 60]
 	world_time.text = _t("День %d  ·  %s", "Day %d  ·  %s") % [floori(float(game_minutes) / Calendar.MINUTES_PER_DAY) + 1, clock_label]
@@ -289,36 +375,67 @@ func refresh(frame: Dictionary, own_id: String, strategy: bool) -> void:
 	raid_badge.visible = raid.get("state") == "active"
 	if raid_badge.visible:
 		raid_count.text = _t("Бандитов осталось %d из %d", "Bandits remaining %d of %d") % [int(raid.get("remaining", 0)), int(raid.get("size", 0))]
-	starter_tip.offset_top = 121 if raid_badge.visible else 91
-	starter_tip.offset_bottom = 154 if raid_badge.visible else 124
 	coords.text = "%d, %d" % [roundi(float(player.get("x", 0))), roundi(float(player.get("y", 0)))]
 	if strategy != strategy_active:
 		strategy_active = strategy
 		_update_strategy_label()
-	settled_name.text = str(settlement.get("name", _t("Поселение не основано", "No settlement founded")))
+	var default_name := _t("Восстановление центра", "Rebuilding the center") if rebuild_required else _t("Поселение не основано", "No settlement founded")
+	settled_name.text = str(settlement.get("name", default_name))
 	settlement_status.text = _t("Жители %d · Доставлено %d\nСанитария %d%%", "Residents %d · Delivered %d\nSanitation %d%%") % [population, int(frame.get("delivered", 0)), roundi(float(settlement.get("sanitation", 75.0)))]
 	settlement_stock.text = _t("Склад   %d древесины  /  %d камня", "Warehouse   %d timber  /  %d stone") % [int(stock.get("wood", 0)), int(stock.get("stone", 0))]
 	found_option.visible = not center_placed
+	found_option.text = _t("Разместить новый центр", "Place a replacement center") if rebuild_required else _t("Разместить центр деревни", "Place the village center")
 	founding_hint.visible = not center_ready
-	founding_hint.text = _t("Подойдите ко входу и достройте центр.", "Approach the entrance and finish the center.") if center_placed else _t("Разместите центр на свободном участке.", "Place the center on an open footprint.")
+	if rebuild_required:
+		founding_hint.text = rebuild_hint
+	elif center_placed:
+		founding_hint.text = _t("Подойдите ко входу и достройте центр.", "Approach the entrance and finish the center.")
+	else:
+		founding_hint.text = _t("Разместите центр на свободном участке.", "Place the center on an open footprint.")
 	founding_cost.visible = not center_placed
 	if not center_placed:
 		var center_cost := cost_text(Economy.BUILDINGS.settlement_center.cost(), available_materials, "\n")
 		founding_cost.text = _t("Центр деревни · есть / нужно", "Village center · have / need") + "\n" + center_cost
 		found_option.tooltip_text = center_cost
 	settlement_controls.visible = center_ready
+	settlement_bottom = 615.0 if center_ready else (295.0 if center_placed else 395.0)
 	var settlement_panel: Control = panel_views["settlement"]
-	settlement_panel.offset_bottom = 615 if center_ready else (295 if center_placed else 395)
+	settlement_panel.offset_bottom = minf(settlement_bottom, size.y - PANEL_HOTBAR_CLEARANCE)
 	ledger_option.disabled = not bool(frame.get("resident_book", {}).get("available", false))
-	found_option.disabled = center_placed
-	_refresh_buildings(frame, available_materials, center_ready, center_placed)
+	found_option.disabled = center_placed or not Placement.progression_code(frame, Economy.BUILDINGS.settlement_center).is_empty()
+	_refresh_buildings(frame, available_materials, center_ready, center_placed, rebuild_hint)
 	nearby_storage_id = _near_storage(frame, player)
 	open_storage_button.visible = not nearby_storage_id.is_empty()
 	if open_storage_button.visible:
 		open_storage_button.text = _t("Открыть склад", "Open warehouse") if frame.storages[nearby_storage_id].type == "warehouse" else _t("Открыть сундук", "Open chest")
 	map_summary.text = _t("Позиция  %s  ·  Поселения  %d", "Position  %s  ·  Settlements  %d") % [coords.text, frame.get("known_settlements", {}).size()]
 
-func _refresh_buildings(frame: Dictionary, pocket: Dictionary, settled: bool, center_placed: bool) -> void:
+func _refresh_needs_alerts(state: Dictionary) -> void:
+	var any_visible := false
+	for i in NEED_ALERTS.size():
+		var alert: Array = NEED_ALERTS[i]
+		var row: Label = needs_alerts.get_child(i)
+		var losing_health := bool(state.get(alert[1], false))
+		row.visible = losing_health or bool(state.get(alert[0], false))
+		if row.visible:
+			var text: Array = alert[3] if losing_health else alert[2]
+			var caption := _t(text[0], text[1])
+			if row.text != caption:
+				row.text = caption
+				row.add_theme_color_override("font_color", NEED_DAMAGE_COLOR if losing_health else GOLD)
+			any_visible = true
+	needs_alerts_plate.visible = any_visible
+
+func _rebuild_hint(placed: bool) -> String:
+	var reason := _t("Строительство приостановлено. Главный центр разрушен.",
+		"Construction is paused because the main center was destroyed.")
+	if not placed:
+		return reason + "\n" + _t("Разместите новый центр деревни.", "Place a replacement center.")
+	var key := str(bindings.get("interact", "E"))
+	return reason + "\n" + _t("Подойдите ко входу на стройплощадку и нажмите %s. Достройте центр.",
+		"Approach the site entrance and press %s. Finish rebuilding the center.") % key
+
+func _refresh_buildings(frame: Dictionary, pocket: Dictionary, settled: bool, center_placed: bool, rebuild_hint: String) -> void:
 	var open_categories := {}
 	for kind: String in build_buttons:
 		var definition: Resource = Economy.BUILDINGS[kind]
@@ -330,20 +447,32 @@ func _refresh_buildings(frame: Dictionary, pocket: Dictionary, settled: bool, ce
 			continue
 		open_categories[definition.category] = true
 		var available := _has_cost(pocket, definition.cost())
-		button.modulate = Color.WHITE if available else Color("b4b6a6")
-		var details := cost_text(definition.cost(), pocket)
+		button.modulate = Color.WHITE if available else Color("e1ded7")
+		var price: Dictionary = definition.cost()
+		var details := cost_text(price, pocket)
 		button.tooltip_text = details
-		var cost: Label = build_costs[kind]
-		if cost.text != details:
-			cost.text = details
+		var counters: Dictionary = build_costs[kind]
+		for item: String in counters:
+			var total := int(pocket.get(item,0))
+			var required := int(price[item])
+			var counter: Label = counters[item]
+			var value := "%d / %d" % [total,required]
+			if counter.text != value:
+				counter.text = value
+				counter.add_theme_color_override("font_color",Color("bcda9f") if total >= required else Color("edb299"))
 	for category: String in build_category_sections:
 		build_category_sections[category].visible = open_categories.has(category)
-	if settled:
+	var construction: Control = panel_views["build"]
+	construction_bottom = 708.0 if settled else 566.0
+	construction.offset_bottom = minf(construction_bottom, size.y - PANEL_HOTBAR_CLEARANCE)
+	if not rebuild_hint.is_empty():
+		placement_hint.text = rebuild_hint
+	elif settled:
 		placement_hint.text = _t("Выберите доступную постройку. Цены показаны в формате «есть / нужно».", "Choose an unlocked building. Costs show what you have and need.")
 	elif center_placed:
 		placement_hint.text = _t("Достройте центр деревни, чтобы открыть дома и другие постройки.", "Finish the village center to unlock houses and other buildings.")
 	else:
-		placement_hint.text = _t("Постройте центр деревни, чтобы основать поселение.", "Build the village center to found a settlement.")
+		placement_hint.text = _t("Сначала постройте центр деревни. Под каждой постройкой указано, сколько материалов есть и сколько нужно.", "Build a village center first. Material counts show what you have and need.")
 
 func _has_cost(pocket: Dictionary, cost: Dictionary) -> bool:
 	for item in cost:
@@ -378,7 +507,11 @@ func set_map(world: RefCounted, frame: Dictionary, own_id: String, visibility: F
 		main_map.update_map(world, frame, own_id, map_fog)
 
 func show_panel(which: String) -> void:
-	active_panel = which if panel_views.has(which) else ""
+	active_panel = which
+	vitals.visible = which not in ["build","settlement","building_use","inventory","storage","resident_book","resident_inventory"]
+	minimap_frame.visible = which not in ["map","inventory","storage","resident_book","resident_inventory"]
+	team_badge.modulate.a = 0.0 if which in ["build","settlement","building_use"] else 1.0
+	needs_alerts_dock.visible = which not in ["map", "inventory", "storage", "resident_book", "resident_inventory"]
 	starter_tip.visible = active_panel.is_empty() and not starter_label.text.is_empty()
 	for key in panel_views:
 		var view: Control = panel_views[key]
@@ -386,12 +519,11 @@ func show_panel(which: String) -> void:
 	for key in panel_buttons:
 		var button: Button = panel_buttons[key]
 		button.add_theme_color_override("font_color", BONE if key == active_panel else DIM)
-		button.add_theme_stylebox_override("normal", _button_face(Color("414234") if key == active_panel else SURFACE, GOLD if key == active_panel else EDGE))
+		button.add_theme_stylebox_override("normal", _button_face(Color("682e24") if key == active_panel else SURFACE, GOLD if key == active_panel else EDGE))
+	_layout_team_badge()
+	_layout_panels()
 	if active_panel == "map" and map_source != null:
 		main_map.update_map(map_source, map_frame, map_player, map_fog)
-
-func set_steam_lobby(active: bool) -> void:
-	steam_actions.visible = active
 
 func set_starter_hint(value: String) -> void:
 	starter_hint = value
@@ -402,10 +534,19 @@ func set_interaction_hint(value: String) -> void:
 	_refresh_hint()
 
 func _refresh_hint() -> void:
+	tip_heading.text = _t("Действие","Action") if not interaction_hint.is_empty() else _t("Первые шаги","First steps")
 	var hint := interaction_hint if not interaction_hint.is_empty() else starter_hint
 	if starter_label.text != hint:
 		starter_label.text = hint
+		starter_tip.offset_bottom = starter_tip.offset_top + STARTER_TIP_HEIGHT
 	starter_tip.visible = active_panel.is_empty() and not hint.is_empty()
+	_layout_team_badge()
+
+func _layout_team_badge() -> void:
+	var top := starter_tip.get_rect().end.y + TEAM_BADGE_GAP if starter_tip.visible else 34.0
+	var height := maxf(32.0, team_badge.size.y)
+	team_badge.offset_top = top
+	team_badge.offset_bottom = top + height
 
 func set_bindings(labels: Dictionary) -> void:
 	bindings = labels
@@ -413,7 +554,6 @@ func set_bindings(labels: Dictionary) -> void:
 	_set_shortcut(panel_buttons.build, _t("Строить", "Build"), "build", "B")
 	_set_shortcut(panel_buttons.settlement, _t("Поселение", "Settlement"), "settlement", "O")
 	_set_shortcut(panel_buttons.map, _t("Карта", "Map"), "map", "M")
-	_set_shortcut(invite_button, _t("Пригласить", "Invite"), "invite", "F6")
 	_update_strategy_label()
 
 func _update_strategy_label() -> void:
@@ -423,7 +563,22 @@ func _update_strategy_label() -> void:
 func _set_shortcut(button: Button, caption: String, action: String, fallback: String) -> void:
 	var key: String = bindings.get(action, fallback)
 	button.clip_text = true
-	button.text = "%s  %s" % [caption, key]
+	button.text = caption
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var badge := button.get_node_or_null("Shortcut") as Label
+	if badge == null:
+		badge = _label("",12,GOLD)
+		badge.name = "Shortcut"
+		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		badge.add_theme_stylebox_override("normal",Royal.flat(INK,EDGE,1,Vector4(3,1,3,1)))
+		button.add_child(badge)
+		badge.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+		badge.offset_left = -39 if action=="mode" else -31
+		badge.offset_right = -6
+		badge.offset_top = -11
+		badge.offset_bottom = 11
+	badge.text = key if key.length() <= 3 else key.left(2) + "…"
 	button.tooltip_text = "%s (%s)" % [caption, key]
 
 func notify(message: String) -> void:
@@ -432,35 +587,67 @@ func notify(message: String) -> void:
 	toast_label.text = message
 	toast_remaining = 3.7
 	toast.show()
+	_layout_notice()
 	set_process(true)
 
 func _process(delta: float) -> void:
 	toast_remaining -= delta
 	if toast_remaining <= 0.0:
 		toast.hide()
+		_layout_notice()
 		set_process(false)
 
-func _build_header() -> void:
-	var identity := _plate(INK, EDGE, Vector4(17, 10, 17, 10))
-	_pin(identity, 0, 0, Rect2(20, 20, 248, 61))
-	var brand := _row(9)
-	brand.add_child(Royal.image("crest", Vector2(32, 27)))
-	brand.add_child(_label("CROWN OF ASHES", 17, BONE, true))
-	identity.add_child(brand)
+func _layout_notice() -> void:
+	var beside := false
+	var side_right := 0.0
+	if active_panel in ["build", "settlement", "building_use"]:
+		var side_panel: Control = panel_views[active_panel]
+		side_right = side_panel.offset_right + 12.0
+		beside = size.x * 0.5 - 254.0 < side_right
+	var above := beside or active_panel in ["inventory", "map", "storage", "resident_inventory", "resident_book"]
+	resource_plate.visible = not (above and toast.visible)
+	toast.anchor_left = 0.0 if beside else 0.5
+	toast.anchor_right = toast.anchor_left
+	toast.anchor_top = 0.0 if above else 1.0
+	toast.anchor_bottom = toast.anchor_top
+	if beside:
+		toast.offset_left = side_right
+		toast.offset_right = minf(side_right + 508.0, size.x - 306.0)
+	else:
+		toast.offset_left = -310 if above else -254
+		toast.offset_right = -toast.offset_left
+	var bottom := preview_info.offset_top - 12.0 if preview_info.visible else -190.0
+	toast.offset_top = 10.0 if above else bottom - 66.0
+	toast.offset_bottom = 63.0 if above else bottom
 
-	var resource_plate := _plate(INK, EDGE, Vector4(17, 8, 17, 8))
-	_pin(resource_plate, 0.5, 0, Rect2(-222, 20, 444, 54))
+func _layout_panels() -> void:
+	var bottom := size.y - PANEL_HOTBAR_CLEARANCE
+	var panel_bottoms := {"build": construction_bottom, "settlement": settlement_bottom, "building_use": 594.0, "map": 661.0}
+	for key: String in panel_bottoms:
+		var pane: Control = panel_views[key]
+		pane.offset_bottom = minf(panel_bottoms[key], bottom)
+	_layout_notice()
+
+func _build_header() -> void:
+	team_badge = _plate(INK, EDGE, Vector4(12, 5, 12, 5))
+	_pin(team_badge, 0, 0, Rect2(20, 86, 200, 31))
+	team_label = _label("", 15, BONE)
+	team_badge.add_child(team_label)
+	team_badge.hide()
+
+	resource_plate = _plate(INK, EDGE, Vector4(17, 8, 17, 8))
+	_pin(resource_plate, 0.5, 0, Rect2(-234, 18, 468, 55))
 	var resources := _row(10)
 	resource_plate.add_child(resources)
-	resources.add_child(Royal.image("wood", Vector2(28, 28)))
-	timber = _label("", 16, BONE)
+	resources.add_child(Royal.image("wood", Vector2(34, 34)))
+	timber = _label("", 15, BONE,true)
 	timber.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	resources.add_child(timber)
 	var line := VSeparator.new()
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	resources.add_child(line)
-	resources.add_child(Royal.image("stone", Vector2(28, 28)))
-	stone = _label("", 16, BONE)
+	resources.add_child(Royal.image("stone", Vector2(34, 34)))
+	stone = _label("", 15, BONE,true)
 	stone.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	resources.add_child(stone)
 	raid_badge = _plate(Color("342019"), Color("966350"), Vector4(14, 5, 14, 5))
@@ -480,42 +667,42 @@ func _build_header() -> void:
 	clock.add_child(time_row)
 	var pause := _button(_t("Меню  Esc", "Menu  Esc"), "pause_menu", "")
 	_pin(pause, 1, 0, Rect2(-127, 20, 107, 54))
-	steam_actions = _row(9)
-	_pin(steam_actions, 1, 0, Rect2(-299, 82, 279, 38))
-	invite_button = _button(_t("Пригласить  F6", "Invite  F6"), "steam_invite", "")
-	invite_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	steam_actions.add_child(invite_button)
-	steam_actions.add_child(_button(_t("Копировать ID", "Copy lobby ID"), "steam_copy_lobby", ""))
-	steam_actions.hide()
 
 func _build_vitals() -> void:
-	var plate := _plate(INK, EDGE, Vector4(14, 10, 14, 13))
-	_pin(plate, 0, 1, Rect2(20, -163, 289, 137))
+	var plate := _plate(INK, EDGE, Vector4(16, 12, 16, 13))
+	vitals = plate
+	_pin(plate, 0, 1, Rect2(20, -195, 297, 171))
 	var stack := _column(5)
 	plate.add_child(stack)
 	survivor = _label(_t("Выживший", "Survivor"), 18, BONE, true)
 	survivor.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	stack.add_child(survivor)
+	var name_row := _row(8)
+	stack.add_child(name_row)
+	name_row.add_child(Royal.image("mode",Vector2(20,21)))
+	survivor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_row.add_child(survivor)
 	var row := _row(8)
 	stack.add_child(row)
 	row.add_child(Royal.image("heart", Vector2(14, 14)))
 	row.add_child(_label(_t("Здоровье", "Health"), 13, DIM))
 	health_value = _small_amount(row)
-	health_bar = _bar(Color("a15b4d"))
+	health_bar = _bar(Color("bd5541"))
 	stack.add_child(health_bar)
 	row = _row(8)
 	stack.add_child(row)
 	row.add_child(Royal.image("bolt", Vector2(14, 14)))
 	row.add_child(_label(_t("Выносливость", "Stamina"), 13, DIM))
 	stamina_value = _small_amount(row)
-	stamina_bar = _bar(Color("ad975b"))
+	stamina_bar = _bar(Color("90aa78"))
 	stack.add_child(stamina_bar)
-	needs = _label("", 12, DIM)
+	stack.add_child(HSeparator.new())
+	needs = _label("", 13, DIM)
 	stack.add_child(needs)
 
 func _build_minimap() -> void:
-	var plate := _plate(INK, EDGE, Vector4(9, 7, 9, 8))
-	_pin(plate, 1, 1, Rect2(-221, -252, 201, 226))
+	var plate := _plate(INK, EDGE, Vector4(13, 12, 13, 12))
+	minimap_frame = plate
+	_pin(plate, 1, 1, Rect2(-230, -258, 210, 234))
 	var stack := _column(6)
 	plate.add_child(stack)
 	var row := _row(5)
@@ -532,9 +719,24 @@ func _build_minimap() -> void:
 	mini_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stack.add_child(mini_map)
 
+func _build_needs_alerts() -> void:
+	needs_alerts_dock = _column(0)
+	needs_alerts_dock.alignment = BoxContainer.ALIGNMENT_END
+	_pin(needs_alerts_dock, 1, 1, Rect2(-242, -486, 222, 220))
+	needs_alerts_plate = _plate(INK, EDGE, Vector4(12, 8, 12, 8))
+	needs_alerts_dock.add_child(needs_alerts_plate)
+	needs_alerts = _column(3)
+	needs_alerts_plate.add_child(needs_alerts)
+	for _alert in NEED_ALERTS:
+		var row := _label("", 14, GOLD)
+		row.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		needs_alerts.add_child(row)
+		row.hide()
+	needs_alerts_plate.hide()
+
 func _build_navigation() -> void:
-	var plate := _plate(INK, EDGE, Vector4(8, 7, 8, 7))
-	_pin(plate, 0.5, 1, Rect2(-382, -80, 764, 54))
+	var plate := _plate(INK, EDGE, Vector4(12, 9, 12, 9))
+	_pin(plate, 0.5, 1, Rect2(-390, -80, 780, 56))
 	var bar := _row(6)
 	plate.add_child(bar)
 	_nav(bar, _t("Инвентарь  I", "Inventory  I"), "inventory")
@@ -543,13 +745,14 @@ func _build_navigation() -> void:
 	_nav(bar, _t("Карта  M", "Map  M"), "map")
 	strategy_button = _button(_t("Персонаж  TAB", "Character  TAB"), "mode", "")
 	strategy_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	strategy_button.size_flags_stretch_ratio = 1.18
+	strategy_button.size_flags_stretch_ratio = 1.16
 	strategy_button.add_theme_font_size_override("font_size", 14)
 	Royal.symbol(strategy_button, "mode", 14)
 	bar.add_child(strategy_button)
+	set_bindings(bindings)
 
 func _build_panels() -> void:
-	var building := _menu("build", _t("Строительство", "Construction"), Rect2(20, 101, 386, 594))
+	var building := _menu("build", _t("Строительство", "Construction"), Rect2(20, 40, 413, 668))
 	placement_hint = _label("", 14, DIM)
 	placement_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	building.add_child(placement_hint)
@@ -579,14 +782,36 @@ func _build_panels() -> void:
 			section.add_child(block)
 			build_rows[kind] = block
 			var option := _button(_building_name(kind), "select_build", kind)
+			option.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			option.custom_minimum_size.y = 54
+			var model: String = Models.BUILDINGS.get(kind,kind)
+			option.icon = Royal.relief(model)
+			option.add_theme_constant_override("icon_max_width",47)
+			option.add_theme_constant_override("h_separation",12)
 			block.add_child(option)
 			build_buttons[kind] = option
-			var cost := _label(cost_text(definition.cost()), 13, DIM)
-			cost.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			block.add_child(cost)
-			build_costs[kind] = cost
-
-	var village := _menu("settlement", _t("Поселение", "Settlement"), Rect2(20, 101, 390, 402))
+			var price := HFlowContainer.new()
+			price.add_theme_constant_override("h_separation",14)
+			price.add_theme_constant_override("v_separation",3)
+			block.add_child(price)
+			build_costs[kind] = {}
+			for item: String in definition.cost():
+				var pair := _row(6)
+				pair.mouse_filter = Control.MOUSE_FILTER_STOP
+				pair.tooltip_text = InventoryUI.item_name(item,language)
+				var icon := TextureRect.new()
+				icon.texture = InventoryUI.item_icon(item)
+				icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				icon.custom_minimum_size = Vector2(25,26)
+				icon.modulate = Color(1.32,1.32,1.32)
+				pair.add_child(icon)
+				var cost := _label("",14,DIM)
+				pair.add_child(cost)
+				price.add_child(pair)
+				build_costs[kind][item] = cost
+	var village := _menu("settlement", _t("Поселение", "Settlement"), Rect2(20, 40, 413, 402))
 	settled_name = _label(_t("Поселение не основано", "No settlement founded"), 20, GOLD, true)
 	settled_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	village.add_child(settled_name)
@@ -596,6 +821,7 @@ func _build_panels() -> void:
 	founding_cost = _label("", 15, BONE)
 	village.add_child(founding_cost)
 	found_option = _button(_t("Разместить центр деревни", "Place the village center"), "select_build", "settlement_center")
+	Royal.button(found_option,true)
 	village.add_child(found_option)
 	settlement_controls = _column(10)
 	village.add_child(settlement_controls)
@@ -614,7 +840,7 @@ func _build_panels() -> void:
 	settlement_controls.add_child(open_storage_button)
 	settlement_controls.add_child(_label(_t("Подойдите ко входу склада или сундука.", "Approach the entrance of a warehouse or chest."), 14, DIM))
 
-	interaction_panel = _menu("building_use", _t("Постройка", "Building"), Rect2(20, 101, 396, 520))
+	interaction_panel = _menu("building_use", _t("Постройка", "Building"), Rect2(20, 40, 413, 554))
 	interaction_title = _label("", 21, GOLD, true)
 	interaction_panel.add_child(interaction_title)
 	interaction_status = _label("", 14, BONE)
@@ -635,14 +861,18 @@ func _build_panels() -> void:
 	main_map.show_world = true
 	main_map.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	main_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	main_map.custom_minimum_size = Vector2(450, 430)
+	main_map.custom_minimum_size = Vector2(450, 100)
+	main_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	chart.add_child(main_map)
-	chart.add_child(_label(_t("Круг — вы · Ромб — лагерь с пленными · Треугольник — опасность", "Circle — you · Diamond — camp with captives · Triangle — warning"), 14, DIM))
+	chart.add_child(_label(_t("R — руины · M — рудник · C — старый лагерь · Серый — тайник открыт",
+		"R — ruins · M — mine · C — old camp · Grey — cache opened"), 14, GOLD))
+	chart.add_child(_label(_t("Круг — вы · Квадрат — житель · Ромб — пленные · Треугольник — опасность",
+		"Circle — you · Square — resident · Diamond — captives · Triangle — warning"), 14, DIM))
 
 func _build_preview_info() -> void:
 	preview_info = _plate(INK, EDGE, Vector4(14, 10, 14, 10))
 	preview_info.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_pin(preview_info, 0.5, 1.0, Rect2(-350, -209, 700, 101))
+	_pin(preview_info, 0.5, 1.0, Rect2(-278, -311, 556, 110))
 	var stack := _column(4)
 	preview_info.add_child(stack)
 	preview_title = _label("", 20, GOLD, true)
@@ -653,13 +883,16 @@ func _build_preview_info() -> void:
 		stack.add_child(line)
 	preview_info.hide()
 
-func show_placement(kind: String, pocket: Dictionary, reason: String, valid: bool) -> void:
+func show_placement(kind: String, pocket: Dictionary, reason: String, valid: bool, sections := 1) -> void:
 	preview_info.visible = not kind.is_empty()
 	if kind.is_empty():
 		return
 	var definition: Resource = Economy.BUILDINGS[kind]
 	var title := _building_name(kind)
-	var cost := cost_text(definition.cost(), pocket)
+	var price: Dictionary = Placement.fence_cost(kind, sections) if sections > 1 else definition.cost()
+	var cost := cost_text(price, pocket)
+	if sections > 1:
+		title += " × %d" % sections
 	if title != preview_title.text:
 		preview_title.text = title
 	if cost != preview_cost.text:
@@ -711,7 +944,8 @@ func _menu(key: String, title: String, box: Rect2, centered := false) -> VBoxCon
 	pane.add_child(contents)
 	var heading := _row(13)
 	contents.add_child(heading)
-	var caption := _label(title, 25, BONE, true)
+	heading.add_child(Royal.image("build" if key=="building_use" else key,Vector2(25,25)))
+	var caption := _label(title, 24, BONE, true)
 	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.add_child(caption)
 	var close := _button("×", "panel", "")
@@ -754,6 +988,7 @@ func _update_stock_selection() -> void:
 func _nav(parent: HBoxContainer, title: String, key: String) -> void:
 	var control := _button(title, "panel", key)
 	control.add_theme_font_size_override("font_size", 14)
+	if key=="map": control.size_flags_stretch_ratio = .82
 	Royal.symbol(control, key, 14)
 	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(control)
@@ -805,15 +1040,15 @@ func _bar(tint: Color) -> ProgressBar:
 	bar.show_percentage = false
 	bar.max_value = 100
 	bar.value = 100
-	bar.custom_minimum_size = Vector2(0, 7)
-	bar.add_theme_stylebox_override("background", _style(Color("343a30"), Color.TRANSPARENT, 0, Vector4.ZERO))
+	bar.custom_minimum_size = Vector2(0, 8)
+	bar.add_theme_stylebox_override("background", _style(Color("0e100e"), Color.TRANSPARENT, 0, Vector4.ZERO))
 	bar.add_theme_stylebox_override("fill", _style(tint, Color.TRANSPARENT, 0, Vector4.ZERO))
 	return bar
 
 func _plate(fill: Color, line: Color, padding: Vector4) -> PanelContainer:
 	var plate := PanelContainer.new()
 	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var design := Royal.card(padding) if fill == INK else Royal.flat(fill, line, 1, padding)
+	var design: StyleBox = Royal.card(padding) if fill == INK else Royal.flat(fill, line, 1, padding)
 	plate.add_theme_stylebox_override("panel", design)
 	return plate
 
@@ -827,7 +1062,7 @@ func _button(title: String, action: String, value: String) -> Button:
 	button.add_theme_color_override("font_color", BONE)
 	button.add_theme_color_override("font_hover_color", Color("fff6df"))
 	button.add_theme_color_override("font_pressed_color", Color("fff6df"))
-	button.add_theme_color_override("font_disabled_color", Color("868678"))
+	button.add_theme_color_override("font_disabled_color", Color("a8a399"))
 	button.add_theme_stylebox_override("normal", _button_face(SURFACE, EDGE))
 	button.add_theme_stylebox_override("hover", _button_face(Royal.ACTIVE, GOLD))
 	button.add_theme_stylebox_override("pressed", _button_face(Royal.INK, GOLD))
@@ -844,7 +1079,7 @@ func _style(fill: Color, line: Color, border: int, padding: Vector4) -> StyleBox
 	appearance.bg_color = fill
 	appearance.border_color = line
 	appearance.set_border_width_all(border)
-	appearance.set_corner_radius_all(3)
+	appearance.set_corner_radius_all(1)
 	appearance.content_margin_left = padding.x
 	appearance.content_margin_top = padding.y
 	appearance.content_margin_right = padding.z

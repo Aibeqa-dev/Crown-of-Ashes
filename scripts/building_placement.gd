@@ -5,8 +5,12 @@ const World = preload("res://scripts/world_system.gd")
 const TERRITORY := 8.0
 const MAX_DISTANCE := 12.0
 const MAX_BUILDINGS := 64
+const MAX_FENCE_SECTIONS := 16
 const FENCE_KINDS := ["wood_fence", "stone_fence"]
 const GATE_COSTS := {"wood_fence": {"wood": 4, "rope": 1}, "stone_fence": {"stone": 4, "wood": 2}}
+const WIDE_GATE_SPAN := 3
+const LEDGER_OFFSET := Vector2(0.23, 0.23)
+const LEDGER_REACH := 0.75
 
 static func preview(world: RefCounted, frame: Dictionary, owner: String, kind: String,
 		anchor: Vector2i, live_resource: Callable = Callable(), turns: int = 0) -> String:
@@ -17,13 +21,14 @@ static func preview(world: RefCounted, frame: Dictionary, owner: String, kind: S
 	var locked := progression_code(frame, design)
 	if not locked.is_empty():
 		return locked
-	var settlement: Dictionary = frame.get("own_settlement", {})
-	var counts: Dictionary = frame.get("build_counts", {})
-	var total := 0
-	for count in counts.values():
-		total += int(count)
-	if total >= MAX_BUILDINGS or (int(design.limit) > 0 and int(counts.get(kind, 0)) >= int(design.limit)):
-		return "limit"
+	var replacing_center := kind == "settlement_center" and bool(frame.get("center_rebuild_required", false))
+	if not replacing_center:
+		var counts: Dictionary = frame.get("build_counts", {})
+		var total := 0
+		for count in counts.values():
+			total += int(count)
+		if total >= MAX_BUILDINGS or (int(design.limit) > 0 and int(counts.get(kind, 0)) >= int(design.limit)):
+			return "limit"
 	var player_position := point(player)
 	if player_position.distance_to(Vector2(anchor)) > MAX_DISTANCE:
 		return "too_far"
@@ -35,33 +40,40 @@ static func preview(world: RefCounted, frame: Dictionary, owner: String, kind: S
 		return "blocked_entrance"
 	var known: Dictionary = frame.get("known_settlements", {})
 	var buildings: Dictionary = frame.get("buildings", {})
+	var settlement_owner: String = frame.get("settlement_owner", owner)
+	var other_centers: Array[Vector2] = []
+	for id: String in known:
+		if id != settlement_owner:
+			other_centers.append_array(territory_centers(known[id]))
 	if kind == "settlement_center":
-		for other in known.values():
-			if Vector2(anchor).distance_to(point(other)) < TERRITORY * 2.0:
+		for other: Vector2 in other_centers:
+			if Vector2(anchor).distance_to(other) < TERRITORY * 2.0:
 				return "overlap"
 		for other in buildings.values():
+			if replacing_center and other.get("owner") == settlement_owner:
+				continue
 			if other.type == kind and Vector2(anchor).distance_to(point(other)) < TERRITORY * 2.0:
 				return "overlap"
 	var blocked := {}
 	var doors := {}
 	for other in buildings.values():
-		for cell in cells(Vector2i(point(other)), size_of(other)):
+		for cell in building_cells(other):
 			blocked[cell] = true
 		if not is_fence(other.type):
 			doors[entrance_of(other)] = true
 	if not fence and blocked.has(entrance):
 		return "blocked_entrance"
 	var before_construction := blocked.duplicate()
-	var center := point(settlement) if not settlement.is_empty() else Vector2(player.get("spawn_x", 0), player.get("spawn_y", 0))
+	var settlement: Dictionary = frame.get("own_settlement", {})
+	var spawn := Vector2(player.get("spawn_x", 0), player.get("spawn_y", 0))
 	var deposits: Dictionary = frame.get("deposits", {})
 	for cell in proposed:
 		if not safe_cell(cell):
 			return "out_of_bounds"
-		if kind != "settlement_center" and center.distance_to(Vector2(cell)) > TERRITORY:
+		if settlement.is_empty() and kind != "settlement_center" and spawn.distance_squared_to(Vector2(cell)) > TERRITORY * TERRITORY:
 			return "territory"
-		for other_id in known:
-			if other_id != owner and point(known[other_id]).distance_to(Vector2(cell)) <= TERRITORY:
-				return "territory"
+		if within_territory(other_centers, Vector2(cell), TERRITORY):
+			return "territory"
 		if not world.is_buildable(cell):
 			return "terrain"
 		if blocked.has(cell):
@@ -99,7 +111,70 @@ static func preview(world: RefCounted, frame: Dictionary, owner: String, kind: S
 			return "cost"
 	return ""
 
+static func territory_centers(settlement: Dictionary) -> Array[Vector2]:
+	var centers: Array[Vector2] = []
+	if not settlement.is_empty():
+		centers.append(point(settlement))
+		for outpost: Dictionary in settlement.get("outposts", []):
+			centers.append(point(outpost))
+	return centers
+
+static func within_territory(centers: Array[Vector2], where: Vector2, radius: float) -> bool:
+	for center in centers:
+		if center.distance_squared_to(where) <= radius * radius:
+			return true
+	return false
+
+static func fence_path(first: Vector2i, last: Vector2i, horizontal_first: bool) -> Array[Vector2i]:
+	var path: Array[Vector2i] = []
+	if not safe_cell(first) or not safe_cell(last):
+		return path
+	var offset := last - first
+	if absi(offset.x) + absi(offset.y) >= MAX_FENCE_SECTIONS:
+		return path
+	var corner := Vector2i(last.x, first.y) if horizontal_first else Vector2i(first.x, last.y)
+	var cell := first
+	path.append(cell)
+	for destination: Vector2i in [corner, last]:
+		var step := (destination - cell).sign()
+		while cell != destination:
+			cell += step
+			path.append(cell)
+	return path
+
+static func fence_cost(kind: String, sections: int) -> Dictionary:
+	var price: Dictionary = Economy.BUILDINGS[kind].cost()
+	for item: String in price:
+		price[item] *= sections
+	return price
+
+static func preview_fence_line(world: RefCounted, frame: Dictionary, actor: String, kind: String,
+		path: Array[Vector2i], live_resource: Callable = Callable()) -> String:
+	if not is_fence(kind):
+		return "denied"
+	if path.is_empty():
+		return "fence_line_too_long"
+	var staged := frame.duplicate(false)
+	staged.buildings = frame.get("buildings", {}).duplicate()
+	staged.build_counts = frame.get("build_counts", {}).duplicate()
+	for cell in path:
+		var problem := preview(world, staged, actor, kind, cell, live_resource)
+		if not problem.is_empty():
+			return problem
+		staged.buildings[cell] = {"type": kind, "x": cell.x, "y": cell.y}
+		staged.build_counts[kind] = int(staged.build_counts.get(kind, 0)) + 1
+	var materials: Dictionary = frame.get("available_materials", frame.get("inventory", {}))
+	var price := fence_cost(kind, path.size())
+	for item: String in price:
+		if int(materials.get(item, 0)) < int(price[item]):
+			return "cost"
+	return ""
+
 static func progression_code(frame: Dictionary, design: Resource) -> String:
+	if frame.get("center_rebuild_required", false):
+		if design.kind != "settlement_center":
+			return "rebuild_center_first"
+		return "settled" if frame.get("center_rebuild_placed", false) else ""
 	var settlement: Dictionary = frame.get("own_settlement", {})
 	var settled := not settlement.is_empty()
 	if design.kind == "settlement_center" and (settled or int(frame.get("build_counts", {}).get(design.kind, 0)) > 0):
@@ -121,6 +196,15 @@ static func is_gate(building: Dictionary) -> bool:
 static func gate_open(building: Dictionary) -> bool:
 	return is_gate(building) and bool(building.get("gate_open", false))
 
+static func gate_span(building: Dictionary) -> int:
+	return WIDE_GATE_SPAN if is_gate(building) and int(building.get("gate_span", 1)) == WIDE_GATE_SPAN else 1
+
+static func gate_along(axis: String) -> Vector2i:
+	return Vector2i.RIGHT if axis == "x" else Vector2i.DOWN
+
+static func gate_across(axis: String) -> Vector2i:
+	return Vector2i.DOWN if axis == "x" else Vector2i.RIGHT
+
 static func fence_connections(cell: Vector2i, buildings: Dictionary, occupied: Dictionary) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
 	for direction: Vector2i in World.DIRECTIONS:
@@ -133,15 +217,37 @@ static func fence_connections(cell: Vector2i, buildings: Dictionary, occupied: D
 	return result
 
 static func gate_axis(building: Dictionary, buildings: Dictionary, occupied: Dictionary) -> String:
+	if gate_span(building) > 1:
+		return ""
 	var cell := Vector2i(point(building))
 	var neighbors := fence_connections(cell, buildings, occupied)
 	if neighbors.size() != 2 or neighbors[0] + neighbors[1] != Vector2i.ZERO:
 		return ""
+	var axis := "x" if neighbors[0].x != 0 else "z"
+	if is_gate(building) and building.gate_axis != axis:
+		return ""
+	var across := gate_across(axis)
 	for direction in neighbors:
-		var adjacent: Dictionary = buildings[occupied[cell + direction]]
-		if adjacent.get("owner") != building.get("owner") or float(adjacent.get("progress", 0.0)) < 100.0:
+		var adjacent_cell := cell + direction
+		var adjacent: Dictionary = buildings[occupied[adjacent_cell]]
+		if adjacent.get("owner") != building.get("owner") or float(adjacent.get("progress", 0.0)) < 100.0 \
+				or is_gate(adjacent) or adjacent.has("upgrade_to"):
 			return ""
-	return "x" if neighbors[0].x != 0 else "z"
+		var connections := fence_connections(adjacent_cell, buildings, occupied)
+		if across in connections or -across in connections:
+			return ""
+	return axis
+
+static func fence_approaches(world: RefCounted, building: Dictionary, blocked: Dictionary) -> Array[Vector2i]:
+	if not is_gate(building):
+		return fence_neighbors(world, Vector2i(point(building)), blocked)
+	var result: Array[Vector2i] = []
+	var across := gate_across(building.gate_axis)
+	for tile in building_cells(building):
+		for side: Vector2i in [tile - across, tile + across]:
+			if safe_cell(side) and not blocked.has(side) and world.is_walkable(side):
+				result.append(side)
+	return result
 
 static func fence_neighbors(world: RefCounted, anchor: Vector2i, blocked: Dictionary) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
@@ -169,7 +275,16 @@ static func cells(anchor: Vector2i, size: Vector2i) -> Array[Vector2i]:
 	return result
 
 static func size_of(record: Dictionary) -> Vector2i:
+	if gate_span(record) == WIDE_GATE_SPAN:
+		return Vector2i(WIDE_GATE_SPAN, 1) if record.gate_axis == "x" else Vector2i(1, WIDE_GATE_SPAN)
 	return Vector2i(int(record.get("width", 1)), int(record.get("height", 1)))
+
+static func building_cells(record: Dictionary) -> Array[Vector2i]:
+	var anchor := Vector2i(point(record))
+	if gate_span(record) == WIDE_GATE_SPAN:
+		# The saved gate coordinate is the middle of the opening.
+		anchor -= gate_along(record.gate_axis)
+	return cells(anchor, size_of(record))
 
 static func turns_of(record: Dictionary) -> int:
 	return posmod(int(record.get("turns", 0)), 4)
@@ -189,6 +304,12 @@ static func building_yaw(turns: int) -> float:
 
 static func entrance_of(record: Dictionary) -> Vector2i:
 	return Vector2i(point(record)) + Vector2i(int(record.get("entry_dx", 0)), int(record.get("entry_dy", 1)))
+
+static func ledger_position(entrance: Vector2i) -> Vector2:
+	return Vector2(entrance) + LEDGER_OFFSET
+
+static func ledger_in_reach(origin: Vector2, entrance: Vector2i) -> bool:
+	return origin.distance_squared_to(ledger_position(entrance)) <= LEDGER_REACH * LEDGER_REACH
 
 static func point(record: Dictionary) -> Vector2:
 	return Vector2(float(record.get("x", 0.0)), float(record.get("y", 0.0)))

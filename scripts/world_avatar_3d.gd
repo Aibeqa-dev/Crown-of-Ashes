@@ -1,6 +1,12 @@
 extends RefCounted
 
 const Looks = preload("res://art/character_sprites.gd")
+const BodyParts = preload("res://art/models/medieval_body_mesh.gd")
+const ART := "res://art/ash/people/%s.glb"
+const HERO_HEIGHT := 0.90
+const STANDING_HEIGHT := 1.619
+const HEIGHT_SCALE := HERO_HEIGHT / STANDING_HEIGHT
+const WIDTH_SCALE := 0.79
 const PART_PREFIX := "AvatarPart_"
 const LOOK_META := &"world_avatar_look"
 const TOOL_META := &"world_avatar_tool_mesh"
@@ -12,27 +18,46 @@ const REQUIRED_BONES := [
 	"ThighL", "ThighR", "ShinL", "ShinR", "FootL", "FootR",
 ]
 const ITEM_BONES := {
-	"axe": ["Axe"], "pickaxe": ["Pick"], "iron_pickaxe": ["Pick"], "stone_sword": ["Sword"],
+	"axe": ["Axe"], "pickaxe": ["Pick"], "stone_sword": ["Sword"],
 	"hammer": ["Hammer"], "bow": ["Bow", "Arrow", "StringU", "StringD"], "shield": ["Guard"],
 }
-const HAND_ITEMS := ["axe", "pickaxe", "iron_pickaxe", "stone_sword", "stone_knife", "shovel", "bow", "shield"]
+const HAND_ITEMS := ["axe", "pickaxe", "stone_sword", "stone_knife", "shovel", "bow", "shield"]
+const HAND_ITEM_MODELS := {
+	"iron_pickaxe": "pickaxe", "iron_shovel": "shovel", "iron_sword": "stone_sword",
+	"iron_knife": "stone_knife", "iron_shield": "shield",
+}
+const NATIVE_PROP_BONES := ["Trade", "Axe", "Pick", "Sword", "Hammer", "Bow", "Guard", "Box", "Arrow", "StringU", "StringD"]
 
 static var _tools: Dictionary[Mesh, Dictionary] = {}
-static var _mosaic_material: StandardMaterial3D
-static var _rounded_mesh: SphereMesh
+static var _bodies: Dictionary[String, Array] = {}
+static var _dyes: Dictionary[BaseMaterial3D, Dictionary] = {}
+static var _heads: Dictionary[Mesh, ArrayMesh] = {}
 
 
-static func appearance_key(data: Dictionary) -> String:
+static func is_undressed(data: Dictionary) -> bool:
+	return int(data.get("respawns", 0)) > 0 and str(data.get("clothing", "")).is_empty()
+
+
+static func visual_scale(appearance: Dictionary = {}) -> Vector3:
+	var look := Looks.normalized(appearance)
+	var width := lerpf(0.88, 1.12, float(look.build) / 100.0)
+	return Vector3(WIDTH_SCALE * width, 1.0, width) * HEIGHT_SCALE
+
+
+static func appearance_key(data: Dictionary, role := "") -> String:
 	var look := Looks.normalized(data.get("appearance", data))
 	var clothing := str(data.get("clothing", ""))
-	return "%d:%d:%d:%d:%d:%s" % [look.gender, look.build, look.skin, look.hair_style, look.hair_color,
+	var key := "%d:%d:%d:%d:%d:%s" % [look.gender, look.build, look.skin, look.hair_style, look.hair_color,
 		clothing if Looks.OUTFITS.has(clothing) else ""]
+	if role.is_empty() and is_undressed(data):
+		key += ":undressed"
+	return key if role.is_empty() else key + ":" + role
 
 
-static func apply(model: Node3D, appearance: Dictionary, clothing: String) -> void:
+static func apply(model: Node3D, appearance: Dictionary, clothing: String, role := "", native_props := false, undressed := false) -> void:
 	if not is_instance_valid(model):
 		return
-	var key := appearance_key({"appearance": appearance, "clothing": clothing})
+	var key := appearance_key({"appearance": appearance, "clothing": clothing, "respawns": int(undressed)}, role)
 	if str(model.get_meta(LOOK_META, "")) == key:
 		return
 	var skeletons := model.find_children("*", "Skeleton3D", true, false)
@@ -42,72 +67,27 @@ static func apply(model: Node3D, appearance: Dictionary, clothing: String) -> vo
 	for bone_name: String in REQUIRED_BONES:
 		if skeleton.find_bone(bone_name) < 0:
 			return
+	var look := Looks.normalized(appearance)
+	var hero := role.is_empty()
+	var kind := ("hero_%s%d" % ["f" if look.gender == 1 else "m", look.hair_style]) if hero else role
+	var source := _body_source(kind)
+	if source.is_empty():
+		return
 	model.set_meta(RIG_META, skeleton)
 	_prepare_rig_mesh(skeleton)
 	for node: Node in skeleton.get_children():
-		if node is BoneAttachment3D and node.name.begins_with(PART_PREFIX):
+		if node.name.begins_with(PART_PREFIX):
 			skeleton.remove_child(node)
 			node.queue_free()
 
-	var look := Looks.normalized(appearance)
-	var outfit: Dictionary = Looks.OUTFITS.get(clothing, {})
-	var skin := Color(Looks.SKIN_COLORS[look.skin])
-	var hair := Color(Looks.HAIR_COLORS[look.hair_color])
-	var body := _material(skin)
-	var face_shadow := _material(skin.darkened(0.13))
-	var hair_tint := _material(hair)
-	var shirt := body if outfit.is_empty() else _material(outfit.torso)
-	var leggings := body if outfit.is_empty() else _material(outfit.legs)
-	var shoes := body if outfit.is_empty() else _material(outfit.legs_dark)
-	var build := float(look.build) / 100.0
-	var gender := float(look.gender)
-
-	var pelvis := _attach(skeleton, "Pelvis")
-	var cover := _mosaic() if outfit.is_empty() else leggings
-	_box(pelvis, "WaistCover", Vector3(0.50 + build * 0.15 + gender * 0.045, 0.27, 0.36 + build * 0.10),
-		Vector3(0, -0.023, 0), cover)
-	if not outfit.is_empty():
-		_box(pelvis, "Belt", Vector3(0.51 + build * 0.15 + gender * 0.045, 0.050, 0.37 + build * 0.10),
-			Vector3(0, 0.092, 0), _material(Color("806649")))
-
-	var chest := _attach(skeleton, "Chest")
-	var spread := 0.89 + build * 0.30 - gender * 0.08
-	var torso := _segment(chest, "Torso", Vector3(0, -0.105, 0), Vector3(0, 0.376, 0), 0.225, 0.31, shirt)
-	torso.scale = Vector3(spread, 1.0, 0.65 + build * 0.20)
-	_round(chest, "Neck", Vector3(0.089, 0.080, 0.093), Vector3(0, 0.392, 0), face_shadow)
-
-	var head := _attach(skeleton, "Head")
-	_round(head, "Face", Vector3(0.190, 0.195, 0.172), Vector3(0, 0.164, 0), body)
-	_round(head, "Nose", Vector3(0.043, 0.047, 0.037), Vector3(0, 0.149, 0.161), face_shadow)
-	var eyes := _material(Color("2e2524"))
-	for side: float in [-1.0, 1.0]:
-		_round(head, "Ear", Vector3(0.029, 0.047, 0.038), Vector3(side * 0.179, 0.156, 0), face_shadow)
-		_box(head, "Eye", Vector3(0.027, 0.022, 0.014), Vector3(side * 0.073, 0.188, 0.149), eyes)
-	_add_hair(head, int(look.hair_style), hair_tint, _material(hair.darkened(0.14)))
-
-	var limb_width := 0.88 + build * 0.24
-	for suffix: String in ["L", "R"]:
-		var arm := _attach(skeleton, "Arm" + suffix)
-		var fore := _attach(skeleton, "Fore" + suffix)
-		var palm := _attach(skeleton, "Palm" + suffix)
-		var thigh := _attach(skeleton, "Thigh" + suffix)
-		var shin := _attach(skeleton, "Shin" + suffix)
-		var foot := _attach(skeleton, "Foot" + suffix)
-		_round(arm, "Shoulder", Vector3(0.11, 0.101, 0.106) * limb_width, Vector3(0, 0.011, 0), shirt)
-		_segment(arm, "UpperArm", Vector3(0, 0.055, 0), _offset(skeleton, "Fore" + suffix),
-			0.107 * limb_width, 0.084 * limb_width, shirt, 0.018)
-		_segment(fore, "Forearm", Vector3.ZERO, _offset(skeleton, "Palm" + suffix),
-			0.083 * limb_width, 0.060 * limb_width, body, 0.018)
-		_round(palm, "Hand", Vector3(0.073, 0.078, 0.066), Vector3(0, -0.007, 0), body)
-		_segment(thigh, "UpperLeg", Vector3.ZERO, _offset(skeleton, "Shin" + suffix),
-			0.120 * limb_width, 0.091 * limb_width, leggings, 0.018)
-		_segment(shin, "LowerLeg", Vector3.ZERO, _offset(skeleton, "Foot" + suffix),
-			0.089 * limb_width, 0.068 * limb_width, leggings, 0.018)
-		_round(foot, "Foot", Vector3(0.082, 0.077, 0.132), Vector3(0, -0.075, 0.046), shoes)
+	_body(skeleton, source, look, clothing, hero, hero and undressed and clothing.is_empty())
 	model.set_meta(LOOK_META, key)
 	var held := str(model.get_meta(HELD_META, ""))
 	model.remove_meta(HELD_META)
-	set_held_item(model, held)
+	if native_props:
+		_show_tools(skeleton, NATIVE_PROP_BONES)
+	else:
+		set_held_item(model, held)
 
 
 static func set_held_item(model: Node3D, item: String) -> void:
@@ -124,8 +104,23 @@ static func set_held_item(model: Node3D, item: String) -> void:
 	if previous != null:
 		hand.remove_child(previous)
 		previous.queue_free()
-	var tool_bones: Array = ITEM_BONES.get(item, [])
+	var asset: String = HAND_ITEM_MODELS.get(item, item)
+	if not _show_tools(skeleton, ITEM_BONES.get(asset, [])) and asset in HAND_ITEMS:
+		var path := "res://art/models/%s.glb" % asset
+		if not ResourceLoader.exists(path, "PackedScene"):
+			return
+		var scene := load(path) as PackedScene
+		var prop := scene.instantiate() as Node3D
+		prop.name = "EquippedItem"
+		prop.scale = Vector3.ONE * (0.74 if asset == "stone_knife" else 0.66)
+		prop.rotation_degrees = Vector3(14, 0, -26)
+		prop.position = Vector3(0, -0.05, 0.012)
+		hand.add_child(prop)
+
+
+static func _show_tools(skeleton: Skeleton3D, tool_bones: Array) -> bool:
 	var baked := false
+	var cache_key := ",".join(tool_bones)
 	for child in skeleton.get_children():
 		if not child is MeshInstance3D or not child.has_meta(ORIGINAL_META):
 			continue
@@ -135,26 +130,14 @@ static func set_held_item(model: Node3D, item: String) -> void:
 			continue
 		var source := visual.get_meta(ORIGINAL_META) as Mesh
 		var meshes: Dictionary = _tools.get_or_add(source, {})
-		var cache_key := str(tool_bones[0])
 		if not meshes.has(cache_key):
-			meshes[cache_key] = _only_tools(source, visual.skin, skeleton, tool_bones)
+			meshes[cache_key] = _only_bones(source, visual.skin, skeleton, tool_bones)
 		var tool_mesh: ArrayMesh = meshes[cache_key]
 		if tool_mesh.get_surface_count() > 0:
 			visual.mesh = tool_mesh
 			visual.show()
 			baked = true
-	if not baked and item in HAND_ITEMS:
-		var asset := "pickaxe" if item == "iron_pickaxe" else item
-		var path := "res://art/models/%s.glb" % asset
-		if not ResourceLoader.exists(path, "PackedScene"):
-			return
-		var scene := load(path) as PackedScene
-		var prop := scene.instantiate() as Node3D
-		prop.name = "EquippedItem"
-		prop.scale = Vector3.ONE * (0.74 if item == "stone_knife" else 0.66)
-		prop.rotation_degrees = Vector3(14, 0, -26)
-		prop.position = Vector3(0, -0.05, 0.012)
-		hand.add_child(prop)
+	return baked
 
 
 static func _attach(skeleton: Skeleton3D, bone: String) -> BoneAttachment3D:
@@ -165,107 +148,132 @@ static func _attach(skeleton: Skeleton3D, bone: String) -> BoneAttachment3D:
 	return attachment
 
 
-static func _offset(skeleton: Skeleton3D, bone: String) -> Vector3:
-	return skeleton.get_bone_rest(skeleton.find_bone(bone)).origin
+static func _body_source(kind: String) -> Array:
+	if _bodies.has(kind):
+		return _bodies[kind]
+	var path := ART % kind
+	if not ResourceLoader.exists(path, "PackedScene") and kind != "worker":
+		return _body_source("worker")
+	var packed := load(path) as PackedScene if ResourceLoader.exists(path, "PackedScene") else null
+	if packed == null:
+		return []
+	var scene := packed.instantiate()
+	for mesh: MeshInstance3D in scene.find_children("*", "MeshInstance3D", true, false):
+		if mesh.mesh != null and mesh.skin != null:
+			_bodies[kind] = [mesh.mesh, mesh.skin]
+			break
+	scene.free()
+	return _bodies.get(kind, [])
 
 
-static func _add_hair(head: Node3D, style: int, main: Material, dark: Material) -> void:
-	if style == 4:
-		return
-	var cap_height: float = [0.108, 0.127, 0.106, 0.108][style]
-	_round(head, "HairCap", Vector3(0.195, cap_height, 0.170), Vector3(0, 0.280, -0.011), main)
-	_round(head, "HairBack", Vector3(0.169, 0.115, 0.087), Vector3(0, 0.220, -0.112), dark)
-	match style:
-		1:
-			_round(head, "HairSwept", Vector3(0.129, 0.067, 0.106), Vector3(0.071, 0.351, 0.028), main)
-		2:
-			for side: float in [-1.0, 0.0, 1.0]:
-				_round(head, "HairCurl", Vector3(0.068, 0.065, 0.067), Vector3(side * 0.092, 0.309, 0.117), main)
-		3:
-			for side: float in [-1.0, 1.0]:
-				_round(head, "HairSide", Vector3(0.069, 0.165, 0.114), Vector3(side * 0.144, 0.140, -0.065), dark)
+# Keep the original rig for action clips, tool bones and swimming.
+static func _body(skeleton: Skeleton3D, source: Array, look: Dictionary, clothing: String, hero: bool, undressed: bool) -> void:
+	var body := MeshInstance3D.new()
+	body.name = PART_PREFIX + "Body"
+	var original: Mesh = source[0]
+	if undressed:
+		if not _heads.has(original):
+			_heads[original] = _only_bones(original, source[1], skeleton, ["Head"])
+		body.mesh = _heads[original]
+	else:
+		body.mesh = original
+	body.skin = source[1]
+	body.skeleton = ^".."
+	skeleton.add_child(body)
+	_attach(skeleton, "PalmR")
+
+	var outfit: Dictionary = Looks.OUTFITS.get(clothing, {})
+	var palette := {
+		"skin": Color(Looks.SKIN_COLORS[look.skin]) / Color("d49b75"),
+		"hair": Color(Looks.HAIR_COLORS[look.hair_color]) / Color("493129"),
+	}
+	if not outfit.is_empty():
+		palette.cloth = Color(outfit.torso) / Color("3b5758") if hero else Color(outfit.torso).lightened(0.33)
+		palette.legs = Color(outfit.legs) / Color("443d36")
+	for index in body.mesh.get_surface_count():
+		var material := body.mesh.surface_get_material(index) as BaseMaterial3D
+		if material == null or not palette.has(material.resource_name):
+			continue
+		var tint: Color = palette[material.resource_name]
+		var colors: Dictionary = _dyes.get_or_add(material, {})
+		if not colors.has(tint):
+			var dyed := material.duplicate() as BaseMaterial3D
+			dyed.albedo_color = tint
+			colors[tint] = dyed
+		body.set_surface_override_material(index, colors[tint])
+	if undressed:
+		_undressed_body(skeleton, look)
 
 
-static func _material(color: Color) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = 0.91
-	return material
+static func _undressed_body(skeleton: Skeleton3D, look: Dictionary) -> void:
+	var skin := Color(Looks.SKIN_COLORS[look.skin])
+	var linen := Color("bda77d")
+	var torso := BodyParts.new()
+	torso.loft([
+		Vector4(-0.13, 0.19, 0.13, 0.0),
+		Vector4(0.02, 0.205, 0.124, 0.0),
+		Vector4(0.22, 0.246, 0.155, 0.0),
+		Vector4(0.34, 0.287, 0.139, 0.0),
+		Vector4(0.41, 0.137, 0.10, 0.0),
+	], skin)
+	torso.oval(Vector3(0, 0.395, 0), Vector3(0.085, 0.12, 0.076), skin)
+	if look.gender == 1:
+		torso.loft([Vector4(0.17, 0.242, 0.149, 0.0), Vector4(0.26, 0.28, 0.162, 0.0),
+			Vector4(0.334, 0.299, 0.145, 0.0)], linen)
+	torso.attach_to(_attach(skeleton, "Chest"))
+	var wrap := BodyParts.new()
+	wrap.loft([
+		Vector4(-0.093, 0.20, 0.126, 0.0),
+		Vector4(-0.033, 0.233, 0.144, 0.0),
+		Vector4(0.07, 0.238, 0.151, 0.0),
+		Vector4(0.154, 0.207, 0.138, 0.0),
+	], linen)
+	wrap.attach_to(_attach(skeleton, "Pelvis"))
+	for side: String in ["L", "R"]:
+		_add_undressed_limb(skeleton, "Arm" + side, "Fore" + side, 0.080, 0.058, skin)
+		_add_undressed_limb(skeleton, "Fore" + side, "Palm" + side, 0.060, 0.038, skin)
+		_add_undressed_limb(skeleton, "Shin" + side, "Foot" + side, 0.077, 0.053, skin)
+		var thigh := BodyParts.new()
+		thigh.sleeve(Vector3(0, -0.10, 0), Vector3(0, -0.316, 0.015), 0.086, 0.070, 1.0, skin)
+		thigh.sleeve(Vector3(0, 0.023, 0), Vector3(0, -0.13, 0.008), 0.094, 0.086, 1.06, linen)
+		thigh.attach_to(_attach(skeleton, "Thigh" + side))
+		var foot := BodyParts.new()
+		foot.oval(Vector3(0, -0.057, 0.045), Vector3(0.065, 0.058, 0.11), skin)
+		foot.attach_to(_attach(skeleton, "Foot" + side))
+		var hand := BodyParts.new()
+		hand.oval(Vector3(0, -0.036, 0), Vector3(0.043, 0.065, 0.039), skin)
+		var palm := skeleton.get_node_or_null(PART_PREFIX + "Palm" + side)
+		hand.attach_to(palm if palm != null else _attach(skeleton, "Palm" + side))
 
 
-static func _mosaic() -> StandardMaterial3D:
-	if _mosaic_material != null:
-		return _mosaic_material
-	var pixels := Image.create(24, 16, false, Image.FORMAT_RGB8)
-	for y in pixels.get_height():
-		for x in pixels.get_width():
-			var index := posmod(x * 7 + y * 13 + (x * y >> 2), Looks.MOSAIC_COLORS.size())
-			pixels.set_pixel(x, y, Color(Looks.MOSAIC_COLORS[index]))
-	_mosaic_material = _material(Color.WHITE)
-	_mosaic_material.albedo_texture = ImageTexture.create_from_image(pixels)
-	_mosaic_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	return _mosaic_material
-
-
-static func _part(parent: Node3D, label: String, mesh: Mesh, center: Vector3, material: Material) -> MeshInstance3D:
-	var node := MeshInstance3D.new()
-	node.name = label
-	node.mesh = mesh
-	node.material_override = material
-	node.position = center
-	parent.add_child(node, true)
-	return node
-
-
-static func _round(parent: Node3D, label: String, radii: Vector3, center: Vector3, material: Material) -> void:
-	if _rounded_mesh == null:
-		_rounded_mesh = SphereMesh.new()
-		_rounded_mesh.radial_segments = 8
-		_rounded_mesh.rings = 3
-	var node := _part(parent, label, _rounded_mesh, center, material)
-	node.scale = radii * 2.0
-
-
-static func _box(parent: Node3D, label: String, size: Vector3, center: Vector3, material: Material) -> void:
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	_part(parent, label, mesh, center, material)
-
-
-static func _segment(parent: Node3D, label: String, first: Vector3, last: Vector3,
-		start_radius: float, end_radius: float, material: Material, overlap := 0.0) -> MeshInstance3D:
-	var mesh := CylinderMesh.new()
-	mesh.radial_segments = 8
-	mesh.rings = 0
-	mesh.height = first.distance_to(last) + overlap * 2.0
-	mesh.bottom_radius = start_radius
-	mesh.top_radius = end_radius
-	var node := _part(parent, label, mesh, (first + last) / 2.0, material)
-	node.quaternion = Quaternion(Vector3.UP, (last - first).normalized())
-	return node
+static func _add_undressed_limb(skeleton: Skeleton3D, first: String, last: String, upper: float, lower: float, color: Color) -> void:
+	var endpoint := skeleton.get_bone_rest(skeleton.find_bone(last)).origin
+	var limb := BodyParts.new()
+	limb.sleeve(Vector3.ZERO, endpoint, upper, lower, 1.0, color)
+	limb.attach_to(_attach(skeleton, first))
 
 
 static func _prepare_rig_mesh(skeleton: Skeleton3D) -> void:
 	if skeleton.has_meta(TOOL_META):
 		return
 	for node in skeleton.get_children():
-		if node is MeshInstance3D and node.mesh != null:
+		if node is MeshInstance3D and node.mesh != null and not node.name.begins_with(PART_PREFIX):
 			node.set_meta(ORIGINAL_META, node.mesh)
 			node.hide()
 	skeleton.set_meta(TOOL_META, true)
 
 
-static func _only_tools(source: Mesh, skin: Skin, skeleton: Skeleton3D, tool_bones: Array) -> ArrayMesh:
-	var tools := ArrayMesh.new()
+static func _only_bones(source: Mesh, skin: Skin, skeleton: Skeleton3D, bone_names: Array) -> ArrayMesh:
+	var result := ArrayMesh.new()
 	if skin == null:
-		return tools
-	var tool_binds := {}
+		return result
+	var selected_binds := {}
 	for index in skin.get_bind_count():
 		var bone := String(skin.get_bind_name(index))
 		if bone.is_empty() and skin.get_bind_bone(index) >= 0:
 			bone = skeleton.get_bone_name(skin.get_bind_bone(index))
-		if bone in tool_bones:
-			tool_binds[index] = true
+		if bone in bone_names:
+			selected_binds[index] = true
 	for surface in source.get_surface_count():
 		var arrays := source.surface_get_arrays(surface)
 		if arrays[Mesh.ARRAY_BONES] == null or arrays[Mesh.ARRAY_WEIGHTS] == null:
@@ -273,14 +281,14 @@ static func _only_tools(source: Mesh, skin: Skin, skeleton: Skeleton3D, tool_bon
 		var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
 		var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
 		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-		var tool_vertices := PackedByteArray()
-		tool_vertices.resize(vertices.size())
+		var selected_vertices := PackedByteArray()
+		selected_vertices.resize(vertices.size())
 		for vertex in vertices.size():
-			var tool_weight := 0.0
+			var selected_weight := 0.0
 			for entry in range(vertex * 4, vertex * 4 + 4):
-				if tool_binds.has(bones[entry]):
-					tool_weight += weights[entry]
-			tool_vertices[vertex] = int(tool_weight > 0.98)
+				if selected_binds.has(bones[entry]):
+					selected_weight += weights[entry]
+			selected_vertices[vertex] = int(selected_weight > 0.98)
 		var selected := PackedInt32Array()
 		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
 		var length := indices.size() if not indices.is_empty() else vertices.size()
@@ -288,12 +296,12 @@ static func _only_tools(source: Mesh, skin: Skin, skeleton: Skeleton3D, tool_bon
 			var a := indices[entry] if not indices.is_empty() else entry
 			var b := indices[entry + 1] if not indices.is_empty() else entry + 1
 			var c := indices[entry + 2] if not indices.is_empty() else entry + 2
-			if tool_vertices[a] and tool_vertices[b] and tool_vertices[c]:
+			if selected_vertices[a] and selected_vertices[b] and selected_vertices[c]:
 				selected.append(a)
 				selected.append(b)
 				selected.append(c)
 		if not selected.is_empty():
 			arrays[Mesh.ARRAY_INDEX] = selected
-			tools.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-			tools.surface_set_material(tools.get_surface_count() - 1, source.surface_get_material(surface))
-	return tools
+			result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			result.surface_set_material(result.get_surface_count() - 1, source.surface_get_material(surface))
+	return result

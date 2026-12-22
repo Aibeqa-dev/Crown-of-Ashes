@@ -10,6 +10,13 @@ const DECISION_PHASES := 8
 const MIN_DECISIONS_PER_FRAME := 2
 const MAX_RESIDENT_STEP := 0.5
 const CONSTRUCTION_SOUND_INTERVAL := 0.72
+const CONSTRUCTION_HELP_RADIUS := 16.0
+const CONSTRUCTION_DISPATCH_INTERVAL := 0.75
+const CONSTRUCTION_WAIT_STATES := [
+	"no_resource", "no_path", "resource_busy", "waiting_source", "waiting_storage", "destination_full",
+	"missing_tool", "missing_materials", "inventory_full", "station_required", "waiting_specialist",
+	"waiting_player", "stock_satisfied", "crop_growing", "crop_occupied", "ground_full", "invalid_target",
+]
 const ADJACENT := [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 const DEFENSE_OFFSETS := [Vector2i.ZERO, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP,
 	Vector2i(1, 1), Vector2i(-1, 1), Vector2i(-1, -1), Vector2i(1, -1)]
@@ -22,29 +29,143 @@ var resident_updates := {}
 var overrides := {}
 var jobs := ResidentJobs.new()
 var priorities := ResidentPriorities.new()
+var construction_sites: Dictionary[String, bool] = {}
+var next_construction_dispatch := 0.0
 
 func _init(owner: RefCounted) -> void:
 	simulation = weakref(owner)
 
 func advance(delta: float) -> void:
 	var sim: RefCounted = simulation.get_ref()
+	if not construction_sites.is_empty() and sim.clock >= next_construction_dispatch:
+		next_construction_dispatch = sim.clock + CONSTRUCTION_DISPATCH_INTERVAL
+		dispatch_construction_helpers(sim)
 	advance_residents(sim, delta)
 	manual_elapsed += delta
 	if manual_elapsed < UPDATE_STEP:
 		return
 	var interval := manual_elapsed
 	manual_elapsed = 0.0
-	for owner in sim.intents:
-		var player: Dictionary = sim.data.players[owner]
-		var action: Dictionary = sim.intents[owner]
+	var assisted := {}
+	for player_id: String in sim.intents:
+		var player: Dictionary = sim.data.players[player_id]
+		var action: Dictionary = sim.intents[player_id]
 		var target_id: String = action.get("work_on", "")
+		if target_id.is_empty():
+			continue
 		var target: Dictionary = sim.data.buildings.get(target_id, {})
-		if not target.is_empty():
-			var speed := 1.0
-			if not settlement_under_attack(sim, owner):
-				speed += jobs.assistant_bonus(sim, target_id)
-			if not sim.near_entrance(player, target) or work(sim, target, interval * speed):
+		var owner: String = sim.settlement_owner(player_id)
+		if target.get("owner") != owner or not sim.near_entrance(player, target):
+			action.erase("work_on")
+			action.erase("work_line")
+			continue
+		var line: String = action.get("work_line", "")
+		var work_id := target_id
+		if not line.is_empty():
+			work_id = sim.next_fence_segment(owner, line)
+			if work_id.is_empty():
 				action.erase("work_on")
+				action.erase("work_line")
+				continue
+			target = sim.data.buildings[work_id]
+		if not sim.construction_allowed(target) and not sim.building_needs_repair(target):
+			action.erase("work_on")
+			action.erase("work_line")
+			continue
+		var speed := 1.0
+		if not assisted.has(work_id) and not settlement_under_attack(sim, owner):
+			speed += jobs.assistant_bonus(sim, work_id)
+			assisted[work_id] = true
+		if work(sim, target, interval * speed) and (line.is_empty() or sim.next_fence_segment(owner, line).is_empty()):
+			action.erase("work_on")
+			action.erase("work_line")
+
+func pause_construction(sim: RefCounted, owner: String) -> void:
+	for action: Dictionary in sim.intents.values():
+		var target: Dictionary = sim.data.buildings.get(action.get("work_on", ""), {})
+		if target.get("owner") == owner and (not action.get("work_line", "").is_empty() or not sim.building_needs_repair(target)):
+			action.erase("work_on")
+			action.erase("work_line")
+	for id: String in routes.keys():
+		var route: Dictionary = routes[id]
+		if route.task not in ["auto_build", "build"]:
+			continue
+		var target: Dictionary = sim.data.buildings.get(route.target, {})
+		if target.get("owner") == owner and sim.data.npcs.has(id):
+			release_construction_helper(id, sim.data.npcs[id])
+
+func queue_construction(site: String) -> void:
+	construction_sites[site] = true
+	next_construction_dispatch = 0.0
+
+func resume_construction(sim: RefCounted) -> void:
+	for site: String in sim.data.buildings:
+		if float(sim.data.buildings[site].progress) < 100.0:
+			queue_construction(site)
+	for npc: Dictionary in sim.data.npcs.values():
+		if npc.get("state") == "auto_build":
+			jobs.status(npc, "idle")
+
+func dispatch_construction_helpers(sim: RefCounted) -> void:
+	var assigned := {}
+	for id: String in routes.keys():
+		var route: Dictionary = routes[id]
+		if route.task == "auto_build":
+			if sim.data.npcs.has(id):
+				assigned[route.target] = true
+			else:
+				routes.erase(id)
+	var available: Array[String] = []
+	for id: String in sim.data.npcs:
+		if available_for_construction(sim, id, sim.data.npcs[id]):
+			available.append(id)
+	var next_sections := {}
+	for site: String in construction_sites.keys():
+		var building: Dictionary = sim.data.buildings.get(site, {})
+		if float(building.get("progress", 100.0)) >= 100.0:
+			construction_sites.erase(site)
+			continue
+		if not sim.construction_allowed(building) or assigned.has(site) or available.is_empty():
+			continue
+		var line: String = building.get("fence_line", "")
+		if not line.is_empty():
+			if not next_sections.has(line):
+				next_sections[line] = sim.next_fence_segment(building.owner, line)
+			if next_sections[line] != site:
+				continue
+		var distances: Dictionary[String, float] = {}
+		for id: String in available:
+			var distance := point(building).distance_squared_to(point(sim.data.npcs[id]))
+			if distance <= CONSTRUCTION_HELP_RADIUS * CONSTRUCTION_HELP_RADIUS:
+				distances[id] = distance
+		var nearby := distances.keys()
+		nearby.sort_custom(func(a: String, b: String) -> bool:
+			return a < b if distances[a] == distances[b] else distances[a] < distances[b])
+		for id: String in nearby:
+			var npc: Dictionary = sim.data.npcs[id]
+			if route_to_building(sim, id, npc, Vector2i(point(npc).round()), "auto_build", site, 0.0):
+				jobs.reset(id)
+				jobs.status(npc, "moving", site)
+				npc.state = "auto_build"
+				available.erase(id)
+				break
+
+func available_for_construction(sim: RefCounted, id: String, npc: Dictionary) -> bool:
+	var routine: Dictionary = routes.get(id, {})
+	# A blocked order remains assigned while its resident helps with an available project.
+	var task_available: bool = (npc.get("task", {}).is_empty()
+		or npc.get("job_status", "") in CONSTRUCTION_WAIT_STATES)
+	return (task_available and not npc.get("working", false)
+		and routine.get("task", "") in ["", "idle", "wandering"] and not jobs.routes.has(id)
+		and not overrides.has(id) and not npc.has("priority") and not npc.has("raid_recover_at")
+		and not npc.get("needs_care", false) and float(npc.get("health", 100.0)) > ResidentPriorities.CRITICAL_HEALTH
+		and npc.get("arrived", true) and not is_guard(npc) and not settlement_under_attack(sim, npc.owner)
+		and npc.get("pending_task", {}).is_empty()
+		and int(npc.get("carried", 0)) == 0 and npc.get("cargo", {}).is_empty() and not npc.has("production"))
+
+func release_construction_helper(id: String, npc: Dictionary) -> void:
+	routes.erase(id)
+	jobs.status(npc, "idle")
 
 func advance_residents(sim: RefCounted, delta: float) -> void:
 	var residents: Array = sim.data.npcs.keys()
@@ -95,7 +216,7 @@ func tick_resident(sim: RefCounted, id: String, npc: Dictionary, interval: float
 		routes.erase(id)
 		if npc.get("job_status") in ["defending", "recovering_guard"]:
 			npc.job_status = "idle"
-	if not jobs.tick(sim, id, npc, interval):
+	if routes.get(id, {}).get("task") == "auto_build" or not jobs.tick(sim, id, npc, interval):
 		tick_worker(sim, id, npc, interval)
 
 func enter_override(sim: RefCounted, id: String, npc: Dictionary, mode: String) -> void:
@@ -157,6 +278,13 @@ func tick_worker(sim: RefCounted, id: String, npc: Dictionary, interval: float) 
 	if routine.is_empty():
 		choose_work(sim, id, npc)
 		return
+	var automatic: bool = routine.task == "auto_build"
+	var site: Dictionary = {}
+	if automatic:
+		site = sim.data.buildings.get(routine.target, {})
+		if float(site.get("progress", 100.0)) >= 100.0 or not sim.construction_allowed(site):
+			release_construction_helper(id, npc)
+			return
 	if routine.task == "chop" and sim.resource_left(routine.target, "wood") <= 0:
 		routes.erase(id)
 		choose_work(sim, id, npc)
@@ -165,7 +293,10 @@ func tick_worker(sim: RefCounted, id: String, npc: Dictionary, interval: float) 
 	if not path.is_empty():
 		var waypoint := Vector2(path[0])
 		if not sim.can_move(waypoint) or sim.navigation_blockers().has(Vector2i(waypoint)):
-			routes.erase(id)
+			if automatic:
+				release_construction_helper(id, npc)
+			else:
+				routes.erase(id)
 			return
 		var moved := point(npc).move_toward(waypoint, interval * 3.2)
 		npc.x = moved.x
@@ -173,12 +304,22 @@ func tick_worker(sim: RefCounted, id: String, npc: Dictionary, interval: float) 
 		if moved.is_equal_approx(waypoint):
 			path.pop_front()
 		return
+	if automatic:
+		if sim.near_entrance(npc, site):
+			jobs.status(npc, "working", routine.target)
+			npc.state = "auto_build"
+			construct(sim, site, interval * Services.work_factor(npc))
+			if float(site.progress) < 100.0:
+				return
+		release_construction_helper(id, npc)
+		return
 	routine.remaining -= interval
 	if routine.remaining > 0.0:
 		return
 	if routine.task in ["build", "repair"]:
 		var target: Dictionary = sim.data.buildings.get(routine.target, {})
-		if not target.is_empty() and not target.has("upgrade_to") and sim.near_entrance(npc, target):
+		if (not target.is_empty() and sim.near_entrance(npc, target)
+				and (not target.has("upgrade_to") or not sim.construction_allowed(target))):
 			if not work(sim, target, interval * 1.4 * Services.work_factor(npc)):
 				return
 	match routine.task:
@@ -308,11 +449,11 @@ func choose_building_task(sim: RefCounted, id: String, npc: Dictionary, from: Ve
 	var buildings: Array = sim.by_owner.get(npc.owner, [])
 	for bid in buildings:
 		var building: Dictionary = sim.data.buildings[bid]
-		if float(building.progress) < 100.0 and route_to_building(sim, id, npc, from, "build", bid, 0.0):
+		if float(building.progress) < 100.0 and sim.construction_allowed(building) and route_to_building(sim, id, npc, from, "build", bid, 0.0):
 			return true
 	for bid in buildings:
 		var building: Dictionary = sim.data.buildings[bid]
-		if not building.has("upgrade_to") and float(building.hp) < float(sim.BUILDINGS[building.type].hit_points):
+		if sim.building_needs_repair(building) and (not building.has("upgrade_to") or not sim.construction_allowed(building)):
 			if route_to_building(sim, id, npc, from, "repair", bid, 0.0):
 				return true
 	return false
@@ -332,7 +473,7 @@ func route_to_resource(sim: RefCounted, id: String, npc: Dictionary, from: Vecto
 func route_to_building(sim: RefCounted, id: String, npc: Dictionary, from: Vector2i, task: String, target: String, duration: float) -> bool:
 	var building: Dictionary = sim.data.buildings[target]
 	if Placement.is_fence(building.type):
-		var approaches := Placement.fence_neighbors(sim.world, Vector2i(point(building)), sim.navigation_blockers())
+		var approaches := Placement.fence_approaches(sim.world, building, sim.navigation_blockers())
 		approaches.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
 			return a.distance_squared_to(from) < b.distance_squared_to(from))
 		for side in approaches:
@@ -368,6 +509,8 @@ func assign_job(owner: String, id: String, role: String) -> String:
 	npc.role = role
 	if not npc.get("arrived", true):
 		return "job_assigned"
+	if routes.get(id, {}).get("task") == "auto_build":
+		release_construction_helper(id, npc)
 	npc.state = "idle"
 	routes.erase(id)
 	return "job_assigned"
@@ -379,24 +522,26 @@ func order(owner: String, id: String, target: Vector2i) -> String:
 		return "denied"
 	if not npc.get("arrived", true) or not npc.get("task", {}).is_empty() or not npc.get("pending_task", {}).is_empty():
 		return "task_active"
-	var center := point(sim.data.settlements[owner])
-	if center.distance_to(Vector2(target)) > 12.0 or not sim.can_move(Vector2(target)):
+	var centers := Placement.territory_centers(sim.data.settlements.get(owner, {}))
+	if not Placement.within_territory(centers, Vector2(target), 12.0) or not sim.can_move(Vector2(target)):
 		return "territory"
 	var from := Vector2i(point(npc).round())
 	var path: Array[Vector2i] = sim.world.find_path(from, target, sim.navigation_blockers())
 	if from != target and path.is_empty():
 		return "no_path"
+	if routes.get(id, {}).get("task") == "auto_build":
+		release_construction_helper(id, npc)
 	npc.state = "ordered"
 	routes[id] = {"task": "order", "path": path, "remaining": 2.0}
 	return "ordered"
 
 func construct(sim: RefCounted, building: Dictionary, work: float) -> void:
 	var previous := float(building.progress)
-	if previous >= 100.0:
+	if previous >= 100.0 or not sim.construction_allowed(building):
 		return
 	var progress := minf(100.0, previous + 100.0 * work / sim.BUILDINGS[building.type].build_seconds)
 	if progress >= 100.0 and sim.BUILDINGS[building.type].blocking:
-		var cells := Placement.cells(Vector2i(point(building)), Placement.size_of(building))
+		var cells := Placement.building_cells(building)
 		for id in sim.sessions.values():
 			if Vector2i(point(sim.data.players[id]).round()) in cells:
 				progress = 99.0
@@ -416,7 +561,7 @@ func construct(sim: RefCounted, building: Dictionary, work: float) -> void:
 		construction_sound(sim, building, progress >= 100.0)
 
 func work(sim: RefCounted, building: Dictionary, interval: float) -> bool:
-	if building.has("upgrade_to"):
+	if building.has("upgrade_to") and sim.construction_allowed(building):
 		var design: Resource = sim.BUILDINGS[building.upgrade_to]
 		var previous := float(building.upgrade_progress)
 		var progress := minf(100.0, previous + interval * 100.0 / design.build_seconds)
@@ -431,6 +576,8 @@ func work(sim: RefCounted, building: Dictionary, interval: float) -> bool:
 		building.erase("upgrade_progress")
 		return true
 	if float(building.progress) < 100.0:
+		if not sim.construction_allowed(building):
+			return true
 		construct(sim, building, interval)
 		return float(building.progress) >= 100.0
 	var target := float(sim.BUILDINGS[building.type].hit_points)

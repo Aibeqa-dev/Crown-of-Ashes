@@ -4,24 +4,31 @@ const World = preload("res://scripts/world_system.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const TERRAIN_SHADER = preload("res://art/terrain_fog.gdshader")
 const CHUNK_SIZE := World.CHUNK_SIZE
-const BORDER_SIZE := CHUNK_SIZE + 2
 const WATER_LEVEL := World.WATER_SURFACE_Y
-const CORNERS: Array[Vector2] = [
-	Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(0.5, 0.5), Vector2(-0.5, 0.5),
-]
-const SIDES: Array[Vector2i] = [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]
-const PALETTE: Array[Color] = [
-	Color("87965e"), Color("738651"), Color("4c7885"), Color("52838e"),
-	Color("6f8863"), Color("979475"), Color("7d847b"),
-]
-const SHALLOWS := Color("689590")
-const BANK := Color("79785b")
-const ROAD := Color("a69067")
+const SUB := 4
+const STEP := 1.0 / SUB
+const N := CHUNK_SIZE * SUB + 1
+const PAD := N + 2
+const MARGIN := 3
+const SIDE := CHUNK_SIZE + 2 * MARGIN + 1
+const HALF := Vector2(0.5, 0.5)
+const MAX_RELIEF_HEIGHT := 4.0
+
+var _beds: Dictionary[Vector2i, PackedFloat32Array] = {}
+var _pads: Dictionary = {}
+var _pad_weights: Dictionary[Vector2i, float] = {}
+var _relief := FastNoiseLite.new()
+var _warp := FastNoiseLite.new()
+var _indices := PackedInt32Array()
 
 var _world: RefCounted
 var _noise := FastNoiseLite.new()
 var _ground_material: ShaderMaterial
 var _water_material: ShaderMaterial
+var _cover_material: ShaderMaterial
+var _weather_amount := Vector2.ZERO
+var _reduced_motion := false
+var _low_detail := false
 var _chunks: Dictionary[Vector2i, MeshInstance3D] = {}
 var _visible_chunks := Rect2i()
 
@@ -32,30 +39,62 @@ func setup(world: RefCounted) -> void:
 		remove_child(chunk)
 		chunk.queue_free()
 	_chunks.clear()
+	_beds.clear()
+	_pads.clear()
+	_pad_weights.clear()
+	if _indices.is_empty():
+		for z in N - 1:
+			for x in N - 1:
+				var i := z * N + x
+				_indices.append_array(PackedInt32Array([i, i + 1, i + N, i + N, i + 1, i + N + 1]))
 	_visible_chunks = Rect2i()
 	_noise.seed = int(world.get("_world_seed"))
 	_noise.frequency = 0.31
 	_noise.fractal_octaves = 2
+	_relief.seed = _noise.seed ^ 931
+	_relief.frequency = 0.066
+	_relief.fractal_octaves = 3
+	_warp.seed = _noise.seed ^ 257
+	_warp.frequency = 0.56
+	_warp.fractal_octaves = 2
 	_ground_material = _material(0.94)
 	_water_material = _material(0.48)
+	_water_material.set_shader_parameter("is_water", true)
+	_cover_material = _material(0.9)
+	_cover_material.set_shader_parameter("ground_cover", true)
+	_weather_amount = Vector2.ZERO
+	_reduced_motion = false
+	_low_detail = false
+
+func set_climate(wet: float, snow: float, reduced: bool, low: bool) -> void:
+	var amount := Vector2(wet, snow)
+	if amount.is_equal_approx(_weather_amount) and reduced == _reduced_motion and low == _low_detail:
+		return
+	_weather_amount = amount
+	_reduced_motion = reduced
+	_low_detail = low
+	for material: ShaderMaterial in [_ground_material, _water_material, _cover_material]:
+		material.set_shader_parameter("rain", wet)
+		material.set_shader_parameter("snow", snow)
+		material.set_shader_parameter("wind", 0.0 if reduced else 1.0)
+		material.set_shader_parameter("detail", not low)
 
 func set_visibility(fog: Fog) -> void:
-	for material: ShaderMaterial in [_ground_material, _water_material]:
+	for material: ShaderMaterial in [_ground_material, _water_material, _cover_material]:
 		material.set_shader_parameter("fog_enabled", fog.texture != null)
 		if fog.texture != null:
 			material.set_shader_parameter("visibility_mask", fog.texture)
 			material.set_shader_parameter("fog_origin", Vector2(fog.bounds.position))
 			material.set_shader_parameter("fog_size", Vector2(fog.bounds.size))
 
-func recenter(focus: Vector2, radius: int) -> void:
-	if _world == null or not focus.is_finite():
-		return
-	var extent := Vector2.ONE * float(clampi(radius, 4, 36))
-	var first: Vector2i = _world.chunk_coord(Vector2i((focus - extent).floor()))
-	var last: Vector2i = _world.chunk_coord(Vector2i((focus + extent).ceil()))
+func recenter(minimum: Vector2, maximum: Vector2) -> bool:
+	if _world == null or not minimum.is_finite() or not maximum.is_finite():
+		return false
+	var first := _chunk_at(minimum)
+	var last := _chunk_at(maximum)
 	var visible := Rect2i(first, last - first + Vector2i.ONE)
 	if visible == _visible_chunks:
-		return
+		return false
 	_visible_chunks = visible
 	# Keep the previous row just outside the view so crossing a chunk edge does not rebuild it.
 	var retained := visible.grow(1)
@@ -67,52 +106,265 @@ func recenter(focus: Vector2, radius: int) -> void:
 			remove_child(existing)
 			existing.queue_free()
 			_chunks.erase(coordinate)
+			_beds.erase(coordinate)
 	for z in range(first.y, last.y + 1):
 		for x in range(first.x, last.x + 1):
 			var coordinate := Vector2i(x, z)
 			if not _chunks.has(coordinate):
 				_chunks[coordinate] = _create_chunk(coordinate)
+	return true
 
 
 func _material(roughness: float) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = TERRAIN_SHADER
+	material.set_shader_parameter("fields", preload("res://art/valley_fields.png"))
 	material.set_shader_parameter("surface_roughness", roughness)
 	return material
 
 
+# Terrain records include a halo so adjoining chunks evaluate equal heights and normals.
+func _fields(origin: Vector2i) -> Array[PackedColorArray]:
+	var fields := PackedColorArray()
+	var details := PackedColorArray()
+	fields.resize(SIDE * SIDE)
+	details.resize(SIDE * SIDE)
+	var records := {}
+	for z in SIDE:
+		for x in SIDE:
+			var cell := origin + Vector2i(x - MARGIN, z - MARGIN)
+			var chunk: Vector2i = _world.chunk_coord(cell)
+			if not records.has(chunk):
+				records[chunk] = _world.get_chunk(chunk)
+			var record: Dictionary = records[chunk]
+			var index := posmod(cell.y, CHUNK_SIZE) * CHUNK_SIZE + posmod(cell.x, CHUNK_SIZE)
+			var tile := int(record.terrain[index])
+			var deposit := int(record.resources[index])
+			var road: bool = tile == World.Tile.PLAIN and _world._is_road(cell)
+			var horizontal: bool = road and _world._is_road(cell + Vector2i.RIGHT) and _world._is_road(cell + Vector2i.LEFT)
+			var vertical: bool = road and _world._is_road(cell + Vector2i.UP) and _world._is_road(cell + Vector2i.DOWN)
+			var sample := z * SIDE + x
+			fields[sample] = Color(float(tile in [World.Tile.WATER, World.Tile.RIVER]),
+				float(tile == World.Tile.MOUNTAIN), float(tile == World.Tile.HILL),
+				float(tile == World.Tile.FOREST) + 0.58 * float(tile == World.Tile.SWAMP))
+			details[sample] = Color(float(horizontal), float(vertical), float(deposit == World.Deposit.WOOD),
+				float(deposit != World.Deposit.EMPTY))
+	var filtered := fields.duplicate()
+	for z in range(1, SIDE - 1):
+		for x in range(1, SIDE - 1):
+			var i := z * SIDE + x
+			var sides := fields[i - 1] + fields[i + 1] + fields[i - SIDE] + fields[i + SIDE]
+			var corners := fields[i - SIDE - 1] + fields[i - SIDE + 1] + fields[i + SIDE - 1] + fields[i + SIDE + 1]
+			var value := 0.32 * fields[i] + 0.115 * sides + 0.055 * corners
+			value.r = 0.66 * fields[i].r + 0.065 * sides.r + 0.020 * corners.r
+			filtered[i] = value
+	return [filtered, details]
+
+static func _blend(data: PackedColorArray, point: Vector2) -> Color:
+	var cell := Vector2i(point.floor())
+	var fraction := point - Vector2(cell)
+	var i := cell.y * SIDE + cell.x
+	return data[i].lerp(data[i + 1], fraction.x).lerp(data[i + SIDE].lerp(data[i + SIDE + 1], fraction.x), fraction.y)
+
+func set_footprints(occupied: Dictionary) -> bool:
+	if _pads == occupied:
+		return false
+	var dirty := {}
+	for cells: Dictionary in [_pads, occupied]:
+		for cell: Vector2i in cells:
+			if _pads.has(cell) == occupied.has(cell):
+				continue
+			# The transition reaches 0.75 cells beyond the center, plus the normal halo.
+			for dx in [-1, 1]:
+				for dz in [-1, 1]:
+					dirty[_chunk_at(Vector2(cell + Vector2i(dx, dz)))] = true
+	_pads = occupied.duplicate()
+	if dirty.is_empty():
+		return false
+	_pad_weights.clear()
+	for cell: Vector2i in _pads:
+		for dz in range(1 - SUB, SUB):
+			for dx in range(1 - SUB, SUB):
+				var sample := cell * SUB + Vector2i(dx, dz)
+				var distance := maxi(absi(dx), absi(dz)) * STEP
+				var weight := smoothstep(0.5, 1.0, distance)
+				_pad_weights[sample] = minf(weight, _pad_weights.get(sample, 1.0))
+	for coordinate: Vector2i in dirty:
+		if not _chunks.has(coordinate):
+			continue
+		var previous := _chunks[coordinate]
+		var shown := previous.visible
+		remove_child(previous)
+		previous.queue_free()
+		_chunks[coordinate] = _create_chunk(coordinate)
+		_chunks[coordinate].visible = shown
+	return true
+
+static func _chunk_at(point: Vector2) -> Vector2i:
+	return Vector2i(((point + HALF) / float(CHUNK_SIZE)).floor())
+
+# Height queries follow the same diagonal as the mesh index buffer.
+static func _sample(bed: PackedFloat32Array, local: Vector2) -> float:
+	var s := (local + HALF) * SUB
+	var x := clampi(floori(s.x), 0, N - 2)
+	var z := clampi(floori(s.y), 0, N - 2)
+	var i := (z + 1) * PAD + x + 1
+	return _sample_triangles(bed, i, s.x - x, s.y - z)
+
+static func _sample_triangles(bed: PackedFloat32Array, i: int, dx: float, dz: float) -> float:
+	if dx + dz <= 1.0:
+		return bed[i] + (bed[i + 1] - bed[i]) * dx + (bed[i + PAD] - bed[i]) * dz
+	var d := bed[i + PAD + 1]
+	return d + (bed[i + PAD] - d) * (1.0 - dx) + (bed[i + 1] - d) * (1.0 - dz)
+
+func height_at(point: Vector2) -> float:
+	var coordinate := _chunk_at(point)
+	if not _beds.has(coordinate):
+		return 0.0
+	return maxf(WATER_LEVEL, _sample(_beds[coordinate], point - Vector2(coordinate * CHUNK_SIZE)))
+
+func intersect_ray(origin: Vector3, direction: Vector3) -> Variant:
+	if not origin.is_finite() or not direction.is_finite() or direction.y >= -0.0001:
+		return null
+	var first := maxf(0.0, (MAX_RELIEF_HEIGHT - origin.y) / direction.y)
+	var last := (WATER_LEVEL - origin.y) / direction.y
+	if last < first:
+		return null
+	var start := origin + direction * first
+	var finish := origin + direction * last
+	var cell := Vector2i((Vector2(start.x, start.z) * SUB).floor())
+	var step := Vector2i(signf(direction.x), signf(direction.z))
+	var next_boundary := Vector2(cell + Vector2i(maxi(step.x, 0), maxi(step.y, 0))) * STEP
+	var crossing_x := (next_boundary.x - origin.x) / direction.x if step.x != 0 else INF
+	var crossing_z := (next_boundary.y - origin.z) / direction.z if step.y != 0 else INF
+	var advance_x := STEP / absf(direction.x) if step.x != 0 else INF
+	var advance_z := STEP / absf(direction.z) if step.y != 0 else INF
+	# Walk the mesh lattice in ray order, testing both triangles inside each cell.
+	# This also catches a ridge that rises in front of the point under the cursor.
+	while first <= last:
+		var next_crossing := minf(crossing_x, crossing_z)
+		var hit: Variant = _intersect_cell(cell, origin, direction, first, minf(next_crossing, last))
+		if hit != null:
+			return hit
+		first = next_crossing
+		if crossing_x <= next_crossing:
+			cell.x += step.x
+			crossing_x += advance_x
+		if crossing_z <= next_crossing:
+			cell.y += step.y
+			crossing_z += advance_z
+	var point := Vector2(finish.x, finish.z)
+	var coordinate := _chunk_at(point)
+	if _visible_chunks.has_point(coordinate) and _beds.has(coordinate) \
+			and _sample(_beds[coordinate], point - Vector2(coordinate * CHUNK_SIZE)) <= WATER_LEVEL + 0.00001:
+		return finish
+	return null
+
+func _intersect_cell(cell: Vector2i, origin: Vector3, direction: Vector3, first: float, last: float) -> Variant:
+	var corner := Vector2(cell) * STEP
+	var coordinate := _chunk_at(corner)
+	if not _visible_chunks.has_point(coordinate) or not _beds.has(coordinate):
+		return null
+	var local := cell - coordinate * (CHUNK_SIZE * SUB) + Vector2i.ONE * ((SUB >> 1) + 1)
+	var bed := _beds[coordinate]
+	var i := local.y * PAD + local.x
+	var start := origin + direction * first
+	var finish := origin + direction * last
+	var uv_start := ((Vector2(start.x, start.z) - corner) * SUB).clamp(Vector2.ZERO, Vector2.ONE)
+	var uv_finish := ((Vector2(finish.x, finish.z) - corner) * SUB).clamp(Vector2.ZERO, Vector2.ONE)
+	var gap_start := start.y - _sample_triangles(bed, i, uv_start.x, uv_start.y)
+	var gap_finish := finish.y - _sample_triangles(bed, i, uv_finish.x, uv_finish.y)
+	var sum_start := uv_start.x + uv_start.y
+	var sum_finish := uv_finish.x + uv_finish.y
+	if (sum_start < 1.0 and sum_finish > 1.0) or (sum_start > 1.0 and sum_finish < 1.0):
+		# Split at the shared diagonal, where the mesh slope may change.
+		var fraction := (1.0 - sum_start) / (sum_finish - sum_start)
+		var middle := start.lerp(finish, fraction)
+		var uv_middle := uv_start.lerp(uv_finish, fraction)
+		var gap_middle := middle.y - _sample_triangles(bed, i, uv_middle.x, uv_middle.y)
+		var near_hit: Variant = _intersect_interval(start, middle, gap_start, gap_middle)
+		if near_hit != null:
+			return near_hit
+		return _intersect_interval(middle, finish, gap_middle, gap_finish)
+	return _intersect_interval(start, finish, gap_start, gap_finish)
+
+static func _intersect_interval(start: Vector3, finish: Vector3, gap_start: float, gap_finish: float) -> Variant:
+	const EPSILON := 0.00001
+	if absf(gap_start) <= EPSILON:
+		return start
+	if absf(gap_finish) <= EPSILON:
+		return finish
+	if gap_start > 0.0 and gap_finish < 0.0:
+		return start.lerp(finish, gap_start / (gap_start - gap_finish))
+	return null
+
 func _create_chunk(coordinate: Vector2i) -> MeshInstance3D:
 	var origin := coordinate * CHUNK_SIZE
-	var resources: PackedByteArray = _world.get_chunk(coordinate).resources
-	var bordered := _surrounding_terrain(coordinate)
-	var land_colors := _land_colors(bordered, origin)
-	var ground := SurfaceTool.new()
-	var water := SurfaceTool.new()
-	ground.begin(Mesh.PRIMITIVE_TRIANGLES)
-	ground.set_material(_ground_material)
-	water.begin(Mesh.PRIMITIVE_TRIANGLES)
-	water.set_material(_water_material)
-	var has_ground := false
+	var fields := _fields(origin)
+	var shape := fields[0]
+	var details := fields[1]
+	var bed := PackedFloat32Array()
+	bed.resize(PAD * PAD)
+	var colors := PackedColorArray()
+	var uv := PackedVector2Array()
+	var uv2 := PackedVector2Array()
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var count := N * N
+	colors.resize(count)
+	uv.resize(count)
+	uv2.resize(count)
+	vertices.resize(count)
+	normals.resize(count)
 	var has_water := false
-	for z in CHUNK_SIZE:
-		for x in CHUNK_SIZE:
-			var local := Vector2i(x, z)
-			var cell := origin + local
-			var tile := _tile(bordered, local)
-			if _wet(tile):
-				_add_water_cell(water, local, cell, tile, bordered)
-				has_water = true
-			else:
-				_add_land_cell(ground, local, cell, tile, bordered, land_colors, resources[z * CHUNK_SIZE + x] == 0)
-				has_ground = true
-
+	for z in PAD:
+		for x in PAD:
+			var local := Vector2(x - 1, z - 1) * STEP - HALF
+			var point := Vector2(origin) + local
+			var nx := _noise.get_noise_2dv(point)
+			var nz := _warp.get_noise_2dv(point)
+			var broad := _relief.get_noise_2dv(point)
+			var index_point := local + Vector2.ONE * MARGIN
+			var biome := _blend(shape, index_point + Vector2(nx, nz) * 0.245)
+			var detail := _blend(details, index_point)
+			var wet := _water_influence(point, index_point, biome.r, shape, nx, nz)
+			var relief := broad * 0.31 + nx * 0.036 + nz * 0.018 + biome.b * 0.22
+			relief = maxf(-0.084, relief) * (1.0 - 0.66 * maxf(detail.r, detail.g))
+			var mountain := smoothstep(0.06, 0.96, biome.g) * (1.54 + 0.42 * nx + 0.22 * nz + 0.64 * broad)
+			var inland := 1.0 - smoothstep(0.025, 0.41, wet)
+			var height := inland * (relief + mountain) + 2.0 * WATER_LEVEL * smoothstep(0.038, 0.962, wet)
+			if not _pad_weights.is_empty():
+				var weight := float(_pad_weights.get(Vector2i(point * SUB), 1.0))
+				height *= weight
+				wet *= weight
+			bed[z * PAD + x] = height
+			if x == 0 or x > N or z == 0 or z > N:
+				continue
+			var i := (z - 1) * N + x - 1
+			vertices[i] = Vector3(local.x, height, local.y)
+			uv[i] = Vector2(detail.r, detail.g)
+			uv2[i] = Vector2(wet, detail.b * 0.67 + detail.a * 0.33)
+			colors[i] = Color(biome.a, biome.b, biome.g, clampf(broad * 0.7 + 0.5, 0.0, 1.0))
+			has_water = has_water or height < WATER_LEVEL
+	_beds[coordinate] = bed
+	for z in N:
+		for x in N:
+			var i := (z + 1) * PAD + x + 1
+			normals[z * N + x] = Vector3(bed[i - 1] - bed[i + 1], 2.0 * STEP, bed[i - PAD] - bed[i + PAD]).normalized()
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = uv
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2
+	arrays[Mesh.ARRAY_INDEX] = _indices
 	var mesh := ArrayMesh.new()
-	if has_ground:
-		ground.index()
-		ground.commit(mesh)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.surface_set_material(0, _ground_material)
 	if has_water:
-		water.index()
-		water.commit(mesh)
+		_add_water(mesh, arrays, vertices, normals, uv2)
+	_scatter(mesh, origin, bed, fields)
 	var instance := MeshInstance3D.new()
 	instance.name = "Terrain_%d_%d" % [coordinate.x, coordinate.y]
 	instance.position = Vector3(origin.x, 0.0, origin.y)
@@ -121,168 +373,111 @@ func _create_chunk(coordinate: Vector2i) -> MeshInstance3D:
 	add_child(instance)
 	return instance
 
+func _water_influence(point: Vector2, coord: Vector2, wet: float, shape: PackedColorArray, nx: float, nz: float) -> float:
+	var slot := (point / World.SPAWN_SPACING).round()
+	var offset := point - slot * World.SPAWN_SPACING
+	# Give starter ponds rounded banks while keeping their original swim cells.
+	if _world.layout_revision >= World.SETTLEMENT_LAYOUT and slot.x >= 0.0 and slot.y >= 0.0 \
+			and offset.x >= 1.5 and offset.x <= 8.5 and offset.y >= -8.5 and offset.y <= -3.5 \
+			and _world.contains_cell(Vector2i(slot * World.SPAWN_SPACING + Vector2(5.0, -6.0))):
+		var c := (offset - Vector2(5.0, -6.0)) / Vector2(2.6, 1.61)
+		var r := pow(pow(absf(c.x), 2.42) + pow(absf(c.y), 2.42), 1.0 / 2.42)
+		var oval := clampf(0.5 + (1.0 - r) * 1.31 + 0.12 * nx + 0.079 * nz, 0.0, 1.0)
+		wet = lerpf(wet, oval, 1.0 - smoothstep(1.12, 1.37, r))
+	var nearest := Vector2i(coord.round())
+	var index := nearest.y * SIDE + nearest.x
+	var hold := 1.0 - smoothstep(0.075, 0.41, coord.distance_to(Vector2(nearest)))
+	var anchored := maxf(0.655, wet) if shape[index].r > 0.5 else minf(0.225, wet)
+	return lerpf(wet, anchored, hold)
 
-func _surrounding_terrain(coordinate: Vector2i) -> PackedByteArray:
-	# The one-cell border keeps shared corners and coast edges consistent across chunks.
-	var sources: Dictionary[Vector2i, PackedByteArray] = {}
-	for offset_z in range(-1, 2):
-		for offset_x in range(-1, 2):
-			var offset := Vector2i(offset_x, offset_z)
-			sources[offset] = _world.get_chunk(coordinate + offset).terrain
-	var result := PackedByteArray()
-	result.resize(BORDER_SIZE * BORDER_SIZE)
-	for z in range(-1, CHUNK_SIZE + 1):
-		for x in range(-1, CHUNK_SIZE + 1):
-			var offset := Vector2i(floori(float(x) / CHUNK_SIZE), floori(float(z) / CHUNK_SIZE))
-			var data: PackedByteArray = sources[offset]
-			result[(z + 1) * BORDER_SIZE + x + 1] = data[posmod(z, CHUNK_SIZE) * CHUNK_SIZE + posmod(x, CHUNK_SIZE)]
-	return result
+func _add_water(mesh: ArrayMesh, arrays: Array, vertices: PackedVector3Array, normals: PackedVector3Array,
+		depth: PackedVector2Array) -> void:
+	# Only triangles that touch submerged ground can contribute to the water plane.
+	var indices := PackedInt32Array()
+	for i in range(0, _indices.size(), 3):
+		var a := _indices[i]
+		var b := _indices[i + 1]
+		var c := _indices[i + 2]
+		if minf(vertices[a].y, minf(vertices[b].y, vertices[c].y)) < WATER_LEVEL:
+			indices.append(a)
+			indices.append(b)
+			indices.append(c)
+	for i in vertices.size():
+		depth[i].y = WATER_LEVEL - vertices[i].y
+		vertices[i].y = WATER_LEVEL
+	normals.fill(Vector3.UP)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV2] = depth
+	arrays[Mesh.ARRAY_INDEX] = indices
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.surface_set_material(1, _water_material)
 
+func _scatter(mesh: ArrayMesh, origin: Vector2i, bed: PackedFloat32Array, fields: Array[PackedColorArray]) -> void:
+	var rng := RandomNumberGenerator.new()
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	surface.set_material(_cover_material)
+	var made := false
+	for z in CHUNK_SIZE:
+		for x in CHUNK_SIZE:
+			var cell := origin + Vector2i(x, z)
+			var i := (z + MARGIN) * SIDE + x + MARGIN
+			var layer := fields[0][i]
+			var details := fields[1][i]
+			if _pads.has(cell) or layer.r > 0.5 or layer.g > 0.22 or details.a > 0.0:
+				continue
+			var track := maxf(details.r, details.g)
+			var shore := layer.r > 0.025
+			var density := _noise.get_noise_2dv(Vector2(cell) * 0.46) + 0.33 * layer.a
+			rng.seed = hash([_noise.seed, cell, "bank"])
+			for candidate in (5 if shore else (1 if track > 0.0 else 2)):
+				var at := Vector2(x + rng.randf_range(-0.40, 0.40), z + rng.randf_range(-0.40, 0.40))
+				var h := _sample(bed, at)
+				if h < WATER_LEVEL + 0.012:
+					continue
+				var point := Vector3(at.x, h - 0.009, at.y)
+				if (shore and rng.randf() < 0.61) or rng.randf() < (0.22 if track > 0.1 else 0.035):
+					_shingle(surface, point, rng, shore)
+					made = true
+				elif track < 0.1 and (shore or rng.randf() < 0.45 + density):
+					_grass(surface, point, rng, density, shore)
+					made = true
+	if made:
+		surface.commit(mesh)
 
-func _tile(bordered: PackedByteArray, local: Vector2i) -> int:
-	return bordered[(local.y + 1) * BORDER_SIZE + local.x + 1]
+func _grass(surface: SurfaceTool, point: Vector3, rng: RandomNumberGenerator, density: float, shore: bool) -> void:
+	var size := rng.randf_range(0.058, 0.146) * (1.66 if shore else 1.0)
+	var green := clampf(rng.randf() + density * 0.34, 0.02, 1.0)
+	var tint := Color(0.44, 0.37, 0.205).lerp(Color(0.222, 0.282, 0.152), green)
+	surface.set_normal(Vector3.UP)
+	for blade in 6:
+		var angle := rng.randf() * TAU
+		var lean := Vector3(cos(angle), 0.0, sin(angle))
+		var foot := point + lean * size * rng.randf_range(0.08, 0.57)
+		var side := Vector3(-lean.z, 0.0, lean.x) * size * 0.119
+		surface.set_uv(Vector2.ZERO)
+		surface.set_color(tint * 0.51)
+		surface.add_vertex(foot - side)
+		surface.add_vertex(foot + side)
+		surface.set_uv(Vector2.RIGHT)
+		surface.set_color(tint * rng.randf_range(1.12, 1.42))
+		surface.add_vertex(foot + (lean * rng.randf_range(0.21, 0.69) + Vector3.UP * rng.randf_range(0.52, 1.18)) * size)
 
-
-func _wet(tile: int) -> bool:
-	return tile == World.Tile.WATER or tile == World.Tile.RIVER
-
-
-func _add_land_cell(surface: SurfaceTool, local: Vector2i, cell: Vector2i, tile: int,
-		bordered: PackedByteArray, land_colors: PackedColorArray, can_decorate: bool) -> void:
-	var mottling := _noise.get_noise_2dv(Vector2(cell))
-	var pattern := _pattern(cell)
-	var tint := land_colors[(local.y + 1) * BORDER_SIZE + local.x + 1]
-	var height := 0.0
-	var outline := PackedVector3Array()
-	var outline_colors := PackedColorArray()
-	for index in CORNERS.size():
-		var corner := CORNERS[index]
-		var dx := Vector2i(signi(int(corner.x * 2.0)), 0)
-		var dz := Vector2i(0, signi(int(corner.y * 2.0)))
-		var elevation := 0.0
-		if tile == World.Tile.MOUNTAIN and _tile(bordered, local + dx) == tile \
-				and _tile(bordered, local + dz) == tile and _tile(bordered, local + dx + dz) == tile:
-			elevation = 0.73 + _noise.get_noise_2dv(Vector2(cell) + corner) * 0.55
-		outline.append(Vector3(local.x + corner.x, elevation, local.y + corner.y))
-		outline_colors.append(_corner_color(bordered, land_colors, local, dx, dz))
-	if tile == World.Tile.MOUNTAIN:
-		height = 0.48 + (1.0 + mottling) * 0.36
-	var center := Vector3(local.x, height, local.y)
-	var on_shore := false
-	for side in SIDES.size():
-		var a := outline[side]
-		var next := (side + 1) % outline.size()
-		var b := outline[next]
-		if _wet(_tile(bordered, local + SIDES[side])):
-			var wall := BANK.darkened(0.12)
-			_triangle(surface, center, a, b, tint, BANK.lerp(outline_colors[side], 0.52),
-				BANK.lerp(outline_colors[next], 0.52))
-			_quad(surface, a, a + Vector3(0.0, WATER_LEVEL, 0.0),
-				b + Vector3(0.0, WATER_LEVEL, 0.0), b, wall)
-			on_shore = true
-		else:
-			_triangle(surface, center, a, b, tint, outline_colors[side], outline_colors[next])
-
-	if can_decorate and tile != World.Tile.MOUNTAIN and not (tile == World.Tile.PLAIN and _world._is_road(cell)):
-		if on_shore and pattern % 3 == 0:
-			_add_pebble(surface, center, pattern)
-		elif pattern % (3 if tile == World.Tile.SWAMP else 7) == 0:
-			_add_grass(surface, center, tint, pattern)
-
-
-func _land_colors(bordered: PackedByteArray, origin: Vector2i) -> PackedColorArray:
-	var colors := PackedColorArray()
-	colors.resize(BORDER_SIZE * BORDER_SIZE)
-	for z in range(-1, CHUNK_SIZE + 1):
-		for x in range(-1, CHUNK_SIZE + 1):
-			var local := Vector2i(x, z)
-			var tile := _tile(bordered, local)
-			if not _wet(tile):
-				var cell := origin + local
-				var tint: Color = ROAD if tile == World.Tile.PLAIN and _world._is_road(cell) else PALETTE[tile]
-				var mottling := _noise.get_noise_2dv(Vector2(cell))
-				colors[(z + 1) * BORDER_SIZE + x + 1] = tint.lightened(0.075 * maxf(mottling, 0.0)) \
-					.darkened(0.11 * maxf(-mottling, 0.0))
-	return colors
-
-
-func _corner_color(bordered: PackedByteArray, colors: PackedColorArray, local: Vector2i,
-		dx: Vector2i, dz: Vector2i) -> Color:
-	var tint := Color(0.0, 0.0, 0.0, 0.0)
-	var count := 0
-	for sample: Vector2i in [local, local + dx, local + dz, local + dx + dz]:
-		if not _wet(_tile(bordered, sample)):
-			tint += colors[(sample.y + 1) * BORDER_SIZE + sample.x + 1]
-			count += 1
-	return tint / count
-
-
-func _add_water_cell(surface: SurfaceTool, local: Vector2i, cell: Vector2i, tile: int,
-		bordered: PackedByteArray) -> void:
-	var center := Vector3(local.x, WATER_LEVEL, local.y)
-	var pattern := _pattern(cell)
-	var deep := PALETTE[tile].lightened(float(pattern % 9) * 0.008)
-	var light := SHALLOWS
-	for index in CORNERS.size():
-		var a := CORNERS[index]
-		var b := CORNERS[(index + 1) % CORNERS.size()]
-		var first_color := light if _land_at_corner(bordered, local, a) else deep
-		var last_color := light if _land_at_corner(bordered, local, b) else deep
-		_triangle(surface, center, center + Vector3(a.x, 0.0, a.y), center + Vector3(b.x, 0.0, b.y),
-			deep, first_color, last_color)
-	if pattern % 7 == 0:
-		var start := center + Vector3(float(pattern % 11 - 5) * 0.035, 0.005, float(pattern % 17 - 8) * 0.031)
-		var foam := Color("91aeaa")
-		_triangle(surface, start + Vector3(-0.22, 0.0, 0.015), start + Vector3(0.24, 0.0, 0.0),
-			start + Vector3(0.06, 0.0, 0.034), foam, foam, foam)
-
-
-func _land_at_corner(bordered: PackedByteArray, local: Vector2i, corner: Vector2) -> bool:
-	var x := Vector2i(signi(int(corner.x * 2.0)), 0)
-	var z := Vector2i(0, signi(int(corner.y * 2.0)))
-	return not (_wet(_tile(bordered, local + x)) and _wet(_tile(bordered, local + z)))
-
-
-func _pattern(cell: Vector2i) -> int:
-	var mixed := (cell.x * 92837111) ^ (cell.y * 689287499) ^ _noise.seed
-	return absi(mixed ^ (mixed >> 19))
-
-
-func _add_grass(surface: SurfaceTool, center: Vector3, base: Color, pattern: int) -> void:
-	var root := center + Vector3(float(pattern % 17 - 8) * 0.034, 0.008, float(pattern % 13 - 6) * 0.042)
-	var tip := base.lerp(Color("b0ad6b"), 0.53)
-	var leaf := base.darkened(0.10)
-	for index in 3:
-		var lean := Vector3(cos(index * 2.3 + pattern * 0.13), 0.0, sin(index * 2.3 + pattern * 0.13))
-		var offset := lean * (0.052 + float(index) * 0.018)
-		_triangle(surface, root + lean.cross(Vector3.UP) * 0.019, root + offset,
-			root + offset * 1.4 + Vector3.UP * (0.115 + float((pattern + index) % 7) * 0.011), leaf, leaf, tip)
-
-
-func _add_pebble(surface: SurfaceTool, center: Vector3, pattern: int) -> void:
-	var base := center + Vector3(float(pattern % 17 - 8) * 0.037, 0.008, float(pattern % 13 - 6) * 0.046)
-	var radius := 0.055 + float(pattern % 8) * 0.009
-	var top := base + Vector3(-0.015, radius * 0.58, 0.0)
-	var light := Color("9a9d8f")
-	for index in 5:
-		var angle := float(index) * TAU / 5.0 + float(pattern % 16)
-		var next := angle + TAU / 5.0
-		var a := base + Vector3(cos(angle), 0.0, sin(angle)) * radius
-		var b := base + Vector3(cos(next), 0.0, sin(next)) * radius
-		var shade := light.darkened(0.11 + index * 0.025)
-		_triangle(surface, a, b, top, shade, shade, light)
-
-
-func _quad(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, tint: Color) -> void:
-	_triangle(surface, a, b, c, tint, tint, tint)
-	_triangle(surface, a, c, d, tint, tint, tint)
-
-
-func _triangle(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, first: Color, middle: Color, last: Color) -> void:
-	surface.set_normal((c - a).cross(b - a).normalized())
-	surface.set_color(first)
-	surface.add_vertex(a)
-	surface.set_color(middle)
-	surface.add_vertex(b)
-	surface.set_color(last)
-	surface.add_vertex(c)
+func _shingle(surface: SurfaceTool, point: Vector3, rng: RandomNumberGenerator, shore: bool) -> void:
+	surface.set_uv(Vector2.ZERO)
+	var radius := rng.randf_range(0.039, 0.112 if shore else 0.063)
+	var top := point + Vector3(0.1, 0.64, 0.14) * radius
+	var tint := Color(0.22, 0.205, 0.172).lerp(Color(0.41, 0.392, 0.334), rng.randf())
+	var a := Vector3.RIGHT * radius
+	for index in range(1, 7):
+		var b := Vector3(cos(index * TAU / 6.0), 0.0, sin(index * TAU / 6.0) * 0.71) * radius
+		surface.set_color(tint * 0.74)
+		surface.set_normal((a.normalized() + Vector3.UP * 0.74).normalized())
+		surface.add_vertex(point + a)
+		surface.set_normal((b.normalized() + Vector3.UP * 0.74).normalized())
+		surface.add_vertex(point + b)
+		surface.set_normal(Vector3.UP)
+		surface.set_color(tint * 1.25)
+		surface.add_vertex(top)
+		a = b

@@ -33,12 +33,12 @@ func _run() -> void:
 	if not open_world():
 		return
 	await process_frame
-	if not setup_village() or not check_tree_claims() or not check_replacement() or not check_raid():
+	if not setup_village() or not check_tree_claims() or not check_replacement() or not check_raid() or not check_bandages():
 		return
 	session.close(false)
 	for extension in ["", ".bak"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path + extension))
-	print("RESIDENT_PRIORITIES_OK distinct trees, depleted target, spare and crafted axes, raid shelter and recovery after save, guard combat, critical health and resuming work")
+	print("RESIDENT_PRIORITIES_OK distinct trees, depleted target, spare and crafted axes, raid shelter and recovery after save, guard combat, bandages, critical health and resuming work")
 	quit(0)
 
 func open_world() -> bool:
@@ -76,10 +76,6 @@ func check_tree_claims() -> bool:
 		pick(book.resident_picker, id)
 		pick(book.job_picker, "gather")
 		pick(book.item_picker, "log")
-		pick(book.source_picker, "wood")
-		pick(book.destination_picker, chest)
-		book.set_zone(Vector2i.ZERO)
-		book.radius.value = 13
 		book.amount.value = 100
 		book.submit.pressed.emit()
 		sim.advance(0.30)
@@ -101,31 +97,49 @@ func check_tree_claims() -> bool:
 
 func check_replacement() -> bool:
 	var npc: Dictionary = sim.data.npcs[workers[0]]
+	if not check(npc.auto_gear and command("resident_gear", [workers[0], false]) == "gear_disabled",
+			"new residents enable self-equipment and respect the explicit off switch"):
+		return false
 	stock().axe = 1
-	var delivered := int(npc.task.done)
+	var collected := timber_collected(npc)
 	put_axe_at_last_hit(npc)
 	if not until(func() -> bool: return npc.get("tool", "").is_empty(), 20, "the equipped axe breaks after one more real swing"):
 		return false
-	if not until(func() -> bool: return npc.tool == "axe" and int(stock().get("axe", 0)) == 0 and int(npc.task.done) > delivered,
-			45, "the resident fetches a spare axe and continues to deliver logs"):
+	if not until(func() -> bool: return npc.tool == "axe" and int(stock().get("axe", 0)) == 0 and timber_collected(npc) > collected,
+			45, "the resident fetches a spare axe and resumes collecting logs"):
 		return false
 	put_axe_at_last_hit(npc)
+	if not until(func() -> bool: return npc.tool.is_empty(), 32, "the fetched spare also wears out"):
+		return false
+	stock().branch = 3
+	stock().stone = 2
+	for step in 16:
+		sim.advance(STEP)
+	if not check(npc.tool.is_empty() and int(stock().branch) == 3 and int(stock().stone) == 2,
+			"disabled self-equipment leaves the replacement ingredients in storage"):
+		return false
+	if not check(command("resident_gear", [workers[0], true]) == "gear_enabled", "enable self-equipment again"):
+		return false
+	stock().branch = 0
+	stock().stone = 0
 	if not until(func() -> bool: return npc.get("gear_request") == "axe" and npc.tool.is_empty(),
-			32, "missing spare creates an axe request even with optional gear disabled"):
+			32, "missing ingredients leave a replacement axe request"):
 		return false
 	show_world()
 	pick(client.resident_book.resident_picker, workers[0])
 	if not check(client.resident_book.details.text.contains("Запрошено"), "the book shows the requested tool during the blockage"):
 		return false
-	delivered = int(npc.task.done)
+	collected = timber_collected(npc)
 	stock().branch = 3
 	stock().stone = 2
-	return until(func() -> bool: return npc.tool == "axe" and not npc.has("gear_request") and int(npc.task.done) > delivered,
+	return until(func() -> bool: return npc.tool == "axe" and not npc.has("gear_request") and timber_collected(npc) > collected,
 			55, "after ingredients arrive, the resident crafts an axe and resumes work") \
 		and check(int(stock().get("branch", 0)) == 0 and int(stock().get("stone", 0)) == 0, "replacement consumes the actual recipe once")
 
 func check_raid() -> bool:
 	if not check(command("resident_task", [guard, {"kind": "guard"}]) == "task_assigned", "assign the third resident to guard duty"):
+		return false
+	if not check(command("resident_gear", [workers[1], false]) == "gear_disabled", "keep one resident's auto-equipment disabled"):
 		return false
 	var worker: Dictionary = sim.data.npcs[workers[0]]
 	if not until(func() -> bool: return int(worker.cargo.get("log", 0)) > 0, 32, "a resident is carrying logs when the raid starts"):
@@ -154,18 +168,72 @@ func check_raid() -> bool:
 	if not until(civilians_sheltered, 16, "sheltering continues after reload while the raid is active"):
 		return false
 	worker = sim.data.npcs[workers[0]]
-	if not check(int(worker.task.done) == done and int(worker.cargo.get("log", 0)) == carried,
-			"recover prior progress and cargo from the save"):
+	if not check(int(worker.task.done) == done and int(worker.cargo.get("log", 0)) == carried and not sim.data.npcs[workers[1]].auto_gear,
+			"recover prior progress, cargo and the explicit auto-equipment setting from the save"):
 		return false
 	worker.health = 25.0
 	stock().remedy = 2
+	Pack.add(worker.bag, "bandage", 1)
+	sim.advance(STEP)
+	if not check(float(worker.health) == 25.0 and int(Pack.summary(worker.bag).get("bandage", 0)) == 1,
+			"the bandage is held until the worker is safe from the raid"):
+		return false
 	if not finish_raid():
 		return false
 	if not until(func() -> bool: return str(worker.get("job_status", "")) in ["seeking_care", "recovering_care"],
 			12, "an injured resident treats their health after the threat ends"):
 		return false
-	return until(func() -> bool: return float(worker.health) > 25.0 and int(worker.task.get("done", 0)) > done,
-			140, "treatment finishes and the resident returns to the original task")
+	return until(func() -> bool: return float(worker.health) >= 70.0 and timber_collected(worker) > done + carried,
+			140, "treatment finishes and the resident returns to collecting for the original task") \
+		and check(int(Pack.summary(worker.bag).get("bandage", 0)) == 0 and int(stock().remedy) < 2,
+			"the worker used the carried bandage and fell back to the stocked remedy")
+
+func check_bandages() -> bool:
+	var npc: Dictionary = sim.data.npcs[workers[0]]
+	# Test one patient's supplies after the raid without competing injured residents.
+	for id: String in sim.data.npcs:
+		if id != workers[0]:
+			var other: Dictionary = sim.data.npcs[id]
+			other.health = other.get("max_health", 100.0)
+	npc.health = 55.0
+	Pack.add(npc.bag, "fiber", 2)
+	Pack.add(npc.bag, "herbs", 1)
+	if not until(func() -> bool: return float(npc.health) == 70.0, 5, "craft and use a bandage from the resident's bag"):
+		return false
+	var bag := Pack.summary(npc.bag)
+	if not check(int(bag.get("fiber", 0)) == 0 and int(bag.get("herbs", 0)) == 0 and int(bag.get("bandage", 0)) == 0,
+			"one bandage consumes two fibers and one herb and is itself consumed"):
+		return false
+	var extra_chest := build_fixture("chest")
+	if not check(not extra_chest.is_empty(), "find an accessible supply chest for the herb"):
+		return false
+	Pack.add(npc.bag, "fiber", 1)
+	stock().fiber = 1
+	var herbs: Dictionary = sim.data.buildings[extra_chest].stock
+	herbs.herbs = 1
+	npc.health = 55.0
+	if not until(func() -> bool: return float(npc.health) == 70.0, 35, "fetch split supplies and use a bandage for a moderate wound"):
+		return false
+	bag = Pack.summary(npc.bag)
+	if not check(int(stock().fiber) == 0 and int(herbs.herbs) == 0 and int(bag.get("fiber", 0)) == 0 \
+			and int(bag.get("herbs", 0)) == 0 and int(bag.get("bandage", 0)) == 0,
+			"crafting charged the bag and both local chests exactly once"):
+		return false
+	stock().bandage = 1
+	npc.health = 55.0
+	if not until(func() -> bool: return float(npc.health) == 70.0, 25, "fetch and use a ready bandage from storage"):
+		return false
+	if not check(int(stock().bandage) == 0 and int(Pack.summary(npc.bag).get("bandage", 0)) == 0,
+			"a bandage from stock is spent on the wound"):
+		return false
+	stock().remedy = 0
+	for building: Dictionary in sim.data.buildings.values():
+		if building.type in ["shelter", "house", "player_house"]:
+			building.progress = 99.0
+	npc.health = 25.0
+	var collected := timber_collected(npc)
+	return until(func() -> bool: return timber_collected(npc) > collected, 75,
+			"keep working when no bandage, remedy or resting place is reachable")
 
 func finish_raid() -> bool:
 	var player: Dictionary = sim.data.players[owner]
@@ -206,7 +274,14 @@ func tree_claim(id: String) -> String:
 			return key
 	return ""
 
+func timber_collected(npc: Dictionary) -> int:
+	var order: Dictionary = npc.get("task", {})
+	if order.is_empty():
+		order = npc.get("last_task", {})
+	return int(order.get("done", 0)) + int(npc.get("cargo", {}).get("log", 0))
+
 func put_axe_at_last_hit(npc: Dictionary) -> void:
+	npc.erase("tool_durability")
 	npc.tool_wear = {"axe": Jobs.TOOL_SWINGS.axe - 1}
 
 func stock() -> Dictionary:

@@ -18,7 +18,8 @@ func _run() -> void:
 	if not check(sim.open(1848, "user://swim-smoke-%d.json" % Time.get_ticks_usec()).is_empty(), "start a fresh world"):
 		return
 	owner = sim.login(1, "swim-check", "Пловец")
-	var crossing := find_crossing()
+	var bounds: Rect2i = sim.world.map_bounds()
+	var crossing := find_crossing(bounds.grow(-2))
 	if not check(not crossing.is_empty(), "find a natural crossing from one bank to another"):
 		return
 	var start := Vector2(crossing[0])
@@ -28,7 +29,7 @@ func _run() -> void:
 	player.y = start.y
 	var water := start + direction
 	if not check(not sim.can_move(water) and sim.can_move(water, true)
-			and not sim.can_move(Vector2(World.COMPACT_BOUNDS.end), true),
+			and not sim.can_move(Vector2(bounds.end), true),
 			"players can swim while land units and the world boundary remain blocked"):
 		return
 
@@ -76,6 +77,8 @@ func _run() -> void:
 		return
 
 	sim.input_for(1, Vector2.ZERO, false, false)
+	player.hygiene = 0.0
+	var bathing_health := float(player.health)
 	sim.advance(0.32)
 	view.set_snapshot(snapshot(), owner)
 	view._move_actor(actor, 0.40)
@@ -84,6 +87,11 @@ func _run() -> void:
 			"stopping in water changes to treading water"):
 		return
 	if not check_head_above_water(actor, rig):
+		return
+	sim.advance(0.50)
+	var bathing: Dictionary = snapshot().players[owner]
+	if not check(bathing.swimming and float(bathing.hygiene) > 0.0 and is_equal_approx(float(bathing.health), bathing_health),
+			"treading water restores hygiene from zero without taking hygiene damage"):
 		return
 
 	for tick in range(100):
@@ -96,18 +104,53 @@ func _run() -> void:
 	var land := snapshot()
 	land.players[owner].running = false
 	view.set_snapshot(land, owner)
-	view._move_actor(actor, 0.12)
-	if not check(animation.current_animation == &"Walk", "restore walking after leaving the water"):
+	# Let the displayed player complete the buffered travel to the bank.
+	view._move_actor(actor, float(actor.travel_length))
+	if not check(animation.current_animation == &"Walk", "restore walking after reaching the rendered bank"):
 		return
 	view._move_actor(actor, 0.90)
 	if not check(animation.current_animation == &"Idle" and absf(actor.visual.position.y) < 0.01
 			and absf(actor.visual.rotation.x) < 0.01, "restore the standing pose on land"):
 		return
-	print("SWIM_OK water entry, crossing, server state, stroke and treading bones, floating height, shore recovery")
+	if not check_survival_on_land(player):
+		return
+	print("SWIM_OK crossing, swimming animation, bathing, needs damage and respawn")
 	quit(0)
 
-func find_crossing() -> Array[Vector2i]:
-	var bounds := World.COMPACT_BOUNDS.grow(-2)
+func check_survival_on_land(player: Dictionary) -> bool:
+	sim.input_for(1, Vector2.ZERO, false, false)
+	sim.advance(1.0)
+	var healthy: Dictionary = snapshot().players[owner]
+	if not check(not healthy.swimming and float(healthy.satiety) > 0.0 and float(healthy.satiety) < 100.0,
+			"satiety decays and replicates to the client"):
+		return false
+
+	player.hygiene = 0.0
+	var health := float(player.health)
+	sim.advance(1.0)
+	if not check(is_equal_approx(float(player.health), health - 1.0), "zero hygiene damages a fed player on land"):
+		return false
+
+	player.hygiene = 100.0
+	player.satiety = 0.0
+	health = float(player.health)
+	sim.advance(1.0)
+	if not check(is_equal_approx(float(player.health), health - 1.0), "zero satiety damages a clean player on land"):
+		return false
+
+	player.hygiene = 0.0
+	health = float(player.health)
+	sim.advance(1.0)
+	if not check(is_equal_approx(float(player.health), health - 2.0), "hygiene and satiety damage add together"):
+		return false
+
+	player.health = 0.5
+	var respawns := int(player.respawns)
+	sim.advance(1.0)
+	return check(int(player.respawns) == respawns + 1 and float(player.health) == 100.0
+		and float(player.hygiene) > 0.0 and float(player.satiety) > 0.0, "needs damage uses normal respawn and restores both needs")
+
+func find_crossing(bounds: Rect2i) -> Array[Vector2i]:
 	for y in range(bounds.position.y, bounds.end.y):
 		for x in range(bounds.position.x, bounds.end.x):
 			var cell := Vector2i(x, y)
@@ -133,7 +176,7 @@ func snapshot() -> Dictionary:
 
 func check_head_above_water(actor: Dictionary, rig: Skeleton3D) -> bool:
 	var head := rig.to_global(rig.get_bone_global_pose(rig.find_bone("Head")).origin)
-	return check(head.y > World.WATER_SURFACE_Y and actor.visual.position.y < World.WATER_SURFACE_Y,
+	return check(head.y > World.WATER_SURFACE_Y and actor.visual.global_position.y < World.WATER_SURFACE_Y,
 		"the head stays above the surface while the character is partly submerged")
 
 func check(condition: bool, label: String) -> bool:

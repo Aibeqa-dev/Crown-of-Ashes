@@ -71,6 +71,8 @@ func _prepare_material(mesh: MeshInstance3D, surface: int, active: Material, ori
 		return
 	# Material alpha also works with Crown of Ashes' Compatibility renderer.
 	fading.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	# Back faces would add a second layer of opacity over the player.
+	fading.cull_mode = BaseMaterial3D.CULL_BACK
 	fading.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	_materials.append({"mesh": mesh, "surface": surface, "original": original, "fading": fading, "color": fading.albedo_color})
 

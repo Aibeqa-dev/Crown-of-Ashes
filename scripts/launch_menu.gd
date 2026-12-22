@@ -8,12 +8,13 @@ signal world_delete_requested(world_id: String)
 signal continue_requested
 signal server_requested(name: String, bind_ip: String, port: int, world_id: String)
 signal network_join_requested(address: String, port: int)
+signal porthole_join_requested(code: String)
+signal porthole_download_requested
 signal discovery_requested
-signal server_confirmed
-signal server_cancelled
+signal lobby_enter_requested
+signal lobby_left
+signal lobby_team_selected(team: int)
 signal page_changed(page: String)
-signal steam_host_selected(world_id: String, title: String)
-signal steam_join_selected(lobby_id: String)
 signal language_changed(language: String)
 signal exit_requested
 signal settings_requested
@@ -21,22 +22,22 @@ signal settings_requested
 const Landscape = preload("res://scripts/menu_landscape.gd")
 const Editor = preload("res://scripts/character_editor.gd")
 const Royal = preload("res://art/royal/royal.gd")
+const Teams = preload("res://scripts/teams.gd")
 const GOLD := Royal.GOLD
 const IVORY := Royal.BONE
 const DIM := Royal.DIM
 const DEFAULT_PORT := 24680
+const PORTHOLE_PREFIX := "porthole:"
 
 var language := "ru"
 var local_port := DEFAULT_PORT
 var busy := false
-var steam_available := false
-var steam_status := "steam_unavailable"
-var steam_mode := false
 var page := ""
 var title_page: VBoxContainer
 var world_page: CenterContainer
 var network_page: CenterContainer
-var confirm_page: CenterContainer
+var team_picker: OptionButton
+var lobby_page: CenterContainer
 var character_page: CenterContainer
 var editor: PanelContainer
 var active_mode := "solo"
@@ -75,17 +76,21 @@ var server_list: ItemList
 var servers: Array = []
 var address: LineEdit
 var port: SpinBox
-var direct_panel: VBoxContainer
-var steam_panel: VBoxContainer
-var direct_mode_button: Button
-var steam_mode_button: Button
-var lobby_id_field: LineEdit
-var lobby_info: Label
-var steam_host_button: Button
-var steam_join_button: Button
-var confirm_name: Label
-var confirm_address: LineEdit
+var porthole_available := true
+var porthole_download_button: Button
+var lobby_name: Label
+var lobby_endpoint: LineEdit
+var lobby_endpoint_row: HBoxContainer
+var lobby_invite: LineEdit
+var lobby_invite_row: HBoxContainer
+var lobby_invite_status: Label
+var lobby_porthole_download_button: Button
+var lobby_roster: ItemList
+var lobby_note: Label
+var lobby_enter: Button
 var copy_button: Button
+var invite_copy_button: Button
+var lobby_state := {}
 
 func setup(initial_language: String) -> void:
 	language = initial_language
@@ -98,7 +103,7 @@ func setup(initial_language: String) -> void:
 	_build_title()
 	_build_worlds()
 	_build_network()
-	_build_confirmation()
+	_build_lobby()
 	delete_dialog = ConfirmationDialog.new()
 	delete_dialog.min_size.x = 390
 	add_child(delete_dialog)
@@ -108,59 +113,38 @@ func setup(initial_language: String) -> void:
 		if not busy and not id.is_empty():
 			world_delete_requested.emit(id))
 	_build_corner_controls()
-	_show_connection_mode(false)
 	_set_page("title")
 	_translate()
 
 func _palette() -> Theme:
-	var palette := Royal.theme()
-	palette.default_font_size = 15
-	palette.set_color("font_color", "Label", IVORY)
-	palette.set_color("font_placeholder_color", "LineEdit", DIM)
-	palette.set_color("font_color", "LineEdit", IVORY)
-	palette.set_color("caret_color", "LineEdit", GOLD)
-	palette.set_stylebox("normal", "LineEdit", box(Royal.SURFACE, Royal.EDGE, 6, 8))
-	palette.set_stylebox("focus", "LineEdit", box(Royal.SURFACE, GOLD, 6, 8))
-	palette.set_color("font_color", "Button", IVORY)
-	palette.set_color("font_color", "ItemList", IVORY)
-	palette.set_stylebox("panel", "ItemList", box(Royal.SURFACE, Royal.EDGE, 6, 4))
-	palette.set_stylebox("selected", "ItemList", box(Royal.ACTIVE, GOLD, 4))
-	palette.set_stylebox("selected_focus", "ItemList", box(Royal.ACTIVE, GOLD, 4))
-	palette.set_stylebox("normal", "Button", box(Royal.SURFACE, Royal.EDGE, 6, 8))
-	palette.set_stylebox("hover", "Button", box(Royal.ACTIVE, GOLD, 6, 8))
-	palette.set_stylebox("pressed", "Button", box(Royal.INK, GOLD, 6, 8))
-	palette.set_stylebox("focus", "Button", box(Color.TRANSPARENT, GOLD, 6))
-	palette.set_stylebox("disabled", "Button", box(Color("#282a23"), Color("#4b4b3e"), 6, 8))
-	return palette
+	return Royal.theme()
 
 func _build_title() -> void:
 	title_page = VBoxContainer.new()
 	add_child(title_page)
 	title_page.anchor_top = 0.5
 	title_page.anchor_bottom = 0.5
-	title_page.offset_left = 84.0
-	title_page.offset_right = 580.0
-	title_page.offset_top = -280.0
-	title_page.offset_bottom = -280.0
-	title_page.add_theme_constant_override("separation", 8)
+	title_page.offset_left = 82.
+	title_page.offset_right = 490.
+	title_page.offset_top = -304.
+	title_page.offset_bottom = -304.
+	title_page.add_theme_constant_override("separation", 3)
 	title_page.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	title_page.add_child(Royal.image("banner", Vector2(380, 65)))
-	title_page.add_child(_headline("CROWN OF ASHES", 42, IVORY))
-	var edition := _headline("", 18, GOLD)
-	_word(edition, "3D версия", "3D Edition")
-	title_page.add_child(edition)
-	var divider := ColorRect.new()
-	divider.color = Color("#9c7749")
-	divider.custom_minimum_size = Vector2(76, 2)
-	divider.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	title_page.add_child(divider)
+	title_page.add_child(Royal.image("insignia",Vector2(355,74)))
+	for entry in [["CROWN",70,8],["OF ASHES",46,7]]:
+		var word := _headline(entry[0],entry[1],IVORY if entry[1]>50 else GOLD)
+		var letters := FontVariation.new()
+		letters.base_font = Royal.FACE
+		letters.spacing_glyph = entry[2]
+		word.add_theme_font_override("font",letters)
+		word.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		title_page.add_child(word)
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_top", 35)
 	title_page.add_child(margin)
-	var nav := _column(6)
-	nav.custom_minimum_size.x = 286
-	nav.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var nav := _column(10)
+	nav.custom_minimum_size.x = 318
+	nav.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	margin.add_child(nav)
 	play_button = _navigation_button(nav, "Играть", "Play", "play", func() -> void: _start_mode("solo"), true)
 	network_button = _navigation_button(nav, "Сетевая игра", "Multiplayer", "people", func() -> void: _start_mode("network"))
@@ -235,26 +219,14 @@ func _build_network() -> void:
 	guest.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	columns.add_child(guest)
 	_caption(guest, "Подключение", "Join a server", 20, IVORY)
-	var tab_row := HBoxContainer.new()
-	tab_row.add_theme_constant_override("separation", 7)
-	guest.add_child(tab_row)
-	var group := ButtonGroup.new()
-	direct_mode_button = _action(tab_row, "По адресу", "By address", func() -> void: _show_connection_mode(false))
-	steam_mode_button = _action(tab_row, "Steam", "Steam", func() -> void: _show_connection_mode(true))
-	for tab in [direct_mode_button, steam_mode_button]:
-		tab.toggle_mode = true
-		tab.button_group = group
-		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	direct_panel = _column(8)
-	guest.add_child(direct_panel)
 	var server_heading := HBoxContainer.new()
-	direct_panel.add_child(server_heading)
+	guest.add_child(server_heading)
 	var nearby := _caption(server_heading, "Серверы в локальной сети", "Servers on the local network")
 	nearby.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_action(server_heading, "Обновить", "Refresh", func() -> void: discovery_requested.emit())
 	server_list = ItemList.new()
 	server_list.custom_minimum_size.y = 99
-	direct_panel.add_child(server_list)
+	guest.add_child(server_list)
 	server_list.item_selected.connect(_server_selected)
 	server_list.item_activated.connect(func(index: int) -> void:
 		_server_selected(index)
@@ -262,40 +234,63 @@ func _build_network() -> void:
 	address = _line(120)
 	address.text = "127.0.0.1"
 	address.text_submitted.connect(func(_value: String) -> void: _submit_direct())
-	_field(direct_panel, "Адрес сервера", "Server address", address)
+	_field(guest, "Адрес или код", "Address or invite", address)
 	port = _port()
-	_field(direct_panel, "Порт UDP", "UDP port", port)
-	_action(direct_panel, "Подключиться", "Connect", _submit_direct, true)
-	steam_panel = _column(7)
-	guest.add_child(steam_panel)
-	lobby_id_field = _line(20)
-	lobby_id_field.text_submitted.connect(func(_value: String) -> void: _submit_steam_join())
-	_field(steam_panel, "ID лобби Steam", "Steam lobby ID", lobby_id_field)
-	lobby_info = label("", 14, DIM)
-	lobby_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	steam_panel.add_child(lobby_info)
-	steam_join_button = _action(steam_panel, "Войти в лобби", "Join lobby", _submit_steam_join, true)
-	steam_host_button = _action(steam_panel, "Создать лобби для друзей", "Create a friends-only lobby", _submit_steam_host)
+	_field(guest, "Порт UDP", "UDP port", port)
+	_action(guest, "Подключиться", "Connect", _submit_direct, true)
+	porthole_download_button = _action(guest, "Скачать Porthole", "Download Porthole", porthole_download_requested.emit)
+	porthole_download_button.hide()
 
-func _build_confirmation() -> void:
-	confirm_page = _center()
-	var form := _card(confirm_page, 576)
-	_header(form, "Сервер создан", "Server ready", _cancel_server)
-	confirm_name = label("", 24, GOLD)
-	form.add_child(confirm_name)
-	var address_row := HBoxContainer.new()
-	address_row.add_theme_constant_override("separation", 8)
-	form.add_child(address_row)
-	confirm_address = _line(120)
-	confirm_address.editable = false
-	confirm_address.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	address_row.add_child(confirm_address)
+func selected_team() -> int:
+	return maxi(0, team_picker.get_selected_id())
+
+func _build_lobby() -> void:
+	lobby_page = _center()
+	var form := _card(lobby_page, 600)
+	_header(form, "Сетевое лобби", "Multiplayer lobby", _leave_lobby)
+	lobby_name = label("", 24, GOLD)
+	form.add_child(lobby_name)
+	lobby_endpoint_row = HBoxContainer.new()
+	lobby_endpoint_row.add_theme_constant_override("separation", 8)
+	form.add_child(lobby_endpoint_row)
+	lobby_endpoint = _line(120)
+	lobby_endpoint.editable = false
+	lobby_endpoint.add_theme_color_override("font_uneditable_color", IVORY)
+	lobby_endpoint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lobby_endpoint_row.add_child(lobby_endpoint)
 	copy_button = button("", 36)
 	_word(copy_button, "Копировать адрес", "Copy address")
 	copy_button.pressed.connect(_copy_endpoint)
-	address_row.add_child(copy_button)
-	_caption(form, "Отправьте этот адрес игрокам, которые будут подключаться.", "Share this address with players who will join.")
-	_action(form, "Запустить мир", "Launch world", func() -> void: server_confirmed.emit(), true)
+	lobby_endpoint_row.add_child(copy_button)
+	lobby_invite_row = HBoxContainer.new()
+	lobby_invite_row.add_theme_constant_override("separation", 8)
+	form.add_child(lobby_invite_row)
+	lobby_invite = _line(120)
+	lobby_invite.editable = false
+	lobby_invite.add_theme_color_override("font_uneditable_color", IVORY)
+	lobby_invite.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lobby_invite_row.add_child(lobby_invite)
+	invite_copy_button = _action(lobby_invite_row, "Копировать приглашение", "Copy invite", _copy_invite)
+	lobby_invite_status = label("", 14, DIM)
+	lobby_invite_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	form.add_child(lobby_invite_status)
+	lobby_porthole_download_button = _action(form, "Скачать Porthole", "Download Porthole", porthole_download_requested.emit)
+	lobby_invite_row.hide()
+	lobby_invite_status.hide()
+	lobby_porthole_download_button.hide()
+	team_picker = OptionButton.new()
+	team_picker.name = "MultiplayerTeam"
+	team_picker.item_selected.connect(func(index: int) -> void: lobby_team_selected.emit(team_picker.get_item_id(index)))
+	_field(form, "Ваша команда", "Your team", team_picker)
+	_caption(form, "Составы команд", "Team rosters", 17, IVORY)
+	lobby_roster = ItemList.new()
+	lobby_roster.name = "LobbyRoster"
+	lobby_roster.custom_minimum_size.y = 242
+	lobby_roster.focus_mode = Control.FOCUS_NONE
+	form.add_child(lobby_roster)
+	lobby_note = label("", 15, DIM)
+	form.add_child(lobby_note)
+	lobby_enter = _action(form, "", "", func() -> void: lobby_enter_requested.emit(), true)
 
 func _build_corner_controls() -> void:
 	edition = label("", 13, DIM)
@@ -375,7 +370,6 @@ func show_network_setup(records: Array, local_addresses: PackedStringArray, defa
 	port.value = local_port
 	set_status("", false)
 	_set_page("network")
-	_show_connection_mode(false)
 
 func set_discovered_servers(found: Array) -> void:
 	var selected := ""
@@ -394,11 +388,71 @@ func set_discovered_servers(found: Array) -> void:
 		if endpoint == selected:
 			server_list.select(index)
 
-func show_server_confirmation(name: String, endpoint: String) -> void:
-	confirm_name.text = name
-	confirm_address.text = endpoint
-	set_status("", false)
-	_set_page("confirmation")
+func show_lobby(state: Dictionary, endpoint: String) -> void:
+	lobby_state = state
+	lobby_name.text = str(state.title)
+	lobby_endpoint.text = endpoint
+	lobby_endpoint_row.visible = not endpoint.is_empty()
+	if page != "lobby":
+		set_status("", false)
+		_set_page("lobby")
+	_refresh_lobby()
+	_refresh_controls()
+
+func set_porthole_available(available: bool) -> void:
+	porthole_available = available
+	porthole_download_button.visible = not available
+	_refresh_porthole_visibility()
+
+func set_porthole_invite(invite: String, invite_status: String) -> void:
+	lobby_invite.text = invite
+	lobby_invite_status.text = invite_status
+	_refresh_porthole_visibility()
+
+func _refresh_porthole_visibility() -> void:
+	var is_host := page == "lobby" and bool(lobby_state.get("host", false))
+	lobby_invite_row.visible = is_host and not lobby_invite.text.is_empty()
+	lobby_invite_status.visible = is_host and not lobby_invite_status.text.is_empty()
+	lobby_porthole_download_button.visible = is_host and not porthole_available
+
+func _refresh_lobby() -> void:
+	_refresh_porthole_visibility()
+	if lobby_state.is_empty():
+		return
+	var is_host := bool(lobby_state.host)
+	var started := bool(lobby_state.started)
+	var local_peer := int(lobby_state.self)
+	var rows: Array = lobby_state.rows
+	lobby_roster.clear()
+	var groups: Array = [1, 2, 3, 4, 0]
+	for team: int in groups:
+		var members := rows.filter(func(row: Dictionary) -> bool: return int(row.team) == team)
+		var heading := lobby_roster.add_item("%s · %d" % [Teams.title(team, language), members.size()])
+		lobby_roster.set_item_custom_fg_color(heading, Teams.tint(team))
+		lobby_roster.set_item_selectable(heading, false)
+		for row: Dictionary in members:
+			var tags: Array[String] = []
+			var peer := int(row.peer)
+			if peer == local_peer:
+				team_picker.select(team)
+				tags.append(_t("вы", "you"))
+			if peer == 1:
+				tags.append(_t("хост", "host"))
+			if bool(row.playing):
+				tags.append(_t("в мире", "in world"))
+			var name := "    " + str(row.name)
+			if not tags.is_empty():
+				name += " · " + " · ".join(tags)
+			var index := lobby_roster.add_item(name)
+			lobby_roster.set_item_selectable(index, false)
+	lobby_enter.visible = is_host or started
+	lobby_enter.text = _t("Запустить мир", "Launch world") if is_host else _t("Войти в мир", "Enter world")
+	if is_host:
+		lobby_note.text = _t("Запустите мир, когда игроки выберут команды.", "Launch the world once players have chosen their teams.")
+	elif started:
+		lobby_note.text = _t("Мир запущен. Выберите команду и войдите.", "The world is running. Choose a team and enter.")
+	else:
+		lobby_note.text = _t("Хост запустит мир для всех игроков в лобби.", "The host will launch the world for everyone in the lobby.")
 
 func set_status(text: String, connecting: bool) -> void:
 	if not is_instance_valid(status):
@@ -410,20 +464,8 @@ func set_status(text: String, connecting: bool) -> void:
 	busy = connecting
 	_refresh_controls()
 
-func set_steam_available(available: bool, status_code: String = "") -> void:
-	steam_available = available
-	steam_status = status_code
-	if is_instance_valid(lobby_info):
-		_refresh_controls()
-
-func show_steam_panel() -> void:
-	if page == "network":
-		_show_connection_mode(true)
-	elif page != "character":
-		_start_mode("network")
-
 func show_network_page() -> void:
-	if page == "network" or page == "confirmation":
+	if page == "network" or page == "lobby":
 		_set_page("network")
 	else:
 		_start_mode("network")
@@ -432,15 +474,15 @@ func show_title_screen() -> void:
 	set_status("", false)
 	_set_page("title")
 
-func set_lobby_id(lobby_id: String) -> void:
-	lobby_id_field.text = lobby_id.strip_edges()
-
 func _set_page(next: String) -> void:
+	var leaving_lobby := page == "lobby" and next != "lobby"
 	page = next
+	if leaving_lobby:
+		set_porthole_invite("", "")
 	title_page.visible = page == "title"
 	world_page.visible = page == "worlds"
 	network_page.visible = page == "network"
-	confirm_page.visible = page == "confirmation"
+	lobby_page.visible = page == "lobby"
 	if is_instance_valid(character_page):
 		character_page.visible = page == "character"
 	status.visible = page != "title" and not status.text.is_empty()
@@ -540,7 +582,14 @@ func _submit_direct() -> void:
 		return
 	var endpoint := address.text.strip_edges()
 	if endpoint.is_empty():
-		set_status(_t("Введите адрес сервера.", "Enter a server address."), false)
+		set_status(_t("Введите адрес или приглашение.", "Enter an address or invite."), false)
+		return
+	if endpoint.left(PORTHOLE_PREFIX.length()).to_lower() == PORTHOLE_PREFIX:
+		var code := endpoint.substr(PORTHOLE_PREFIX.length()).strip_edges()
+		if code.is_empty():
+			set_status(_t("Вставьте приглашение целиком.", "Paste the full invite."), false)
+			return
+		porthole_join_requested.emit(code)
 		return
 	if port.get_line_edit().has_focus():
 		port.apply()
@@ -566,39 +615,19 @@ func _server_selected(index: int) -> void:
 	address.text = str(server.get("address", ""))
 	port.value = int(server.get("port", local_port))
 
-func _submit_steam_host() -> void:
-	if busy or not steam_available:
-		return
-	var name := host_name.text.strip_edges()
-	if name.is_empty():
-		set_status(_t("Введите название сервера.", "Enter a server name."), false)
-		return
-	steam_host_selected.emit(_selected_text(host_world), name)
-
-func _submit_steam_join() -> void:
-	if busy or not steam_available:
-		return
-	var id := lobby_id_field.text.strip_edges()
-	if not id.is_valid_int() or id.to_int() <= 0:
-		set_status(_t("Введите ID лобби, полученный от друга.", "Enter the lobby ID shared by your friend."), false)
-		return
-	steam_join_selected.emit(id)
-
-func _show_connection_mode(selected: bool) -> void:
-	steam_mode = selected
-	direct_mode_button.set_pressed_no_signal(not steam_mode)
-	steam_mode_button.set_pressed_no_signal(steam_mode)
-	direct_panel.visible = not steam_mode
-	steam_panel.visible = steam_mode
-
 func _copy_endpoint() -> void:
-	DisplayServer.clipboard_set(confirm_address.text)
+	DisplayServer.clipboard_set(lobby_endpoint.text)
 	set_status(_t("Адрес скопирован.", "Address copied."), false)
 
-func _cancel_server() -> void:
+func _copy_invite() -> void:
+	DisplayServer.clipboard_set(lobby_invite.text)
+	set_status(_t("Приглашение скопировано.", "Invite copied."), false)
+
+func _leave_lobby() -> void:
+	lobby_state = {}
 	_set_page("network")
 	set_status("", false)
-	server_cancelled.emit()
+	lobby_left.emit()
 
 func _back_from_worlds() -> void:
 	show_title_screen()
@@ -616,7 +645,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		"character": return_from_character()
 		"worlds": _back_from_worlds()
 		"network": _back_from_network()
-		"confirmation": _cancel_server()
+		"lobby": _leave_lobby()
 		_: return
 	get_viewport().set_input_as_handled()
 
@@ -627,24 +656,12 @@ func _refresh_controls() -> void:
 	delete_world_button.disabled = resume_button.disabled
 	delete_host_button.disabled = busy or host_world.selected <= 0
 	empty_worlds.visible = worlds.is_empty()
-	steam_join_button.disabled = busy or not steam_available
-	steam_host_button.disabled = busy or not steam_available
-	lobby_info.text = _steam_status_text()
-	for input in [address, host_name, lobby_id_field, world_title]:
+	team_picker.disabled = busy
+	copy_button.disabled = busy
+	for input in [address, host_name, world_title]:
 		input.editable = not busy
 	for input in [port, host_port]:
 		input.editable = not busy
-
-func _steam_status_text() -> String:
-	if steam_available:
-		return _t("Введите ID лобби или примите приглашение в Steam.", "Enter a lobby ID or accept a Steam invite.")
-	match steam_status:
-		"app_id_required", "missing_app_id":
-			return _t("Для этой сборки нужен App ID Steamworks.", "This build needs a Steamworks App ID.")
-		"steam_not_running":
-			return _t("Откройте Steam и войдите в аккаунт.", "Open Steam and sign in.")
-		_:
-			return _t("Подключение через Steam недоступно.", "Steam connections are unavailable.")
 
 func _switch_language() -> void:
 	set_language("en" if language == "ru" else "ru")
@@ -660,6 +677,10 @@ func _translate() -> void:
 		node.text = _t(terms[0], terms[1])
 	if is_instance_valid(editor):
 		editor.set_language(language)
+	team_picker.clear()
+	for id in range(Teams.COUNT + 1):
+		team_picker.add_item(Teams.title(id, language), id)
+	_refresh_lobby()
 	var selected_world := _selected_text(host_world)
 	var selected_ip := _selected_text(host_address)
 	_fill_host_worlds(selected_world)
@@ -673,7 +694,8 @@ func _translate() -> void:
 	set_discovered_servers(servers.duplicate(true))
 	world_heading.text = _t("Продолжить игру", "Continue game") if world_mode == "continue" else _t("Одиночные миры", "Solo worlds")
 	world_title.placeholder_text = _t("Название нового мира", "New world name")
-	edition.text = "%s Pre-Alpha  ·  Windows" % ProjectSettings.get_setting("application/config/version", "0.1.0")
+	address.placeholder_text = _t("IP:порт или приглашение", "IP:port or invite")
+	edition.text = "Crown of Ashes    /    %s    ·    Pre-Alpha" % ProjectSettings.get_setting("application/config/version", "0.1.0")
 	language_button.text = _t("English", "Русский")
 	_refresh_controls()
 
@@ -702,7 +724,7 @@ func _center() -> CenterContainer:
 func _card(parent: Control, width: float) -> VBoxContainer:
 	var card := PanelContainer.new()
 	card.custom_minimum_size.x = width
-	card.add_theme_stylebox_override("panel", box(Color("#1a1d18f8"), Color("#716348"), 9, 20))
+	card.add_theme_stylebox_override("panel", Royal.card(Vector4(25,22,25,22)))
 	parent.add_child(card)
 	var form := _column(12)
 	card.add_child(form)
@@ -753,7 +775,7 @@ func _action(parent: Control, ru: String, en: String, callback: Callable, highli
 
 func _navigation_button(parent: Control, ru: String, en: String, icon: String, callback: Callable, prominent := false) -> Button:
 	var result := _action(parent, ru, en, callback)
-	result.custom_minimum_size.y = 47
+	result.custom_minimum_size.y = 53
 	result.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	Royal.symbol(result, icon, 23)
 	Royal.button(result, prominent, true)
@@ -797,8 +819,7 @@ static func button(text_value: String, height: float) -> Button:
 
 static func primary_button(height: float) -> Button:
 	var result := button("", height)
-	result.add_theme_stylebox_override("normal", box(Color("#765c36"), GOLD, 6, 8))
-	result.add_theme_stylebox_override("hover", box(Color("#8b6e41"), GOLD, 6, 8))
+	Royal.button(result,true)
 	return result
 
 static func box(fill: Color, border: Color, radius: int, margin: int = 0) -> StyleBoxFlat:
