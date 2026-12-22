@@ -11,13 +11,14 @@ const GAZE_YAW_LIMIT := 1.15
 const GAZE_PITCH_LIMIT := 0.45
 const GESTURE_BLEND := 0.24
 const STAND_BONES := ["Root", "Chest", "Head", "ArmL", "ArmR", "ThighL", "ThighR", "ShinL", "ShinR", "FootL", "FootR"]
-# Euler degrees. "swing" is added to the last bone of the arm at the given rate.
+# Euler degrees. "swing" is added to "bone" at the given rate.
+# Upper arms stay below shoulder height: the clothed meshes tear when raised further.
 const GESTURES := {
-	&"wave": {"seconds": 1.9, "rate": 11.0, "swing": Vector3(0, 0, 24),
-		"pose": {"ArmL": Vector3(-14, 0, -122), "ForeL": Vector3(-52, 0, -18)}},
-	&"stretch": {"seconds": 2.4, "rate": 3.0, "swing": Vector3(5, 0, 0),
-		"pose": {"ArmL": Vector3(-24, 0, -138), "ArmR": Vector3(-24, 0, 138), "Chest": Vector3(-11, 0, 0), "Head": Vector3(-14, 0, 0)}},
-	&"look_around": {"seconds": 2.8, "rate": 2.3, "swing": Vector3(0, 46, 0), "pose": {"Head": Vector3.ZERO}},
+	&"wave": {"seconds": 1.9, "rate": 11.0, "bone": "ForeL", "swing": Vector3(0, 0, 24),
+		"pose": {"ArmL": Vector3(-14, 0, -62), "ForeL": Vector3(-20, 0, -84)}},
+	&"stretch": {"seconds": 2.4, "rate": 3.0, "bone": "Chest", "swing": Vector3(5, 0, 0),
+		"pose": {"ArmL": Vector3(8, 0, -66), "ArmR": Vector3(8, 0, 66), "ForeL": Vector3(0, 0, -70), "ForeR": Vector3(0, 0, 70), "Chest": Vector3(-11, 0, 0), "Head": Vector3(-14, 0, 0)}},
+	&"look_around": {"seconds": 2.8, "rate": 2.3, "bone": "Head", "swing": Vector3(0, 46, 0), "pose": {"Head": Vector3.ZERO}},
 }
 
 var gesture: StringName = &""
@@ -46,7 +47,7 @@ func setup(rig: Skeleton3D, seed_value: int) -> void:
 	_phase = float(posmod(seed_value, 628)) * 0.01
 	for index in rig.get_bone_count():
 		_bones[String(rig.get_bone_name(index))] = index
-	for bone: String in STAND_BONES + ["Pelvis"]:
+	for bone: String in STAND_BONES + ["Pelvis", "ForeL", "ForeR"]:
 		if not _bones.has(bone):
 			active = false
 	rig.add_child(self)
@@ -161,10 +162,9 @@ func _apply_gesture(rig: Skeleton3D) -> void:
 	var length: float = move.seconds
 	var weight := smoothstep(0.0, GESTURE_BLEND, _gesture_age) * (1.0 - smoothstep(length - GESTURE_BLEND, length, _gesture_age))
 	var pose: Dictionary = move.pose
-	var swinging: String = "ForeL" if pose.has("ForeL") else ("Head" if pose.size() == 1 else "Chest")
 	for bone: String in pose:
 		var angles: Vector3 = pose[bone]
-		if bone == swinging:
+		if bone == move.bone:
 			angles += move.swing * sin(_gesture_age * float(move.rate))
 		var index: int = _bones[bone]
 		var target := Quaternion.from_euler(Vector3(deg_to_rad(angles.x), deg_to_rad(angles.y), deg_to_rad(angles.z)))
