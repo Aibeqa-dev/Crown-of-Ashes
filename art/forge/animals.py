@@ -64,7 +64,7 @@ def blend(a, b, t):
 
 
 def pig():
-    hide, dark, pink, pale = rgb("c39a82"), rgb("5f4a40"), rgb("dba794"), rgb("d8b49c")
+    hide, dark, pink, pale = rgb("c9aaa0"), rgb("5f4a40"), rgb("dfb0a6"), rgb("dcc2b6")
     r = RNG(4)
     def spots(P):
         s = np.sin(P[:, 0] * 7 + 1.3) * np.sin(P[:, 1] * 6 + P[:, 2] * 3) + .7 * np.sin(P[:, 2] * 8.5 + 2 * np.sin(P[:, 1] * 5))

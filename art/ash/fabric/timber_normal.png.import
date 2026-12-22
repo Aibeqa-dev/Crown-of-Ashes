@@ -2,19 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c5w6gla4llpfb"
-path="res://.godot/imported/infirmary_infirmary_grain.png-3b86c7b97d456aaa855be5b79f4211a0.ctex"
+uid="uid://ok1ljir247vq"
+path="res://.godot/imported/timber_normal.png-0bdb9582fda5a9807ccd9483381557f6.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "f3cdd5237fca912429bc942d5d57d06c"
 }
 
 [deps]
 
-source_file="res://art/ash/buildings/infirmary_infirmary_grain.png"
-dest_files=["res://.godot/imported/infirmary_infirmary_grain.png-3b86c7b97d456aaa855be5b79f4211a0.ctex"]
+source_file="res://art/ash/fabric/timber_normal.png"
+dest_files=["res://.godot/imported/timber_normal.png-0bdb9582fda5a9807ccd9483381557f6.ctex"]
 
 [params]
 
@@ -26,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

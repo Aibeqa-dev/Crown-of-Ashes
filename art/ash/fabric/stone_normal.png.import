@@ -2,19 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dgmsjyxdt21y4"
-path="res://.godot/imported/town_hall_town_hall_grain.png-96e3adb430951c8e69a295c0e3506ff5.ctex"
+uid="uid://c7gysim6arklr"
+path="res://.godot/imported/stone_normal.png-edeb817b5f3ac17c857568b01eef0545.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "f3cdd5237fca912429bc942d5d57d06c"
 }
 
 [deps]
 
-source_file="res://art/ash/buildings/town_hall_town_hall_grain.png"
-dest_files=["res://.godot/imported/town_hall_town_hall_grain.png-96e3adb430951c8e69a295c0e3506ff5.ctex"]
+source_file="res://art/ash/fabric/stone_normal.png"
+dest_files=["res://.godot/imported/stone_normal.png-edeb817b5f3ac17c857568b01eef0545.ctex"]
 
 [params]
 
@@ -26,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

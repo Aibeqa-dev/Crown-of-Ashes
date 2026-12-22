@@ -2,19 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://0a7sinf3djqr"
-path="res://.godot/imported/hut_hut_grain.png-9bfa4c1e6c81e5a67c36b6d7aea020be.ctex"
+uid="uid://71ni7f3f5bha"
+path="res://.godot/imported/stone_grain.png-7f841397f7c2df8433fdd0d8a90857bf.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "f3cdd5237fca912429bc942d5d57d06c"
 }
 
 [deps]
 
-source_file="res://art/ash/buildings/hut_hut_grain.png"
-dest_files=["res://.godot/imported/hut_hut_grain.png-9bfa4c1e6c81e5a67c36b6d7aea020be.ctex"]
+source_file="res://art/ash/fabric/stone_grain.png"
+dest_files=["res://.godot/imported/stone_grain.png-7f841397f7c2df8433fdd0d8a90857bf.ctex"]
 
 [params]
 
@@ -26,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

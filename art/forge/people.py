@@ -522,6 +522,11 @@ def build(name):
         lo, hi = min(p.pos[:, 1].min() for p in f.parts), max(p.pos[:, 1].max() for p in f.parts)
         for p in f.parts:
             p.pos[:, 1] = .010 + (p.pos[:, 1] - lo) * 1.619 / (hi - lo)
+    if name.startswith("bare"):         # the rig stands on soles, bare feet take their place
+        lo = min(p.pos[:, 1].min() for p in f.parts)
+        for p in f.parts:
+            y = p.pos[:, 1]
+            p.pos[:, 1] = np.where(y < .17, .008 + (y - lo) * (.17 - .008) / (.17 - lo), y)
     for p in f.parts:
         if p.mat not in ("skin", "hair", "eye"):      # natural dyes are muted
             g = p.col @ (.3, .55, .15)

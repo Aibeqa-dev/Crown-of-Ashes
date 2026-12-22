@@ -2,19 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://28iquig7skl7"
-path="res://.godot/imported/sawmill_sawmill_grain.png-076b1d808290550b9a524a4e81fb17ef.ctex"
+uid="uid://b2m0fn6suw80f"
+path="res://.godot/imported/window_glow.png-27148a5d6fdd26023708f6acd03d0f46.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "f3cdd5237fca912429bc942d5d57d06c"
 }
 
 [deps]
 
-source_file="res://art/ash/buildings/sawmill_sawmill_grain.png"
-dest_files=["res://.godot/imported/sawmill_sawmill_grain.png-076b1d808290550b9a524a4e81fb17ef.ctex"]
+source_file="res://art/ash/fabric/window_glow.png"
+dest_files=["res://.godot/imported/window_glow.png-27148a5d6fdd26023708f6acd03d0f46.ctex"]
 
 [params]
 
@@ -26,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

@@ -65,3 +65,19 @@ save("mail", .30 + .66 * np.clip(m, 0, 1), m * 5, 1.3)
 # Hair strands along V
 s = noise(((60, 1), (130, .8), (30, .5)), (1, .04))
 save("hair", .82 + .085 * s, s * .5, 1.0)
+# Hewn timber, fibres along V
+f = noise(((40, 1), (90, .7), (18, .6)), (1, .035))
+crack = np.clip(noise(((26, 1), (50, .5)), (1, .06)) - 1.25, 0, 1.2)
+save("timber", .86 + .055 * f - .22 * crack + .03 * noise(((3, 1), (6, .5))), f * .32 - crack * 1.6, 1.3)
+# Rough stone and fired clay
+pit = np.clip(noise(((34, 1), (70, .7))) - 1.1, 0, 1.5)
+save("stone", .85 + .055 * noise() - .12 * pit + .02 * noise(((128, 1),)), noise(((8, 1), (18, .7), (40, .4))) * .55 - pit * .9, 1.6)
+# Lime plaster with trowel marks
+tr = noise(((5, 1), (11, .8)), (1.6, .7))
+save("plaster", .91 + .022 * tr + .022 * noise(((3, 1), (7, .6))) + .012 * noise(((128, 1),)), tr * .55 + noise(((60, .5), (120, .4))) * .10, 1.5)
+# Window glass lit from inside: small leaded panes, brighter in the middle
+r = np.hypot(X - .5, Y - .42)
+glow = np.clip(1.08 - 1.15 * r, .25, 1) * (.95 + .04 * noise(((5, 1), (9, .6))))
+lead = np.minimum(np.abs(((X + Y) * 4) % 1 - .5), np.abs(((X - Y) * 4) % 1 - .5))
+glow *= np.where(lead < .035, .45, 1)
+Image.fromarray((np.clip(np.stack([glow, glow ** 1.25, glow ** 1.7], -1), 0, 1) * 255).astype("uint8")).resize((256, 256)).save(f"{sys.argv[1]}/window_glow.png", optimize=True)

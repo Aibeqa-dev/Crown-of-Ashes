@@ -2,19 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://d0ssom2aupqoe"
-path="res://.godot/imported/watchtower_watchtower_grain.png-6b6d5ef2d09fbdaa680782b485c94d63.ctex"
+uid="uid://dfdm6spybvbyr"
+path="res://.godot/imported/plaster_normal.png-503e606672a8df3c9f682802297e5ea1.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "f3cdd5237fca912429bc942d5d57d06c"
 }
 
 [deps]
 
-source_file="res://art/ash/buildings/watchtower_watchtower_grain.png"
-dest_files=["res://.godot/imported/watchtower_watchtower_grain.png-6b6d5ef2d09fbdaa680782b485c94d63.ctex"]
+source_file="res://art/ash/fabric/plaster_normal.png"
+dest_files=["res://.godot/imported/plaster_normal.png-503e606672a8df3c9f682802297e5ea1.ctex"]
 
 [params]
 
@@ -26,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

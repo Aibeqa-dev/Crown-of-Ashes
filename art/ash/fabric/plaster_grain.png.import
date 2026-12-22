@@ -2,19 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ct3boqsrbauyi"
-path="res://.godot/imported/tavern_tavern_grain.png-a7990c796b2b92598aea99c41242eab2.ctex"
+uid="uid://cmfjeh3lifndh"
+path="res://.godot/imported/plaster_grain.png-07944df42c8996ab2c23a430f6e5a53b.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "f3cdd5237fca912429bc942d5d57d06c"
 }
 
 [deps]
 
-source_file="res://art/ash/buildings/tavern_tavern_grain.png"
-dest_files=["res://.godot/imported/tavern_tavern_grain.png-a7990c796b2b92598aea99c41242eab2.ctex"]
+source_file="res://art/ash/fabric/plaster_grain.png"
+dest_files=["res://.godot/imported/plaster_grain.png-07944df42c8996ab2c23a430f6e5a53b.ctex"]
 
 [params]
 
@@ -26,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""
