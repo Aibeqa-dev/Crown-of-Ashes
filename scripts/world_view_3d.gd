@@ -29,6 +29,9 @@ const HEALTH_BAR_WIDTH := 56
 const BUILDING_FADE_RANGE := 8.0
 const BUILDING_FADE_RAY_LENGTH := 12.0
 const ACTORS := ["players", "npcs", "bandits", "animals"]
+const PICTURE_MSAA := {"high": Viewport.MSAA_4X, "medium": Viewport.MSAA_2X}
+const DAY_EXPOSURE := 1.16
+const NIGHT_EXPOSURE := 1.45
 const GROUPS := ["players", "npcs", "bandits", "animals", "buildings", "drops", "settlements", "camps", "captives", "sites"]
 const STRATEGY_GROUPS := ["npcs", "buildings"]
 const SWING_CLIPS := {"axe": &"Chop", "pickaxe": &"Mine", "iron_pickaxe": &"Mine", "bow": &"Shoot"}
@@ -162,11 +165,22 @@ func set_display_preferences(quality: String, reduce_motion: bool, interact_key:
 	weather.preferences(quality == "low", reduce_motion)
 	_interact_key = interact_key
 	_light.shadow_enabled = quality != "low"
+	_apply_picture_quality()
 	for entity: Dictionary in _entities.values():
 		var fire: OmniLight3D = entity.get("fire")
 		if is_instance_valid(fire):
 			fire.visible = quality != "low"
 	_update_hint()
+
+func _exit_tree() -> void:
+	# The menus share this viewport and do not need smoothed 3D edges.
+	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
+
+func _apply_picture_quality() -> void:
+	get_viewport().msaa_3d = PICTURE_MSAA.get(_quality, Viewport.MSAA_DISABLED)
+	# Tone mapping runs inside the material shaders. Glow and grading need extra full-screen passes.
+	_environment.glow_enabled = _quality == "high"
+	_environment.adjustment_enabled = _quality != "low"
 
 func book_at_screen_point(screen_point: Vector2) -> bool:
 	if not _book.is_visible_in_tree():
@@ -685,6 +699,8 @@ func _update_daylight() -> void:
 	_environment.background_color = Color("253044").lerp(Color("34494f"), sun)
 	_environment.ambient_light_energy = lerpf(0.44, 0.70, sun) * (1.0 - 0.13 * cloud) + weather.flash * 0.54
 	_environment.ambient_light_color = Color("9bb2df").lerp(Color("c2dbeb"), sun).lerp(Color("a4b9cb"), cloud * 0.5)
+	# Snow already brightens the ground, so a snowy night needs less exposure to stay dark.
+	_environment.tonemap_exposure = lerpf(NIGHT_EXPOSURE, DAY_EXPOSURE, sun) * (1.0 - 0.32 * weather.snow * (1.0 - sun))
 
 func _recenter(refresh_entities := true) -> void:
 	var size := get_viewport().get_visible_rect().size
