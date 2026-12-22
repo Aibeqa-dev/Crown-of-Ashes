@@ -10,6 +10,12 @@ background_color = Color(0.2039, 0.2863, 0.3098, 1)
 ambient_light_source = 2
 ambient_light_color = Color(0.7608, 0.8588, 0.9216, 1)
 ambient_light_energy = 0.6
+tonemap_mode = 2
+tonemap_exposure = 1.16
+glow_intensity = 0.45
+glow_bloom = 0.02
+adjustment_contrast = 1.03
+adjustment_saturation = 1.08
 
 [node name="World3D" type="Node3D"]
 script = ExtResource("1")
