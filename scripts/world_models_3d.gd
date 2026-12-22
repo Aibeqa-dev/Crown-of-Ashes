@@ -5,11 +5,36 @@ const Motion = preload("res://scripts/asset_motion_3d.gd")
 const Catalogue = preload("res://data/asset_catalog_3d.gd")
 const Items = preload("res://scripts/inventory_system.gd")
 const Canopy = preload("res://art/ash/canopy.gdshader")
+const Matter = preload("res://art/nature/matter.gdshader")
+const LEAVES = preload("res://art/nature/leaf_fields.png")
+const FIELDS = preload("res://art/valley_fields.png")
 const ASH_BUILDING_PATH := "res://art/ash/buildings/%s.glb"
 const ASH_NATURE_PATH := "res://art/ash/nature/%s.glb"
 const ASH_LOOT_PATH := "res://art/ash/loot/%s.glb"
 const NATURE_PROPS := ["pine", "spruce", "birch", "tree", "stump", "banner", "old_camp", "ruins", "old_mine"]
 const FOREST_TREES := ["pine", "spruce", "tree", "birch", "pine", "spruce"]
+
+# Leaf color for trees whose crowns get individual leaves.
+const CROWNS := {
+	"pine": Color(2.10, 1.38, 1.05), "spruce": Color(1.75, 1.30, 1.15),
+	"tree": Color(0.98, 0.84, 0.95), "birch": Color(0.68, 0.72, 1.0),
+}
+const CONIFERS := ["pine", "spruce"]
+# Paint, desaturation, moss and gloss for the solid parts of nature models.
+const MATTER := {
+	"clay": [Color(0.88, 0.80, 0.70), 0.52, 0.0, 0.25],
+	"branch": [Color(0.62, 0.66, 0.70), 0.42, 0.25, 0.0],
+	"ore_deposit": [Color(1.0, 0.92, 0.86), 0.42, 0.10, 0.45],
+	"rock": [Color(1.0, 1.0, 0.98), 0.12, 0.75, 0.0],
+	"stone": [Color(1.35, 1.32, 1.25), 0.10, 0.20, 0.0],
+	"birch": [Color(0.84, 0.84, 0.88), 0.25, 0.0, 0.0],
+	"tree": [Color(1.25, 1.25, 1.25), 0.25, 0.4, 0.0],
+	"pine": [Color(1.55, 1.50, 1.45), 0.20, 0.3, 0.0],
+	"spruce": [Color(1.45, 1.45, 1.45), 0.25, 0.4, 0.0],
+}
+
+# Snow must not hide what the player looks for on the ground.
+const SNOW_FREE := ["clay", "branch", "stone", "ore_deposit"]
 
 const RESOURCES := {
 	"stone": "rock", "branch": "branch", "loose_stone": "stone", "fiber": "grass_tuft",
@@ -54,10 +79,11 @@ var _scenes: Dictionary = {}
 var _meshes: Dictionary = {}
 var _animal_meshes: Dictionary = {}
 var _animal_clips: Dictionary = {}
-var _canopies: Dictionary = {}
+var _nature_materials: Dictionary = {}
 var _wet := 0.0
 var _snow := 0.0
 var _calm := false
+var _low := false
 var _cube := BoxMesh.new()
 var _orb := SphereMesh.new()
 var _paint := StandardMaterial3D.new()
@@ -68,38 +94,79 @@ func _init() -> void:
 	_paint.vertex_color_use_as_albedo = true
 	_paint.roughness = 0.88
 
-func climate(wet: float, snow: float, calm: bool) -> void:
-	if _wet == wet and _snow == snow and _calm == calm:
+func climate(wet: float, snow: float, calm: bool, low := false) -> void:
+	if _wet == wet and _snow == snow and _calm == calm and _low == low:
 		return
 	_wet = wet
 	_snow = snow
 	_calm = calm
-	for canopy: ShaderMaterial in _canopies.values():
-		_update_canopy(canopy)
+	_low = low
+	for material: ShaderMaterial in _nature_materials.values():
+		_update_nature(material)
 
-func _update_canopy(material: ShaderMaterial) -> void:
+func _update_nature(material: ShaderMaterial) -> void:
 	material.set_shader_parameter(&"rain", _wet)
 	material.set_shader_parameter(&"snow", _snow)
-	material.set_shader_parameter(&"wind", 0.0 if _calm else 1.0)
+	if material.shader == Canopy:
+		material.set_shader_parameter(&"wind", 0.0 if _calm else 1.0)
+		material.set_shader_parameter(&"detail", not _low)
 
-func _apply_canopy(model: Node3D) -> void:
-	var parts := model.find_children("*", "MeshInstance3D", true, false)
-	if model is MeshInstance3D:
-		parts.push_front(model)
-	for part: MeshInstance3D in parts:
-		if part.mesh == null:
+func _apply_nature(model: Node3D, id: String) -> void:
+	for part in model.find_children("*", "MeshInstance3D", true, false) + [model]:
+		var visual := part as MeshInstance3D
+		if visual == null or visual.mesh == null:
 			continue
-		for surface in part.mesh.get_surface_count():
-			var source := part.mesh.surface_get_material(surface) as StandardMaterial3D
-			if source == null or source.resource_name != "foliage" or source.albedo_texture == null:
+		for surface in visual.mesh.get_surface_count():
+			var source := visual.mesh.surface_get_material(surface) as StandardMaterial3D
+			if source == null or source.albedo_texture == null:
 				continue
-			if not _canopies.has(source):
-				var canopy := ShaderMaterial.new()
-				canopy.shader = Canopy
-				canopy.set_shader_parameter(&"grain_tex", source.albedo_texture)
-				_update_canopy(canopy)
-				_canopies[source] = canopy
-			part.set_surface_override_material(surface, _canopies[source])
+			if not _nature_materials.has(source):
+				var material: ShaderMaterial
+				if source.resource_name == "foliage":
+					material = _foliage(id, visual.mesh, surface)
+				elif source.resource_name == "base" or id == "ore_deposit":
+					material = _matter(id)
+				else:
+					continue
+				material.set_shader_parameter(&"grain_tex", source.albedo_texture)
+				_update_nature(material)
+				_nature_materials[source] = material
+			visual.set_surface_override_material(surface, _nature_materials[source])
+
+func _foliage(id: String, mesh: Mesh, surface: int) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = Canopy
+	if CROWNS.has(id):
+		var points: PackedVector3Array = mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]
+		var bounds := AABB(points[0], Vector3.ZERO)
+		for point in points:
+			bounds = bounds.expand(point)
+		var tint: Color = CROWNS[id]
+		material.set_shader_parameter(&"crown", 1.0)
+		material.set_shader_parameter(&"needles", id in CONIFERS)
+		material.set_shader_parameter(&"leaf_tex", LEAVES)
+		material.set_shader_parameter(&"crown_center", bounds.get_center())
+		material.set_shader_parameter(&"crown_extent", bounds.size * 0.5)
+		material.set_shader_parameter(&"leaf_tint", Vector3(tint.r, tint.g, tint.b))
+	return material
+
+func _matter(id: String) -> ShaderMaterial:
+	var look: Array = MATTER.get(id, [Color.WHITE, 0.0, 0.2, 0.0])
+	var paint: Color = look[0]
+	var material := ShaderMaterial.new()
+	material.shader = Matter
+	material.set_shader_parameter(&"fields", FIELDS)
+	material.set_shader_parameter(&"paint", Vector3(paint.r, paint.g, paint.b))
+	material.set_shader_parameter(&"fade", look[1])
+	material.set_shader_parameter(&"moss", look[2])
+	material.set_shader_parameter(&"gloss", look[3])
+	if id in SNOW_FREE:
+		material.set_shader_parameter(&"snow_cover", 0.32)
+	return material
+
+# Every tree keeps its own size. Picking and movement still use the cell.
+static func tree_growth(cell: Vector2i) -> float:
+	return 0.86 + 0.36 * float(posmod(hash([cell, "growth"]), 1000)) / 999.0
 
 func _ash_scene(path: String) -> PackedScene:
 	if not _scenes.has(path):
@@ -119,7 +186,7 @@ func instantiate_model(id: String, animated := false) -> Node3D:
 	if ash_scene != null:
 		var model := ash_scene.instantiate() as Node3D
 		if nature:
-			_apply_canopy(model)
+			_apply_nature(model, id)
 		return model
 	if id in TEMPORARY_MODELS:
 		return _temporary_model(id)

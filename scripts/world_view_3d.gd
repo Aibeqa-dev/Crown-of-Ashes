@@ -120,6 +120,7 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	_terrain = Terrain.new()
 	add_child(_terrain)
 	_terrain.setup(world)
+	_terrain.set_quality(_quality)
 	weather.name = "Weather"
 	add_child(weather)
 	weather.setup(int(world.get("_world_seed")))
@@ -160,6 +161,7 @@ func set_display_preferences(quality: String, reduce_motion: bool, interact_key:
 				record.node.rotation.z = 0.0
 	_reduced_motion = reduce_motion
 	weather.preferences(quality == "low", reduce_motion)
+	_terrain.set_quality(quality)
 	_interact_key = interact_key
 	_light.shadow_enabled = quality != "low"
 	for entity: Dictionary in _entities.values():
@@ -615,7 +617,7 @@ func _process(delta: float) -> void:
 		_camera_center = _camera_center.lerp(_focus, weight)
 	_update_camera()
 	weather.update_weather(_calendar, _camera_center)
-	_models.climate(weather.wet, weather.snow, _reduced_motion or _quality == "low")
+	_models.climate(weather.wet, weather.snow, _reduced_motion or _quality == "low", _quality == "low")
 	_terrain.set_climate(weather.wet, weather.snow, _reduced_motion, _quality == "low")
 	_update_daylight()
 	_recenter()
@@ -771,6 +773,8 @@ func _sync_resources(surface_changed: bool) -> void:
 		var holder := Node3D.new()
 		holder.position = _ground(Vector2(cell))
 		holder.rotation.y = _heading_for(cell)
+		if source == "wood":
+			holder.scale = Vector3.ONE * Models.tree_growth(cell)
 		holder.add_child(visual)
 		_models.fit_model(visual, _resource_size(source))
 		if source not in TALL_SOURCES:
