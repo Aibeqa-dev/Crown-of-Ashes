@@ -150,6 +150,8 @@ func set_language(language: String) -> void:
 
 func set_display_preferences(quality: String, reduce_motion: bool, interact_key: String) -> void:
 	_quality = quality
+	_terrain.set_quality(quality)
+	_models.set_low_detail(quality == "low")
 	if reduce_motion and not _reduced_motion:
 		for effect: Node3D in _effects.get_children():
 			effect.hide()
@@ -161,7 +163,6 @@ func set_display_preferences(quality: String, reduce_motion: bool, interact_key:
 				record.node.rotation.z = 0.0
 	_reduced_motion = reduce_motion
 	weather.preferences(quality == "low", reduce_motion)
-	_terrain.set_quality(quality)
 	_interact_key = interact_key
 	_light.shadow_enabled = quality != "low"
 	for entity: Dictionary in _entities.values():
@@ -617,7 +618,7 @@ func _process(delta: float) -> void:
 		_camera_center = _camera_center.lerp(_focus, weight)
 	_update_camera()
 	weather.update_weather(_calendar, _camera_center)
-	_models.climate(weather.wet, weather.snow, _reduced_motion or _quality == "low", _quality == "low")
+	_models.climate(weather.wet, weather.snow, _reduced_motion or _quality == "low")
 	_terrain.set_climate(weather.wet, weather.snow, _reduced_motion, _quality == "low")
 	_update_daylight()
 	_recenter()

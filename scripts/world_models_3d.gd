@@ -94,13 +94,19 @@ func _init() -> void:
 	_paint.vertex_color_use_as_albedo = true
 	_paint.roughness = 0.88
 
-func climate(wet: float, snow: float, calm: bool, low := false) -> void:
-	if _wet == wet and _snow == snow and _calm == calm and _low == low:
+func set_low_detail(low: bool) -> void:
+	if _low == low:
+		return
+	_low = low
+	for material: ShaderMaterial in _nature_materials.values():
+		_update_nature(material)
+
+func climate(wet: float, snow: float, calm: bool) -> void:
+	if _wet == wet and _snow == snow and _calm == calm:
 		return
 	_wet = wet
 	_snow = snow
 	_calm = calm
-	_low = low
 	for material: ShaderMaterial in _nature_materials.values():
 		_update_nature(material)
 
