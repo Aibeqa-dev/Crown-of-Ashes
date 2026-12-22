@@ -21,6 +21,7 @@ const Teams = preload("res://scripts/teams.gd")
 const Sim = preload("res://scripts/simulation.gd")
 const Weather = preload("res://scripts/world_weather.gd")
 const Impact = preload("res://scripts/impact_fx.gd")
+const WorldMotion = preload("res://scripts/world_motion_3d.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
 const CAMERA_OFFSET := Vector3(13.4, 15.6, 18.2)
 const START_ZOOM := 19.2
@@ -69,6 +70,7 @@ var _terrain: Terrain
 var _models := Models.new()
 var fog := Fog.new()
 var weather := Weather.new()
+var motion := WorldMotion.new()
 var _frame: Dictionary = {}
 var _own_id := ""
 var _show_own_name := false
@@ -124,6 +126,9 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	add_child(weather)
 	weather.setup(int(world.get("_world_seed")))
 	weather.preferences(_quality == "low", _reduced_motion)
+	motion.setup(world, _ground)
+	add_child(motion)
+	motion.preferences(_quality == "low", _reduced_motion, _entities)
 	camera.make_current()
 	_update_camera()
 	_selection = _flat_marker(ImmediateMesh.new(), Color("d6b977ac"))
@@ -157,9 +162,10 @@ func set_display_preferences(quality: String, reduce_motion: bool, interact_key:
 			var shake: Tween = record.get("shake")
 			if shake != null and shake.is_valid():
 				shake.kill()
-				record.node.rotation.z = 0.0
+				_rock_resource(0.0, record.node, Vector3.RIGHT)
 	_reduced_motion = reduce_motion
 	weather.preferences(quality == "low", reduce_motion)
+	motion.preferences(quality == "low", reduce_motion, _entities)
 	_interact_key = interact_key
 	_light.shadow_enabled = quality != "low"
 	for entity: Dictionary in _entities.values():
@@ -218,10 +224,11 @@ func follow_player() -> void:
 func face_target(target: Vector2) -> void:
 	var actor: Dictionary = _entities.get("players:" + _own_id, {})
 	if not actor.is_empty():
-		_face(actor.node, target - _point(_frame.get("players", {}).get(_own_id, {})))
+		motion.aim(actor, target - _point(_frame.get("players", {}).get(_own_id, {})))
 
 func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 	var initial := _frame.is_empty()
+	var previous := _frame
 	_frame = snapshot
 	_own_id = own_id
 	_calendar = float(snapshot.get("calendar_time", 0.0))
@@ -245,7 +252,8 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 		_follow_offset = Vector2.ZERO
 		_recenter(false)
 	_sync_resources(surface_changed or camera_warp)
-	_sync_entities()
+	motion.observe(previous, snapshot, _entities, _occupied, own_id)
+	_sync_entities(previous.get("drops", {}) if not initial else snapshot.get("drops", {}))
 	if camera_warp:
 		_update_camera()
 	_prune_strategy_selection()
@@ -615,6 +623,7 @@ func _process(delta: float) -> void:
 		_camera_center = _camera_center.lerp(_focus, weight)
 	_update_camera()
 	weather.update_weather(_calendar, _camera_center)
+	motion.climate = Vector2(weather.wet, weather.snow)
 	_models.climate(weather.wet, weather.snow, _reduced_motion or _quality == "low")
 	_terrain.set_climate(weather.wet, weather.snow, _reduced_motion, _quality == "low")
 	_update_daylight()
@@ -762,6 +771,7 @@ func _sync_resources(surface_changed: bool) -> void:
 			remains.position = _ground(Vector2(cell))
 			remains.rotation.y = _heading_for(cell)
 			remains.setup(stump, tree, age, _reduced_motion)
+			remains.landed.connect(motion.tree_landed)
 			add_child(remains)
 			_resources[cell] = {"node": remains, "source": source, "asset": asset, "available": false}
 			continue
@@ -784,7 +794,7 @@ func _remove_resource(cell: Vector2i) -> void:
 	node.queue_free()
 	_resources.erase(cell)
 
-func _sync_entities() -> void:
+func _sync_entities(known_drops: Dictionary = _frame.get("drops", {})) -> void:
 	var seen: Dictionary = {}
 	var drop_slots: Dictionary = {}
 	for group: String in GROUPS:
@@ -824,6 +834,8 @@ func _sync_entities() -> void:
 				drop_slots[bucket] = index + 1
 				var angle := float(index) * 2.39996
 				entity.node.position = _ground(target + Vector2(cos(angle), sin(angle)) * minf(0.58, float(index) * 0.21))
+				if spawned and not known_drops.has(raw_id):
+					motion.toss(entity.visual, entity.node, _drop_source(target, str(data.get("group", ""))))
 			elif group == "sites":
 				entity.node.position = _ground(target)
 				var opened := bool(data.get("opened", false)) and fog.is_visible(Vector2i(target.round()))
@@ -855,6 +867,8 @@ func _sync_entities() -> void:
 						entity.fade = BuildingFade.new(_meshes(entity.visual))
 	for key: String in _entities.keys():
 		if not seen.has(key):
+			if _entities[key].has("dying"):
+				motion.fall(_entities[key])
 			_entities[key].node.hide()
 			_entities[key].node.queue_free()
 			_entities.erase(key)
@@ -1022,12 +1036,15 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 	var fade: BuildingFade
 	if group == "buildings" and spec != "site" and (fence or BUILDING_HEIGHTS.has(data.get("type"))):
 		fade = BuildingFade.new(_meshes(visual))
-	return {"node": holder, "visual": visual, "spec": spec, "id": id, "group": group, "look": "", "gate_span": Placement.gate_span(data),
+	var entity := {"node": holder, "visual": visual, "spec": spec, "id": id, "group": group, "look": "", "gate_span": Placement.gate_span(data),
 		"target": target, "extent": extent, "animation": animation, "swing": false, "block": false,
 		"labor": &"", "carry": false, "health": float(data.get("health", data.get("hp", 100.0))), "fire": fire, "fade": fade,
 		"owner": str(data.get("owner", "")), "nameplate": nameplate, "site_label": site_label,
 		"motion_at": float(_frame.get("game_time", 0.0)), "running": false, "swimming": false, "move_hold": 0.0,
 		"motion_speed": 0.0, "travel_from": holder.position, "travel_length": 0.0, "travel_elapsed": 0.0}
+	if group in ACTORS:
+		motion.install(entity)
+	return entity
 
 func _sync_building_state(entity: Dictionary, data: Dictionary) -> void:
 	var progress := float(data.get("progress", 100.0))
@@ -1072,6 +1089,8 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	if entity.group == "players" and is_instance_valid(nameplate):
 		nameplate.text = str(data.get("name", ""))
 		nameplate.modulate = Teams.tint(int(data.get("team", 0)))
+	if entity.has("dying"):
+		motion.fall(entity, _fallen_double(entity))
 	var clothing := str(data.get("clothing", ""))
 	var held := Sim.Items.base_item(str(data.get("held_item", data.get("tool", ""))))
 	var player: bool = entity.group == "players"
@@ -1087,6 +1106,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		if entity.look != key:
 			Avatar.apply(entity.visual, appearance, clothing, role, native_props, player and Avatar.is_undressed(data))
 			entity.look = key
+			entity.dress = [appearance, clothing, player and Avatar.is_undressed(data)]
 	entity.carry = int(data.get("carried", 0)) > 0
 	var previous: Vector2 = entity.target
 	var distance := previous.distance_to(target)
@@ -1116,7 +1136,9 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		else:
 			entity.running = bool(data.get("running", float(entity.motion_speed) > 3.75))
 	var aim := Vector2(float(data.get("facing_x", 0.0)), float(data.get("facing_y", 0.0)))
-	_face(node, aim if aim.length_squared() > 0.01 else target - previous)
+	if aim.length_squared() < 0.01:
+		aim = target - previous
+	motion.aim(entity, aim, snap)
 	entity.target = target
 	entity.swimming = player and bool(data.get("swimming", false))
 	var swinging := bool(data.get("swing", float(data.get("swing_until", 0.0)) > float(_frame.get("game_time", 0.0))))
@@ -1136,10 +1158,8 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 				entity.shore_swing = clip
 			else:
 				_play_actor_swing(animation, clip)
-	elif health < float(entity.health):
-		if is_instance_valid(animation) and animation.has_animation(&"Hit"):
-			animation.speed_scale = 1.0
-			Motion.play(animation, &"Hit", false, 0.04, 1.55, true)
+	elif health < float(entity.health) and not motion.has_pending_hit(entity):
+		motion.play_hit(entity)
 	entity.swing = swinging
 	entity.health = health
 	entity.block = bool(data.get("block", false))
@@ -1151,14 +1171,50 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		entity.labor = &"Chop"
 	elif work is bool and work:
 		entity.labor = SWING_CLIPS.get(held, &"Idle")
+	if entity.labor != &"" and distance <= 0.012:
+		_face_work(entity, target)
 	var hand := "hammer" if entity.labor == &"Build" else held
+	entity.held_item = hand
 	if player:
-		entity.held_item = hand
 		Avatar.set_held_item(entity.visual, "" if entity.get("swim_pose", false) else hand)
 	elif entity.look != "" and not native_props:
 		Avatar.set_held_item(entity.visual, hand)
 	if snap:
 		_move_actor(entity, 0.0, true)
+
+# Snapshots have no aim for residents at work, so turn them toward the nearest thing they can be working on.
+func _face_work(entity: Dictionary, target: Vector2) -> void:
+	var cells: Dictionary = _occupied if entity.labor == &"Build" else _resources
+	var origin := Vector2i(target.round())
+	var best := 5.0
+	var work := Vector2.INF
+	for y in range(-2, 3):
+		for x in range(-2, 3):
+			var cell := origin + Vector2i(x, y)
+			var distance := target.distance_squared_to(Vector2(cell))
+			if distance < 0.04 or distance >= best or not cells.has(cell):
+				continue
+			if entity.labor != &"Build" and _resources[cell].source not in TALL_SOURCES:
+				continue
+			best = distance
+			work = Vector2(cell)
+	if work != Vector2.INF:
+		motion.aim(entity, work - target)
+
+# A defeated player keeps the model for the respawn, so the body on the ground is a copy.
+func _fallen_double(entity: Dictionary) -> Node3D:
+	var dress: Array = entity.get("dress", [{}, "", false])
+	var double := _models.instantiate_model("player", true)
+	double.scale = entity.visual.scale
+	Avatar.apply(double, dress[0], dress[1], "", false, dress[2])
+	return double
+
+# New items fly out of whoever dropped them. Loot and items without a nearby source fall from chest height.
+func _drop_source(target: Vector2, loot_from: String) -> Vector3:
+	var from := _nearest_swinger(target) if loot_from.is_empty() else target
+	if from == Vector2.INF or from.distance_squared_to(target) > 4.0:
+		from = target
+	return _ground(from) + Vector3.UP * 0.62
 
 func _play_actor_swing(animation: AnimationPlayer, clip: StringName) -> bool:
 	animation.speed_scale = 1.0
@@ -1240,6 +1296,7 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 		_update_swimming_pose(entity, swim_pose, moving, delta, snap_pose)
 		Avatar.set_held_item(entity.visual, "" if swim_pose else entity.held_item)
 	_move_combat_health(entity)
+	motion.animate(entity, delta, _entities.get("players:" + _own_id, {}), _entities)
 	if not is_instance_valid(animation):
 		return
 	var blend := 0.0 if snap_pose else 0.12
@@ -1265,7 +1322,7 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 	var reference := 4.4 if entity.running else 3.0
 	if entity.group == "animals":
 		reference = 3.25 if entity.running else 1.45
-	animation.speed_scale = clampf(float(entity.motion_speed) / reference, 0.74, 1.28) if moving else 1.0
+	animation.speed_scale = clampf(float(entity.motion_speed) / reference, 0.74, 1.28) if moving else (float(entity.tempo) if clip == &"Idle" else 1.0)
 	if not Motion.play(animation, clip, true, blend):
 		Motion.play(animation, &"Walk" if moving else &"Idle", true, blend)
 
@@ -1362,7 +1419,7 @@ func _observe_world_sounds(events: Array, initial: bool) -> void:
 		var burst := Impact.new()
 		burst.position = _ground(point) + Vector3(0.06, 0.49 if cue.begins_with("stone") else 0.39, 0.23)
 		_effects.add_child(burst)
-		burst.burst(cue, serial, _quality == "low")
+		burst.burst(cue, serial, _quality == "low", _ground)
 		if cue not in ["wood-chop", "stone-hit"]:
 			continue
 		var record: Dictionary = _resources.get(cell, {})
@@ -1372,10 +1429,28 @@ func _observe_world_sounds(events: Array, initial: bool) -> void:
 		if previous != null:
 			previous.kill()
 		var node: Node3D = record.node
+		var hitter := _nearest_swinger(point)
+		var push := Vector2.RIGHT if hitter == Vector2.INF else (point - hitter).normalized()
 		var shake := node.create_tween()
-		shake.tween_property(node, "rotation:z", 0.065, 0.07)
-		shake.tween_property(node, "rotation:z", 0.0, 0.14)
+		shake.tween_method(_rock_resource.bind(node, Vector3(push.y, 0.0, -push.x)), 0.0, 1.0, 0.75)
 		record.shake = shake
+
+# A struck trunk rocks away from the blow and settles.
+func _rock_resource(progress: float, node: Node3D, axis: Vector3) -> void:
+	var yaw := _heading_for(Vector2i(Vector2(node.position.x, node.position.z).round()))
+	var swing := sin(progress * 19.0) * 0.085 * pow(1.0 - progress, 2.0)
+	node.basis = Basis(axis.normalized() if axis.length_squared() > 0.01 else Vector3.RIGHT, swing) * Basis(Vector3.UP, yaw).scaled_local(node.scale)
+
+func _nearest_swinger(point: Vector2) -> Vector2:
+	var best := 9.0
+	var found := Vector2.INF
+	for entity: Dictionary in _entities.values():
+		if entity.group in ["players", "npcs"]:
+			var distance := point.distance_squared_to(entity.target)
+			if distance > 0.01 and distance < best:
+				best = distance
+				found = entity.target
+	return found
 
 func _site_title(spec: String) -> String:
 	return "%s · %s" % [Sites.MARKERS[spec], Sites.TITLES[spec][0 if _language == "ru" else 1]]
@@ -1536,7 +1611,3 @@ static func _point(record: Dictionary) -> Vector2:
 
 static func _foundation(anchor: Vector2, footprint: Vector2i) -> Vector2:
 	return anchor + (Vector2(footprint) - Vector2.ONE) * 0.5
-
-static func _face(node: Node3D, direction: Vector2) -> void:
-	if direction.length_squared() > 0.002:
-		node.rotation.y = atan2(direction.x, direction.y)
