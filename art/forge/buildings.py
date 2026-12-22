@@ -94,9 +94,20 @@ def refine(mat, q, tri, col, rng):
         axis = e.verts[1].co - e.verts[0].co
     axis = np.array(axis.normalized() if axis.length else (0, 1, 0))
     if mat != "light" and span.max() > .035:
+        bm.verts.ensure_lookup_table()
         thin = min((length[length > 1e-4]).min(initial=1), 1)
         size = min({"timber": .0075, "stone": .0065, "plaster": .004}.get(mat, .003), thin * (.13 if mat == "stone" and thin < .04 else .24))
         edges = [e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > .6]
+        if mat == "stone" and thin < .5 * np.median(length):
+            # Slabs and bricks stay tight: only their outline is worn, not the short edges.
+            edges = [e for e in edges if e.calc_length() > thin * 1.4]
+            if len(bm.verts) == 8:
+                # Source tiles stand 2 mm apart and the walls glint through. Close the joints.
+                mid = sum((v.co for v in bm.verts), Vector()) / 8
+                sides = [(e.other_vert(bm.verts[0]).co - bm.verts[0].co) for e in bm.verts[0].link_edges]
+                sides = [d.normalized() for d in sides if d.length > thin * 1.4]
+                for v in bm.verts:
+                    v.co += sum((d * (.0012 if (v.co - mid).dot(d) > 0 else -.0012) for d in sides), Vector())
         if edges and size > .0009:
             bmesh.ops.bevel(bm, geom=edges, offset=size, offset_type="OFFSET", segments=1, profile=.5, affect="EDGES", clamp_overlap=True)
     step = {"plaster": .11, "timber": .20}.get(mat, .30)
