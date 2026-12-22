@@ -10,7 +10,7 @@ const GAZE_RATE := 5.5
 const GAZE_YAW_LIMIT := 1.15
 const GAZE_PITCH_LIMIT := 0.45
 const GESTURE_BLEND := 0.24
-const STAND_BONES := ["Root", "Chest", "Head", "ArmL", "ArmR"]
+const STAND_BONES := ["Root", "Chest", "Head", "ArmL", "ArmR", "ThighL", "ThighR", "ShinL", "ShinR", "FootL", "FootR"]
 # Euler degrees. "swing" is added to the last bone of the arm at the given rate.
 const GESTURES := {
 	&"wave": {"seconds": 1.9, "rate": 11.0, "swing": Vector3(0, 0, 24),
@@ -21,6 +21,8 @@ const GESTURES := {
 }
 
 var gesture: StringName = &""
+## Leg swing compared with the clip.
+var stride_target := 1.0
 
 var _bones: Dictionary[String, int] = {}
 var _phase := 0.0
@@ -33,6 +35,7 @@ var _flinch := Vector2.ZERO
 var _flinch_speed := Vector2.ZERO
 var _gaze := Vector2.ZERO
 var _gaze_target := Vector2.ZERO
+var _stride := 1.0
 var _calm := 1.0
 var _calm_target := 1.0
 var _standing := true
@@ -43,7 +46,7 @@ func setup(rig: Skeleton3D, seed_value: int) -> void:
 	_phase = float(posmod(seed_value, 628)) * 0.01
 	for index in rig.get_bone_count():
 		_bones[String(rig.get_bone_name(index))] = index
-	for bone: String in STAND_BONES:
+	for bone: String in STAND_BONES + ["Pelvis"]:
 		if not _bones.has(bone):
 			active = false
 	rig.add_child(self)
@@ -96,6 +99,8 @@ func _process_modification_with_delta(delta: float) -> void:
 	if rig == null:
 		return
 	_advance(minf(delta, 0.05))
+	if _standing and _stride > 1.005:
+		_lengthen_stride(rig)
 	var breath := sin(_phase)
 	var depth := 0.014 + 0.05 * _exertion
 	_turn(rig, "Root", Vector3(_lean.x, 0.0, _lean.y))
@@ -112,6 +117,7 @@ func _advance(delta: float) -> void:
 	_exertion = move_toward(_exertion, _exertion_target, delta * (0.22 if _exertion_target > _exertion else 0.15))
 	_phase = fposmod(_phase + delta * lerpf(1.7, 5.2, _exertion), TAU)
 	_calm = move_toward(_calm, _calm_target if _standing else 0.0, delta * 6.0)
+	_stride = lerpf(_stride, stride_target if _standing else 1.0, 1.0 - exp(-8.0 * delta))
 	_lean_speed += ((_lean_target - _lean) * LEAN_STIFFNESS - _lean_speed * LEAN_DAMPING) * delta
 	_lean = (_lean + _lean_speed * delta).limit_length(0.4)
 	_flinch_speed += (-_flinch * FLINCH_STIFFNESS - _flinch_speed * FLINCH_DAMPING) * delta
@@ -121,6 +127,34 @@ func _advance(delta: float) -> void:
 		_gesture_age += delta
 		if _gesture_age >= float(GESTURES[gesture].seconds):
 			gesture = &""
+
+func _lengthen_stride(rig: Skeleton3D) -> void:
+	var before := _lowest_foot(rig)
+	for bone: String in ["ThighL", "ThighR", "ShinL", "ShinR"]:
+		_swing_more(rig, bone, _stride)
+	for bone: String in ["ArmL", "ArmR"]:
+		_swing_more(rig, bone, 1.0 + (_stride - 1.0) * 0.5)
+	# Wider steps lift the feet, so lower the body until the standing foot is back on the ground.
+	var root: int = _bones["Root"]
+	rig.set_bone_pose_position(root, rig.get_bone_pose_position(root) + Vector3.UP * (before - _lowest_foot(rig)))
+
+func _lowest_foot(rig: Skeleton3D) -> float:
+	var lowest := INF
+	for side: String in ["L", "R"]:
+		var pose := Transform3D.IDENTITY
+		for bone: String in ["Pelvis", "Thigh" + side, "Shin" + side, "Foot" + side]:
+			pose *= rig.get_bone_pose(_bones[bone])
+		lowest = minf(lowest, pose.origin.y)
+	return lowest
+
+func _swing_more(rig: Skeleton3D, bone: String, amount: float) -> void:
+	var index: int = _bones[bone]
+	var pose := rig.get_bone_pose_rotation(index)
+	if pose.w < 0.0:
+		pose = -pose
+	var angle := pose.get_angle()
+	if angle > 0.001:
+		rig.set_bone_pose_rotation(index, Quaternion(pose.get_axis().normalized(), angle * amount))
 
 func _apply_gesture(rig: Skeleton3D) -> void:
 	var move: Dictionary = GESTURES[gesture]

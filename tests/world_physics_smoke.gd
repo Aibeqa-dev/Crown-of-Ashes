@@ -5,6 +5,7 @@ const Scene = preload("res://World3D.tscn")
 const Fallen = preload("res://scripts/fallen_body_3d.gd")
 const Arrow = preload("res://scripts/arrow_flight_3d.gd")
 const Remains = preload("res://scripts/tree_remains_3d.gd")
+const Trail = preload("res://scripts/actor_trail_3d.gd")
 const STEP := 1.0 / 60.0
 
 var view: Node3D
@@ -15,6 +16,7 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
+	_check_steady_walk()
 	await _open()
 	_check_turning()
 	await _check_melee_hit()
@@ -29,7 +31,7 @@ func _run() -> void:
 	await _open()
 	await _check_reduced_motion()
 	if not _failed:
-		print("WORLD_PHYSICS_OK turning, recoil, arrows, falls, departures, respawns, loot, trees and reduced motion")
+		print("WORLD_PHYSICS_OK steady walk, turning, recoil, arrows, falls, departures, respawns, loot, trees and reduced motion")
 	quit(int(_failed))
 
 func _open() -> void:
@@ -56,6 +58,31 @@ func _open() -> void:
 	_sync()
 	view.face_target(Vector2(5.0, 0.0))
 	_advance(0.6)
+
+func _check_steady_walk() -> void:
+	# Residents cover 0.8 of a cell in one server step and 0.2 in the next.
+	var trail := Trail.new()
+	trail.reset(Vector2.ZERO)
+	var server := 0.0
+	var at := Vector2.ZERO
+	var slowest := INF
+	var fastest := 0.0
+	var behind := 0.0
+	for index in 360:
+		if index % 15 == 0:
+			server += 0.8 if index % 30 == 0 else 0.2
+			trail.push(Vector2(server, 0.0))
+		var next := trail.advance(at, STEP, 0.42)
+		if index > 90:
+			slowest = minf(slowest, at.distance_to(next) / STEP)
+			fastest = maxf(fastest, at.distance_to(next) / STEP)
+			behind = maxf(behind, server - next.x)
+		at = next
+	_check(slowest > 1.4 and fastest < 2.6, "a resident walks at a steady pace: %.2f to %.2f" % [slowest, fastest])
+	_check(behind < 1.7, "a resident stays close to the server position: %.2f" % behind)
+	for _index in 90:
+		at = trail.advance(at, STEP, 0.42)
+	_check(at.is_equal_approx(Vector2(server, 0.0)) and not trail.moving(), "a resident stops at the server position")
 
 func _check_turning() -> void:
 	var node: Node3D = view._entities["players:hero"].node

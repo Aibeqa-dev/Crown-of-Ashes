@@ -22,6 +22,7 @@ const Sim = preload("res://scripts/simulation.gd")
 const Weather = preload("res://scripts/world_weather.gd")
 const Impact = preload("res://scripts/impact_fx.gd")
 const WorldMotion = preload("res://scripts/world_motion_3d.gd")
+const Trail = preload("res://scripts/actor_trail_3d.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
 const CAMERA_OFFSET := Vector3(13.4, 15.6, 18.2)
 const START_ZOOM := 19.2
@@ -64,6 +65,10 @@ const PLAYER_NAME_HEIGHT := 1.32
 const RESIDENT_NAME_HEIGHT := 1.22
 const SWIM_NAME_HEIGHT := 0.65 - World.WATER_SURFACE_Y
 const ACTOR_WARP_DISTANCE_SQUARED := 36.0
+# Seconds behind the server. Fighters stay closer to their real position.
+const RESIDENT_DELAY := 0.42
+const FIGHTER_DELAY := 0.20
+const RUN_PACE := 3.4
 
 var _world: RefCounted
 var _terrain: Terrain
@@ -1041,9 +1046,12 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 		"labor": &"", "carry": false, "health": float(data.get("health", data.get("hp", 100.0))), "fire": fire, "fade": fade,
 		"owner": str(data.get("owner", "")), "nameplate": nameplate, "site_label": site_label,
 		"motion_at": float(_frame.get("game_time", 0.0)), "running": false, "swimming": false, "move_hold": 0.0,
-		"motion_speed": 0.0, "travel_from": holder.position, "travel_length": 0.0, "travel_elapsed": 0.0}
+		"motion_speed": 0.0, "hurry": false, "has_aim": false, "delay": FIGHTER_DELAY, "travel_from": holder.position, "travel_length": 0.0, "travel_elapsed": 0.0}
 	if group in ACTORS:
 		motion.install(entity)
+		if group != "players":
+			entity.trail = Trail.new()
+			entity.trail.reset(target)
 	return entity
 
 func _sync_building_state(entity: Dictionary, data: Dictionary) -> void:
@@ -1119,6 +1127,10 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		entity.move_hold = 0.0
 		entity.motion_speed = 0.0
 		entity.motion_at = sample_at
+		if entity.has("trail"):
+			entity.trail.reset(target)
+	elif entity.has("trail"):
+		entity.trail.push(target)
 	elif distance > 0.012:
 		# Residents and wildlife make decisions less often than the network sends frames.
 		var interval := clampf(sample_at - float(entity.motion_at), 0.10, 0.28)
@@ -1128,15 +1140,15 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		entity.travel_from = node.position
 		entity.travel_length = interval
 		entity.travel_elapsed = 0.0
-		if entity.group == "animals":
-			entity.running = data.get("state") == "flee"
-		elif entity.group == "npcs":
-			entity.running = data.get("job_status") == "seeking_shelter" or (
-				not entity.carry and float(entity.motion_speed) > 3.75)
-		else:
-			entity.running = bool(data.get("running", float(entity.motion_speed) > 3.75))
+		entity.running = bool(data.get("running", float(entity.motion_speed) > 3.75))
+	if entity.group == "animals":
+		entity.hurry = data.get("state") == "flee"
+	elif entity.group == "npcs":
+		entity.hurry = data.get("job_status") == "seeking_shelter"
+	entity.delay = FIGHTER_DELAY if entity.group != "npcs" or data.get("job_status") in ["defending", "recovering_guard"] else RESIDENT_DELAY
 	var aim := Vector2(float(data.get("facing_x", 0.0)), float(data.get("facing_y", 0.0)))
-	if aim.length_squared() < 0.01:
+	entity.has_aim = aim.length_squared() >= 0.01
+	if not entity.has_aim and not entity.has("trail"):
 		aim = target - previous
 	motion.aim(entity, aim, snap)
 	entity.target = target
@@ -1280,12 +1292,21 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 		nameplate.pixel_size = camera.size * 0.00063
 	entity.move_hold = maxf(0.0, float(entity.move_hold) - delta)
 	var point := Vector2(node.position.x, node.position.z)
-	if float(entity.travel_length) > 0.0:
+	var trail: Trail = entity.get("trail")
+	if trail != null:
+		if delta > 0.0:
+			point = trail.advance(point, delta, entity.delay)
+		entity.motion_speed = trail.pace
+		# A gap between the thresholds keeps the gait from switching back and forth.
+		entity.running = bool(entity.hurry) or (not entity.carry and trail.pace > (RUN_PACE - 0.5 if entity.running else RUN_PACE))
+		if trail.moving() and not (entity.has_aim and entity.swing):
+			motion.aim(entity, trail.direction)
+	elif float(entity.travel_length) > 0.0:
 		entity.travel_elapsed = minf(float(entity.travel_elapsed) + delta, float(entity.travel_length))
 		var origin: Vector3 = entity.travel_from
 		point = Vector2(origin.x, origin.z).lerp(entity.target, float(entity.travel_elapsed) / float(entity.travel_length))
 	node.position = _ground(point)
-	var moving := float(entity.move_hold) > 0.0
+	var moving := trail.moving() if trail != null else float(entity.move_hold) > 0.0
 	var animation: AnimationPlayer = entity.animation
 	var swim_pose := false
 	if entity.group == "players":
@@ -1319,10 +1340,7 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 		clip = &"Run" if entity.running else (&"Carry" if entity.carry else &"Walk")
 	elif entity.labor != &"":
 		clip = entity.labor
-	var reference := 4.4 if entity.running else 3.0
-	if entity.group == "animals":
-		reference = 3.25 if entity.running else 1.45
-	animation.speed_scale = clampf(float(entity.motion_speed) / reference, 0.74, 1.28) if moving else (float(entity.tempo) if clip == &"Idle" else 1.0)
+	animation.speed_scale = motion.gait(entity, clip, float(entity.motion_speed)) if moving else (float(entity.tempo) if clip == &"Idle" else 1.0)
 	if not Motion.play(animation, clip, true, blend):
 		Motion.play(animation, &"Walk" if moving else &"Idle", true, blend)
 

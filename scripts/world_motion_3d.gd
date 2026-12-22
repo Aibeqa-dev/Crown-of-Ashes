@@ -21,6 +21,11 @@ const TURN_RATE := {"players": 17.0, "npcs": 9.0, "bandits": 11.0, "animals": 7.
 const STAGGER_STIFFNESS := 120.0
 const STAGGER_DAMPING := 15.0
 const GAZE_RANGE := 5.0
+# Ground covered per second by the feet of each clip at normal speed, in world units.
+const CLIP_PACE := {&"Walk": 0.74, &"Carry": 0.62, &"Run": 1.64}
+const ANIMAL_PACE := {&"Walk": 0.62, &"Run": 1.45}
+const MAX_STRIDE := 1.35
+const MAX_CADENCE := 2.1
 const GREETING_RANGE := 3.0
 const GREETING_PAUSE := 45.0
 const DUST_COLORS := {
@@ -99,6 +104,17 @@ func install(entity: Dictionary) -> void:
 			body.setup(rigs[0], seed_value)
 			body.active = body.active and _detailed()
 			entity.body_motion = body
+
+## Returns the clip speed that matches the feet to the ground. Longer strides share the work with faster steps.
+func gait(entity: Dictionary, clip: StringName, speed: float) -> float:
+	var animal: bool = entity.group == "animals"
+	var ratio := speed / float((ANIMAL_PACE if animal else CLIP_PACE).get(clip, 1.0))
+	var body: CharacterMotion = entity.get("body_motion")
+	var stride := 1.0
+	if body != null and body.active:
+		stride = clampf(sqrt(maxf(ratio, 0.0)), 1.0, MAX_STRIDE)
+		body.stride_target = stride
+	return clampf(ratio / stride, 0.6, MAX_CADENCE)
 
 func aim(entity: Dictionary, direction: Vector2, snap := false) -> void:
 	if direction.length_squared() > 0.002:
@@ -292,6 +308,8 @@ func animate(entity: Dictionary, delta: float, own_player: Dictionary, entities:
 	var swimming: bool = entity.get("swim_pose", false)
 	motion.drive(_to_local(entity, velocity), _to_local(entity, entity.acceleration), turn_rate,
 		bool(entity.running) and velocity.length() > 2.0, not swimming)
+	if velocity.length_squared() < 0.04:
+		motion.stride_target = 1.0
 	_live(entity, motion, velocity, delta, own_player, entities)
 
 func _receive_blow(entity: Dictionary, delta: float) -> void:
