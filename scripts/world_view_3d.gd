@@ -120,6 +120,7 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	_terrain = Terrain.new()
 	add_child(_terrain)
 	_terrain.setup(world)
+	_terrain.set_quality(_quality)
 	weather.name = "Weather"
 	add_child(weather)
 	weather.setup(int(world.get("_world_seed")))
@@ -149,6 +150,8 @@ func set_language(language: String) -> void:
 
 func set_display_preferences(quality: String, reduce_motion: bool, interact_key: String) -> void:
 	_quality = quality
+	_terrain.set_quality(quality)
+	_models.set_low_detail(quality == "low")
 	if reduce_motion and not _reduced_motion:
 		for effect: Node3D in _effects.get_children():
 			effect.hide()
@@ -771,6 +774,8 @@ func _sync_resources(surface_changed: bool) -> void:
 		var holder := Node3D.new()
 		holder.position = _ground(Vector2(cell))
 		holder.rotation.y = _heading_for(cell)
+		if source == "wood":
+			holder.scale = Vector3.ONE * Models.tree_growth(cell)
 		holder.add_child(visual)
 		_models.fit_model(visual, _resource_size(source))
 		if source not in TALL_SOURCES:
