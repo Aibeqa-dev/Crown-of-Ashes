@@ -9,6 +9,8 @@ const WIDTH_SCALE := 0.79
 # Paint used on the meshes. Player choices are applied as a ratio to it.
 const SKIN_BASE := Color("d6a27d")
 const HAIR_BASE := Color("493129")
+# The neck bends between chest and head, so the bare body borrows it with the head.
+const NECK_WEIGHT := 0.2
 const PART_PREFIX := "AvatarPart_"
 const LOOK_META := &"world_avatar_look"
 const TOOL_META := &"world_avatar_tool_mesh"
@@ -175,7 +177,7 @@ static func _body(skeleton: Skeleton3D, source: Array, look: Dictionary, clothin
 	var original: Mesh = source[0]
 	if undressed:
 		if not _heads.has(original):
-			_heads[original] = _only_bones(original, source[1], skeleton, ["Head"])
+			_heads[original] = _only_bones(original, source[1], skeleton, ["Head"], NECK_WEIGHT)
 		body.mesh = _heads[original]
 	else:
 		body.mesh = original
@@ -235,7 +237,7 @@ static func _prepare_rig_mesh(skeleton: Skeleton3D) -> void:
 	skeleton.set_meta(TOOL_META, true)
 
 
-static func _only_bones(source: Mesh, skin: Skin, skeleton: Skeleton3D, bone_names: Array) -> ArrayMesh:
+static func _only_bones(source: Mesh, skin: Skin, skeleton: Skeleton3D, bone_names: Array, skin_weight := 0.98) -> ArrayMesh:
 	var result := ArrayMesh.new()
 	if skin == null:
 		return result
@@ -253,6 +255,8 @@ static func _only_bones(source: Mesh, skin: Skin, skeleton: Skeleton3D, bone_nam
 		var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
 		var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
 		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var material := source.surface_get_material(surface)
+		var needed := skin_weight if material != null and material.resource_name == "skin" else 0.98
 		var selected_vertices := PackedByteArray()
 		selected_vertices.resize(vertices.size())
 		for vertex in vertices.size():
@@ -260,7 +264,7 @@ static func _only_bones(source: Mesh, skin: Skin, skeleton: Skeleton3D, bone_nam
 			for entry in range(vertex * 4, vertex * 4 + 4):
 				if selected_binds.has(bones[entry]):
 					selected_weight += weights[entry]
-			selected_vertices[vertex] = int(selected_weight > 0.98)
+			selected_vertices[vertex] = int(selected_weight > needed)
 		var selected := PackedInt32Array()
 		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
 		var length := indices.size() if not indices.is_empty() else vertices.size()

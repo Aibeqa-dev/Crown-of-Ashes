@@ -268,14 +268,14 @@ def bare(b, female):
     keep = p.copy()
     # Linen covers hips and, for women, the chest.
     y, arm = keep.pos[:, 1], keep.w[:, [BI["Arm+"], BI["Arm-"], BI["Fore+"], BI["Fore-"], BI["Palm+"], BI["Palm-"]]].sum(1)
-    covered = (y > .64) & (y < .87) & (arm < .2)
+    covered = (y > .61) & (y < .87) & (arm < .2)
     if female:
         covered |= (y > 1.035) & (y < 1.17) & (arm < .2)
     keep.f = keep.f[~covered[keep.f].all(1)]
     f.add(simplify(keep.compact(), 5200))
     def linen(y0, y1):
         s = f.suit.copy()
-        s = s.relax(6).inflate(.010).inflate(folds(s.pos, .003, 3, 70))
+        s = s.relax(6).inflate(.017).inflate(folds(s.pos, .003, 3, 70))
         s = s.clip(np.minimum(np.minimum(s.pos[:, 1] - y0, y1 - s.pos[:, 1]), (.25 - f.arm) * .1))
         s.mat = "legs"
         s.paint(rgb("bda77d"))
