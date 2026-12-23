@@ -1,0 +1,45 @@
+// Shared by the ground, grass and water so they agree on fog of war, weather and color.
+uniform sampler2D visibility_mask : filter_linear, repeat_disable;
+uniform sampler2D fields : filter_linear_mipmap, repeat_enable;
+uniform bool fog_enabled = false;
+uniform vec2 fog_origin;
+uniform vec2 fog_size = vec2(1.0);
+uniform float rain = 0.0;
+uniform float snow = 0.0;
+uniform float wind = 1.0;
+uniform bool detail = true;
+
+const mat2 MEDIUM_TURN = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8));
+
+// x: explored, y: visible now.
+vec2 fog_at(vec2 tile) {
+	if (!fog_enabled) {
+		return vec2(1.0);
+	}
+	vec2 mask_uv = (tile + vec2(0.5) - fog_origin) / fog_size;
+	vec2 inside = step(vec2(0.0), mask_uv) * (vec2(1.0) - step(vec2(1.0), mask_uv));
+	return textureLod(visibility_mask, mask_uv, 0.0).rg * inside.x * inside.y;
+}
+
+// Drifting cloud shadows. An overcast sky has none.
+float cloud_light(vec2 tile, float time) {
+	if (!detail) {
+		return 1.0;
+	}
+	float cover = textureLod(fields, tile * 0.0115 + vec2(0.0042, 0.0027) * time * wind, 2.0).r;
+	return 1.0 - 0.24 * smoothstep(0.50, 0.66, cover) * (1.0 - max(rain, snow));
+}
+
+float straw_at(vec4 broad, vec4 medium, float fine, float forest, float upland) {
+	return smoothstep(0.245, 0.825,
+		0.48 * broad.r + 0.30 * medium.r + 0.22 * fine + 0.24 * upland - 0.23 * forest);
+}
+
+float soil_at(vec4 broad, vec4 medium, float fine, float upland) {
+	return smoothstep(0.525, 0.738, medium.r * 0.52 + broad.g * 0.32 + fine * 0.16 + upland * 0.17);
+}
+
+vec3 turf_color(float straw, float forest) {
+	vec3 turf = mix(vec3(0.196, 0.247, 0.132), vec3(0.325, 0.306, 0.176), straw);
+	return mix(turf, vec3(0.138, 0.178, 0.112), clamp(forest * 1.36, 0.0, 1.0));
+}

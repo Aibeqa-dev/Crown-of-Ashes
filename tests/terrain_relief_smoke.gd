@@ -47,10 +47,11 @@ func _run() -> void:
 		var node: Node3D = view._resources[cell].node
 		_check(node.position.is_equal_approx(view._ground(Vector2(cell))), "Resource base at %s" % cell)
 
+	_verify_grass(world, view, terrain)
 	_verify_foundation(terrain)
 	await _verify_mesh_queries(view, terrain)
 	terrain.set_climate(0.54, 0.71, true, false)
-	for material: ShaderMaterial in [terrain._ground_material, terrain._water_material, terrain._cover_material]:
+	for material: ShaderMaterial in [terrain._ground_material, terrain._water_material, terrain._cover_material, terrain._grass_material]:
 		_check(is_zero_approx(material.get_shader_parameter("wind")), "Reduced motion stops terrain animation")
 		_check(is_equal_approx(material.get_shader_parameter("rain"), 0.54)
 			and is_equal_approx(material.get_shader_parameter("snow"), 0.71), "Reduced motion keeps precipitation on surfaces")
@@ -134,6 +135,41 @@ func _verify_water_cells(world: RefCounted, terrain: Land) -> void:
 				elif world.is_walkable(cell):
 					peak = maxf(peak, height)
 	_check(pond == 15 and peak > 0.12, "Starter pond and hills remain distinguishable")
+
+func _verify_grass(world: RefCounted, view: Node3D, terrain: Land) -> void:
+	var trees := {}
+	for cell: Vector2i in view._resources:
+		if view._resources[cell].source == "wood":
+			trees[snappedf(view._resources[cell].node.scale.x, 0.01)] = true
+	_check(trees.size() > 3, "Trees differ in size")
+	view.set_display_preferences("high", false, "E")
+	while not terrain._grass_queue.is_empty():
+		terrain._process(0.0)
+	var tufts := 0
+	for key: Vector2i in terrain._chunks:
+		var field := terrain._chunks[key].get_node_or_null(^"Grass") as MultiMeshInstance3D
+		if field == null:
+			continue
+		var buffer := field.multimesh.buffer
+		tufts += field.multimesh.instance_count
+		for index in range(0, buffer.size(), 16):
+			var local := Vector2(buffer[index + 3], buffer[index + 11])
+			var point := local + Vector2(key * Land.CHUNK_SIZE)
+			var source: String = world.resource_at(Vector2i(point.round()))
+			if world.is_swimmable(Vector2i(point.round())) or source not in ["", "wood"] \
+					or absf(terrain.height_at(point) - buffer[index + 7]) > 0.02:
+				_check(false, "Misplaced grass at %s" % point)
+				return
+	_check(tufts > 500, "Meadows have grass")
+	for quality: String in ["medium", "low"]:
+		view.set_display_preferences(quality, false, "E")
+		var share: float = Land.GRASS_SHARE[quality]
+		for chunk: MeshInstance3D in terrain._chunks.values():
+			var field := chunk.get_node_or_null(^"Grass") as MultiMeshInstance3D
+			if field != null:
+				_check(field.visible == (share > 0.0) and field.multimesh.visible_instance_count
+					== ceili(field.multimesh.instance_count * share), "Grass amount follows quality: " + quality)
+	view.set_display_preferences("high", false, "E")
 
 func _verify_foundation(terrain: Land) -> void:
 	var footprint := {Vector2i(15, 2): "test", Vector2i(16, 2): "test"}
