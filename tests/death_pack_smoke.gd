@@ -117,12 +117,16 @@ func _verify_avatar() -> bool:
 	var visual := models.instantiate_model("player", true)
 	root.add_child(visual)
 	Avatar.apply(visual, {}, "", "", false, true)
-	var has_wrap := visual.find_child("AvatarPart_Pelvis", true, false) != null
-	var has_bare_foot := visual.find_child("AvatarPart_FootR", true, false) != null
+	var bare := visual.find_child("AvatarPart_Bare", true, false) as MeshInstance3D
+	var reaches_ground := bare != null and bare.mesh.get_aabb().position.y < 0.05
+	var surfaces := []
+	for index in bare.mesh.get_surface_count() if bare != null else 0:
+		surfaces.append(bare.mesh.surface_get_material(index).resource_name)
+	var has_linen := "skin" in surfaces and "legs" in surfaces
 	Avatar.apply(visual, {}, "leather_clothing")
-	var dressed := visual.find_child("AvatarPart_Pelvis", true, false) == null
+	var dressed := visual.find_child("AvatarPart_Bare", true, false) == null
 	visual.free()
-	return _check(has_wrap and has_bare_foot and dressed, "show the undressed rig and restore the clothed mesh")
+	return _check(reaches_ground and has_linen and dressed, "show the undressed rig and restore the clothed mesh")
 
 func _check(condition: bool, message: String) -> bool:
 	if not condition:
