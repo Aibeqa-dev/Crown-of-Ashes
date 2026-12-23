@@ -1,5 +1,9 @@
 shader_type spatial;
+#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
+render_mode cull_disabled;
+#else
 render_mode cull_disabled, shadows_disabled;
+#endif
 
 // One tuft per instance. COLOR: forest, upland, random, brightness from root to tip.
 #include "res://art/nature/landscape.gdshaderinc"
@@ -40,6 +44,10 @@ void fragment() {
 	// Blades take the light of the ground they stand on.
 	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 	ALBEDO = blade;
+#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
+	ALBEDO = pigment(blade);
+	BACKLIGHT = ALBEDO * 0.35;
+#endif
 	EMISSION = vec3(0.018, 0.023, 0.034) * unexplored;
 	SPECULAR = 0.06;
 	ROUGHNESS = 0.92;

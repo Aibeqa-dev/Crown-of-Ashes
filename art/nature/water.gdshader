@@ -5,6 +5,55 @@ render_mode cull_disabled, depth_draw_never;
 
 uniform sampler2D waves : filter_linear_mipmap, repeat_enable;
 
+#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
+uniform sampler2D screen_picture : hint_screen_texture, repeat_disable, filter_linear_mipmap;
+uniform sampler2D screen_depth : hint_depth_texture, repeat_disable, filter_nearest;
+const int REFLECTION_STEPS = 36;
+const float REFLECTION_REACH = 9.0;
+
+vec3 seen_at(vec2 uv, mat4 inv_projection) {
+	vec4 point = inv_projection * vec4(uv * 2.0 - 1.0, textureLod(screen_depth, uv, 0.0).r, 1.0);
+	return point.xyz / point.w;
+}
+
+// Follows the mirrored ray across the picture. rgb: what it meets, a: how sure the hit is.
+vec4 mirror(vec3 from, vec3 heading, float jitter, mat4 projection, mat4 inv_projection) {
+	float reach = 0.0;
+	for (int i = 0; i < REFLECTION_STEPS; i++) {
+		// Short steps near the surface, long ones far away.
+		float share = (float(i) + 0.7 + 0.3 * jitter) / float(REFLECTION_STEPS);
+		float previous = reach;
+		reach = REFLECTION_REACH * mix(share, share * share, 0.75);
+		vec3 at = from + heading * reach;
+		vec4 clip = projection * vec4(at, 1.0);
+		vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+		if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
+			return vec4(0.0);
+		}
+		float gap = seen_at(uv, inv_projection).z - at.z;
+		if (gap > 0.0 && gap < 1.2) {
+			float near = previous;
+			float far = reach;
+			for (int j = 0; j < 5; j++) {
+				float middle = 0.5 * (near + far);
+				at = from + heading * middle;
+				clip = projection * vec4(at, 1.0);
+				uv = clip.xy / clip.w * 0.5 + 0.5;
+				if (seen_at(uv, inv_projection).z > at.z) {
+					far = middle;
+				} else {
+					near = middle;
+				}
+			}
+			vec2 border = smoothstep(vec2(0.0), vec2(0.06), uv) * smoothstep(vec2(0.0), vec2(0.06), 1.0 - uv);
+			return vec4(textureLod(screen_picture, uv, 0.6).rgb,
+				border.x * border.y * (1.0 - smoothstep(0.65, 1.0, reach / REFLECTION_REACH)));
+		}
+	}
+	return vec4(0.0);
+}
+#endif
+
 varying vec2 world_tile;
 
 void vertex() {
@@ -78,4 +127,36 @@ void fragment() {
 	float cover = mix(0.26, 0.95, smoothstep(0.0, 0.17, depth));
 	cover = max(cover, foam * 0.75) * smoothstep(0.0, 0.012, depth);
 	ALPHA = mix(1.0, cover, fog.r);
+
+#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
+	// Real refraction and reflection replace the painted ones.
+	vec2 bent = SCREEN_UV + tilt * vec2(0.010, -0.014) * open_water;
+	vec3 bed = seen_at(bent, INV_PROJECTION_MATRIX);
+	if (bed.z > VERTEX.z) {
+		bent = SCREEN_UV;
+		bed = seen_at(bent, INV_PROJECTION_MATRIX);
+	}
+	float thickness = max(0.0, VERTEX.z - bed.z);
+	vec3 through = exp(-thickness * vec3(3.4, 1.75, 1.95));
+	vec3 bottom = textureLod(screen_picture, bent, 0.0).rgb;
+
+	vec3 calm_normal = normalize(vec3(-tilt.x * 0.075, 1.0, -tilt.y * 0.075));
+	vec3 heading = normalize((VIEW_MATRIX * vec4(reflect(-water_view, calm_normal), 0.0)).xyz);
+	float jitter = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+	vec4 image = mirror(VERTEX, heading, jitter, PROJECTION_MATRIX, INV_PROJECTION_MATRIX);
+	float mirroring = clamp(0.26 + 2.0 * reflection, 0.0, 0.8) * smoothstep(0.0, 0.05, depth);
+
+	// The sky takes the light of the scene, so ambient light paints it instead of a fixed color.
+	vec3 murk = pigment(body) * 0.9 * (1.0 - through);
+	vec3 paint = mix(murk, pigment(sky) * 0.36, mirroring) * (1.0 - image.a * mirroring);
+	paint = mix(paint, vec3(0.50, 0.55, 0.53), 0.5 * foam) + rings * 0.12
+		+ vec3(0.42, 0.46, 0.44) * glint * 0.22 * open_water * (1.0 - max(rain, snow));
+	ALBEDO = paint * light_level * cloud_light(p, TIME);
+	EMISSION = bottom * through * (1.0 - mirroring) * (1.0 - 0.5 * foam)
+		+ image.rgb * image.a * mirroring * (1.0 - 0.5 * foam);
+	EMISSION = mix(vec3(0.018, 0.023, 0.034), EMISSION, fog.r);
+	SPECULAR = 0.5 * light_level;
+	ROUGHNESS = 0.13 + 0.16 * rain;
+	ALPHA = mix(1.0, smoothstep(0.0, 0.010, depth), fog.r);
+#endif
 }

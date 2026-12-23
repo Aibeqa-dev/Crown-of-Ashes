@@ -81,6 +81,11 @@ void fragment() {
 		frost = max(frost, snow * 0.55 * smoothstep(0.10, 0.45, crown_position.y));
 	}
 	ALBEDO = mix(foliage * (1.0 - 0.18 * rain), vec3(0.71, 0.79, 0.86), frost);
+#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
+	ALBEDO = mix(1.12 * pow(foliage * (1.0 - 0.18 * rain), vec3(1.38)), vec3(0.71, 0.79, 0.86), frost);
+	// Sunlight passes through the leaves.
+	BACKLIGHT = ALBEDO * vec3(0.62, 0.66, 0.30) * (1.0 - 0.8 * frost);
+#endif
 	ROUGHNESS = 0.87 - 0.22 * rain;
 	SPECULAR = 0.15;
 }

@@ -23,6 +23,7 @@ const Weather = preload("res://scripts/world_weather.gd")
 const Impact = preload("res://scripts/impact_fx.gd")
 const WorldMotion = preload("res://scripts/world_motion_3d.gd")
 const Trail = preload("res://scripts/actor_trail_3d.gd")
+const ForwardLook = preload("res://scripts/forward_look_3d.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
 const CAMERA_OFFSET := Vector3(13.4, 15.6, 18.2)
 const START_ZOOM := 19.2
@@ -82,6 +83,8 @@ var _models := Models.new()
 var fog := Fog.new()
 var weather := Weather.new()
 var motion := WorldMotion.new()
+# Set only when the game runs on the Forward+ renderer.
+var _look: ForwardLook
 var _frame: Dictionary = {}
 var _own_id := ""
 var _show_own_name := false
@@ -145,6 +148,10 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	add_child(motion)
 	motion.preferences(_quality == "low", _reduced_motion, _entities)
 	camera.make_current()
+	if _look == null and ForwardLook.active():
+		_look = ForwardLook.new()
+		_look.setup(self, _environment, _light, _fill)
+		_apply_picture_quality()
 	_update_camera()
 	_selection = _flat_marker(ImmediateMesh.new(), Color("d6b977ac"))
 	_selection.hide()
@@ -196,6 +203,8 @@ func _exit_tree() -> void:
 	# The menus share this viewport and do not need smoothed 3D edges.
 	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 	get_viewport().mesh_lod_threshold = MENU_LOD
+	if _look != null:
+		ForwardLook.release(get_viewport())
 
 func _apply_picture_quality() -> void:
 	get_viewport().msaa_3d = PICTURE_MSAA.get(_quality, Viewport.MSAA_DISABLED)
@@ -203,6 +212,8 @@ func _apply_picture_quality() -> void:
 	# Tone mapping runs inside the material shaders. Glow and grading need extra full-screen passes.
 	_environment.glow_enabled = _quality == "high"
 	_environment.adjustment_enabled = _quality != "low"
+	if _look != null:
+		_look.apply(get_viewport(), _quality, _reduced_motion)
 
 func book_at_screen_point(screen_point: Vector2) -> bool:
 	if not _book.is_visible_in_tree():
@@ -656,7 +667,7 @@ func _process(delta: float) -> void:
 	motion.climate = Vector2(weather.wet, weather.snow)
 	_models.climate(weather.wet, weather.snow, _reduced_motion or _quality == "low")
 	_terrain.set_climate(weather.wet, weather.snow, _reduced_motion, _quality == "low")
-	_update_daylight()
+	_update_daylight(delta)
 	_recenter()
 	_update_building_fades(player, delta)
 	_update_strategy_markers()
@@ -715,7 +726,7 @@ func _update_camera() -> void:
 	camera.position = center + CAMERA_OFFSET
 	camera.look_at(center)
 
-func _update_daylight() -> void:
+func _update_daylight(delta := 0.0) -> void:
 	var sun := clampf((Calendar.daylight(_calendar) + 0.35) / 1.1, 0.0, 1.0)
 	var cloud := maxf(weather.wet, weather.snow)
 	_light.light_energy = lerpf(0.12, 0.87, sun) * (1.0 - 0.49 * cloud) + weather.flash
@@ -726,6 +737,15 @@ func _update_daylight() -> void:
 	_environment.ambient_light_color = Color("9bb2df").lerp(Color("c2dbeb"), sun).lerp(Color("a4b9cb"), cloud * 0.5)
 	# Snow already brightens the ground, so a snowy night needs less exposure to stay dark.
 	_environment.tonemap_exposure = lerpf(NIGHT_EXPOSURE, DAY_EXPOSURE, sun) * (1.0 - 0.32 * weather.snow * (1.0 - sun))
+	if _look != null:
+		# Noon falls between sunrise and sunset. The night keeps the moon where it is.
+		var hour := fposmod(Calendar.minutes(_calendar), Calendar.MINUTES_PER_DAY) / 60.0
+		_look.daylight(sun, clampf((hour - 12.0) / 6.0, -1.0, 1.0), cloud, weather.snow, weather.flash,
+			Vector3(_camera_center.x, 0.0, _camera_center.y), delta)
+		for entity: Dictionary in _entities.values():
+			var fire: OmniLight3D = entity.get("fire")
+			if is_instance_valid(fire) and fire.visible:
+				_look.flicker(fire, sun)
 
 func _recenter(refresh_entities := true) -> void:
 	var size := get_viewport().get_visible_rect().size
@@ -1051,6 +1071,8 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 		fire.omni_range = 5.0 if data.get("type") == "bonfire" else (2.2 if spec == "torch" else 3.2)
 		fire.visible = _quality != "low"
 		holder.add_child(fire)
+		if _look != null:
+			_look.kindle(fire, visual)
 	if humanoid or group in ["animals", "captives"]:
 		Motion.play(animation, &"Idle", true)
 	elif construct:

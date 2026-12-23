@@ -43,3 +43,10 @@ vec3 turf_color(float straw, float forest) {
 	vec3 turf = mix(vec3(0.196, 0.247, 0.132), vec3(0.325, 0.306, 0.176), straw);
 	return mix(turf, vec3(0.138, 0.178, 0.112), clamp(forest * 1.36, 0.0, 1.0));
 }
+
+#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
+// The world paints were mixed for the Compatibility renderer. Forward+ needs a deeper pigment.
+vec3 pigment(vec3 paint) {
+	return 1.22 * pow(max(paint, vec3(0.0)), vec3(1.52));
+}
+#endif

@@ -109,6 +109,13 @@ void fragment() {
 				* (0.126 + verge * 0.10) + vec3(relief_bump.x, 0.0, relief_bump.y) * rock * 0.55);
 		}
 	}
+#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
+	tone = pigment(tone);
+	if (ground_cover) {
+		// Tiny blades take the light of the ground, or their far sides turn black.
+		NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+	}
+#endif
 	ALBEDO = max(tone, vec3(0.0)) * light_level * cloud_light(world_tile, TIME);
 	EMISSION = vec3(0.018, 0.023, 0.034) * (1.0 - explored);
 	SPECULAR = highlights * light_level;
