@@ -1,0 +1,142 @@
+extends RefCounted
+
+# Picture settings for the Forward+ renderer. The Compatibility renderer never uses this script.
+
+const MIST_SHADER = preload("res://art/nature/mist.gdshader")
+const FIELDS = preload("res://art/valley_fields.png")
+const MIST_SIZE := Vector3(90.0, 7.0, 90.0)
+# Share of the window resolution drawn before FSR rebuilds the picture.
+const MEDIUM_SCALE := 0.67
+const LOW_SCALE := 0.77
+const NOON_PITCH := -0.925025
+const DUSK_PITCH := -0.50
+const SUN_YAW := -0.628319
+const SUN_SWING := 0.42
+
+var _environment: Environment
+var _light: DirectionalLight3D
+var _fill: DirectionalLight3D
+var _mist: FogVolume
+var _quality := "high"
+var _calm := false
+var _time := 0.0
+
+static func active() -> bool:
+	return DisplayServer.get_name() != "headless" and RenderingServer.get_current_rendering_method() == "forward_plus"
+
+func setup(parent: Node3D, environment: Environment, light: DirectionalLight3D, fill: DirectionalLight3D) -> void:
+	_environment = environment
+	_light = light
+	_fill = fill
+	_mist = FogVolume.new()
+	_mist.name = "Mist"
+	_mist.shape = RenderingServer.FOG_VOLUME_SHAPE_BOX
+	_mist.size = MIST_SIZE
+	var material := ShaderMaterial.new()
+	material.shader = MIST_SHADER
+	material.set_shader_parameter(&"fields", FIELDS)
+	_mist.material = material
+	parent.add_child(_mist)
+
+	environment.tonemap_mode = Environment.TONE_MAPPER_ACES
+	environment.tonemap_white = 6.0
+	environment.ssao_radius = 0.9
+	environment.ssao_intensity = 2.6
+	environment.ssao_power = 1.5
+	environment.ssao_light_affect = 0.12
+	environment.ssil_radius = 3.5
+	environment.ssil_intensity = 1.5
+	environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	environment.glow_intensity = 0.55
+	environment.glow_strength = 1.0
+	environment.glow_bloom = 0.0
+	environment.glow_hdr_threshold = 1.05
+	environment.volumetric_fog_density = 0.0
+	environment.volumetric_fog_length = 64.0
+	# The camera stands far above the ground, so the layers are spread evenly.
+	environment.volumetric_fog_detail_spread = 0.8
+	environment.volumetric_fog_ambient_inject = 0.5
+	environment.volumetric_fog_anisotropy = 0.0
+	light.shadow_blur = 1.3
+	fill.light_volumetric_fog_energy = 0.0
+	fill.light_specular = 0.0
+
+func apply(viewport: Viewport, quality: String, calm: bool) -> void:
+	_quality = quality
+	_calm = calm
+	var high := quality == "high"
+	var rich := quality != "low"
+	# The water reads scene depth, which multisampling does not deliver reliably. SMAA and FSR smooth the edges.
+	viewport.msaa_3d = Viewport.MSAA_DISABLED
+	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if high else Viewport.SCREEN_SPACE_AA_DISABLED
+	viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR if high \
+		else (Viewport.SCALING_3D_MODE_FSR2 if rich else Viewport.SCALING_3D_MODE_FSR)
+	viewport.scaling_3d_scale = 1.0 if high else (MEDIUM_SCALE if rich else LOW_SCALE)
+	_environment.ssao_enabled = rich
+	_environment.ssil_enabled = high
+	_environment.glow_enabled = rich
+	_environment.adjustment_enabled = true
+	_environment.volumetric_fog_enabled = rich
+	_mist.visible = rich
+	RenderingServer.directional_soft_shadow_filter_set_quality(
+		RenderingServer.SHADOW_QUALITY_SOFT_HIGH if high else RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+	RenderingServer.positional_soft_shadow_filter_set_quality(
+		RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM if high else RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+	RenderingServer.environment_set_volumetric_fog_volume_size(128 if high else 64, 96 if high else 64)
+	RenderingServer.environment_set_volumetric_fog_filter_active(true)
+
+static func release(viewport: Viewport) -> void:
+	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+	viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	viewport.scaling_3d_scale = 1.0
+
+# day: 0 at night, 1 at noon. turn: -1 at sunrise, 0 at noon, 1 at sunset.
+func daylight(day: float, turn: float, cloud: float, snow: float, flash: float, center: Vector3, delta: float) -> void:
+	if not _calm:
+		_time += delta
+	# The sky glows orange only while the sun is close to the horizon.
+	var low_sun := smoothstep(0.12, 0.42, day) * (1.0 - smoothstep(0.50, 0.92, day)) * (1.0 - cloud)
+	var risen := smoothstep(0.10, 0.36, day)
+	_light.light_energy = lerpf(0.42, 1.80, risen * lerpf(0.72, 1.0, day)) * (1.0 - 0.62 * cloud) + flash * 2.2
+	_light.light_color = Color("8fabec").lerp(Color("fff0d8"), risen).lerp(Color("ffc894"), low_sun * 0.5) \
+		.lerp(Color("c2d6ee"), cloud * 0.75)
+	# Night keeps one moon direction. The sun crosses the sky and sinks at both ends of the day.
+	var pitch := lerpf(NOON_PITCH, DUSK_PITCH, absf(turn) * absf(turn))
+	_light.rotation = Vector3(lerpf(NOON_PITCH, pitch, risen), SUN_YAW + SUN_SWING * turn * risen, 0.0)
+	# Morning haze catches the sun between the trees.
+	_light.light_volumetric_fog_energy = lerpf(1.4, 2.6, low_sun)
+	_light.shadow_blur = lerpf(1.3, 3.0, cloud)
+	_light.shadow_opacity = lerpf(0.94, 0.72, cloud)
+	_fill.light_energy = lerpf(0.02, 0.10, day)
+	_environment.background_color = Color("141d2e").lerp(Color("34494f"), day)
+	_environment.ambient_light_color = Color("7090d6").lerp(Color("a9cbec"), day).lerp(Color("a9bccb"), cloud * 0.5)
+	_environment.ambient_light_energy = lerpf(0.40, 0.36, day) * (1.0 + 0.55 * cloud * day) + flash * 0.5
+	_environment.tonemap_exposure = lerpf(1.15, 0.92, day) * (1.0 - 0.22 * snow)
+	_environment.adjustment_contrast = lerpf(1.06, 1.15, day) + 0.05 * low_sun
+	_environment.adjustment_saturation = lerpf(1.10, 1.28, day)
+	# Mist gathers at night and burns off by noon.
+	var mist := (1.0 - smoothstep(0.45, 0.85, day)) * risen * 0.13 + (1.0 - risen) * 0.16 + 0.006 + 0.10 * cloud
+	var material := _mist.material as ShaderMaterial
+	material.set_shader_parameter(&"amount", mist)
+	material.set_shader_parameter(&"drift", 0.0 if _calm else 1.0)
+	_mist.position = Vector3(center.x, MIST_SIZE.y * 0.5 - 0.6, center.z)
+	_environment.volumetric_fog_density = 0.0004 + 0.005 * cloud
+
+# Fires light the ground, cast moving shadows and glow in the mist.
+func kindle(fire: OmniLight3D, visual: Node3D) -> void:
+	fire.set_meta(&"range", fire.omni_range)
+	fire.omni_attenuation = 1.3
+	fire.light_color = Color("ff9a4a")
+	fire.shadow_blur = 1.4
+	fire.position.y += 0.25
+	for part in visual.find_children("*", "GeometryInstance3D", true, false):
+		# The light sits inside the flames and must not be shut in by its own logs.
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func flicker(fire: OmniLight3D, day: float) -> void:
+	var seed := float(fire.get_instance_id() % 997)
+	var wave := 0.0 if _calm else 0.09 * sin(_time * 7.3 + seed) + 0.06 * sin(_time * 12.7 + seed * 1.7) + 0.04 * sin(_time * 23.1 + seed)
+	fire.omni_range = float(fire.get_meta(&"range")) * lerpf(1.85, 1.2, day)
+	fire.light_energy = lerpf(3.2, 0.9, day) * (1.0 + wave)
+	fire.light_volumetric_fog_energy = lerpf(1.8, 0.3, day)
+	fire.shadow_enabled = _quality == "high" or (_quality == "medium" and day < 0.6)

@@ -241,7 +241,7 @@ func _build_display() -> void:
 func _build_graphics() -> void:
 	_select("effects", _t("Визуальные эффекты", "Visual effects"), [
 		["high", _t("Высокие", "High")], ["medium", _t("Средние", "Medium")], ["low", _t("Низкие", "Low")],
-	], _t("Качество декоративных эффектов игрового мира.", "Level of decorative world effects."))
+	], _t("Сглаживание, тени, свечение и погода. На слабом компьютере выберите «Низкие».", "Edge smoothing, shadows, glow and weather. Choose Low on a slower computer."))
 	_toggle("reduce_motion", _t("Уменьшить движение", "Reduce motion"), _t("Уменьшает движение декоративных элементов.", "Reduces movement of decorative elements."))
 
 func _build_audio() -> void:

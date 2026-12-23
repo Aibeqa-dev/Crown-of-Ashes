@@ -75,6 +75,8 @@ func _run() -> void:
 		return
 	if not check_head_above_water(actor, rig):
 		return
+	if not check_crawl(actor, rig):
+		return
 
 	sim.input_for(1, Vector2.ZERO, false, false)
 	player.hygiene = 0.0
@@ -173,6 +175,29 @@ func move(direction: Vector2) -> void:
 func snapshot() -> Dictionary:
 	sim.refresh_spatial()
 	return sim.snapshot(owner).duplicate(true)
+
+# Through one cycle each hand must reach ahead of the head, pull under water and come back over it.
+func check_crawl(actor: Dictionary, rig: Skeleton3D) -> bool:
+	var animation: AnimationPlayer = actor.animation
+	var kept := animation.current_animation_position
+	# Skip the dive-in and measure the settled pose.
+	view._update_swimming_pose(actor, true, true, 1.0, true)
+	for side: String in ["R", "L"]:
+		var ahead := -INF
+		var low := INF
+		var high := -INF
+		for step in 28:
+			animation.seek(SwimMotion.SWIM_SECONDS * step / 28.0, true)
+			var hand := rig.to_global(rig.get_bone_global_pose(rig.find_bone("Palm" + side)).origin)
+			var head := rig.to_global(rig.get_bone_global_pose(rig.find_bone("Head")).origin)
+			ahead = maxf(ahead, (hand - head).dot(actor.node.global_basis.z))
+			low = minf(low, hand.y)
+			high = maxf(high, hand.y)
+		if not check(ahead > 0.1 and low < World.WATER_SURFACE_Y - 0.1 and high > World.WATER_SURFACE_Y + 0.03,
+				"arm %s swims a full crawl stroke: ahead %.2f, low %.2f, high %.2f" % [side, ahead, low, high]):
+			return false
+	animation.seek(kept, true)
+	return check(view.motion.wake.rings.size() == view.motion.WaterWake.CAPACITY, "the wake fits the water shader")
 
 func check_head_above_water(actor: Dictionary, rig: Skeleton3D) -> bool:
 	var head := rig.to_global(rig.get_bone_global_pose(rig.find_bone("Head")).origin)

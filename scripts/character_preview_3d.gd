@@ -1,5 +1,6 @@
 extends SubViewportContainer
 
+const ForwardLook = preload("res://scripts/forward_look_3d.gd")
 const Avatar = preload("res://scripts/world_avatar_3d.gd")
 const Motion = preload("res://scripts/asset_motion_3d.gd")
 
@@ -33,6 +34,11 @@ func _ready() -> void:
 	lighting.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	lighting.ambient_light_color = Color("f0e9da")
 	lighting.ambient_light_energy = 0.50
+	if ForwardLook.active():
+		lighting.background_color = Color("2b2d2c")
+		lighting.ambient_light_energy = 0.22
+		lighting.tonemap_mode = Environment.TONE_MAPPER_ACES
+		lighting.tonemap_white = 6.0
 	backdrop.environment = lighting
 	studio.add_child(backdrop)
 

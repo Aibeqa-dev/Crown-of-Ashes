@@ -1,12 +1,16 @@
 extends RefCounted
 
 const Looks = preload("res://art/character_sprites.gd")
-const BodyParts = preload("res://art/models/medieval_body_mesh.gd")
 const ART := "res://art/ash/people/%s.glb"
 const HERO_HEIGHT := 0.90
 const STANDING_HEIGHT := 1.619
 const HEIGHT_SCALE := HERO_HEIGHT / STANDING_HEIGHT
 const WIDTH_SCALE := 0.79
+# Paint used on the meshes. Player choices are applied as a ratio to it.
+const SKIN_BASE := Color("d6a27d")
+const HAIR_BASE := Color("493129")
+# The neck bends between chest and head, so the bare body borrows it with the head.
+const NECK_WEIGHT := 0.2
 const PART_PREFIX := "AvatarPart_"
 const LOOK_META := &"world_avatar_look"
 const TOOL_META := &"world_avatar_tool_mesh"
@@ -173,7 +177,7 @@ static func _body(skeleton: Skeleton3D, source: Array, look: Dictionary, clothin
 	var original: Mesh = source[0]
 	if undressed:
 		if not _heads.has(original):
-			_heads[original] = _only_bones(original, source[1], skeleton, ["Head"])
+			_heads[original] = _only_bones(original, source[1], skeleton, ["Head"], NECK_WEIGHT)
 		body.mesh = _heads[original]
 	else:
 		body.mesh = original
@@ -184,12 +188,18 @@ static func _body(skeleton: Skeleton3D, source: Array, look: Dictionary, clothin
 
 	var outfit: Dictionary = Looks.OUTFITS.get(clothing, {})
 	var palette := {
-		"skin": Color(Looks.SKIN_COLORS[look.skin]) / Color("d49b75"),
-		"hair": Color(Looks.HAIR_COLORS[look.hair_color]) / Color("493129"),
+		"skin": Color(Looks.SKIN_COLORS[look.skin]) / SKIN_BASE,
+		"hair": Color(Looks.HAIR_COLORS[look.hair_color]) / HAIR_BASE,
 	}
 	if not outfit.is_empty():
 		palette.cloth = Color(outfit.torso) / Color("3b5758") if hero else Color(outfit.torso).lightened(0.33)
 		palette.legs = Color(outfit.legs) / Color("443d36")
+	_dye(body, palette)
+	if undressed:
+		_undressed_body(skeleton, look)
+
+
+static func _dye(body: MeshInstance3D, palette: Dictionary) -> void:
 	for index in body.mesh.get_surface_count():
 		var material := body.mesh.surface_get_material(index) as BaseMaterial3D
 		if material == null or not palette.has(material.resource_name):
@@ -201,56 +211,20 @@ static func _body(skeleton: Skeleton3D, source: Array, look: Dictionary, clothin
 			dyed.albedo_color = tint
 			colors[tint] = dyed
 		body.set_surface_override_material(index, colors[tint])
-	if undressed:
-		_undressed_body(skeleton, look)
 
 
+# The bare body shares the rig, so it bends with every clip.
 static func _undressed_body(skeleton: Skeleton3D, look: Dictionary) -> void:
-	var skin := Color(Looks.SKIN_COLORS[look.skin])
-	var linen := Color("bda77d")
-	var torso := BodyParts.new()
-	torso.loft([
-		Vector4(-0.13, 0.19, 0.13, 0.0),
-		Vector4(0.02, 0.205, 0.124, 0.0),
-		Vector4(0.22, 0.246, 0.155, 0.0),
-		Vector4(0.34, 0.287, 0.139, 0.0),
-		Vector4(0.41, 0.137, 0.10, 0.0),
-	], skin)
-	torso.oval(Vector3(0, 0.395, 0), Vector3(0.085, 0.12, 0.076), skin)
-	if look.gender == 1:
-		torso.loft([Vector4(0.17, 0.242, 0.149, 0.0), Vector4(0.26, 0.28, 0.162, 0.0),
-			Vector4(0.334, 0.299, 0.145, 0.0)], linen)
-	torso.attach_to(_attach(skeleton, "Chest"))
-	var wrap := BodyParts.new()
-	wrap.loft([
-		Vector4(-0.093, 0.20, 0.126, 0.0),
-		Vector4(-0.033, 0.233, 0.144, 0.0),
-		Vector4(0.07, 0.238, 0.151, 0.0),
-		Vector4(0.154, 0.207, 0.138, 0.0),
-	], linen)
-	wrap.attach_to(_attach(skeleton, "Pelvis"))
-	for side: String in ["L", "R"]:
-		_add_undressed_limb(skeleton, "Arm" + side, "Fore" + side, 0.080, 0.058, skin)
-		_add_undressed_limb(skeleton, "Fore" + side, "Palm" + side, 0.060, 0.038, skin)
-		_add_undressed_limb(skeleton, "Shin" + side, "Foot" + side, 0.077, 0.053, skin)
-		var thigh := BodyParts.new()
-		thigh.sleeve(Vector3(0, -0.10, 0), Vector3(0, -0.316, 0.015), 0.086, 0.070, 1.0, skin)
-		thigh.sleeve(Vector3(0, 0.023, 0), Vector3(0, -0.13, 0.008), 0.094, 0.086, 1.06, linen)
-		thigh.attach_to(_attach(skeleton, "Thigh" + side))
-		var foot := BodyParts.new()
-		foot.oval(Vector3(0, -0.057, 0.045), Vector3(0.065, 0.058, 0.11), skin)
-		foot.attach_to(_attach(skeleton, "Foot" + side))
-		var hand := BodyParts.new()
-		hand.oval(Vector3(0, -0.036, 0), Vector3(0.043, 0.065, 0.039), skin)
-		var palm := skeleton.get_node_or_null(PART_PREFIX + "Palm" + side)
-		hand.attach_to(palm if palm != null else _attach(skeleton, "Palm" + side))
-
-
-static func _add_undressed_limb(skeleton: Skeleton3D, first: String, last: String, upper: float, lower: float, color: Color) -> void:
-	var endpoint := skeleton.get_bone_rest(skeleton.find_bone(last)).origin
-	var limb := BodyParts.new()
-	limb.sleeve(Vector3.ZERO, endpoint, upper, lower, 1.0, color)
-	limb.attach_to(_attach(skeleton, first))
+	var source := _body_source("bare_f" if look.gender == 1 else "bare_m")
+	if source.is_empty():
+		return
+	var bare := MeshInstance3D.new()
+	bare.name = PART_PREFIX + "Bare"
+	bare.mesh = source[0]
+	bare.skin = source[1]
+	bare.skeleton = ^".."
+	skeleton.add_child(bare)
+	_dye(bare, {"skin": Color(Looks.SKIN_COLORS[look.skin]) / SKIN_BASE})
 
 
 static func _prepare_rig_mesh(skeleton: Skeleton3D) -> void:
@@ -263,7 +237,7 @@ static func _prepare_rig_mesh(skeleton: Skeleton3D) -> void:
 	skeleton.set_meta(TOOL_META, true)
 
 
-static func _only_bones(source: Mesh, skin: Skin, skeleton: Skeleton3D, bone_names: Array) -> ArrayMesh:
+static func _only_bones(source: Mesh, skin: Skin, skeleton: Skeleton3D, bone_names: Array, skin_weight := 0.98) -> ArrayMesh:
 	var result := ArrayMesh.new()
 	if skin == null:
 		return result
@@ -281,6 +255,8 @@ static func _only_bones(source: Mesh, skin: Skin, skeleton: Skeleton3D, bone_nam
 		var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
 		var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
 		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var material := source.surface_get_material(surface)
+		var needed := skin_weight if material != null and material.resource_name == "skin" else 0.98
 		var selected_vertices := PackedByteArray()
 		selected_vertices.resize(vertices.size())
 		for vertex in vertices.size():
@@ -288,7 +264,7 @@ static func _only_bones(source: Mesh, skin: Skin, skeleton: Skeleton3D, bone_nam
 			for entry in range(vertex * 4, vertex * 4 + 4):
 				if selected_binds.has(bones[entry]):
 					selected_weight += weights[entry]
-			selected_vertices[vertex] = int(selected_weight > 0.98)
+			selected_vertices[vertex] = int(selected_weight > needed)
 		var selected := PackedInt32Array()
 		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
 		var length := indices.size() if not indices.is_empty() else vertices.size()
