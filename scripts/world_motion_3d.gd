@@ -8,6 +8,7 @@ const Arrow = preload("res://scripts/arrow_flight_3d.gd")
 const GroundFx = preload("res://scripts/ground_fx_3d.gd")
 const ItemToss = preload("res://scripts/item_toss_3d.gd")
 const Motion = preload("res://scripts/asset_motion_3d.gd")
+const WaterWake = preload("res://scripts/water_wake_3d.gd")
 const Items = preload("res://scripts/inventory_system.gd")
 
 const HUMANOIDS := ["players", "npcs", "bandits"]
@@ -36,6 +37,7 @@ const DUST_COLORS := {
 ## Rain and snow on the ground, from 0 to 1.
 var climate := Vector2.ZERO
 var ground_fx := GroundFx.new()
+var wake := WaterWake.new()
 
 var _world: RefCounted
 var _ground: Callable
@@ -57,6 +59,7 @@ func preferences(low: bool, reduced: bool, entities: Dictionary) -> void:
 	_reduced = reduced
 	if low or reduced:
 		ground_fx.clear()
+		wake.clear()
 	if reduced:
 		for toss in _tosses:
 			toss.finish()
@@ -302,6 +305,7 @@ func animate(entity: Dictionary, delta: float, own_player: Dictionary, entities:
 	entity.velocity = velocity
 	entity.acceleration = Vector2(entity.acceleration).lerp((velocity - before) / delta, 1.0 - exp(-12.0 * delta))
 	_leave_steps(entity, velocity)
+	_leave_wake(entity, velocity, delta)
 	var motion: CharacterMotion = entity.get("body_motion")
 	if motion == null:
 		return
@@ -369,6 +373,9 @@ func _leave_steps(entity: Dictionary, velocity: Vector2) -> void:
 	if phase == int(entity.step_phase):
 		return
 	entity.step_phase = phase
+	if entity.get("swim_pose", false):
+		_splash_stroke(entity, phase, velocity)
+		return
 	var node: Node3D = entity.node
 	var side := node.basis.x * (0.07 if phase == 0 else -0.07)
 	var at := node.position + side - Vector3(velocity.x, 0.0, velocity.y).normalized() * 0.08
@@ -382,6 +389,35 @@ func _leave_steps(entity: Dictionary, velocity: Vector2) -> void:
 		ground_fx.puff(GroundFx.WATER, at, 3 if entity.running else 1, Color("93a3a3b4"), 0.04, back)
 	elif entity.running:
 		_dust(at, 3, 0.05, back)
+
+# A hand enters the water ahead of the head while the feet beat behind.
+func _splash_stroke(entity: Dictionary, phase: int, velocity: Vector2) -> void:
+	var node: Node3D = entity.node
+	var ahead := Vector3(velocity.x, 0.0, velocity.y).normalized()
+	var side := Vector3(ahead.z, 0.0, -ahead.x) * (0.13 if phase == 0 else -0.13)
+	var hand := node.position + ahead * 0.62 + side
+	ground_fx.puff(GroundFx.WATER, hand, 3, Color("cfe4e8b0"), 0.05, ahead * 0.3)
+	ground_fx.puff(GroundFx.WATER, node.position - ahead * 0.44, 3, Color("cfe4e8b0"), 0.08, -ahead * 0.15)
+	wake.ring(Vector2(hand.x, hand.z), 0.7)
+
+func _leave_wake(entity: Dictionary, velocity: Vector2, delta: float) -> void:
+	if _reduced or not entity.get("swim_pose", false):
+		entity.erase("wake_wait")
+		return
+	var node: Node3D = entity.node
+	if not entity.has("wake_wait"):
+		# Diving in raises one large ring and a splash.
+		entity.wake_wait = 0.1
+		wake.ring(Vector2(node.position.x, node.position.z), 1.3)
+		ground_fx.puff(GroundFx.WATER, node.position, 12, Color("cfe4e8c8"), 0.22, Vector3.UP * 0.5)
+		return
+	entity.wake_wait = float(entity.wake_wait) - delta
+	if float(entity.wake_wait) > 0.0:
+		return
+	var moving := velocity.length_squared() > 0.4
+	entity.wake_wait = 0.20 if moving else 0.85
+	var back := velocity.normalized() * 0.42 if moving else Vector2.ZERO
+	wake.ring(Vector2(node.position.x, node.position.z) - back, 1.0 if moving else 0.6)
 
 func _dust(at: Vector3, count: int, spread := 0.08, push := Vector3.ZERO) -> void:
 	if not _detailed():

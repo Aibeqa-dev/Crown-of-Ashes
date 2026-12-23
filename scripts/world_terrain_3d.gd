@@ -132,6 +132,9 @@ func set_climate(wet: float, snow: float, reduced: bool, low: bool) -> void:
 		material.set_shader_parameter("wind", 0.0 if reduced else 1.0)
 		material.set_shader_parameter("detail", not low)
 
+func set_wake(rings: PackedVector4Array) -> void:
+	_water_material.set_shader_parameter("wake", rings)
+
 func set_visibility(fog: Fog) -> void:
 	for material: ShaderMaterial in _materials():
 		material.set_shader_parameter("fog_enabled", fog.texture != null)

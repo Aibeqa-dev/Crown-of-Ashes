@@ -54,6 +54,9 @@ vec4 mirror(vec3 from, vec3 heading, float jitter, mat4 projection, mat4 inv_pro
 }
 #endif
 
+// Rings left by swimmers. x, y: place, z: age in seconds, w: strength.
+uniform vec4 wake[24];
+
 varying vec2 world_tile;
 
 void vertex() {
@@ -79,6 +82,33 @@ void fragment() {
 		tilt += (fine.rg - 0.5) * 0.6;
 	}
 	tilt *= (0.36 + 0.64 * open_water) * mix(0.75, 1.0, broad.g) * (1.0 + 0.12 * rain);
+
+	vec2 ring_tilt = vec2(0.0);
+	float ring_crest = 0.0;
+	float churn = 0.0;
+	if (detail) {
+		for (int i = 0; i < 24; i++) {
+			vec4 ring = wake[i];
+			vec2 away = p - ring.xy;
+			float reach = length(away);
+			if (ring.w <= 0.0 || reach > 0.35 + ring.z * 0.62) {
+				continue;
+			}
+			// A short train of waves runs outward, spreads and dies away.
+			float front = reach - 0.52 * ring.z;
+			float fade = ring.w * exp(-1.5 * ring.z) * (1.0 - smoothstep(1.7, 2.4, ring.z));
+			float train = fade * exp(-front * front / (0.010 + 0.016 * ring.z)) * smoothstep(0.0, 0.10, ring.z);
+			float slope = train * cos(front * 34.0);
+			ring_tilt += away / max(reach, 0.02) * slope;
+			ring_crest += train * sin(front * 34.0);
+			// Broken water lingers where the body passed.
+			churn += ring.w * exp(-2.6 * ring.z) * exp(-reach * reach / (0.012 + 0.05 * ring.z));
+		}
+		ring_tilt *= open_water;
+		ring_crest *= open_water;
+		tilt += ring_tilt * 0.8;
+		churn = clamp(churn, 0.0, 1.0) * smoothstep(0.42, 0.62, 0.5 * ripple.a + 0.5 * texture(waves, p * 0.61).b + 0.12 * churn);
+	}
 
 	float rings = 0.0;
 	if (detail && wind > 0.0 && rain > 0.01) {
@@ -116,7 +146,8 @@ void fragment() {
 	float lap = depth + (ripple.a - 0.5) * 0.045;
 	float foam = (1.0 - smoothstep(0.008, 0.040 + 0.030 * wash, lap)) * smoothstep(0.34, 0.60, swell.a * 0.5 + ripple.a * 0.5);
 	tone = mix(tone, vec3(0.50, 0.55, 0.53), 0.42 * foam);
-	tone += rings * 0.10;
+	tone = mix(tone, vec3(0.50, 0.55, 0.53), 0.55 * churn);
+	tone += rings * 0.10 + 0.05 * ring_crest;
 
 	ALBEDO = tone * light_level * cloud_light(p, TIME);
 	EMISSION = vec3(0.018, 0.023, 0.034) * (1.0 - fog.r);
@@ -149,9 +180,10 @@ void fragment() {
 	// The sky takes the light of the scene, so ambient light paints it instead of a fixed color.
 	vec3 murk = pigment(body) * 0.9 * (1.0 - through);
 	vec3 paint = mix(murk, pigment(sky) * 0.36, mirroring) * (1.0 - image.a * mirroring);
-	paint = mix(paint, vec3(0.50, 0.55, 0.53), 0.5 * foam) + rings * 0.12
+	paint = mix(paint, vec3(0.50, 0.55, 0.53), 0.5 * foam) + rings * 0.12 + 0.07 * ring_crest
 		+ vec3(0.42, 0.46, 0.44) * glint * 0.22 * open_water * (1.0 - max(rain, snow));
-	ALBEDO = paint * light_level * cloud_light(p, TIME);
+	paint = mix(paint, vec3(0.50, 0.55, 0.53), 0.6 * churn);
+	ALBEDO = max(paint, vec3(0.0)) * light_level * cloud_light(p, TIME);
 	EMISSION = bottom * through * (1.0 - mirroring) * (1.0 - 0.5 * foam)
 		+ image.rgb * image.a * mirroring * (1.0 - 0.5 * foam);
 	EMISSION = mix(vec3(0.018, 0.023, 0.034), EMISSION, fog.r);

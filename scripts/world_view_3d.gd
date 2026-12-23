@@ -70,6 +70,8 @@ const BUILDING_HEIGHTS := {
 }
 const PLAYER_NAME_HEIGHT := 1.32
 const RESIDENT_NAME_HEIGHT := 1.22
+const SWIM_TILT := 1.28
+const SWIM_MIDDLE := 0.44
 const SWIM_NAME_HEIGHT := 0.65 - World.WATER_SURFACE_Y
 const ACTOR_WARP_DISTANCE_SQUARED := 36.0
 # Seconds behind the server. Fighters stay closer to their real position.
@@ -665,6 +667,8 @@ func _process(delta: float) -> void:
 	_update_camera()
 	weather.update_weather(_calendar, _camera_center)
 	motion.climate = Vector2(weather.wet, weather.snow)
+	if motion.wake.advance(delta):
+		_terrain.set_wake(motion.wake.rings)
 	_models.climate(weather.wet, weather.snow, _reduced_motion or _quality == "low")
 	_terrain.set_climate(weather.wet, weather.snow, _reduced_motion, _quality == "low")
 	_update_daylight(delta)
@@ -1411,13 +1415,17 @@ func _update_swimming_pose(entity: Dictionary, swimming: bool, moving: bool, del
 	var tilt := 0.0
 	var height := 0.0
 	if swimming:
-		tilt = 1.18 if moving else 0.22
-		height = -0.13 if moving else -0.65
-		if not _reduced_motion:
-			height += sin(float(_frame.get("game_time", 0.0)) * 8.0) * 0.025
-	var weight := 1.0 if snap_pose or _reduced_motion else 1.0 - exp(-9.0 * delta)
+		tilt = SWIM_TILT if moving else 0.14
+		height = -0.178 if moving else -0.655
+		var animation: AnimationPlayer = entity.animation
+		if not _reduced_motion and is_instance_valid(animation) and animation.current_animation_length > 0.0:
+			# Every pull lifts the body a little.
+			height += 0.014 * sin(2.0 * TAU * animation.current_animation_position / animation.current_animation_length)
+	var weight := 1.0 if snap_pose or _reduced_motion else 1.0 - exp(-6.5 * delta)
 	visual.rotation.x = lerpf(visual.rotation.x, tilt, weight)
 	visual.position.y = lerpf(visual.position.y, height, weight)
+	# The body turns around its middle, not around the feet, so it does not jump ahead of its place.
+	visual.position.z = -SWIM_MIDDLE * sin(visual.rotation.x)
 	var name_height := lerpf(float(entity.get("name_height", PLAYER_NAME_HEIGHT)),
 		SWIM_NAME_HEIGHT if swimming else PLAYER_NAME_HEIGHT, weight)
 	entity.name_height = name_height
