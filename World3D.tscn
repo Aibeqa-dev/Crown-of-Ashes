@@ -28,6 +28,7 @@ rotation = Vector3(-0.925025, -0.628319, 0)
 light_color = Color(1, 0.9451, 0.851, 1)
 light_energy = 0.86
 shadow_enabled = true
+directional_shadow_mode = 0
 directional_shadow_max_distance = 51.0
 
 [node name="Fill" type="DirectionalLight3D" parent="."]

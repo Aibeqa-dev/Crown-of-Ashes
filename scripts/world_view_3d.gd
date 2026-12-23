@@ -32,6 +32,9 @@ const BUILDING_FADE_RANGE := 8.0
 const BUILDING_FADE_RAY_LENGTH := 12.0
 const ACTORS := ["players", "npcs", "bandits", "animals"]
 const PICTURE_MSAA := {"high": Viewport.MSAA_4X, "medium": Viewport.MSAA_2X}
+# Model simplification error allowed on screen, in pixels.
+const PICTURE_LOD := {"high": 1.0, "medium": 2.0, "low": 2.0}
+const MENU_LOD := 1.0
 const DAY_EXPOSURE := 1.16
 const NIGHT_EXPOSURE := 1.45
 const GROUPS := ["players", "npcs", "bandits", "animals", "buildings", "drops", "settlements", "camps", "captives", "sites"]
@@ -99,6 +102,7 @@ var _sources: Dictionary = {}
 var _resources: Dictionary = {}
 var _occupied: Dictionary = {}
 var _surface_revision := 0
+var _placed_revision := -1
 var _selection: MeshInstance3D
 var _building_selection: MeshInstance3D
 var _selected_building := ""
@@ -125,6 +129,8 @@ var _calendar := 0.0
 
 func setup(world: RefCounted, language: String = "ru", show_own_name := false) -> void:
 	_world = world
+	_sources.clear()
+	_region = Vector2i.MAX
 	_language = language
 	_show_own_name = show_own_name
 	_terrain = Terrain.new()
@@ -189,9 +195,11 @@ func set_display_preferences(quality: String, reduce_motion: bool, interact_key:
 func _exit_tree() -> void:
 	# The menus share this viewport and do not need smoothed 3D edges.
 	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
+	get_viewport().mesh_lod_threshold = MENU_LOD
 
 func _apply_picture_quality() -> void:
 	get_viewport().msaa_3d = PICTURE_MSAA.get(_quality, Viewport.MSAA_DISABLED)
+	get_viewport().mesh_lod_threshold = PICTURE_LOD.get(_quality, MENU_LOD)
 	# Tone mapping runs inside the material shaders. Glow and grading need extra full-screen passes.
 	_environment.glow_enabled = _quality == "high"
 	_environment.adjustment_enabled = _quality != "low"
@@ -736,26 +744,35 @@ func _recenter(refresh_entities := true) -> void:
 	var region := Vector2i(floori(_camera_center.x / 4.0), floori(_camera_center.y / 4.0))
 	if region == _region and radius == _radius:
 		return
+	var known_origin := _region * 4 + Vector2i(2, 2)
+	var known_radius := _radius if _region != Vector2i.MAX else -1
 	_region = region
 	_radius = radius
-	_sources.clear()
 	var origin := region * 4 + Vector2i(2, 2)
+	for cell: Vector2i in _sources.keys():
+		if cell.distance_squared_to(origin) > radius * radius:
+			_sources.erase(cell)
 	for y in range(-radius, radius + 1):
 		for x in range(-radius, radius + 1):
 			if x * x + y * y > radius * radius:
 				continue
 			var cell := origin + Vector2i(x, y)
+			# Most of the circle was already read before the step.
+			if known_radius >= 0 and cell.distance_squared_to(known_origin) <= known_radius * known_radius:
+				continue
 			if not _world.contains_cell(cell):
 				continue
 			var source: String = _world.resource_at(cell)
 			if not source.is_empty():
 				_sources[cell] = [source, _models.resource_model(source, _world.terrain(cell), cell)]
 	if refresh_entities:
-		_sync_resources(true)
+		_sync_resources(_placed_revision != _surface_revision)
 		_sync_entities()
 		_update_gate_navigation()
 
 func _sync_resources(surface_changed: bool) -> void:
+	if surface_changed:
+		_placed_revision = _surface_revision
 	var deposits: Dictionary = _frame.get("deposits", {})
 	var game_time := float(_frame.get("game_time", 0.0))
 	for cell: Vector2i in _resources.keys():
@@ -794,6 +811,8 @@ func _sync_resources(surface_changed: bool) -> void:
 			var remains := TreeRemains.new()
 			remains.position = _ground(Vector2(cell))
 			remains.rotation.y = _heading_for(cell)
+			# The falling tree keeps the size it had while standing.
+			remains.scale = Vector3.ONE * Models.tree_growth(cell)
 			remains.setup(stump, tree, age, _reduced_motion)
 			remains.landed.connect(motion.tree_landed)
 			add_child(remains)

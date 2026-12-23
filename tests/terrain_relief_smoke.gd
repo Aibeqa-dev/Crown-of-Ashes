@@ -57,6 +57,7 @@ func _run() -> void:
 			and is_equal_approx(material.get_shader_parameter("snow"), 0.71), "Reduced motion keeps precipitation on surfaces")
 	view.queue_free()
 	await process_frame
+	await _verify_shaping_ahead()
 	_verify_ridge_targets()
 	await process_frame
 	_verify_wide_viewport(world)
@@ -64,6 +65,51 @@ func _run() -> void:
 	if not _failed:
 		print("TERRAIN_RELIEF_OK seamless chunks, shore depth, mesh projection, grounded and occluded objects, reversible foundations, ultrawide camera")
 	quit(1 if _failed else 0)
+
+func _verify_shaping_ahead() -> void:
+	var world := World.new(1848)
+	var view := ViewScene.instantiate()
+	root.add_child(view)
+	view.setup(world)
+	view.set_process(false)
+	view._zoom = 8.0
+	view.snap_focus(Vector2(4, -5))
+	var terrain: Land = view._terrain
+	var ring: Rect2i = terrain._visible_chunks.grow(1)
+	# A foundation laid while the worker runs must not leave a stale chunk behind.
+	terrain._process(0.0)
+	var busy: Vector2i = terrain._job.at
+	var plot := busy * World.CHUNK_SIZE + Vector2i.ONE * (World.CHUNK_SIZE >> 1)
+	terrain.set_footprints({plot: "test"})
+	for attempt in 2000:
+		if terrain._chunks.size() == ring.get_area():
+			break
+		await process_frame
+	_check(terrain._chunks.size() == ring.get_area(), "Land around the view is prepared in advance")
+	_check(is_zero_approx(terrain.height_at(Vector2(plot))), "Prepared land includes the new foundation")
+	var reference := World.new(1848)
+	for key: Vector2i in terrain._chunks:
+		_check(terrain._chunks[key].visible == terrain._visible_chunks.has_point(key), "Prepared land stays hidden until needed")
+		var record: Dictionary = world.get_chunk(key)
+		var expected: Dictionary = reference.get_chunk(key)
+		_check(record.terrain == expected.terrain and record.resources == expected.resources,
+			"The worker and the world agree on chunk %s" % key)
+		var bed: PackedFloat32Array = terrain._beds[key]
+		var prepared: Mesh = terrain._chunks[key].mesh
+		var again: MeshInstance3D = terrain._create_chunk(key)
+		var same: bool = terrain._beds[key] == bed and again.mesh.get_surface_count() == prepared.get_surface_count()
+		for index in (prepared.get_surface_count() if same else 0):
+			same = same and prepared.surface_get_arrays(index)[Mesh.ARRAY_VERTEX] == again.mesh.surface_get_arrays(index)[Mesh.ARRAY_VERTEX]
+		_check(same, "Prepared chunk %s matches one built at once" % key)
+		terrain.remove_child(again)
+		again.free()
+	_verify_seams(terrain)
+	terrain.set_footprints({})
+	# Leaving the world while the worker runs must not crash.
+	view.snap_focus(Vector2(40, -5))
+	terrain._process(0.0)
+	view.queue_free()
+	await process_frame
 
 func _verify_wide_viewport(world: RefCounted) -> void:
 	var viewport := SubViewport.new()

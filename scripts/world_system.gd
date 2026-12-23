@@ -82,19 +82,34 @@ func chunk_coord(cell: Vector2i) -> Vector2i:
 func get_chunk(chunk: Vector2i) -> Dictionary:
 	_access_serial += 1
 	if not _chunks.has(chunk):
-		if _chunks.size() >= CHUNK_CACHE_LIMIT:
-			var oldest_chunk := chunk
-			var oldest_access := _access_serial
-			for candidate: Vector2i in _last_access:
-				var access: int = _last_access[candidate]
-				if access < oldest_access:
-					oldest_access = access
-					oldest_chunk = candidate
-			_chunks.erase(oldest_chunk)
-			_last_access.erase(oldest_chunk)
+		_make_room()
 		_chunks[chunk] = _generate_chunk(chunk)
 	_last_access[chunk] = _access_serial
 	return _chunks[chunk]
+
+
+# Records depend only on the seed and layout, so another copy of this world can prepare them on a worker thread.
+func adopt_chunk(chunk: Vector2i, record: Dictionary) -> void:
+	if _chunks.has(chunk):
+		return
+	_access_serial += 1
+	_make_room()
+	_chunks[chunk] = record
+	_last_access[chunk] = _access_serial
+
+
+func _make_room() -> void:
+	if _chunks.size() < CHUNK_CACHE_LIMIT:
+		return
+	var oldest_chunk := NO_START
+	var oldest_access := _access_serial
+	for candidate: Vector2i in _last_access:
+		var access: int = _last_access[candidate]
+		if access < oldest_access:
+			oldest_access = access
+			oldest_chunk = candidate
+	_chunks.erase(oldest_chunk)
+	_last_access.erase(oldest_chunk)
 
 
 func terrain(cell: Vector2i) -> String:

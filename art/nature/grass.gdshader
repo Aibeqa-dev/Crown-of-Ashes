@@ -27,17 +27,17 @@ void vertex() {
 		vec4 gust = textureLod(fields, p * 0.027 - vec2(0.041, 0.023) * TIME, 2.0);
 		float push = (gust.r - 0.32) * (0.13 + 0.12 * rain) + 0.012 * sin(TIME * 3.1 + p.x * 2.3 + p.y * 1.7);
 		vec3 sway = vec3(0.87, 0.0, 0.49) * push * wind * tip * tip;
-		VERTEX += (inverse(MODEL_MATRIX) * vec4(sway, 0.0)).xyz;
+		// Tufts only turn and scale evenly, so the transpose replaces a full matrix inverse.
+		VERTEX += transpose(mat3(MODEL_MATRIX)) * sway / dot(MODEL_MATRIX[1].xyz, MODEL_MATRIX[1].xyz);
 		blade *= 1.0 + 0.55 * (gust.r - 0.5) * tip;
 	}
 	vec2 fog = fog_at(p);
 	blade *= max(fog.r * 0.48, fog.g) * cloud_light(p, TIME);
 	unexplored = 1.0 - fog.r;
-	// Blades take the light of the ground they stand on.
-	NORMAL = (inverse(MODEL_MATRIX) * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
 }
 
 void fragment() {
+	// Blades take the light of the ground they stand on.
 	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 	ALBEDO = blade;
 	EMISSION = vec3(0.018, 0.023, 0.034) * unexplored;
