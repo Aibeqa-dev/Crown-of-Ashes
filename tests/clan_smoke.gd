@@ -5,6 +5,7 @@ const Clans = preload("res://scripts/clans.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
 const RaidRules = preload("res://scripts/raid_rules.gd")
+const Bosses = preload("res://scripts/raid_bosses.gd")
 const ResidentFixture = preload("res://tests/resident_fixture.gd")
 const KEY := "abababababababababababababababababababababababab"
 
@@ -134,7 +135,7 @@ func check_raids() -> void:
 		var raid: Dictionary = sim.data.first_raid
 		check(int(raid.wave) == wave and members(sim).size() == int(raid.size) and int(raid.size) > previous, "raid %d is larger than the last" % wave)
 		var variants := members(sim).map(func(id: String) -> String: return sim.data.bandits[id].variant)
-		check(variants.has("brute") == (wave >= RaidRules.BRUTE_WAVE) and variants.count("chief") == int(wave >= RaidRules.CHIEF_WAVE), "warriors of raid %d" % wave)
+		check(variants.has("brute") == (wave >= RaidRules.BRUTE_WAVE) and variants.filter(Bosses.is_boss) == Bosses.leaders(wave), "warriors of raid %d" % wave)
 		previous = int(raid.size)
 		for id in members(sim):
 			sim.raid.hit(id, 10000, Sim.position(sim.data.bandits[id]))

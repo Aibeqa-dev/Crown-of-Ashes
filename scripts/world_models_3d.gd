@@ -71,6 +71,7 @@ const PEOPLE_RIG := "player"
 const PEOPLE := [
 	"worker", "builder", "guard", "miner", "hunter", "farmer", "smith", "cook", "medic", "merchant", "fisher",
 	"archer", "swordsman", "commander", "rival",
+	"boss_ulf", "boss_ragna", "boss_gundar", "boss_morana",
 ]
 const ITEM_SUBSTITUTES := {
 	"fiber": "reed", "rope": "reed", "plank": "wood", "iron_ore": "ore", "iron_pickaxe": "pickaxe",

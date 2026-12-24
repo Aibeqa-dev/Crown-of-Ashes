@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Calendar = preload("res://scripts/game_calendar.gd")
+const Bosses = preload("res://scripts/raid_bosses.gd")
 const ID := "first_raid"
 const FIRST_DAY := 4
 const LAST_DAY := 5
@@ -26,7 +27,6 @@ const AFTERMATH := 6.0
 const WAVE_GROWTH := 2
 const LARGEST_GROUP := 20
 const BRUTE_WAVE := 2
-const CHIEF_WAVE := 3
 # Every repelled raid makes the next one stronger, up to a limit.
 const HEALTH_GROWTH := 0.06
 const DAMAGE_GROWTH := 0.04
@@ -34,7 +34,6 @@ const LAST_GROWING_WAVE := 10
 const WARRIORS := {
 	"": {"health": BANDIT_HEALTH, "damage": BANDIT_DAMAGE, "weapon": BANDIT_WEAPON, "structure": 1.0},
 	"brute": {"health": 68.0, "damage": 12.0, "weapon": "axe", "structure": 1.75},
-	"chief": {"health": 150.0, "damage": 15.0, "weapon": "iron_sword", "structure": 1.5},
 }
 const LOOT := ["stone", "wood", "rope", "camp_meal"]
 
@@ -68,20 +67,23 @@ static func schedule_next(seed_value: int, previous: Dictionary, now_minute: int
 		"serial": serial, "wave": wave,
 	}
 
-## One chief leads from the third wave on, and every fourth warrior is a brute from the second.
+## The first places belong to the leaders. Every fourth warrior behind them is a brute from the second raid on.
 static func warrior(wave: int, index: int) -> Dictionary:
+	var leaders := Bosses.leaders(wave)
 	var variant := ""
-	if wave >= CHIEF_WAVE and index == 0:
-		variant = "chief"
+	if index < leaders.size():
+		variant = leaders[index]
 	elif wave >= BRUTE_WAVE and index % 4 == 1:
 		variant = "brute"
 	var growth := mini(wave, LAST_GROWING_WAVE) - 1
-	var kind: Dictionary = WARRIORS[variant]
+	var kind: Dictionary = Bosses.BOSSES[variant] if Bosses.is_boss(variant) else WARRIORS[variant]
 	var health := roundf(float(kind.health) * (1.0 + HEALTH_GROWTH * growth))
 	return {"variant": variant, "health": health, "max_health": health, "held_item": kind.weapon,
 		"damage": float(kind.damage) * (1.0 + DAMAGE_GROWTH * growth), "structure": kind.structure}
 
-static func loot(seed_value: int, bandit_id: String) -> Dictionary:
+static func loot(seed_value: int, bandit_id: String, variant := "") -> Dictionary:
+	if Bosses.is_boss(variant):
+		return Bosses.BOSSES[variant].loot.duplicate()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value ^ bandit_id.hash()
 	var item: String = LOOT[rng.randi_range(0, LOOT.size() - 1)]

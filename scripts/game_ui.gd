@@ -18,6 +18,7 @@ const Placement = preload("res://scripts/building_placement.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Teams = preload("res://scripts/teams.gd")
 const Clans = preload("res://scripts/clans.gd")
+const Bosses = preload("res://scripts/raid_bosses.gd")
 const World = preload("res://scripts/world_system.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
@@ -238,6 +239,7 @@ var team_badge: PanelContainer
 var team_label: Label
 var raid_badge: PanelContainer
 var raid_count: Label
+var boss_plates: Array[Dictionary] = []
 var coords: Label
 var settled_name: Label
 var settlement_stock: Label
@@ -378,6 +380,7 @@ func refresh(frame: Dictionary, own_id: String, strategy: bool) -> void:
 	var clan := str(frame.get("clan", {}).get("id", ""))
 	clan_option.text = _t("Выбрать клан", "Choose a clan") if clan.is_empty() else _t("Клан: %s", "Clan: %s") % Clans.title(clan, language)
 	clan_option.icon = Royal.icon("banner") if clan.is_empty() else Royal.icon("clan_" + str(Clans.CLANS[clan].crest))
+	_refresh_bosses(raid)
 	if raid_badge.visible:
 		raid_count.text = _t("Варваров осталось %d из %d", "Barbarians remaining %d of %d") % [int(raid.get("remaining", 0)), int(raid.get("size", 0))]
 	coords.text = "%d, %d" % [roundi(float(player.get("x", 0))), roundi(float(player.get("y", 0)))]
@@ -590,7 +593,8 @@ func notify(message: String) -> void:
 	if not toast or message.is_empty():
 		return
 	toast_label.text = message
-	toast_remaining = 3.7
+	# A longer notice stays longer, so there is time to read it.
+	toast_remaining = 3.7 + 0.045 * maxi(0, message.length() - 60)
 	toast.show()
 	_layout_notice()
 	set_process(true)
@@ -661,6 +665,21 @@ func _build_header() -> void:
 	raid_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	raid_badge.add_child(raid_count)
 	raid_badge.hide()
+	for index in 2:
+		var holder := _plate(Color("1d1210e6"), Color("b0752f"), Vector4(16, 6, 16, 9))
+		_pin(holder, 0.5, 0, Rect2(-230, 120 + index * 62, 460, 56))
+		var lines := VBoxContainer.new()
+		lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lines.add_theme_constant_override("separation", 5)
+		holder.add_child(lines)
+		var title := _label("", 18, Color("ffc56b"), true)
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lines.add_child(title)
+		var health := _bar(Color("c23a24"))
+		health.custom_minimum_size.y = 11
+		lines.add_child(health)
+		holder.hide()
+		boss_plates.append({"plate": holder, "title": title, "health": health})
 
 	var clock := _plate(INK, EDGE, Vector4(13, 7, 13, 7))
 	_pin(clock, 1, 0, Rect2(-299, 20, 160, 54))
@@ -1041,6 +1060,19 @@ func _small_amount(parent: HBoxContainer) -> Label:
 	text.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	parent.add_child(text)
 	return text
+
+## Health of the leaders who came with the raid.
+func _refresh_bosses(raid: Dictionary) -> void:
+	var bosses: Array = raid.get("bosses", []) if raid.get("state") == "active" else []
+	for index in boss_plates.size():
+		var row: Dictionary = boss_plates[index]
+		row.plate.visible = index < bosses.size()
+		if not row.plate.visible:
+			continue
+		var boss: Dictionary = bosses[index]
+		row.title.text = "%s   %d / %d" % [Bosses.title(str(boss.variant), language), ceili(float(boss.health)), ceili(float(boss.max_health))]
+		row.health.max_value = float(boss.max_health)
+		row.health.value = float(boss.health)
 
 func _bar(tint: Color) -> ProgressBar:
 	var bar := ProgressBar.new()

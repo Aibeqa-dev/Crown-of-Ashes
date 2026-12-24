@@ -2422,11 +2422,16 @@ func refresh_spatial() -> void:
 		var bandit: Dictionary = data.bandits[id]
 		if float(bandit.health) <= 0.0:
 			continue
-		index_snapshot("bandits", id, {"raid_id": bandit.get("raid_id", ""), "camp_id": bandit.get("camp_id", ""),
+		var public_bandit := {"raid_id": bandit.get("raid_id", ""), "camp_id": bandit.get("camp_id", ""),
 			"variant": bandit.get("variant", ""), "x": bandit.x, "y": bandit.y,
 			"health": bandit.health, "max_health": bandit.max_health, "state": bandit.state,
 			"facing_x": bandit.get("facing_x", 0.0), "facing_y": bandit.get("facing_y", 0.0),
-			"held_item": bandit.get("held_item", "stone_knife"), "swing_until": bandit.get("swing_until", 0.0)})
+			"held_item": bandit.get("held_item", "stone_knife"), "swing_until": bandit.get("swing_until", 0.0)}
+		if bandit.has("cast"):
+			public_bandit.cast = bandit.cast
+		if clock < float(bandit.get("frenzy_until", 0.0)):
+			public_bandit.frenzy = true
+		index_snapshot("bandits", id, public_bandit)
 
 func index_snapshot(kind: String, id: String, record: Dictionary) -> void:
 	var chunk: Vector2i = world.chunk_coord(Vector2i(position(record)))

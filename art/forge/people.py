@@ -219,18 +219,23 @@ def knees(f, col=STEEL):
 def fur(f, col="7a624c", hem=1.17, n=170, seed=2, length=.040):
     """Tufted collar over the shoulders."""
     m = f.mantle(col, hem=hem, mat="base", off=.020)
+    tufts(f, m, col, np.nonzero(m.normals()[:, 1] > -.2)[0], n, seed, length)
+
+
+def tufts(f, m, col, ids, n=170, seed=2, length=.040, middle=(0, 1.3, 0), gap=.0145):
+    """Covers the given points of a garment with strands of fur."""
     r = RNG(seed)
     n_ = m.normals()
-    ids = r.permutation(np.nonzero(n_[:, 1] > -.2)[0])
+    ids = r.permutation(ids)
     pick = []
     for i in ids:
-        if all(np.linalg.norm(m.pos[i] - m.pos[j]) > .0145 for j in pick):
+        if all(np.linalg.norm(m.pos[i] - m.pos[j]) > gap for j in pick):
             pick.append(i)
         if len(pick) >= n:
             break
     out = []
     for i in pick:
-        p, d = m.pos[i], unit(n_[i] * .75 + (m.pos[i] - (0, 1.3, 0)) * (2, 0, 2) + (0, -.7, 0) + r.normal(size=3) * .18)
+        p, d = m.pos[i], unit(n_[i] * .75 + (m.pos[i] - middle) * (2, 0, 2) + (0, -.7, 0) + r.normal(size=3) * .18)
         L = length * r.uniform(.7, 1.25)
         k = tube([p - n_[i] * .006, p + d * L * .5, p + d * L + (0, -.010, 0)], [.0095, .0078, .001], m.w[i:i + 1], "base", rgb(col) * r.uniform(.82, 1.14), 4, .7, n_[i])
         out.append(k)
@@ -514,7 +519,168 @@ def captive(b):
     return f
 
 
-CAST = {n: globals()[n] for n in ("worker", "lumberjack", "builder", "guard", "miner", "hunter", "farmer", "smith", "cook", "medic", "merchant", "fisher", "commander", "rival", "sentry", "enforcer", "swordsman", "archer", "captive")}
+# -- leaders of the barbarians ------------------------------------------------
+BONE_WHITE = "d9caa6"
+
+
+def horn(f, path, r=.022, col=BONE_WHITE, tip="6b5a45", rings=True):
+    """Horn or tine that tapers along the path, on both sides of the head."""
+    for s in (-1, 1):
+        P = np.array(path, float) * (s, 1, 1)
+        t = np.linspace(0, 1, 13)
+        k = np.linspace(0, 1, len(P))
+        Q = np.stack([np.interp(t, k, P[:, i]) for i in range(3)], 1)
+        for _ in range(3):
+            Q[1:-1] = Q[1:-1] * .5 + (Q[:-2] + Q[2:]) * .25
+        q = tube(Q, r * (1 - t) ** .75 + .0012, bone("Head"), "base", rgb(col), 9)
+        far = np.linalg.norm(q.pos - Q[0], axis=1) / np.linalg.norm(Q[-1] - Q[0])
+        q.paint(rgb(tip), smooth(.55, 1.05, far))
+        f.add(q)
+        if rings:
+            f.add(tube([Q[0] - (Q[1] - Q[0]) * .4, Q[0] + (Q[1] - Q[0]) * .5], [r * 1.28, r * 1.18], bone("Head"), "metal", rgb(IRON), 10))
+
+
+def fangs(f, y=1.150, n=9, span=1.15, col=BONE_WHITE):
+    """Necklace of teeth."""
+    c = Cast(f.parts)
+    pts = []
+    for a in np.linspace(-span, span, n * 2 + 1):
+        x, h = np.sin(a) * .100, y + .085 * (1 - np.cos(a))
+        pts.append(np.array([x, h, c.outer((x, h, 0), (0, 0, 1), .4) + .006]))
+    f.add(tube(pts, .0042, bone("Chest"), "base", rgb(DARK), 5))
+    for i, p in enumerate(pts[1::2]):
+        L = .034 + .014 * (1 - abs(i - (n - 1) / 2) / n * 2)
+        f.add(tube([p, p + (0, -L * .6, .008), p + (0, -L, .002)], [.0078, .0062, .0008], bone("Chest"), "base", rgb(col), 6))
+
+
+def braids(f, col, clasp=BRASS, low=1.120):
+    """Two braids that hang in front of the shoulders."""
+    for s in (-1, 1):
+        c = Cast(f.parts)
+        p = [np.array([s * .086, y, 0]) for y in np.linspace(1.440, low, 12)]
+        p = [q + (0, 0, c.outer((q[0], q[1], 0), (0, 0, 1), .4, .05) + .014) if q[1] < 1.30 else q + (s * .004, 0, .030 + .5 * (1.44 - q[1])) for q in p]
+        for k, q in enumerate(p):
+            w = smooth(1.40, 1.28, q[1])
+            f.add(f._uv(ball(q, (.0145, .0185, .0130), bone("Head") * (1 - w) + bone("Chest") * w, "hair", rgb(col) * (1.12 - .10 * (k % 2)), 8, 6)))
+        f.add(tube([p[-1] - (0, .012, 0), p[-1] - (0, .030, 0)], .013, bone("Chest"), "metal", rgb(clasp), 8))
+
+
+def war_paint(f, col, stripes=((0, 1),)):
+    """Bands of paint across the face, given as (height from the eyes, width)."""
+    q = f.skin.pos
+    for up, wide in stripes:
+        f.skin.paint(rgb(col), .85 * smooth(.011 * wide, .007 * wide, np.abs(q[:, 1] - f.brow[1] - up + .10 * np.abs(q[:, 0]))) * (q[:, 2] > .02))
+
+
+def boss_gundar(b):
+    """Bonebreaker: a giant in black iron with bull horns."""
+    f = person(b, 31, male(1.0, .45), "square", girth=1.14)
+    f.face(brows=HAIR)
+    war_paint(f, "2a2626", ((0, 1.5),))
+    f.trousers("3f3a36"); f.tunic("5b4a3c", hem=.52, mat="mail", off=.018, wrinkle=.002, ripples=11, amp=.007); f.boots("3a2c23", top=.38)
+    f.skirt("6b2a22", .50, .050, "cloth", "8a7a58", 9, slit=True, pad=.017, amp=.010)
+    cuirass(f, "565b5e", "8a6a3c", 4); knees(f, "565b5e")
+    f.belt(h=.050, metal="a07a3e"); f.pouch(2.3, 1.1)
+    f.hands("3a2c23"); f.bracers("565b5e", (.22, .94), "metal")
+    f.cloak("3d332c", hem=.48, seed=31, lining="5a241e", clasp=None)
+    f.pauldrons("metal", "565b5e", 3, 1.16, trim="8a6a3c")
+    fur(f, "5e4c3c", hem=1.20, n=190, length=.050)
+    fangs(f, 1.115, 9)
+    f.beard(.105, HAIR, braid=True)
+    f.helmet("565b5e", "8a6a3c", True, True, None, .2)
+    y = f.brow[1] + .075
+    horn(f, [(.088, y, f.cz + .01), (.150, y + .012, f.cz + .015), (.205, y + .050, f.cz + .035), (.222, y + .115, f.cz + .060), (.200, y + .175, f.cz + .085)], .030)
+    return f
+
+
+def boss_ragna(b):
+    """The Crimson: a berserker with flying red hair."""
+    red = "8c3417"
+    f = person(b, 32, woman(1.0), "strong", True, girth=1.03)
+    f.face(brows=red, eye="6a8f7a")
+    war_paint(f, "a3201c", ((0, 1.7), (-.045, .7)))
+    f.trousers("4a3430"); f.tunic("7c2420", hem=.60, sleeve="short", trim="c49a4c", ripples=8); f.boots("4a3024", top=.42)
+    jerkin(f, "4c342a", hem=.62, trim="b0853f")
+    f.pauldrons("base", "5a3a2b", 3, 1.05, trim="b0853f")
+    f.belt(h=.040, metal=BRASS); f.pouch(1.0); f.knife(-1.45, .19); f.knife(1.75, .19)
+    f.hands("3f2a22"); f.bracers("5a3a2b", (.18, .94)); f.strap(0, 0, .036, "3a2a22", 1)
+    fur(f, "94502e", hem=1.205, n=150, length=.044)
+    fangs(f, 1.120, 7, .9)
+    f.hair(3, red)
+    braids(f, red)
+    y = f.brow[1] + .058
+    a = np.arange(32) / 32 * 2 * np.pi
+    f.band(np.array([[np.sin(k) * (f.head_radius(y, k) + .016), y, np.cos(k) * (f.head_radius(y, k) + .016) + f.cz] for k in a]), .012, "c79a45", "metal", .4)
+    return f
+
+
+def boss_ulf(b):
+    """Wolfmaw: he wears the wolf he killed."""
+    grey = "77746e"
+    f = person(b, 33, male(.95), "lean", girth=1.05)
+    f.face(stubble=.6, brows=HAIR, eye="a88a3c")
+    war_paint(f, "d5d0c4", ((-.020, .8), (-.048, .8)))
+    f.trousers("4b453d"); f.tunic("5c5648", hem=.60, sleeve="elbow", ripples=8); f.boots("4a3a2d", top=.40)
+    jerkin(f, "433a33", hem=.66, trim="7d776c"); f.belt(h=.038, metal=IRON); f.pouch(1.0); f.knife(-1.45, .19)
+    f.hands("40332a"); f.bracers("4a4038", (.20, .94)); f.strap(0, 0, .036, "2f2620", -1)
+    f.cloak(grey, hem=.46, seed=33, clasp=None, wide=1.75, lining="4a4640")
+    f.beard(.050, HAIR)
+    fur(f, grey, hem=1.15, n=220, length=.052)
+    f.hood(grey)
+    h = f.parts[-1]
+    top = np.nonzero((h.pos[:, 1] > f.brow[1] + .020) | (h.pos[:, 2] < f.cz - .04))[0]
+    tufts(f, h, grey, top, 150, 5, .040, (0, 1.50, f.cz), .0135)
+    # Upper half of the wolf's head rests on the hood.
+    y, z, w = f.brow[1] + .112, f.cz + .118, bone("Head")
+    c = Cast([h])
+    f.add(ball((0, y, z - .020), (.066, .044, .070), w, "base", rgb(grey) * .96, 16, 10))
+    f.add(tube([(0, y - .002, z + .015), (0, y - .014, z + .065), (0, y - .026, z + .112), (0, y - .030, z + .124)], [.046, .036, .027, .012], w, "base", rgb(grey) * 1.12, 12, 1.15, (0, 1, 0)))
+    f.add(ball((0, y - .016, z + .124), (.014, .010, .010), w, "eye", rgb("171412"), 10, 7))
+    for s in (-1, 1):
+        f.add(ball((s * .036, y + .014, z + .022), (.0085, .0070, .0070), w, "eye", rgb("e0a52a"), 9, 7))
+        f.add(tube([(s * .040, y + .026, z - .035), (s * .056, y + .066, z - .050), (s * .062, y + .112, z - .052)], [.028, .021, .001], w, "base", rgb(grey) * .80, 8, .5, (0, 0, 1)))
+        for d, L in ((.108, .034), (.078, .020), (.056, .017)):
+            f.add(tube([(s * .021, y - .034, z + d), (s * .021, y - .034 - L * .6, z + d + .004), (s * .019, y - .034 - L, z + d)], [.0062, .0050, .0006], w, "base", rgb(BONE_WHITE), 6))
+    return f
+
+
+def boss_morana(b):
+    """The Seer: antlers, a bone mask and a long robe."""
+    f = person(b, 34, woman(.2, -.4, .7), "lean", True)
+    f.face(brows="b9b4a8", eye="5fb8a8")
+    f.trousers("3a3a40"); f.tunic("3b3f4d", hem=.17, flare=.070, ripples=10, trim="8a7a52", amp=.018); f.boots("352a24", top=.25)
+    f.skirt("5a2f3c", .34, .078, "cloth", "8a7a52", 10, slit=True, pad=.024, amp=.010)
+    f.belt(h=.030, metal=IRON); f.pouch(1.0, 1.1, "5e4a36"); f.pouch(-1.2, 1.0, "4e3f30")
+    c, R = f.on_belt(-.35, .055, .024)      # a small skull on the belt
+    f.add(ball(c, (.026, .030, .026), f.hang("-"), "base", rgb(BONE_WHITE), 12, 9), box(c + (0, -.028, .008), (.026, .018, .026), f.hang("-"), "base", rgb(BONE_WHITE) * .9))
+    for s in (-1, 1):
+        f.add(ball(c + (s * .010, .002, .023), (.0065, .0075, .005), f.hang("-"), "eye", rgb("120f0e"), 8, 6))
+    f.hands("4a3a30"); f.bracers("5e4a36", (.30, .94))
+    f.cloak("2f3640", hem=.24, out=.045, seed=34, trim="6e6346", lining="4b2630", clasp=None, wide=1.9)
+    f.mantle("454b55", hem=1.10, mat="base", dag=15, seed=6)
+    fur(f, "3d3a3c", hem=1.225, n=150, length=.046)
+    fangs(f, 1.105, 11, 1.2)
+    f.hood("2f3640", trim="6e6346")
+    braids(f, "c9c4b8", IRON, 1.090)
+    # Mask over the upper face.
+    m = f.skin.copy()
+    lo, hi = f.mouth[1] + .022, f.brow[1] + .052
+    m = m.clip(lambda Q: np.minimum(np.minimum(hi - Q[:, 1], Q[:, 1] - lo - .20 * np.abs(Q[:, 0])), Q[:, 2] - .030))
+    m = m.clip(lambda Q: np.min([np.sqrt(((Q[:, 0] - s * .031) / .0165) ** 2 + ((Q[:, 1] - f.brow[1]) / .0105) ** 2) - 1 for s in (-1, 1)], 0) * .012)
+    m.relax(5).inflate(.009); m.mat = "base"; m.paint(rgb(BONE_WHITE))
+    m.paint(rgb("7c2a24"), smooth(.0075, .0045, np.abs(m.pos[:, 0])))
+    f.add(m.rim(.007))
+    y = f.brow[1] + .098
+    z = f.cz - .010
+    horn(f, [(.052, y, z), (.092, y + .070, z - .020), (.150, y + .135, z - .030), (.170, y + .225, z - .010), (.145, y + .300, z + .020)], .0155, "a58d68", "e3d8bd", False)
+    horn(f, [(.100, y + .080, z - .022), (.118, y + .130, z + .035), (.112, y + .175, z + .070)], .0105, "a58d68", "e3d8bd", False)
+    horn(f, [(.152, y + .140, z - .030), (.205, y + .175, z - .015), (.235, y + .235, z + .005)], .0105, "a58d68", "e3d8bd", False)
+    horn(f, [(.168, y + .215, z - .012), (.205, y + .262, z - .030), (.215, y + .310, z - .030)], .0085, "a58d68", "e3d8bd", False)
+    return f
+
+
+BOSSES = ("boss_gundar", "boss_ragna", "boss_ulf", "boss_morana")
+CAST = {n: globals()[n] for n in ("worker", "lumberjack", "builder", "guard", "miner", "hunter", "farmer", "smith", "cook", "medic", "merchant", "fisher", "commander", "rival", "sentry", "enforcer", "swordsman", "archer", "captive") + BOSSES}
 for g in "mf":
     CAST["bare_" + g] = lambda b, g=g: bare(b, g == "f")
     for i in range(5):

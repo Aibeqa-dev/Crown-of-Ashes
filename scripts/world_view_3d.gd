@@ -19,6 +19,8 @@ const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const TreeRemains = preload("res://scripts/tree_remains_3d.gd")
 const Teams = preload("res://scripts/teams.gd")
 const Clans = preload("res://scripts/clans.gd")
+const Bosses = preload("res://scripts/raid_bosses.gd")
+const BossMarks = preload("res://scripts/boss_marks_3d.gd")
 const Sim = preload("res://scripts/simulation.gd")
 const Weather = preload("res://scripts/world_weather.gd")
 const Impact = preload("res://scripts/impact_fx.gd")
@@ -42,7 +44,7 @@ const NIGHT_EXPOSURE := 1.45
 const GROUPS := ["players", "npcs", "bandits", "animals", "buildings", "drops", "settlements", "camps", "captives", "sites"]
 const STRATEGY_GROUPS := ["npcs", "buildings"]
 const SWING_CLIPS := {"axe": &"Chop", "pickaxe": &"Mine", "iron_pickaxe": &"Mine", "bow": &"Shoot"}
-const ACTION_CLIPS := [&"Chop", &"Mine", &"Attack", &"Shoot", &"Hit"]
+const ACTION_CLIPS := [&"Chop", &"Mine", &"Attack", &"Shoot", &"Hit", &"Howl", &"Charge", &"Slam", &"Cast"]
 const TALL_SOURCES := ["wood", "stone", "iron_ore"]
 # A standing founder is the reference. The grid, entrances and saved cells are unchanged.
 const STRUCTURE_HEIGHT := 2.0 * Avatar.HERO_HEIGHT
@@ -71,6 +73,10 @@ const BUILDING_HEIGHTS := {
 }
 const PLAYER_NAME_HEIGHT := 1.32
 const RESIDENT_NAME_HEIGHT := 1.22
+const BOSS_NAME := Color("ffb347")
+const BOSS_NAME_GAP := 0.42
+# The paint of a leader is already in the model, so the skin and hair stay as drawn.
+const BOSS_LOOK := {"skin": 1, "hair_color": 1}
 const SWIM_TILT := 1.28
 const SWIM_MIDDLE := 0.44
 const SWIM_NAME_HEIGHT := 0.65 - World.WATER_SURFACE_Y
@@ -86,6 +92,8 @@ var _models := Models.new()
 var fog := Fog.new()
 var weather := Weather.new()
 var motion := WorldMotion.new()
+var _boss_marks := BossMarks.new()
+var _tremor := 0.0
 # Set only when the game runs on the Forward+ renderer.
 var _look: ForwardLook
 var _frame: Dictionary = {}
@@ -150,6 +158,10 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	weather.preferences(_quality == "low", _reduced_motion)
 	motion.setup(world, _ground)
 	add_child(motion)
+	_boss_marks.setup(_ground, motion.ground_fx)
+	_boss_marks.shaken = _shake
+	_boss_marks.preferences(_quality == "low", _reduced_motion)
+	add_child(_boss_marks)
 	motion.preferences(_quality == "low", _reduced_motion, _entities)
 	camera.make_current()
 	if _look == null and ForwardLook.active():
@@ -194,6 +206,7 @@ func set_display_preferences(quality: String, reduce_motion: bool, interact_key:
 	_reduced_motion = reduce_motion
 	weather.preferences(quality == "low", reduce_motion)
 	motion.preferences(quality == "low", reduce_motion, _entities)
+	_boss_marks.preferences(quality == "low", reduce_motion)
 	_interact_key = interact_key
 	_light.shadow_enabled = quality != "low"
 	_apply_picture_quality()
@@ -301,6 +314,7 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 	_sync_entities(previous.get("drops", {}) if not initial else snapshot.get("drops", {}))
 	if camera_warp:
 		_update_camera()
+	_observe_casts(snapshot)
 	_prune_strategy_selection()
 	_update_gate_navigation()
 	_observe_world_sounds(snapshot.get("sound_events", []), initial)
@@ -653,6 +667,7 @@ func get_nearby_captive_id() -> String:
 func _process(delta: float) -> void:
 	var weight := 1.0 if _reduced_motion else 1.0 - exp(-11.0 * delta)
 	camera.size = lerpf(camera.size, _zoom, weight)
+	_tremor = move_toward(_tremor, 0.0, delta * 2.2)
 	for key: String in _entities:
 		var entity: Dictionary = _entities[key]
 		if entity.group in ACTORS:
@@ -732,6 +747,9 @@ func _update_camera() -> void:
 			center.y = 0.45 + player.node.position.y
 	camera.position = center + CAMERA_OFFSET
 	camera.look_at(center)
+	if _tremor > 0.0:
+		var phase := Time.get_ticks_msec() * 0.001
+		camera.position += (camera.basis.x * sin(phase * 61.0) + camera.basis.y * sin(phase * 47.0 + 1.0)) * 0.09 * _tremor * _tremor
 
 func _update_daylight(delta := 0.0) -> void:
 	var sun := clampf((Calendar.daylight(_calendar) + 0.35) / 1.1, 0.0, 1.0)
@@ -980,7 +998,10 @@ func _entity_spec(group: String, id: String, data: Dictionary) -> String:
 			if data.has("fighter"):
 				return str(Clans.FIGHTERS[data.fighter].body)
 			return _models.resident_model(str(data.get("role", "")))
-		"bandits": return "commander" if data.get("variant", "") in ["leader", "enforcer", "chief"] else "rival"
+		"bandits":
+			if Bosses.is_boss(data.get("variant", "")):
+				return str(data.variant)
+			return "commander" if data.get("variant", "") in ["leader", "enforcer", "chief"] else "rival"
 		"animals": return str(data.get("species", "pig"))
 		"buildings":
 			if Placement.is_gate(data):
@@ -997,6 +1018,7 @@ func _entity_spec(group: String, id: String, data: Dictionary) -> String:
 
 func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, target: Vector2, just_built: bool) -> Dictionary:
 	var humanoid := group in ["players", "npcs", "bandits"]
+	var boss := group == "bandits" and Bosses.is_boss(spec)
 	var ambient: StringName = &"Ambient" if spec in ["campfire", "bonfire", "torch"] else &""
 	var fence := group == "buildings" and spec in ["palisade", "stone_wall", "gate"]
 	var construct := just_built and not _reduced_motion and spec != "gate"
@@ -1039,6 +1061,9 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 	elif humanoid:
 		visual.scale = Avatar.visual_scale(data.get("appearance", {}) if group == "players" else {})
 		extent = Vector3(0.58, Avatar.HERO_HEIGHT + 0.06, 0.58)
+		if boss:
+			visual.scale *= float(Bosses.BOSSES[spec].size)
+			extent *= float(Bosses.BOSSES[spec].size)
 	elif group == "animals":
 		visual.scale = Vector3.ONE * Models.ANIMAL_SCALE[spec]
 		extent = Vector3(0.68, 0.49, 0.68) if spec == "pig" else Vector3(0.34, 0.32, 0.34)
@@ -1105,9 +1130,13 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 			text = "%s · %s" % [text, Clans.fighter_title(data.fighter, _language)]
 		if not text.is_empty():
 			var tint := Color("f69c83") if hostile else Color("fff2d1")
-			nameplate = _label(text, Color("9be0db") if group == "players" else tint, 28 if group == "players" else 21)
+			if boss:
+				tint = BOSS_NAME
+			nameplate = _label(text, Color("9be0db") if group == "players" else tint, 28 if group == "players" or boss else 21)
 			nameplate.name = "ActorName"
 			nameplate.position.y = PLAYER_NAME_HEIGHT if group == "players" else RESIDENT_NAME_HEIGHT
+			if boss:
+				nameplate.position.y = extent.y + BOSS_NAME_GAP
 			holder.add_child(nameplate)
 	add_child(holder)
 	if spec == "gate":
@@ -1130,6 +1159,8 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 	return entity
 
 func _barbarian_name(variant: String) -> String:
+	if Bosses.is_boss(variant):
+		return Bosses.title(variant, _language)
 	match variant:
 		"chief": return "Вождь варваров" if _language == "ru" else "Barbarian Chief"
 		"brute": return "Громила" if _language == "ru" else "Brute"
@@ -1193,6 +1224,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	var held := Sim.Items.base_item(str(data.get("held_item", data.get("tool", ""))))
 	var player: bool = entity.group == "players"
 	var native_props := not player and clothing.is_empty()
+	var boss: bool = entity.group == "bandits" and Bosses.is_boss(entity.spec)
 	if player or entity.group in ["npcs", "bandits"]:
 		var role := "" if player else str(entity.spec)
 		if entity.group == "npcs" and data.get("role") == "lumberjack":
@@ -1201,7 +1233,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 			role = str(data.variant)
 		elif entity.group == "bandits" and data.get("variant") == "brute":
 			role = "enforcer"
-		var appearance: Dictionary = data.get("appearance", {}) if player else data.get("appearance", _resident_look(entity.id))
+		var appearance: Dictionary = data.get("appearance", {}) if player else data.get("appearance", BOSS_LOOK if boss else _resident_look(entity.id))
 		var livery := ""
 		if entity.group == "npcs" and data.get("role") == "guard":
 			livery = str(_frame.get("clans", {}).get(entity.owner, ""))
@@ -1257,6 +1289,9 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	if player and (snap or entity.swimming):
 		entity.erase("shore_swing")
 	var can_swing: bool = not entity.swimming and (not player or not snap or spawned)
+	entity.casting = data.has("cast")
+	if boss:
+		_play_cast(entity, data, sample_at)
 	if can_swing and swinging and (snap or not bool(entity.swing)):
 		if is_instance_valid(animation):
 			var clip: StringName = SWING_CLIPS.get(held, &"Attack")
@@ -1284,10 +1319,45 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	entity.held_item = hand
 	if player:
 		Avatar.set_held_item(entity.visual, "" if entity.get("swim_pose", false) else hand)
-	elif entity.look != "" and (not native_props or data.has("fighter")):
+	elif entity.look != "" and (not native_props or data.has("fighter") or boss):
 		Avatar.set_held_item(entity.visual, hand)
 	if snap:
 		_move_actor(entity, 0.0, true)
+
+# A leader winds up in step with the mark on the ground, even for a player who has just come into view.
+func _play_cast(entity: Dictionary, data: Dictionary, now: float) -> void:
+	var cast: Dictionary = data.get("cast", {})
+	var at := float(cast.get("at", 0.0))
+	if cast.is_empty() or float(entity.get("cast_at", -1.0)) == at:
+		return
+	entity.cast_at = at
+	var animation: AnimationPlayer = entity.animation
+	if not is_instance_valid(animation):
+		return
+	animation.speed_scale = 1.0
+	if Motion.play(animation, Bosses.CAST_CLIPS.get(cast.move, &"Attack"), false, 0.1, 1.0, true):
+		animation.seek(clampf(float(cast.wind) - (at - now), 0.0, float(cast.wind)), true)
+
+func _observe_casts(snapshot: Dictionary) -> void:
+	var casts := {}
+	for id: String in snapshot.get("bandits", {}):
+		var bandit: Dictionary = snapshot.bandits[id]
+		if bandit.has("cast") and _entities.has("bandits:" + id):
+			casts[id] = bandit.cast
+		var entity: Dictionary = _entities.get("bandits:" + id, {})
+		if entity.is_empty():
+			continue
+		var angry := bool(bandit.get("frenzy", false))
+		if angry and _quality != "low" and not _reduced_motion:
+			motion.ground_fx.puff(&"leaf", entity.node.position + Vector3.UP * 0.5, 1, Color("ff5a2c"), 0.2)
+		if angry != entity.get("angry", false) and is_instance_valid(entity.nameplate):
+			entity.angry = angry
+			entity.nameplate.modulate = Color("ff4b35") if angry else (BOSS_NAME if Bosses.is_boss(entity.spec) else Color("f69c83"))
+	_boss_marks.observe(casts, float(snapshot.get("game_time", 0.0)))
+
+func _shake(strength: float, at: Vector2) -> void:
+	if not _reduced_motion:
+		_tremor = maxf(_tremor, strength * clampf(1.0 - at.distance_to(_camera_center) / 14.0, 0.0, 1.0))
 
 # Snapshots have no aim for residents at work, so turn them toward the nearest thing they can be working on.
 func _face_work(entity: Dictionary, target: Vector2) -> void:

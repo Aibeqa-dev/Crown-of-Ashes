@@ -254,10 +254,63 @@ def crate():
     return o
 
 
+def maul():
+    """Two-handed hammer of Gundar: a banded block of stone and iron."""
+    o = shaft(-.42, .56, .0165, wrap=[(-.10, .09), (-.36, -.24)])
+    o.append(box((0, .56, 0), (.130, .150, .270), W, "metal", rgb("575c5f"), bevel=.16))
+    for z in (-.128, .128):
+        o.append(box((0, .56, z), (.156, .176, .040), W, "metal", rgb("8a6a3c"), bevel=.22))
+        o += [box((x * .040, .56 + y * .046, z * 1.17), (.044, .048, .046), W, "metal", rgb("aab1b4"), bevel=.4) for x in (-1, 1) for y in (-1, 1)]
+    o.append(tube([(0, .46, 0), (0, .49, 0), (0, .64, 0), (0, .665, 0)], [.022, .030, .030, .014], W, "metal", rgb("8a6a3c"), 8))
+    return o
+
+
+def war_axe():
+    """Bearded double axe of Ragna."""
+    o = shaft(-.40, .56, .0140, col="5d3d28", wrap=[(-.09, .09), (-.34, -.24)])
+    for s in (1, -1):
+        k = 1 if s > 0 else .72
+        out = [(.40, .015), (.415, .06), (.330, .150 * k), (.300, .175 * k), (.345, .205 * k), (.44, .222 * k), (.535, .205 * k), (.590, .165 * k), (.545, .140 * k), (.480, .06), (.485, .015)]
+        out = [(y, s * z) for y, z in (out if s > 0 else out[::-1])]
+        o.append(plate(out, lambda q, rim, k=k: .003 if abs(q[1]) > .13 * k else (.017 if abs(q[1]) < .03 else .010) * (.8 if rim else 1), "70777b", edge=lambda q, k=k: float(abs(q[1]) > .150 * k), edge_col="e0e6e8"))
+    o += [tube([(0, .385, 0), (0, .50, 0)], [.023, .023], W, "metal", rgb(BRASS), 8, 1.3, (1, 0, 0)), tube([(0, .50, 0), (0, .60, 0), (0, .66, 0)], [.018, .013, .001], W, "metal", rgb(STEEL), 7)]
+    for k, c in enumerate(("9c2f2a", "7c2420", "b8463a")):
+        o.append(tube([(.012 * (k - 1), .37, -.012), (.016 * (k - 1), .31, -.030), (.020 * (k - 1), .24, -.022)], [.006, .010, .002], W, "base", rgb(c), 5, .5))
+    return o
+
+
+def cleaver():
+    """Broad notched blade of Ulf."""
+    o = [tube([(0, -.115, 0), (0, -.02, 0), (0, .06, 0)], [.0130, .0145, .0130], W, "base", rgb(DARK), 8, 1.2, (1, 0, 0)), ball((0, -.130, 0), (.016, .020, .022), W, "metal", rgb(IRON), 10, 7),
+         tube([(0, .068, -.050), (0, .062, 0), (0, .075, .075)], [.010, .013, .009], W, "metal", rgb(IRON), 7, 1.0, (0, 1, 0))]
+    out = [(.07, -.022), (.07, .034), (.22, .046), (.40, .066), (.56, .092), (.665, .074), (.775, .010), (.700, -.012), (.640, -.026), (.600, -.010), (.52, -.030), (.48, -.014), (.40, -.030), (.24, -.026)]
+    o.append(plate(out, lambda q, rim: .0018 if rim else .0075, "868d91", edge=lambda q: float(q[1] > .030 + .07 * max(0, q[0] - .1)), edge_col="dfe5e7"))
+    return o
+
+
+def seer_staff():
+    """Morana's staff: a gnarled branch that grips a pale ember."""
+    y = np.linspace(-.98, .74, 14)
+    P = np.stack([.012 * np.sin(y * 9), y, .014 * np.cos(y * 7)], 1); P[:, [0, 2]] -= np.array([np.interp(0, y, P[:, i]) for i in (0, 2)])
+    o = [tube(P, np.interp(y, [-.98, 0, .74], [.0105, .0130, .0170]), W, "base", rgb("5a4636"), 8, 1.1, (1, 0, 0))]
+    for k in range(5):
+        a = k * 1.2566
+        d = np.array([np.cos(a), 0, np.sin(a)])
+        o.append(tube([P[-1] - (0, .02, 0), P[-1] + d * .052 + (0, .055, 0), P[-1] + d * .060 + (0, .125, 0), P[-1] + d * .022 + (0, .185, 0)], [.012, .0095, .0075, .002], W, "base", rgb("5a4636") * (.9 + .06 * k), 6))
+    o.append(ball(P[-1] + (0, .095, 0), (.036, .044, .036), W, "eye", rgb("7df0d4"), 14, 10))
+    for k, h in enumerate((.60, .52)):
+        o.append(tube([P[-1] * (1, 0, 1) + (0, h, 0), P[-1] * (1, 0, 1) + (0, h + .03, 0)], .020, W, "base", rgb(("7c2a24", "8a7a52")[k]), 8))
+    for k in range(4):
+        x = (k - 1.5) * .016
+        o.append(tube([(x, .58, .012), (x * 1.4, .50, .030), (x * 1.6, .43, .026)], [.004, .009, .001], W, "base", rgb(("d9caa6", "3d3a3c")[k % 2]), 5, .4))
+    return o
+
+
 STEELY = ("b2bbbf", "e4eaec")
 TOOLS = {"axe": axe, "pickaxe": pickaxe, "iron_pickaxe": lambda: pickaxe("868f94", "ccd3d6"), "stone_sword": sword, "iron_sword": lambda: sword(*STEELY, BRASS, .74, .024),
          "stone_knife": knife, "iron_knife": lambda: knife(*STEELY), "shovel": shovel, "iron_shovel": lambda: shovel("8f989d"), "hammer": hammer, "bow": bow, "arrow": arrow,
-         "shield": shield, "spear": spear, "fork": fork, "rod": rod, "ladle": ladle, "basket": basket, "crate": crate}
+         "shield": shield, "spear": spear, "fork": fork, "rod": rod, "ladle": ladle, "basket": basket, "crate": crate,
+         "maul": maul, "war_axe": war_axe, "cleaver": cleaver, "seer_staff": seer_staff}
 
 
 def write(name):

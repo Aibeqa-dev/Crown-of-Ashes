@@ -4,6 +4,7 @@ Standing, walking and running are recordings of real people from the CMU Graphic
 database, in the version fitted by DeepMind (dm_control, file cmu_2020_dfe3e9e0.h5). Work and combat are
 choreographed here: key poses for the body, the feet and the tool, solved with inverse kinematics.
 Usage: CMU_MOCAP=.../cmu_2020_dfe3e9e0.h5 python3 moves.py  -> clips.npz
+       python3 moves.py leaders  -> only the moves of the barbarian leaders
 """
 import os, sys
 import numpy as np
@@ -424,6 +425,52 @@ def build():
     return clips, info
 
 
+def leaders():
+    """Moves of the barbarian leaders. Each one shows for a second what is coming, so it can be avoided."""
+    clips = {}
+    two = {"grip": (1,), "along": (-.32,)}
+    ready = {"fL": (.15, .17, 10, 0, 0), "fR": (-.16, -.16, -30, 0, 0)}
+    # The weapon goes up slowly, hangs over the head and lands at 1.20 s.
+    clips["Slam"] = act([
+        (0, {"pel": (0, -.03, 0), "pelE": (5, -6, 0), "spi": (7, -3, 0), "che": (8, -4, 0), "hR": (-.10, .94, .34), "aR": (.06, .50, .86), "eR": (0, -.86, .50), "pR": (-.85, -.4, -.3), "pL": (.85, -.4, -.3)}),
+        (.38, {"pel": (-.03, -.02, -.05), "pelE": (-3, -18, 0), "spi": (-3, -10, 0), "che": (-4, -10, 2), "hR": (-.20, 1.28, .20), "aR": (-.12, .94, -.24), "eR": (.1, .25, .95)}),
+        (.74, {"pel": (-.02, .012, -.070), "pelE": (-11, -8, 0), "spi": (-10, -3, 0), "che": (-12, -2, 0), "hea": (6, 0, 0), "hR": (-.09, 1.57, .02), "aR": (0, .42, -.90), "eR": (0, .90, .42), "pR": (-.85, .1, .35), "pL": (.85, .1, .35), "fR": (-.16, -.16, -30, 0, 10), "along": (-.25,)}),
+        (1.02, {"pel": (-.02, .018, -.080), "pelE": (-13, -8, 0), "spi": (-11, -3, 0), "che": (-13, -2, 0), "hR": (-.09, 1.58, .00), "aR": (0, .34, -.94), "eR": (0, .94, .34)}),
+        (1.12, {"pel": (0, -.05, .04), "pelE": (6, -2, 0), "spi": (6, -2, 0), "che": (4, -2, 0), "hR": (-.08, 1.46, .34), "aR": (0, .88, .30), "eR": (0, -.3, .9), "fL": (.15, .27, 10, .03, 0)}),
+        (1.20, {"pel": (.01, -.20, .10), "pelE": (25, 3, 0), "spi": (21, 2, 0), "che": (16, 2, 0), "hea": (-8, 0, 0), "hR": (-.03, .68, .52), "aR": (.02, -.34, .94), "eR": (0, -.94, -.34), "pR": (-.9, -.1, -.3), "pL": (.9, -.1, -.3), "fL": (.16, .30, 10, 0, 0), "fR": (-.16, -.16, -24, 0, 22), "along": (-.33,)}),
+        (1.52, {"pel": (.01, -.215, .10), "pelE": (27, 3, 0), "spi": (22, 2, 0), "che": (17, 2, 0), "hR": (-.03, .655, .52), "aR": (.02, -.38, .92)}),
+        (2.0, {"pel": (0, -.05, .02), "pelE": (9, 0, 0), "spi": (10, 0, 0), "che": (10, 0, 0), "hea": (0, 0, 0), "hR": (-.08, .88, .38), "aR": (.05, .35, .93), "eR": (0, -.93, .35), "fL": (.15, .20, 10, 0, 0), "fR": (-.16, -.16, -28, 0, 4)}),
+    ], 2.0, base={**two, **ready})
+    # Crouches with the axe drawn back, then leaps at 0.80 s.
+    back = {"hR": (-.36, 1.02, -.18), "aR": (-.35, .35, -.87), "eR": (-.3, .85, .4), "pR": (-.9, .2, -.5)}
+    clips["Charge"] = act([
+        (0, {"pel": (0, -.05, 0), "pelE": (8, -10, 0), "spi": (6, -4, 0), "che": (6, -6, 0), "hR": (-.24, .98, .24), "aR": (.0, .8, .6), "eR": (.1, -.55, .8), "hL": (.22, 1.04, .26)}),
+        (.34, {"pel": (-.02, -.19, -.05), "pelE": (24, -34, 0), "spi": (12, -8, 0), "che": (12, -14, 0), "hea": (-16, 4, 0), **back, "hL": (.18, 1.04, .42), "fL": (.15, .24, 8, 0, 0), "fR": (-.16, -.24, -36, 0, 16)}),
+        (.70, {"pel": (-.02, -.215, -.07), "pelE": (27, -38, 0), "spi": (13, -9, 0), "che": (13, -16, 0)}),
+        (.80, {"pel": (0, -.13, .06), "pelE": (24, -20, 0), "fR": (-.16, -.22, -26, 0, 34)}),
+    ], .80, base=ready)
+    # Fills the chest, throws the head back and roars from 1.00 s on.
+    clips["Howl"] = act([
+        (0, {}),
+        (.42, {"pel": (0, -.07, .02), "pelE": (14, 0, 0), "spi": (12, 0, 0), "che": (14, 0, 0), "hea": (18, 0, 0), "hR": (-.22, .92, .26), "hL": (.22, .92, .26), "aR": (.3, .1, .9), "aL": (-.3, .1, .9), "fL": (.15, .10, 14, 0, 0), "fR": (-.15, -.10, -22, 0, 0)}),
+        (.92, {"pel": (0, -.02, .03), "pelE": (-7, 0, 0), "spi": (-10, 0, 0), "che": (-13, 0, 0), "hea": (-26, 0, 0), "hR": (-.50, 1.13, .06), "hL": (.50, 1.13, .06), "aR": (-.45, .75, .45), "aL": (.45, .75, .45), "eR": (-.4, -.5, .7), "eL": (.4, -.5, .7), "pR": (-.5, -.8, -.4), "pL": (.5, -.8, -.4)}),
+        (1.20, {"pel": (0, -.035, .035), "che": (-15, 2, 0), "hea": (-29, 4, 0), "hR": (-.52, 1.15, .05), "hL": (.52, 1.12, .05)}),
+        (1.50, {"pel": (0, -.02, .03), "che": (-13, -2, 0), "hea": (-27, -4, 0), "hR": (-.51, 1.12, .06), "hL": (.51, 1.15, .06)}),
+        (1.95, {k: STAND[k] for k in ("pel", "pelE", "spi", "che", "hea", "hR", "hL", "aR", "aL", "eR", "eL", "pR", "pL")}),
+    ], 1.95)
+    # Raises the staff to the sky and strikes the ground with it at 1.30 s.
+    clips["Cast"] = act([
+        (0, {"hR": (-.34, .98, .34), "aR": (0, 1, .06), "eR": (.35, 0, .94), "pR": (-.41, .88, -.26)}),
+        (.45, {"pel": (0, -.01, -.02), "pelE": (-3, 6, 0), "spi": (-4, 3, 0), "che": (-6, 4, 0), "hea": (-10, 0, 0), "hR": (-.25, 1.42, .36), "aR": (.06, .98, .16), "eR": (.59, 0, .81), "pR": (-.53, .85, .07), "hL": (.34, 1.22, .30), "aL": (.2, .7, .6), "eL": (.3, -.4, .8), "pL": (.7, -.7, -.2)}),
+        (.85, {"hR": (-.24, 1.48, .38), "aR": (.10, .96, .24), "hL": (.40, 1.30, .26), "hea": (-14, 0, 0), "che": (-8, 6, 0)}),
+        (1.16, {"hR": (-.24, 1.49, .38), "aR": (.04, .98, .18), "hL": (.42, 1.32, .24)}),
+        (1.30, {"pel": (0, -.075, .05), "pelE": (6, -4, 0), "spi": (5, -2, 0), "che": (4, -4, 0), "hea": (6, 0, 0), "hR": (-.21, 1.11, .48), "aR": (0, .99, .10), "eR": (.99, 0, -.16), "pR": (-.5, .68, -.54), "hL": (.30, 1.04, .46), "aL": (-.2, .3, .9), "eL": (.2, -.9, .3)}),
+        (1.62, {"pel": (0, -.08, .05), "hR": (-.21, 1.10, .48)}),
+        (2.05, {"pel": (0, -.01, 0), "pelE": (0, 0, 0), "spi": (2, 0, 0), "che": (3, 0, 0), "hea": (0, 0, 0), "hR": (-.34, .98, .34), "eR": (.35, 0, .94), "pR": (-.41, .88, -.26), "hL": (.30, .88, .14), "aL": (0, .1, 1), "eL": (0, -1, .1)}),
+    ], 2.05, base={"fL": (.12, .12, 10, 0, 0), "fR": (-.13, -.08, -18, 0, 0)})
+    return clips
+
+
 def level(poses, pitch):
     """Raises the head of a recording to the given mean pitch and keeps its movement."""
     ahead = np.mean([world(q)["Head"][:, 2] for q in poses], 0)
@@ -487,8 +534,8 @@ def drape(q, pel):
     return out
 
 
-def pack(clips, path):
-    out = {}
+def pack(clips, path, out=None):
+    out = dict(out or {})
     for name, (poses, pel, sec) in clips.items():
         n = len(poses)
         out[name + "/time"] = np.linspace(0, sec, n).astype("f4")
@@ -504,7 +551,13 @@ def pack(clips, path):
 
 
 if __name__ == "__main__":
-    clips, info = build()
-    pack(clips, os.path.join(HERE, "clips.npz"))
+    path = os.path.join(HERE, "clips.npz")
+    if sys.argv[1:] == ["leaders"]:         # needs no recordings, the other clips stay
+        clips, info = leaders(), {}
+        pack(clips, path, np.load(path))
+    else:
+        clips, info = build()
+        clips.update(leaders())
+        pack(clips, path)
     for n, (p, q, s) in clips.items():
         print(n, len(p), round(s, 2), round(info.get(n, 0), 3))

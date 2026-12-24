@@ -16,6 +16,8 @@ const ChestUI = preload("res://scripts/chest_ui.gd")
 const ResidentBookUI = preload("res://scripts/resident_book_ui.gd")
 const ResidentInventoryUI = preload("res://scripts/resident_inventory_ui.gd")
 const ClanUI = preload("res://scripts/clan_ui.gd")
+const Clans = preload("res://scripts/clans.gd")
+const Bosses = preload("res://scripts/raid_bosses.gd")
 # Seconds of calendar time before a raid when the lookouts speak up. Six hours of a game day.
 const RAID_WARNING := 120.0
 const Pack = preload("res://scripts/pack_inventory.gd")
@@ -260,6 +262,7 @@ var active_storage_id := ""
 var active_resident_id := ""
 var observed_raid_id := ""
 var observed_raid_state := ""
+var observed_bosses: Array[String] = []
 var pointer_position := Vector2.INF
 var preview_cell := Vector2i(1000000, 1000000)
 var preview_kind := ""
@@ -495,6 +498,7 @@ func show_menu(reason := "") -> void:
 	active_resident_id = ""
 	observed_raid_id = ""
 	observed_raid_state = ""
+	observed_bosses.clear()
 	raid_warned = ""
 	clan_offered = false
 	preview_kind = ""
@@ -1055,11 +1059,27 @@ func _observe_raid(raid: Dictionary) -> void:
 	var until := float(raid.get("due_at", 0.0)) - float(frame.get("calendar_time", 0.0))
 	if state == "scheduled" and id != raid_warned and until <= RAID_WARNING and not frame.get("own_settlement", {}).is_empty():
 		raid_warned = id
-		hud.notify(loc("Дозорные видят дым чужих костров: варвары близко.", "Smoke of strange campfires on the horizon: barbarians are near."))
+		var omens := PackedStringArray([loc("Дозорные видят дым чужих костров: варвары близко.", "Smoke of strange campfires on the horizon: barbarians are near.")])
+		for boss in Bosses.leaders(int(raid.get("wave", 1))):
+			omens.append(str(Clans.text(Bosses.BOSSES[boss], "omen", language)))
+		hud.notify("\n".join(omens))
+	var bosses: Array[String] = []
+	for boss: Dictionary in raid.get("bosses", []):
+		bosses.append(str(boss.variant))
+	if id == observed_raid_id:
+		for boss in observed_bosses:
+			if boss not in bosses and (state == "active" or raid.get("repelled", false)):
+				hud.notify(loc("%s: вождь повержен! Варвары дрогнули.", "%s has fallen! The barbarians waver.") % Bosses.title(boss, language))
+	observed_bosses = bosses
 	if id.is_empty() or (id == observed_raid_id and state == observed_raid_state):
 		return
 	if state == "active":
-		hud.notify(loc("Варвары нападают на поселение!", "Barbarians are attacking the settlement!"))
+		var calls := PackedStringArray([loc("Варвары нападают на поселение!", "Barbarians are attacking the settlement!")])
+		for boss in bosses:
+			calls.append("%s. %s." % [Bosses.title(boss, language), Clans.text(Bosses.BOSSES[boss], "tip", language)])
+		hud.notify("\n".join(calls))
+		if not bosses.is_empty():
+			audio.play_cue("war-horn")
 	elif state == "completed" and id == observed_raid_id:
 		hud.notify(loc("Набег отражён. Следующий будет сильнее.", "Raid repelled. The next one will be stronger.") if raid.get("repelled", true)
 			else loc("Варвары разорили поселение и ушли.", "The barbarians ravaged the settlement and left."))

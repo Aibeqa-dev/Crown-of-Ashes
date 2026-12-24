@@ -351,6 +351,9 @@ func _receive_blow(entity: Dictionary, delta: float) -> void:
 		motion.strike(push, strength)
 
 func play_hit(entity: Dictionary) -> void:
+	# A raid leader does not flinch while winding up.
+	if entity.get("casting", false):
+		return
 	var animation: AnimationPlayer = entity.animation
 	if is_instance_valid(animation) and animation.has_animation(&"Hit"):
 		animation.speed_scale = 1.0

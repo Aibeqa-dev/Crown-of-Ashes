@@ -4,7 +4,7 @@ extends Node3D
 
 const MODEL := "res://art/ash/tools/%s.glb"
 const LEFT := ["bow", "iron_shield", "shield", "basket"]
-const POLES := ["spear", "fork", "rod"]
+const POLES := ["spear", "fork", "rod", "seer_staff"]
 const MODELS := {"iron_shield": "shield"}
 const WORK := {&"Build": "hammer", &"Chop": "axe", &"Mine": "pickaxe", &"Shoot": "bow", &"Carry": "crate"}
 const CALM := [&"Idle", &"Walk", &"Run"]

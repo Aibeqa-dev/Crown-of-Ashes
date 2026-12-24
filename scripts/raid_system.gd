@@ -6,6 +6,7 @@ const World = preload("res://scripts/world_system.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const Items = preload("res://scripts/inventory_system.gd")
 const Clans = preload("res://scripts/clans.gd")
+const Bosses = preload("res://scripts/raid_bosses.gd")
 const ResidentJobs = preload("res://scripts/resident_jobs.gd")
 const STRUCTURE_DAMAGE := 4.0
 const SIEGE_RETRY := 0.75
@@ -36,7 +37,13 @@ func summary() -> Dictionary:
 		if raid.has(field):
 			public[field] = raid[field]
 	if raid.state == "active":
-		public.remaining = living_ids(sim, raid.id).size()
+		var living := living_ids(sim, raid.id)
+		public.remaining = living.size()
+		public.bosses = []
+		for id in living:
+			var bandit: Dictionary = sim.data.bandits[id]
+			if Bosses.is_boss(bandit.get("variant", "")):
+				public.bosses.append({"variant": bandit.variant, "health": bandit.health, "max_health": bandit.max_health})
 	return public
 
 func advance(delta: float) -> void:
@@ -165,18 +172,21 @@ func choose_spawn(sim: RefCounted, center: Dictionary, entrance: Vector2i, count
 func advance_bandit(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: String, bandit: Dictionary) -> void:
 	var position := point(bandit)
 	var targets := combat_targets(sim, position, anchor)
+	if Bosses.is_boss(bandit.get("variant", "")) and Bosses.act(self, sim, raid, anchor, id, bandit, targets):
+		return
+	var speed := Rules.BANDIT_SPEED * Bosses.pace(sim, bandit)
 	for target in targets:
 		var where: Vector2 = target.position
 		if sim.in_melee_range(position, where, where - position):
 			forget_actor_route(id)
 			if start_bandit_swing(sim, bandit, where):
-				var damage := float(bandit.get("damage", Rules.BANDIT_DAMAGE))
+				var damage := Bosses.damage(sim, raid, bandit, Rules.BANDIT_DAMAGE)
 				if target.guard:
 					damage_guard(sim, sim.data.npcs[target.id], damage)
 				else:
 					sim.damage_player(target.id, damage * Clans.bonus(sim.clan_of(sim.settlement_owner(target.id)), "raid_damage"))
 			return
-		if move_actor(sim, id, bandit, Vector2i(where.round()), Rules.BANDIT_SPEED, Rules.SIM_STEP, true):
+		if move_actor(sim, id, bandit, Vector2i(where.round()), speed, Rules.SIM_STEP, true):
 			_siege_plans.erase(id)
 			bandit.state = "chase"
 			return
@@ -269,7 +279,7 @@ func advance_siege(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: Strin
 			if result != "building_hit":
 				_siege_plans.erase(id)
 		return
-	if plan.has("path") and follow_path(sim, bandit, plan.path, Rules.BANDIT_SPEED, Rules.SIM_STEP):
+	if plan.has("path") and follow_path(sim, bandit, plan.path, Rules.BANDIT_SPEED * Bosses.pace(sim, bandit), Rules.SIM_STEP):
 		bandit.state = "advance"
 		return
 	if plan.has("target"):
@@ -355,7 +365,7 @@ static func start_bandit_swing(sim: RefCounted, bandit: Dictionary, aim: Vector2
 	face(bandit, aim - point(bandit))
 	if sim.clock < float(bandit.get("attack_at", 0.0)):
 		return false
-	bandit.attack_at = sim.clock + Rules.BANDIT_SWING_INTERVAL
+	bandit.attack_at = sim.clock + Bosses.swing_interval(bandit, Rules.BANDIT_SWING_INTERVAL)
 	bandit.swing_until = sim.clock + 0.38
 	return true
 
@@ -497,13 +507,16 @@ func hit(id: String, damage: float, attacker_position: Vector2, ranged := false)
 	bandit.health = maxf(0.0, float(bandit.health) - damage)
 	if bandit.health > 0.0:
 		return "bandit_hit"
-	var loot := Rules.loot(int(sim.data.seed), id)
+	var variant := str(bandit.get("variant", ""))
+	var loot := Rules.loot(int(sim.data.seed), id, variant)
 	if not sim.drop_materials(where, loot, id):
 		var pending: Dictionary = raid.get("loot_pending", {})
 		pending[id] = {"x": where.x, "y": where.y, "items": loot}
 		raid.loot_pending = pending
 	sim.data.bandits.erase(id)
 	forget_actor_route(id)
+	if Bosses.is_boss(variant):
+		Bosses.fallen(self, sim, raid)
 	if living_ids(sim, raid.id).is_empty():
 		finish_raid(sim, raid, true)
 	return "bandit_defeated"
