@@ -10,7 +10,7 @@ signal lobby_updated(state: Dictionary)
 const Simulation = preload("res://scripts/simulation.gd")
 const LanDiscovery = preload("res://scripts/lan_discovery.gd")
 const Teams = preload("res://scripts/teams.gd")
-const WIRE_VERSION := 31
+const WIRE_VERSION := 32
 const DEFAULT_PORT := 24680
 const CHANNEL_COUNT := 3
 const RATE := 42.0

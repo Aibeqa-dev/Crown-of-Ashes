@@ -29,5 +29,14 @@ static func air_temperature(elapsed: float) -> float:
 	var warming := minf(1.0, (minutes_since_nightfall - NIGHT_MINUTES) / WARMING_MINUTES)
 	return lerpf(NIGHT_AIR_TEMPERATURE, DAY_AIR_TEMPERATURE, warming)
 
+## Every day the weather starts a little earlier or later.
+static func weather_shift(day: int, world_seed: int) -> float:
+	return float(posmod(hash([world_seed, day]), 31))
+
+## Snow lying on the ground, from 0 to 1.
+static func snow_cover(elapsed: float, world_seed: int) -> float:
+	var phase := fposmod(elapsed, DAY_SECONDS) - weather_shift(floori(elapsed / DAY_SECONDS), world_seed)
+	return smoothstep(300.0, 345.0, phase) * (1.0 - smoothstep(392.0, 443.0, phase))
+
 static func _minutes_since_nightfall(elapsed: float) -> float:
 	return fposmod(elapsed * MINUTES_PER_DAY / DAY_SECONDS + START_MINUTE - NIGHT_START_MINUTE, MINUTES_PER_DAY)

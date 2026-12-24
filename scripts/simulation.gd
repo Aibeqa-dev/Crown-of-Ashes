@@ -20,6 +20,7 @@ const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
 const Teams = preload("res://scripts/teams.gd")
 const Clans = preload("res://scripts/clans.gd")
+const Drifts = preload("res://scripts/snow_drifts.gd")
 const BUILDINGS := Economy.BUILDINGS
 const REACH := 2.25
 const TERRITORY := Placement.TERRITORY
@@ -71,7 +72,11 @@ const COMMAND_INTERVALS := {
 	"work_stop": 0.15, "resident_task": 0.25, "resident_cancel": 0.25, "resident_gear": 0.25,
 }
 
+# A person lying in the snow needs both hands to get out.
+const HAND_ACTIONS := ["gather", "mine", "attack", "bow_draw", "bow_release", "found", "build", "fence_line", "work", "dig", "plant", "harvest_crop"]
+
 var world: RefCounted
+var drifts := Drifts.new()
 var worker_system: RefCounted
 var wildlife: RefCounted
 var raid: RefCounted
@@ -151,6 +156,7 @@ func open(seed: int, path: String) -> String:
 	data.version = Saves.VERSION
 	last_save = clock
 	world = World.new(int(data.seed), int(data.layout))
+	drifts.setup(world)
 	worker_system = Workers.new(self)
 	footprint.clear()
 	open_gate_cells.clear()
@@ -457,10 +463,19 @@ func advance(delta: float) -> void:
 		var direction: Vector2 = intent.get("direction", Vector2.ZERO) if current else Vector2.ZERO
 		var point := position(player)
 		var swimming: bool = world.is_swimmable(Vector2i(point.round()))
-		var blocking: bool = not swimming and current and intent.get("block", false) and player.stamina > 1.0
-		var running: bool = not swimming and current and intent.get("sprint", false) and not blocking \
+		var snow: Dictionary = intent.get_or_add("snow", {})
+		var depth := 0.0 if swimming else drifts.depth_at(point, calendar_time(), footprint)
+		Drifts.struggle(snow, depth, direction.length_squared() > 0.01, clock, delta)
+		var prone := is_prone(id)
+		if prone:
+			intent.erase("work_on")
+			intent.erase("bow_draw")
+		var blocking: bool = not swimming and not prone and current and intent.get("block", false) and player.stamina > 1.0
+		var running: bool = not swimming and str(snow.stage).is_empty() and current and intent.get("sprint", false) and not blocking \
 			and direction.length_squared() > 0.01 and player.stamina > 8.0
-		var speed := World.SWIM_SPEED if swimming else (1.45 if blocking else (4.4 if running else 3.0))
+		var speed := World.SWIM_SPEED if swimming else (4.4 if running else Drifts.speed(snow.stage, depth))
+		if blocking:
+			speed = minf(speed, 1.45)
 		var travel := direction * speed * delta
 		# Keep each axis step shorter than a cell so a long update cannot skip a blocker.
 		var steps := maxi(1, ceili(maxf(absf(travel.x), absf(travel.y)) / 0.5))
@@ -539,7 +554,10 @@ func active_block(id: String) -> bool:
 	var intent: Dictionary = intents.get(id, {})
 	var player: Dictionary = data.players[id]
 	return intent.get("block", false) and clock < float(intent.get("input_until", 0.0)) \
-		and player.stamina > 8.0 and not world.is_swimmable(Vector2i(position(player).round()))
+		and not is_prone(id) and player.stamina > 8.0 and not world.is_swimmable(Vector2i(position(player).round()))
+
+func is_prone(id: String) -> bool:
+	return intents.get(id, {}).get("snow", {}).get("stage", "") in Drifts.PRONE
 
 func command(peer: int, action: String, args: Array) -> String:
 	if not sessions.has(peer):
@@ -550,6 +568,8 @@ func command(peer: int, action: String, args: Array) -> String:
 	var player: Dictionary = data.players[id]
 	var owner := settlement_owner(id)
 	var intent: Dictionary = intents[id]
+	if action in HAND_ACTIONS and is_prone(id):
+		return "in_snow"
 	if action in ["bow_draw", "bow_cancel", "bow_release"]:
 		return _bow_action(id, player, intent, action, args)
 	if action == "attack" and equipped_item(player) == "bow":
@@ -2367,6 +2387,7 @@ func respawn(id: String, player: Dictionary) -> void:
 	intents[id].merge({"grace_until": clock + 5.0, "input_until": 0.0}, true)
 	intents[id].erase("work_on")
 	intents[id].erase("bow_draw")
+	intents[id].erase("snow")
 	combat_until.erase(id)
 
 func _drop_death_pack(player: Dictionary) -> bool:
@@ -2397,6 +2418,7 @@ func refresh_spatial() -> void:
 		record.working = intents[id].get("work_on", "")
 		record.running = bool(intents[id].get("running", false))
 		record.swimming = world.is_swimmable(Vector2i(position(player).round()))
+		record.snow = str(intents[id].get("snow", {}).get("stage", ""))
 		record.combat_hits = int(intents[id].get("combat_hits", 0))
 		record.swing = clock < float(intents[id].get("swing_until", 0.0))
 		record.block = active_block(id)
