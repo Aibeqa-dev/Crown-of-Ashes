@@ -5,6 +5,7 @@ const Drifts = preload("res://scripts/snow_drifts.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Scene = preload("res://World3D.tscn")
 const SnowMotion = preload("res://scripts/snow_motion_3d.gd")
+const Services = preload("res://scripts/settlement_services.gd")
 const Avatar = preload("res://scripts/world_avatar_3d.gd")
 const STEP := 0.05
 const SNOWY := 350.0
@@ -33,13 +34,14 @@ func _run() -> void:
 		_check_crossing()
 		_check_edge()
 		_check_melting()
+		_check_cold()
 		_check_resident()
 		_check_enemy()
 		_check_view("high", false)
 		_check_enemy_view()
 		_check_view("low", true)
 	if _passed:
-		print("SNOW_DRIFTS_OK random places, wading, fall, crawl, rise, busy hands, melting, clips, furrows, residents and enemies")
+		print("SNOW_DRIFTS_OK random places, wading, fall, crawl, rise, busy hands, melting, clips, furrows, cold, residents and enemies")
 	quit(0 if _passed else 1)
 
 func _check_places() -> void:
@@ -105,6 +107,18 @@ func _check_melting() -> void:
 		_walk(Vector2.ZERO, false)
 	_check(_stage().is_empty(), "People get up when the snow melts")
 	_set_phase(SNOWY)
+
+func _check_cold() -> void:
+	_check(Calendar.is_night(sim.calendar_time()), "It snows at night")
+	var lost: Array[float] = []
+	for offset: Vector2 in [Vector2(0.0, 9.0), Vector2.ZERO]:
+		_place(offset)
+		_walk(Vector2.ZERO, false)
+		_check(_stage() == ("" if lost.is_empty() else Drifts.WADE), "One place is clear, the other is a drift")
+		player.warmth = 60.0
+		Services.advance(sim, 1.0)
+		lost.append(60.0 - float(player.warmth))
+	_check(lost[0] > 0.0 and is_equal_approx(lost[1], lost[0] * 2.0), "A drift is twice as cold: %s" % [lost])
 
 func _check_resident() -> void:
 	_place(Vector2(0.0, 9.0))
