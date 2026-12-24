@@ -9,6 +9,7 @@ const GroundFx = preload("res://scripts/ground_fx_3d.gd")
 const ItemToss = preload("res://scripts/item_toss_3d.gd")
 const Motion = preload("res://scripts/asset_motion_3d.gd")
 const WaterWake = preload("res://scripts/water_wake_3d.gd")
+const SnowTracks = preload("res://scripts/snow_tracks_3d.gd")
 const Items = preload("res://scripts/inventory_system.gd")
 const Avatar = preload("res://scripts/world_avatar_3d.gd")
 
@@ -41,6 +42,7 @@ const DUST_COLORS := {
 var climate := Vector2.ZERO
 var ground_fx := GroundFx.new()
 var wake := WaterWake.new()
+var tracks := SnowTracks.new()
 
 var _world: RefCounted
 var _ground: Callable
@@ -302,6 +304,8 @@ func animate(entity: Dictionary, delta: float, own_player: Dictionary, entities:
 		node.rotation.y = lerp_angle(node.rotation.y, entity.heading, 1.0 - exp(-float(TURN_RATE[entity.group]) * delta))
 	var moved: Vector3 = node.position - entity.last_point
 	entity.last_point = node.position
+	# Prints are part of the ground, so they stay in every quality and with reduced motion.
+	tracks.follow(entity, moved, delta, climate.y)
 	var turn_rate := clampf(wrapf(node.rotation.y - float(entity.last_yaw), -PI, PI) / delta, -9.0, 9.0)
 	entity.last_yaw = node.rotation.y
 	_receive_blow(entity, delta)

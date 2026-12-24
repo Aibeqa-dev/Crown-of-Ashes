@@ -156,9 +156,8 @@ void fragment() {
 		tone = mix(tone * (1.0 - 0.28 * rain), vec3(0.055, 0.062, 0.060), puddle * 0.62);
 		roughness -= 0.19 * rain + 0.40 * puddle + 0.22 * smoothstep(0.24, 0.45, wetness);
 		highlights += 0.25 * puddle + 0.12 * rain;
-		float frost = snow * smoothstep(0.07, 0.55, broad.r * 0.25 + medium.r * 0.4 + fine.g * 0.32
-			+ snow * 0.13 - slope * 0.59 - 0.3 * rut - 0.36 * verge);
-		tone = mix(tone, vec3(0.60, 0.66, 0.72) * (0.86 + 0.20 * fine.g), frost * (0.90 + 0.10 * relief.b));
+		float frost = frost_at(broad, medium, fine.g, slope * 0.59 + 0.3 * rut + 0.36 * verge);
+		tone = mix(tone, SNOW_TONE * (0.86 + 0.20 * fine.g), frost * (0.90 + 0.10 * relief.b));
 		if (detail) {
 			// Texture space follows the world axes, so the bump is turned into view space directly.
 			vec2 lean = (relief.xy * 1.5 + relief_bump * rock) * (1.0 - 0.75 * frost) * (1.0 - puddle)
