@@ -15,6 +15,11 @@ const InventoryUI = preload("res://scripts/inventory_ui.gd")
 const ChestUI = preload("res://scripts/chest_ui.gd")
 const ResidentBookUI = preload("res://scripts/resident_book_ui.gd")
 const ResidentInventoryUI = preload("res://scripts/resident_inventory_ui.gd")
+const ClanUI = preload("res://scripts/clan_ui.gd")
+const Clans = preload("res://scripts/clans.gd")
+const Bosses = preload("res://scripts/raid_bosses.gd")
+# Seconds of calendar time before a raid when the lookouts speak up. Six hours of a game day.
+const RAID_WARNING := 120.0
 const Pack = preload("res://scripts/pack_inventory.gd")
 const Items = preload("res://scripts/inventory_system.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
@@ -125,8 +130,13 @@ const RESULTS := {
 	"defeated": ["Противник повержен.", "Your opponent has fallen."],
 	"animal_hit": ["Животное ранено.", "The animal is wounded."],
 	"animal_killed": ["Животное добыто. Подберите припасы с земли.", "Animal hunted. Pick up its drops."],
-	"bandit_hit": ["Бандит ранен.", "The bandit is wounded."],
-	"bandit_defeated": ["Бандит повержен.", "The bandit has fallen."],
+	"bandit_hit": ["Варвар ранен.", "The barbarian is wounded."],
+	"bandit_defeated": ["Варвар повержен.", "The barbarian has fallen."],
+	"clan_joined": ["Поселение вступило в клан.", "The settlement has joined the clan."],
+	"clan_taken": ["Поселение уже выбрало клан.", "The settlement already has a clan."],
+	"clan_required": ["Сначала выберите клан.", "Choose a clan first."],
+	"fighter_hired": ["Боец клана пришёл в поселение.", "A clan fighter has come to the settlement."],
+	"fighter_limit": ["Новый боец придёт, когда вы отобьёте больше набегов.", "Another fighter will come once you repel more raids."],
 	"no_path": ["К участку нет прохода.", "No path leads to that tile."],
 	"ordered": ["Приказ принят.", "Order received."],
 	"invalid_slot": ["Выберите ячейку с предметом.", "Select a slot containing an item."],
@@ -228,6 +238,9 @@ var inventory_view: Control
 var chest_view: Control
 var resident_book: Control
 var resident_inventory_view: Control
+var clan_view: Control
+var clan_offered := false
+var raid_warned := ""
 var resident_zone_selecting := false
 var strategy_before_zone := false
 var layer: CanvasLayer
@@ -249,6 +262,7 @@ var active_storage_id := ""
 var active_resident_id := ""
 var observed_raid_id := ""
 var observed_raid_state := ""
+var observed_bosses: Array[String] = []
 var pointer_position := Vector2.INF
 var preview_cell := Vector2i(1000000, 1000000)
 var preview_kind := ""
@@ -448,6 +462,7 @@ func show_menu(reason := "") -> void:
 		chest_view = null
 		resident_book = null
 		resident_inventory_view = null
+		clan_view = null
 	if not is_instance_valid(menu):
 		menu = LaunchMenu.new()
 		menu.setup(language)
@@ -483,6 +498,9 @@ func show_menu(reason := "") -> void:
 	active_resident_id = ""
 	observed_raid_id = ""
 	observed_raid_state = ""
+	observed_bosses.clear()
+	raid_warned = ""
+	clan_offered = false
 	preview_kind = ""
 	fence_drag_start = Vector2i.MAX
 	strategy = false
@@ -924,7 +942,17 @@ func _build_hud() -> void:
 	resident_inventory_view.close_requested.connect(func() -> void:
 		if panel == "resident_inventory":
 			toggle_panel(""))
+	clan_view = ClanUI.new()
+	hud.add_child(clan_view)
+	clan_view.setup(language)
+	clan_view.chosen.connect(func(clan: String) -> void: session.send_action("choose_clan", [clan]))
+	clan_view.fighter_requested.connect(func() -> void: session.send_action("hire_fighter"))
+	clan_view.close_requested.connect(func() -> void:
+		if panel == "clan":
+			toggle_panel(""))
 	if not frame.is_empty():
+		clan_view.refresh(frame)
+		clan_view.visible = panel == "clan"
 		hud.refresh(frame, own_id, strategy)
 		hud.set_map(world, frame, own_id, view.fog)
 		inventory_view.refresh(frame, own_id)
@@ -980,6 +1008,11 @@ func _snapshot(next: Dictionary) -> void:
 	_observe_raid(raid)
 	hud.set_map(world, frame, own_id, view.fog)
 	inventory_view.refresh(frame, own_id)
+	clan_view.refresh(frame)
+	if frame.has("clan") and not clan_offered:
+		clan_offered = true
+		if frame.clan.is_empty() and panel.is_empty():
+			toggle_panel("clan")
 	if not active_building.is_empty() and panel == "building_use":
 		_refresh_building_use()
 	if panel == "storage":
@@ -1023,12 +1056,33 @@ func _close_world_panels() -> void:
 func _observe_raid(raid: Dictionary) -> void:
 	var id := str(raid.get("id", ""))
 	var state := str(raid.get("state", ""))
+	var until := float(raid.get("due_at", 0.0)) - float(frame.get("calendar_time", 0.0))
+	if state == "scheduled" and id != raid_warned and until <= RAID_WARNING and not frame.get("own_settlement", {}).is_empty():
+		raid_warned = id
+		var omens := PackedStringArray([loc("Дозорные видят дым чужих костров: варвары близко.", "Smoke of strange campfires on the horizon: barbarians are near.")])
+		for boss in Bosses.leaders(int(raid.get("wave", 1))):
+			omens.append(str(Clans.text(Bosses.BOSSES[boss], "omen", language)))
+		hud.notify("\n".join(omens))
+	var bosses: Array[String] = []
+	for boss: Dictionary in raid.get("bosses", []):
+		bosses.append(str(boss.variant))
+	if id == observed_raid_id:
+		for boss in observed_bosses:
+			if boss not in bosses and (state == "active" or raid.get("repelled", false)):
+				hud.notify(loc("%s: вождь повержен! Варвары дрогнули.", "%s has fallen! The barbarians waver.") % Bosses.title(boss, language))
+	observed_bosses = bosses
 	if id.is_empty() or (id == observed_raid_id and state == observed_raid_state):
 		return
 	if state == "active":
-		hud.notify(loc("Бандиты нападают на поселение!", "Bandits are attacking the settlement!"))
+		var calls := PackedStringArray([loc("Варвары нападают на поселение!", "Barbarians are attacking the settlement!")])
+		for boss in bosses:
+			calls.append("%s. %s." % [Bosses.title(boss, language), Clans.text(Bosses.BOSSES[boss], "tip", language)])
+		hud.notify("\n".join(calls))
+		if not bosses.is_empty():
+			audio.play_cue("war-horn")
 	elif state == "completed" and id == observed_raid_id:
-		hud.notify(loc("Набег отражён", "Raid repelled"))
+		hud.notify(loc("Набег отражён. Следующий будет сильнее.", "Raid repelled. The next one will be stronger.") if raid.get("repelled", true)
+			else loc("Варвары разорили поселение и ушли.", "The barbarians ravaged the settlement and left."))
 	observed_raid_id = id
 	observed_raid_state = state
 
@@ -1133,7 +1187,7 @@ func _feedback(code: String) -> void:
 			"wood": "gather", "stone": "gather", "dug": "gather", "crafted": "craft", "weapon_upgraded": "craft",
 			"harvested": "gather", "harvested_crop": "gather", "planted": "ui", "healed": "ui",
 			"dropped": "drop", "picked_up": "pickup", "hit": "hit", "blocked": "hit",
-			"defeated": "hit", "placed": "build", "fence_placed": "build", "founded": "build", "fence_upgrade_started": "build", "gate_converted": "build",
+			"defeated": "hit", "clan_joined": "build", "fighter_hired": "build", "placed": "build", "fence_placed": "build", "founded": "build", "fence_upgrade_started": "build", "gate_converted": "build",
 			"animal_hit": "hit", "animal_killed": "hit",
 			"bandit_hit": "hit", "bandit_defeated": "hit",
 			"building_hit": "hit", "building_destroyed": "hit",
@@ -1151,7 +1205,7 @@ func _physics_process(delta: float) -> void:
 			_update_bow_reticle()
 		else:
 			_end_bow_draw()
-	var blocked := _modal_open() or panel == "inventory" or (panel == "resident_book" and not resident_zone_selecting)
+	var blocked := _modal_open() or panel in ["inventory", "clan"] or (panel == "resident_book" and not resident_zone_selecting)
 	var direction := Vector2.ZERO
 	if not blocked and not get_viewport().gui_get_focus_owner() is LineEdit:
 		direction = Vector2(
@@ -1295,7 +1349,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_end_bow_draw(true)
 		get_viewport().set_input_as_handled()
 		return
-	if frame.is_empty() or _modal_open() or panel == "resident_inventory":
+	if frame.is_empty() or _modal_open() or panel in ["resident_inventory", "clan"]:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key: int = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
@@ -2131,6 +2185,7 @@ func toggle_panel(which: String) -> void:
 	chest_view.visible = panel == "storage"
 	resident_book.visible = panel == "resident_book"
 	resident_inventory_view.visible = panel == "resident_inventory"
+	clan_view.visible = panel == "clan"
 
 func _resident_inventories() -> Dictionary:
 	return frame.get("resident_inventories", {})

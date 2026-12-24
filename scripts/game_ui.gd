@@ -17,6 +17,8 @@ const Items = preload("res://scripts/inventory_system.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Teams = preload("res://scripts/teams.gd")
+const Clans = preload("res://scripts/clans.gd")
+const Bosses = preload("res://scripts/raid_bosses.gd")
 const World = preload("res://scripts/world_system.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
@@ -237,11 +239,12 @@ var team_badge: PanelContainer
 var team_label: Label
 var raid_badge: PanelContainer
 var raid_count: Label
+var boss_plates: Array[Dictionary] = []
 var coords: Label
 var settled_name: Label
 var settlement_stock: Label
 var settlement_status: Label
-var settlement_bottom := 395.0
+var settlement_bottom := 442.0
 var construction_bottom := 566.0
 var settlement_controls: VBoxContainer
 var founding_hint: Label
@@ -257,6 +260,7 @@ var preview_cost: Label
 var preview_status: Label
 var found_option: Button
 var rescue_option: Button
+var clan_option: Button
 var ledger_option: Button
 var stock_picker: OptionButton
 var stock_amount: Label
@@ -373,8 +377,12 @@ func refresh(frame: Dictionary, own_id: String, strategy: bool) -> void:
 	world_time.text = _t("День %d  ·  %s", "Day %d  ·  %s") % [floori(float(game_minutes) / Calendar.MINUTES_PER_DAY) + 1, clock_label]
 	var raid: Dictionary = frame.get("raid", {})
 	raid_badge.visible = raid.get("state") == "active"
+	var clan := str(frame.get("clan", {}).get("id", ""))
+	clan_option.text = _t("Выбрать клан", "Choose a clan") if clan.is_empty() else _t("Клан: %s", "Clan: %s") % Clans.title(clan, language)
+	clan_option.icon = Royal.icon("banner") if clan.is_empty() else Royal.icon("clan_" + str(Clans.CLANS[clan].crest))
+	_refresh_bosses(raid)
 	if raid_badge.visible:
-		raid_count.text = _t("Бандитов осталось %d из %d", "Bandits remaining %d of %d") % [int(raid.get("remaining", 0)), int(raid.get("size", 0))]
+		raid_count.text = _t("Варваров осталось %d из %d", "Barbarians remaining %d of %d") % [int(raid.get("remaining", 0)), int(raid.get("size", 0))]
 	coords.text = "%d, %d" % [roundi(float(player.get("x", 0))), roundi(float(player.get("y", 0)))]
 	if strategy != strategy_active:
 		strategy_active = strategy
@@ -398,7 +406,7 @@ func refresh(frame: Dictionary, own_id: String, strategy: bool) -> void:
 		founding_cost.text = _t("Центр деревни · есть / нужно", "Village center · have / need") + "\n" + center_cost
 		found_option.tooltip_text = center_cost
 	settlement_controls.visible = center_ready
-	settlement_bottom = 615.0 if center_ready else (295.0 if center_placed else 395.0)
+	settlement_bottom = 662.0 if center_ready else (342.0 if center_placed else 442.0)
 	var settlement_panel: Control = panel_views["settlement"]
 	settlement_panel.offset_bottom = minf(settlement_bottom, size.y - PANEL_HOTBAR_CLEARANCE)
 	ledger_option.disabled = not bool(frame.get("resident_book", {}).get("available", false))
@@ -508,7 +516,7 @@ func set_map(world: RefCounted, frame: Dictionary, own_id: String, visibility: F
 
 func show_panel(which: String) -> void:
 	active_panel = which
-	vitals.visible = which not in ["build","settlement","building_use","inventory","storage","resident_book","resident_inventory"]
+	vitals.visible = which not in ["build","settlement","building_use","inventory","storage","resident_book","resident_inventory","clan"]
 	minimap_frame.visible = which not in ["map","inventory","storage","resident_book","resident_inventory"]
 	team_badge.modulate.a = 0.0 if which in ["build","settlement","building_use"] else 1.0
 	needs_alerts_dock.visible = which not in ["map", "inventory", "storage", "resident_book", "resident_inventory"]
@@ -585,7 +593,8 @@ func notify(message: String) -> void:
 	if not toast or message.is_empty():
 		return
 	toast_label.text = message
-	toast_remaining = 3.7
+	# A longer notice stays longer, so there is time to read it.
+	toast_remaining = 3.7 + 0.045 * maxi(0, message.length() - 60)
 	toast.show()
 	_layout_notice()
 	set_process(true)
@@ -656,6 +665,21 @@ func _build_header() -> void:
 	raid_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	raid_badge.add_child(raid_count)
 	raid_badge.hide()
+	for index in 2:
+		var holder := _plate(Color("1d1210e6"), Color("b0752f"), Vector4(16, 6, 16, 9))
+		_pin(holder, 0.5, 0, Rect2(-230, 120 + index * 62, 460, 56))
+		var lines := VBoxContainer.new()
+		lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lines.add_theme_constant_override("separation", 5)
+		holder.add_child(lines)
+		var title := _label("", 18, Color("ffc56b"), true)
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lines.add_child(title)
+		var health := _bar(Color("c23a24"))
+		health.custom_minimum_size.y = 11
+		lines.add_child(health)
+		holder.hide()
+		boss_plates.append({"plate": holder, "title": title, "health": health})
 
 	var clock := _plate(INK, EDGE, Vector4(13, 7, 13, 7))
 	_pin(clock, 1, 0, Rect2(-299, 20, 160, 54))
@@ -815,6 +839,9 @@ func _build_panels() -> void:
 	settled_name = _label(_t("Поселение не основано", "No settlement founded"), 20, GOLD, true)
 	settled_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	village.add_child(settled_name)
+	clan_option = _button("", "panel", "clan")
+	clan_option.add_theme_constant_override("icon_max_width", 20)
+	village.add_child(clan_option)
 	founding_hint = _label("", 14, DIM)
 	founding_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	village.add_child(founding_hint)
@@ -828,7 +855,7 @@ func _build_panels() -> void:
 	settlement_status = _label("", 15, DIM)
 	settlement_controls.add_child(settlement_status)
 	rescue_option = _button(_t("Найти пленных на карте", "Find captives on the map"), "panel", "map")
-	rescue_option.tooltip_text = _t("Освободите людей в лагерях разбойников. Для новых жителей понадобятся свободные дома.", "Free people at bandit camps. New residents will need spare homes.")
+	rescue_option.tooltip_text = _t("Освободите людей в лагерях варваров. Для новых жителей понадобятся свободные дома.", "Free people at barbarian camps. New residents will need spare homes.")
 	settlement_controls.add_child(rescue_option)
 	ledger_option = _button(_t("Открыть книгу поселения", "Open the settlement ledger"), "resident_book", "")
 	ledger_option.tooltip_text = _t("Книга находится у алтаря в центре деревни.", "The ledger is at the village altar.")
@@ -1033,6 +1060,19 @@ func _small_amount(parent: HBoxContainer) -> Label:
 	text.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	parent.add_child(text)
 	return text
+
+## Health of the leaders who came with the raid.
+func _refresh_bosses(raid: Dictionary) -> void:
+	var bosses: Array = raid.get("bosses", []) if raid.get("state") == "active" else []
+	for index in boss_plates.size():
+		var row: Dictionary = boss_plates[index]
+		row.plate.visible = index < bosses.size()
+		if not row.plate.visible:
+			continue
+		var boss: Dictionary = bosses[index]
+		row.title.text = "%s   %d / %d" % [Bosses.title(str(boss.variant), language), ceili(float(boss.health)), ceili(float(boss.max_health))]
+		row.health.max_value = float(boss.max_health)
+		row.health.value = float(boss.health)
 
 func _bar(tint: Color) -> ProgressBar:
 	var bar := ProgressBar.new()

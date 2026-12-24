@@ -32,6 +32,12 @@ func _run() -> void:
 	client.session.lobby_updated.connect(func(_state: Dictionary) -> void: client._enter_lobby_world(), CONNECT_ONE_SHOT)
 	if not await wait_for(func() -> bool: return not client.frame.is_empty(), "fresh local game"):
 		return
+	if not check(client.panel == "clan" and client.clan_view.visible and client.clan_view.join_buttons.size() == 4,
+			"a new settlement is offered four clans"):
+		return
+	client.clan_view.close_requested.emit()
+	if not check(client.panel.is_empty() and not client.clan_view.visible, "the clan choice can wait"):
+		return
 	sim = client.session.simulation
 	client.session.feedback.connect(func(code: String) -> void: last_feedback = code)
 	owner = client.own_id

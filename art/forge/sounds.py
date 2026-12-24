@@ -1,0 +1,51 @@
+"""Builds the sounds of the raid leaders in art/audio: a war horn and a burst of fire. Usage: python3 sounds.py"""
+import os, wave
+import numpy as np
+from scipy.signal import butter, sosfilt
+
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../audio")
+RATE = 22050
+
+
+def save(name, x):
+    x = x / np.abs(x).max() * .86
+    with wave.open(f"{OUT}/{name}.wav", "wb") as f:
+        f.setnchannels(1); f.setsampwidth(2); f.setframerate(RATE)
+        f.writeframes((x * 32767).astype("<i2").tobytes())
+
+
+def band(x, lo, hi):
+    return sosfilt(butter(2, [lo, hi], "band", fs=RATE, output="sos"), x)
+
+
+def horn(seconds=2.3):
+    t = np.arange(int(RATE * seconds)) / RATE
+    # The note climbs into place, holds and sags. Brighter partials arrive with the breath.
+    f = 98 * (1 + .5 * np.clip((t - .55) / .12, 0, 1)) * (1 - .06 * np.exp(-t / .05)) * (1 - .05 * np.clip((t - 1.8) / .5, 0, 1)) * (1 + .006 * np.sin(2 * np.pi * 5.1 * t) * np.clip(t - .8, 0, 1))
+    breath = np.clip(t / .16, 0, 1) * np.clip((seconds - t) / .5, 0, 1) ** 1.4 * (1 - .35 * np.exp(-((t - .56) / .05) ** 2))
+    x = 0
+    for detune in (1, 1.006, .5):
+        p = 2 * np.pi * np.cumsum(f * detune) / RATE
+        x = x + sum(np.sin(k * p + k) / k ** 1.05 * breath ** (1 + k * .16) for k in range(1, 13))
+    x = np.tanh(x * .55) + .04 * band(np.random.default_rng(1).normal(size=len(t)), 300, 1800) * breath
+    for delay, gain in ((.083, .30), (.151, .20), (.263, .13)):      # the valley answers
+        d = int(delay * RATE); x[d:] += x[:-d] * gain
+    return x * np.clip((seconds - t) / .08, 0, 1)
+
+
+def fire(seconds=1.3):
+    t = np.arange(int(RATE * seconds)) / RATE
+    r = np.random.default_rng(2)
+    n = r.normal(size=len(t))
+    whoosh = band(n, 90, 900) * np.exp(-t / .32) * np.clip(t / .03, 0, 1)
+    thump = np.sin(2 * np.pi * np.cumsum(46 + 70 * np.exp(-t / .05)) / RATE) * np.exp(-t / .16)
+    crackle = np.zeros(len(t))
+    for at in r.uniform(.05, 1.05, 34):
+        i = int(at * RATE); k = r.integers(40, 160)
+        crackle[i:i + k] += r.normal(size=k) * np.exp(-np.arange(k) / (k * .25)) * r.uniform(.2, 1)
+    return whoosh * 2.4 + thump * 1.1 + band(crackle, 900, 6000) * .5 * np.exp(-t / .9)
+
+
+if __name__ == "__main__":
+    save("war-horn", horn())
+    save("fire-burst", fire())

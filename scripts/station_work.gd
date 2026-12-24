@@ -53,7 +53,7 @@ static func harvest_from(sim: RefCounted, actor: Dictionary, garden: Dictionary)
 	if sim.clock < float(crop.ready_at):
 		return "crop_growing"
 	var item: String = crop.item
-	var amount: int = CROPS[item].amount
+	var amount: int = CROPS[item].amount + int(sim.Clans.bonus(sim.clan_of(garden.get("owner", "")), "crop", 0.0))
 	var updated: Array = actor.bag.duplicate(true)
 	if Pack.capacity(updated, item) < amount:
 		return "bag_full"

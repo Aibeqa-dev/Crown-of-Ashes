@@ -6,14 +6,17 @@ var _age := 0.0
 var _life := 0.0
 var _speeds: Array[Vector3] = []
 var _bits: Array[MeshInstance3D] = []
+var _ground: Callable
 
-func burst(cue: String, serial: int, low: bool) -> void:
+## `ground` returns the surface point below a position, so debris bounces on slopes too.
+func burst(cue: String, serial: int, low: bool, ground := Callable()) -> void:
+	_ground = ground
 	var hot := cue in ["stone-hit", "stone-break", "construction-work"]
 	var heavy := cue in ["stone-break", "tree-fall", "construction-complete"]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = serial * 17713
 	name = "Impact_%d" % serial
-	_life = 0.56 if heavy else 0.41
+	_life = 0.80 if heavy else 0.50
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3.ONE
 	var debris := StandardMaterial3D.new()
@@ -54,12 +57,16 @@ func _process(delta: float) -> void:
 		return
 	for i in _bits.size():
 		var piece := _bits[i]
-		var velocity := _speeds[i] - Vector3.UP * (13.0 * _age)
-		piece.position = _speeds[i] * _age - Vector3.UP * (6.5 * _age * _age)
-		if piece.global_position.y < 0.01:
-			piece.hide()
-		elif piece.material_override.emission_enabled:
-			piece.look_at(piece.global_position + velocity)
+		_speeds[i].y -= 13.0 * delta
+		piece.position += _speeds[i] * delta
+		var at := piece.global_position
+		var floor_y: float = _ground.call(Vector2(at.x, at.z)).y + 0.02 if _ground.is_valid() else 0.02
+		if at.y < floor_y and _speeds[i].y < 0.0:
+			piece.global_position.y = floor_y
+			_speeds[i] = Vector3(_speeds[i].x * 0.55, -_speeds[i].y * 0.38, _speeds[i].z * 0.55)
+		if piece.material_override.emission_enabled:
+			if _speeds[i].length_squared() > 0.01:
+				piece.look_at(piece.global_position + _speeds[i])
 		else:
 			piece.rotate_x(9.0 * delta)
 		piece.scale *= (_life - _age) / (_life - _age + delta)

@@ -86,7 +86,7 @@ func set_auto_gear(sim: RefCounted, owner: String, id: String, enabled: bool) ->
 
 func own_resident(sim: RefCounted, owner: String, id: String) -> Dictionary:
 	var npc: Dictionary = sim.data.npcs.get(id, {})
-	if npc.is_empty() or npc.owner != owner or not npc.get("arrived", true):
+	if npc.is_empty() or npc.owner != owner or npc.has("fighter") or not npc.get("arrived", true):
 		return {}
 	prepare(npc)
 	return npc

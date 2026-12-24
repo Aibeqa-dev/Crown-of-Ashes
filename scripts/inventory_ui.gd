@@ -6,6 +6,7 @@ signal inventory_closed
 const ICONS = preload("res://art/item_icons.gd")
 const PACK = preload("res://scripts/pack_inventory.gd")
 const Items = preload("res://scripts/inventory_system.gd")
+const Clans = preload("res://scripts/clans.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
 const CharacterPreview = preload("res://scripts/character_preview_3d.gd")
 const SLOT_COUNT := PACK.SLOT_COUNT
@@ -173,6 +174,7 @@ var gather_crop: Button
 var use_consumable: Button
 var upgrade_button: Button
 var upgrade_stone := 0
+var clan := ""
 var bag: Array = []
 var equipped := 0
 var worn_clothing := ""
@@ -245,6 +247,7 @@ func _update_use_hint() -> void:
 
 func refresh(frame: Dictionary, own_id := "") -> void:
 	bag = frame.get("bag", [])
+	clan = str(frame.get("clan", {}).get("id", ""))
 	upgrade_stone = int(frame.get("inventory", {}).get("stone", 0))
 	equipped = clampi(int(frame.get("equipped", 0)), 0, QUICK_COUNT - 1)
 	worn_clothing = str(frame.get("clothing", ""))
@@ -365,7 +368,7 @@ func _refresh_selected() -> void:
 	var qty := int(entry.get("qty", 0))
 	var has_item := qty > 0 and not item.is_empty()
 	var weapon_level := Items.weapon_level(item)
-	var upgrade_cost := Items.weapon_upgrade_cost(item)
+	var upgrade_cost := ceili(Items.weapon_upgrade_cost(item) * Clans.bonus(clan, "upgrade_stone"))
 	var identity := "%d:%s" % [selected, item]
 	selected_title.text = "%s  ×  %d" % [_item_name(item), qty] if has_item else _t("Выберите предмет", "Select an item")
 	amount_box.editable = has_item
@@ -391,7 +394,7 @@ func _refresh_selected() -> void:
 	if upgrade_cost > 0:
 		upgrade_button.text = _t("Улучшить · камень ×%d", "Upgrade · stone ×%d") % upgrade_cost
 		var next_item := "%s_%d" % [Items.base_item(item), weapon_level + 1]
-		var next_damage := String.num(Items.melee_damage(next_item), 1).trim_suffix(".0")
+		var next_damage := String.num(Items.melee_damage(next_item) * Clans.bonus(clan, "damage"), 1).trim_suffix(".0")
 		upgrade_button.tooltip_text = _t("Урон после улучшения %s. Камень в сумке %d.", "Upgraded damage %s. Stone in bag %d.") % [next_damage, upgrade_stone]
 	clothing_button.visible = item in PACK.GARMENTS or not worn_clothing.is_empty()
 	if item in PACK.GARMENTS and item != worn_clothing:
