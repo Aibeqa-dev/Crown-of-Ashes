@@ -44,6 +44,13 @@ vec3 turf_color(float straw, float forest) {
 	return mix(turf, vec3(0.048, 0.066, 0.030), clamp(forest * 1.2, 0.0, 1.0));
 }
 
+const vec3 SNOW_TONE = vec3(0.60, 0.66, 0.72);
+
+// Share of the ground covered by snow. Bare spots, such as ruts and wet banks, stay open longer.
+float frost_at(vec4 broad, vec4 medium, float fine, float bare) {
+	return snow * smoothstep(0.07, 0.55, broad.r * 0.25 + medium.r * 0.4 + fine * 0.32 + snow * 0.13 - bare);
+}
+
 // The world paints are mixed for Forward+. The Compatibility renderer needs a paler pigment.
 vec3 pigment(vec3 paint) {
 #if CURRENT_RENDERER == RENDERER_FORWARD_PLUS

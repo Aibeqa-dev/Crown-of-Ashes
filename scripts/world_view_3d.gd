@@ -158,6 +158,8 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	weather.preferences(_quality == "low", _reduced_motion)
 	motion.setup(world, _ground)
 	add_child(motion)
+	motion.tracks.setup(_terrain)
+	add_child(motion.tracks)
 	_boss_marks.setup(_ground, motion.ground_fx)
 	_boss_marks.shaken = _shake
 	_boss_marks.preferences(_quality == "low", _reduced_motion)
@@ -301,6 +303,7 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 	var surface_changed := _terrain.set_footprints(_occupied)
 	if surface_changed:
 		_surface_revision += 1
+		motion.tracks.resurface()
 	var followed: Dictionary = snapshot.get("players", {}).get(own_id, {})
 	var camera_warp := _follow_player and not followed.is_empty() \
 		and _actor_warps(_entities.get("players:" + own_id, {}), followed, _point(followed))
@@ -686,6 +689,7 @@ func _process(delta: float) -> void:
 	motion.climate = Vector2(weather.wet, weather.snow)
 	if motion.wake.advance(delta):
 		_terrain.set_wake(motion.wake.rings)
+	motion.tracks.advance(delta, weather.snow)
 	_models.climate(weather.wet, weather.snow, _reduced_motion or _quality == "low")
 	_models.reveal(player.node.position if not player.is_empty() else Vector3.ZERO, not player.is_empty())
 	_terrain.set_climate(weather.wet, weather.snow, _reduced_motion, _quality == "low")

@@ -39,6 +39,8 @@ var _water_material: ShaderMaterial
 var _cover_material: ShaderMaterial
 var _grass_material: ShaderMaterial
 var _grass_mesh: ArrayMesh
+# Materials of other nodes that follow the fog of war and the weather.
+var _surfaces: Array[ShaderMaterial] = []
 # Mesh and material of every decorative plant.
 var _plants: Dictionary[String, Array] = {}
 var _grass_share := 1.0
@@ -103,10 +105,15 @@ func setup(world: RefCounted) -> void:
 
 func _materials() -> Array[ShaderMaterial]:
 	var materials: Array[ShaderMaterial] = [_ground_material, _water_material, _cover_material, _grass_material]
+	materials.append_array(_surfaces)
 	for plant: Array in _plants.values():
 		if plant[1].shader != MATTER_SHADER:
 			materials.append(plant[1])
 	return materials
+
+func add_surface(material: ShaderMaterial) -> void:
+	material.set_shader_parameter("fields", preload("res://art/valley_fields.png"))
+	_surfaces.append(material)
 
 func set_undergrowth(models: RefCounted) -> void:
 	for id: String in UNDERGROWTH:
@@ -337,6 +344,9 @@ static func _sample_triangles(bed: PackedFloat32Array, i: int, dx: float, dz: fl
 		return bed[i] + (bed[i + 1] - bed[i]) * dx + (bed[i + PAD] - bed[i]) * dz
 	var d := bed[i + PAD + 1]
 	return d + (bed[i + PAD] - d) * (1.0 - dx) + (bed[i + 1] - d) * (1.0 - dz)
+
+func has_ground(point: Vector2) -> bool:
+	return _beds.has(_chunk_at(point))
 
 func height_at(point: Vector2) -> float:
 	var coordinate := _chunk_at(point)
