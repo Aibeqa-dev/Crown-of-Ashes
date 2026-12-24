@@ -19,6 +19,7 @@ const Appearance = preload("res://art/character_sprites.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
 const Teams = preload("res://scripts/teams.gd")
+const Clans = preload("res://scripts/clans.gd")
 const BUILDINGS := Economy.BUILDINGS
 const REACH := 2.25
 const TERRITORY := Placement.TERRITORY
@@ -66,6 +67,7 @@ const COMMAND_INTERVALS := {
 	"upgrade_fence": 0.30, "upgrade_weapon": 0.30,
 	"convert_gate": 0.30, "set_gate": 0.30,
 	"wear": 0.2, "unwear": 0.2,
+	"choose_clan": 0.5, "hire_fighter": 0.5,
 	"work_stop": 0.15, "resident_task": 0.25, "resident_cancel": 0.25, "resident_gear": 0.25,
 }
 
@@ -124,6 +126,9 @@ func open(seed: int, path: String) -> String:
 			resident.bag = Pack.new_bag()
 		elif save_version < Saves.QUICK_ACCESS_VERSION:
 			Pack.extend_bag(resident.bag)
+	for key: String in ["clans", "raids_repelled"]:
+		if not data.get(key) is Dictionary:
+			data[key] = {}
 	if not data.get("exploration") is Dictionary:
 		data.exploration = {}
 	Sites.restore(data)
@@ -227,6 +232,63 @@ func player_id_for_token(token: String) -> String:
 func settlement_owner(player_id: String) -> String:
 	var player: Dictionary = data.players.get(player_id, {})
 	return Teams.settlement_owner(player_id, int(player.get("team", 0)))
+
+func clan_of(owner: String) -> String:
+	var clan: Variant = data.clans.get(owner, "")
+	return clan if Clans.valid(clan) else ""
+
+## Players carry no owner of their own, so their record is matched to its ID.
+func clan_of_actor(actor: Dictionary) -> String:
+	if data.clans.is_empty():
+		return ""
+	if actor.has("owner"):
+		return clan_of(actor.owner)
+	for id: String in data.players:
+		if is_same(data.players[id], actor):
+			return clan_of(settlement_owner(id))
+	return ""
+
+func choose_clan(owner: String, clan: String) -> String:
+	if not Clans.valid(clan):
+		return "denied"
+	if not clan_of(owner).is_empty():
+		return "clan_taken"
+	data.clans[owner] = clan
+	return "clan_joined"
+
+func fighter_ids(owner: String) -> Array[String]:
+	var ids: Array[String] = []
+	for id: String in data.npcs:
+		if data.npcs[id].owner == owner and data.npcs[id].has("fighter"):
+			ids.append(id)
+	return ids
+
+func hire_fighter(owner: String, player: Dictionary) -> String:
+	var clan := clan_of(owner)
+	if clan.is_empty():
+		return "clan_required"
+	var altar := altar_id(owner, position(player))
+	if altar.is_empty():
+		return "found_first"
+	var entrance := entrance_of(data.buildings[altar])
+	if not near_ledger(player, entrance):
+		return "near_altar"
+	var hired := fighter_ids(owner).size()
+	if hired >= Clans.fighter_limit(int(data.raids_repelled.get(owner, 0))):
+		return "fighter_limit"
+	var payment := prepare_payment(owner, player, Clans.FIGHTER_COST)
+	if payment.is_empty():
+		return "cost"
+	commit_payment(player, payment)
+	var place := _clear_standing_cell(entrance, entrance)
+	var id := next_id("n")
+	var health: float = Clans.FIGHTERS[clan].health
+	data.npcs[id] = {
+		"owner": owner, "name": Clans.FIGHTER_NAMES[posmod(hash([owner, hired, int(data.seed)]), Clans.FIGHTER_NAMES.size())],
+		"fighter": clan, "x": place.x, "y": place.y, "health": health, "max_health": health, "role": "guard",
+		"state": "idle", "carried": 0, "worked": 0, "delivered": 0, "bag": Pack.new_bag(),
+	}
+	return "fighter_hired"
 
 func _migrate_team_settlements() -> void:
 	var owners := {}
@@ -441,7 +503,7 @@ func _advance_player_needs(delta: float) -> void:
 	var night := Calendar.is_night(calendar_time())
 	for id: String in intents:
 		var player: Dictionary = data.players[id]
-		player.satiety = maxf(0.0, float(player.satiety) - SATIETY_DECAY * delta)
+		player.satiety = maxf(0.0, float(player.satiety) - SATIETY_DECAY * Clans.bonus(clan_of(settlement_owner(id)), "hunger") * delta)
 		var needs := _player_needs(player, night)
 		var depleted := int(needs.has("hunger_damage")) + int(needs.has("hygiene_damage")) + int(needs.has("cold_damage"))
 		var damage := DEPLETED_NEED_DAMAGE * depleted * delta
@@ -529,6 +591,12 @@ func command(peer: int, action: String, args: Array) -> String:
 		"set_gate":
 			if args.size() == 2 and args[0] is String and args[0].length() <= 24 and args[1] is bool:
 				return set_gate(owner, player, args[0], args[1])
+		"choose_clan":
+			if args.size() == 1 and args[0] is String and args[0].length() <= 24:
+				return choose_clan(owner, args[0])
+		"hire_fighter":
+			if args.is_empty():
+				return hire_fighter(owner, player)
 		"work_stop":
 			if args.is_empty():
 				intent.erase("work_on")
@@ -685,7 +753,7 @@ func take_resident_equipment(bag: Array, npc: Dictionary, field: String, expecte
 	return "withdrawn:1"
 
 func accessible_resident(owner: String, npc: Dictionary) -> bool:
-	return npc.get("owner") == owner and npc.get("arrived", true) and float(npc.get("health", 100.0)) > 0.0
+	return npc.get("owner") == owner and not npc.has("fighter") and npc.get("arrived", true) and float(npc.get("health", 100.0)) > 0.0
 
 func resident_in_reach(player: Dictionary, npc: Dictionary) -> bool:
 	var origin := position(player)
@@ -798,6 +866,8 @@ func strike_deposit(actor: Dictionary, cell: Vector2i, kind: String, rule: Dicti
 	else:
 		var item: String = rule.item
 		var quantity := mini(left, world.resource_amount(cell, kind))
+		if tree:
+			quantity = ceili(quantity * Clans.bonus(clan_of_actor(actor), "logs"))
 		if drop_on_ground:
 			if not drop_deposit_yield(cell, item, quantity):
 				return "ground_full"
@@ -912,10 +982,17 @@ func craft_item(owner: String, player: Dictionary, item: String, station_id := "
 	commit_payment(player, payment)
 	return "crafted:" + item
 
+func weapon_upgrade_cost(player: Dictionary, item: String) -> int:
+	return ceili(Items.weapon_upgrade_cost(item) * Clans.bonus(clan_of_actor(player), "upgrade_stone"))
+
+## Damage of a weapon in the hands of a player or guard, with the skill of their clan.
+func strike_damage(actor: Dictionary, base: float) -> float:
+	return base * Clans.bonus(clan_of_actor(actor), "damage")
+
 func upgrade_weapon(player: Dictionary, slot_index: int, expected: String) -> String:
 	var slot: Dictionary = player.bag[slot_index]
 	var item: String = slot.get("item", "")
-	var cost := Items.weapon_upgrade_cost(item)
+	var cost := weapon_upgrade_cost(player, item)
 	if item != expected or cost == 0:
 		return "invalid_slot"
 	var bag: Array = player.bag.duplicate(true)
@@ -1532,12 +1609,12 @@ func accept_rescued_resident(owner: String, captive: Dictionary) -> String:
 	var population := 0
 	var occupied := {}
 	for npc: Dictionary in data.npcs.values():
-		if npc.owner != owner:
+		if npc.owner != owner or npc.has("fighter"):
 			continue
 		population += 1
 		var home_id := str(npc.get("home", ""))
 		occupied[home_id] = int(occupied.get(home_id, 0)) + 1
-	if population >= 8:
+	if population >= int(Clans.bonus(clan_of(owner), "residents", Clans.BASE_RESIDENTS)):
 		return "beds"
 	var homes: Array[String] = []
 	for id: String in by_owner.get(owner, []):
@@ -1843,7 +1920,7 @@ func attack(id: String, player: Dictionary, direction: Vector2, target_id := "")
 		var reach := Items.BOW_REACH if ranged else MELEE_REACH
 		if not can_attack_building(position(player), building, direction, reach):
 			return "miss"
-		result = _damage_building(target_id, Items.BOW_DAMAGE if ranged else Items.melee_damage(tool))
+		result = _damage_building(target_id, strike_damage(player, Items.BOW_DAMAGE if ranged else Items.melee_damage(tool)))
 	elif ranged:
 		result = _bow_hit(id, player, direction, target_id)
 	else:
@@ -2111,6 +2188,9 @@ func _attack_path_clear(origin: Vector2, target: Vector2, building_id: String, r
 			next.y += interval.y
 	return _attack_cell_clear(cell, building_id, ranged) and _attack_cell_clear(Vector2i((target + Vector2.ONE * 0.5).floor()), building_id, ranged)
 
+func can_shoot(origin: Vector2, target: Vector2) -> bool:
+	return _attack_path_clear(origin, target, "", true)
+
 func _attack_cell_clear(cell: Vector2i, building_id: String, ranged: bool) -> bool:
 	if not building_id.is_empty() and footprint.get(cell) == building_id:
 		return true
@@ -2133,10 +2213,10 @@ func _bow_hit(id: String, player: Dictionary, direction: Vector2, target_id: Str
 	if data.players.has(target_id):
 		if target_id == id or Teams.allied(player, target):
 			return "miss"
-		return damage_player(target_id, Items.BOW_DAMAGE)
+		return damage_player(target_id, strike_damage(player, Items.BOW_DAMAGE))
 	if data.bandits.has(target_id):
-		return _damage_bandit(target_id, Items.BOW_DAMAGE, origin, true)
-	return _damage_animal(target_id, Items.BOW_DAMAGE, origin)
+		return _damage_bandit(target_id, strike_damage(player, Items.BOW_DAMAGE), origin, true)
+	return _damage_animal(target_id, strike_damage(player, Items.BOW_DAMAGE), origin)
 
 func _bow_target(id: String, player: Dictionary, origin: Vector2, direction: Vector2) -> String:
 	var candidates: Array = sessions.values() + data.bandits.keys() + wildlife.nearby(origin, Items.BOW_REACH)
@@ -2169,7 +2249,7 @@ func _melee_hit(id: String, player: Dictionary, direction: Vector2, target_id: S
 			var opponent: Dictionary = data.players[target_id]
 			if target_id == id or Teams.allied(player, opponent) or not in_melee_range(position(player), position(opponent), direction):
 				return "miss"
-			return damage_player(target_id, Items.melee_damage(tool))
+			return damage_player(target_id, strike_damage(player, Items.melee_damage(tool)))
 		return attack_wildlife(player, target_id, direction, tool)
 	var attacker := position(player)
 	var closest := MELEE_REACH
@@ -2202,7 +2282,7 @@ func _melee_hit(id: String, player: Dictionary, direction: Vector2, target_id: S
 				closest = distance
 				target = animal
 		return "miss" if target.is_empty() else attack_wildlife(player, target, direction, tool)
-	return damage_player(target, Items.melee_damage(tool))
+	return damage_player(target, strike_damage(player, Items.melee_damage(tool)))
 
 func damage_player(id: String, damage: float) -> String:
 	if not intents.has(id) or clock < float(intents[id].get("grace_until", 0.0)):
@@ -2244,7 +2324,7 @@ func attack_wildlife(actor: Dictionary, animal_id: String, direction: Vector2, t
 	var origin := position(actor)
 	if record.is_empty() or not wildlife.visible(record) or not in_melee_range(origin, position(record), direction):
 		return "miss"
-	return _damage_animal(animal_id, Items.melee_damage(tool), origin)
+	return _damage_animal(animal_id, strike_damage(actor, Items.melee_damage(tool)), origin)
 
 func _damage_animal(animal_id: String, damage: float, origin: Vector2) -> String:
 	var result: String = wildlife.hit(animal_id, damage, origin)
@@ -2257,7 +2337,7 @@ func attack_bandit(actor: Dictionary, bandit_id: String, direction: Vector2, too
 	var origin := position(actor)
 	if bandit.is_empty() or float(bandit.health) <= 0.0 or not in_melee_range(origin, position(bandit), direction):
 		return "miss"
-	return _damage_bandit(bandit_id, Items.melee_damage(tool), origin)
+	return _damage_bandit(bandit_id, strike_damage(actor, Items.melee_damage(tool)), origin)
 
 func _damage_bandit(bandit_id: String, damage: float, origin: Vector2, ranged := false) -> String:
 	var system: RefCounted = rescue if data.bandits[bandit_id].has("camp_id") else raid
@@ -2377,6 +2457,13 @@ func _survey_snapshot(id: String, player: Dictionary, owner: String) -> Dictiona
 	var bounds := Fog.snapshot_bounds(world, center)
 	return {"bounds": bounds, "sight": sight, "explored": Fog.chunks_in(history, bounds)}
 
+func _clan_summary(owner: String) -> Dictionary:
+	var clan := clan_of(owner)
+	if clan.is_empty():
+		return {}
+	var repelled := int(data.raids_repelled.get(owner, 0))
+	return {"id": clan, "repelled": repelled, "fighters": fighter_ids(owner).size(), "limit": Clans.fighter_limit(repelled)}
+
 func snapshot(id: String) -> Dictionary:
 	var player: Dictionary = data.players[id]
 	var owner := settlement_owner(id)
@@ -2401,7 +2488,7 @@ func snapshot(id: String) -> Dictionary:
 	var result := {
 		"game_time": clock, "calendar_time": calendar_time(), "players": {}, "npcs": {}, "buildings": {}, "deposits": {}, "drops": {}, "animals": {},
 		"match_winner_team": data.match_winner_team,
-		"bandits": {}, "raid": raid.summary(),
+		"bandits": {}, "raid": raid.summary(), "clans": data.clans, "clan": _clan_summary(owner),
 		"captives": {}, "camps": rescue.overview(point), "fog": fog,
 		"sound_events": nearby_world_sounds(point),
 		"settlements": {}, "known_settlements": settlements,
@@ -2476,6 +2563,8 @@ func snapshot(id: String) -> Dictionary:
 			result.residents[nid] = spatial_npc(npc)
 			if accessible_resident(owner, npc) and resident_in_reach(player, npc):
 				result.resident_inventories[nid] = resident_inventory(npc)
+			if npc.has("fighter"):
+				continue
 			if book.available:
 				var record: Dictionary = npc.duplicate(false)
 				# The ledger displays material totals. Real slots are published only within reach.
@@ -2503,9 +2592,11 @@ func resident_inventory(npc: Dictionary) -> Dictionary:
 func spatial_npc(npc: Dictionary) -> Dictionary:
 	var public := {}
 	for field in ["owner", "name", "x", "y", "health", "max_health", "role", "state", "job_status", "carried", "worked", "delivered",
-			"home", "tool", "clothing", "working", "swing"]:
+			"home", "tool", "clothing", "working", "swing", "fighter"]:
 		if npc.has(field):
 			public[field] = npc[field]
+	if npc.has("fighter"):
+		public.tool = Clans.FIGHTERS[npc.fighter].weapon
 	var job_status: String = npc.get("job_status", "")
 	# A pending unload uses "moving" while following its delivery route.
 	if job_status in ["delivering", "unloading"] or (job_status == "moving" and npc.get("cargo_delivery", false)):

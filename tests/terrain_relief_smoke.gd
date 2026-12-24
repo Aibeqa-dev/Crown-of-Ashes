@@ -47,15 +47,17 @@ func _run() -> void:
 		var node: Node3D = view._resources[cell].node
 		_check(node.position.is_equal_approx(view._ground(Vector2(cell))), "Resource base at %s" % cell)
 
+	_verify_grass(world, view, terrain)
 	_verify_foundation(terrain)
 	await _verify_mesh_queries(view, terrain)
 	terrain.set_climate(0.54, 0.71, true, false)
-	for material: ShaderMaterial in [terrain._ground_material, terrain._water_material, terrain._cover_material]:
+	for material: ShaderMaterial in [terrain._ground_material, terrain._water_material, terrain._cover_material, terrain._grass_material]:
 		_check(is_zero_approx(material.get_shader_parameter("wind")), "Reduced motion stops terrain animation")
 		_check(is_equal_approx(material.get_shader_parameter("rain"), 0.54)
 			and is_equal_approx(material.get_shader_parameter("snow"), 0.71), "Reduced motion keeps precipitation on surfaces")
 	view.queue_free()
 	await process_frame
+	await _verify_shaping_ahead()
 	_verify_ridge_targets()
 	await process_frame
 	_verify_wide_viewport(world)
@@ -63,6 +65,51 @@ func _run() -> void:
 	if not _failed:
 		print("TERRAIN_RELIEF_OK seamless chunks, shore depth, mesh projection, grounded and occluded objects, reversible foundations, ultrawide camera")
 	quit(1 if _failed else 0)
+
+func _verify_shaping_ahead() -> void:
+	var world := World.new(1848)
+	var view := ViewScene.instantiate()
+	root.add_child(view)
+	view.setup(world)
+	view.set_process(false)
+	view._zoom = 8.0
+	view.snap_focus(Vector2(4, -5))
+	var terrain: Land = view._terrain
+	var ring: Rect2i = terrain._visible_chunks.grow(1)
+	# A foundation laid while the worker runs must not leave a stale chunk behind.
+	terrain._process(0.0)
+	var busy: Vector2i = terrain._job.at
+	var plot := busy * World.CHUNK_SIZE + Vector2i.ONE * (World.CHUNK_SIZE >> 1)
+	terrain.set_footprints({plot: "test"})
+	for attempt in 2000:
+		if terrain._chunks.size() == ring.get_area():
+			break
+		await process_frame
+	_check(terrain._chunks.size() == ring.get_area(), "Land around the view is prepared in advance")
+	_check(is_zero_approx(terrain.height_at(Vector2(plot))), "Prepared land includes the new foundation")
+	var reference := World.new(1848)
+	for key: Vector2i in terrain._chunks:
+		_check(terrain._chunks[key].visible == terrain._visible_chunks.has_point(key), "Prepared land stays hidden until needed")
+		var record: Dictionary = world.get_chunk(key)
+		var expected: Dictionary = reference.get_chunk(key)
+		_check(record.terrain == expected.terrain and record.resources == expected.resources,
+			"The worker and the world agree on chunk %s" % key)
+		var bed: PackedFloat32Array = terrain._beds[key]
+		var prepared: Mesh = terrain._chunks[key].mesh
+		var again: MeshInstance3D = terrain._create_chunk(key)
+		var same: bool = terrain._beds[key] == bed and again.mesh.get_surface_count() == prepared.get_surface_count()
+		for index in (prepared.get_surface_count() if same else 0):
+			same = same and prepared.surface_get_arrays(index)[Mesh.ARRAY_VERTEX] == again.mesh.surface_get_arrays(index)[Mesh.ARRAY_VERTEX]
+		_check(same, "Prepared chunk %s matches one built at once" % key)
+		terrain.remove_child(again)
+		again.free()
+	_verify_seams(terrain)
+	terrain.set_footprints({})
+	# Leaving the world while the worker runs must not crash.
+	view.snap_focus(Vector2(40, -5))
+	terrain._process(0.0)
+	view.queue_free()
+	await process_frame
 
 func _verify_wide_viewport(world: RefCounted) -> void:
 	var viewport := SubViewport.new()
@@ -134,6 +181,63 @@ func _verify_water_cells(world: RefCounted, terrain: Land) -> void:
 				elif world.is_walkable(cell):
 					peak = maxf(peak, height)
 	_check(pond == 15 and peak > 0.12, "Starter pond and hills remain distinguishable")
+
+func _verify_grass(world: RefCounted, view: Node3D, terrain: Land) -> void:
+	var trees := {}
+	for cell: Vector2i in view._resources:
+		if view._resources[cell].source == "wood":
+			trees[snappedf(view._resources[cell].node.scale.x, 0.01)] = true
+	_check(trees.size() > 3, "Trees differ in size")
+	view.set_display_preferences("high", false, "E")
+	while not terrain._grass_queue.is_empty():
+		terrain._process(0.0)
+	var tufts := 0
+	for key: Vector2i in terrain._chunks:
+		var field := terrain._chunks[key].get_node_or_null(^"Grass") as MultiMeshInstance3D
+		if field == null:
+			continue
+		var buffer := field.multimesh.buffer
+		tufts += field.multimesh.instance_count
+		for index in range(0, buffer.size(), 16):
+			var local := Vector2(buffer[index + 3], buffer[index + 11])
+			var point := local + Vector2(key * Land.CHUNK_SIZE)
+			var source: String = world.resource_at(Vector2i(point.round()))
+			if world.is_swimmable(Vector2i(point.round())) or source not in ["", "wood"] \
+					or absf(terrain.height_at(point) - buffer[index + 7]) > 0.02:
+				_check(false, "Misplaced grass at %s" % point)
+				return
+	_check(tufts > 500, "Meadows have grass")
+	_verify_undergrowth(world, terrain)
+	for quality: String in ["medium", "low"]:
+		view.set_display_preferences(quality, false, "E")
+		var share: float = Land.GRASS_SHARE[quality]
+		for chunk: MeshInstance3D in terrain._chunks.values():
+			var field := chunk.get_node_or_null(^"Grass") as MultiMeshInstance3D
+			if field != null:
+				_check(field.visible == (share > 0.0) and field.multimesh.visible_instance_count
+					== ceili(field.multimesh.instance_count * share), "Grass amount follows quality: " + quality)
+	view.set_display_preferences("high", false, "E")
+
+# A lone road cell is not drawn as a track, so plants may grow there.
+func _is_track(world: RefCounted, cell: Vector2i) -> bool:
+	return world.terrain(cell) == "plain" and world._is_road(cell) \
+		and (world._is_road(cell + Vector2i.RIGHT) and world._is_road(cell + Vector2i.LEFT)
+			or world._is_road(cell + Vector2i.UP) and world._is_road(cell + Vector2i.DOWN))
+
+func _verify_undergrowth(world: RefCounted, terrain: Land) -> void:
+	var kinds := {}
+	for key: Vector2i in terrain._chunks:
+		for field: MultiMeshInstance3D in terrain._chunks[key].find_children("Plants_*", "MultiMeshInstance3D", false, false):
+			kinds[str(field.name)] = true
+			var buffer := field.multimesh.buffer
+			for index in range(0, buffer.size(), 12):
+				var point := Vector2(buffer[index + 3], buffer[index + 11]) + Vector2(key * Land.CHUNK_SIZE)
+				var cell := Vector2i(point.round())
+				if world.is_swimmable(cell) or _is_track(world, cell) \
+						or world.resource_at(cell) not in ["", "wood"] or absf(terrain.height_at(point) - buffer[index + 7]) > 0.02:
+					_check(false, "Misplaced undergrowth at %s" % point)
+					return
+	_check(kinds.size() == Land.UNDERGROWTH.size(), "Every kind of undergrowth grows somewhere")
 
 func _verify_foundation(terrain: Land) -> void:
 	var footprint := {Vector2i(15, 2): "test", Vector2i(16, 2): "test"}

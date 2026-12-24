@@ -18,9 +18,13 @@ const BuildingFade = preload("res://scripts/building_fade_3d.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const TreeRemains = preload("res://scripts/tree_remains_3d.gd")
 const Teams = preload("res://scripts/teams.gd")
+const Clans = preload("res://scripts/clans.gd")
 const Sim = preload("res://scripts/simulation.gd")
 const Weather = preload("res://scripts/world_weather.gd")
 const Impact = preload("res://scripts/impact_fx.gd")
+const WorldMotion = preload("res://scripts/world_motion_3d.gd")
+const Trail = preload("res://scripts/actor_trail_3d.gd")
+const ForwardLook = preload("res://scripts/forward_look_3d.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
 const CAMERA_OFFSET := Vector3(13.4, 15.6, 18.2)
 const START_ZOOM := 19.2
@@ -29,6 +33,12 @@ const HEALTH_BAR_WIDTH := 56
 const BUILDING_FADE_RANGE := 8.0
 const BUILDING_FADE_RAY_LENGTH := 12.0
 const ACTORS := ["players", "npcs", "bandits", "animals"]
+const PICTURE_MSAA := {"high": Viewport.MSAA_4X, "medium": Viewport.MSAA_2X}
+# Model simplification error allowed on screen, in pixels.
+const PICTURE_LOD := {"high": 1.0, "medium": 2.0, "low": 2.0}
+const MENU_LOD := 1.0
+const DAY_EXPOSURE := 1.16
+const NIGHT_EXPOSURE := 1.45
 const GROUPS := ["players", "npcs", "bandits", "animals", "buildings", "drops", "settlements", "camps", "captives", "sites"]
 const STRATEGY_GROUPS := ["npcs", "buildings"]
 const SWING_CLIPS := {"axe": &"Chop", "pickaxe": &"Mine", "iron_pickaxe": &"Mine", "bow": &"Shoot"}
@@ -61,14 +71,23 @@ const BUILDING_HEIGHTS := {
 }
 const PLAYER_NAME_HEIGHT := 1.32
 const RESIDENT_NAME_HEIGHT := 1.22
+const SWIM_TILT := 1.28
+const SWIM_MIDDLE := 0.44
 const SWIM_NAME_HEIGHT := 0.65 - World.WATER_SURFACE_Y
 const ACTOR_WARP_DISTANCE_SQUARED := 36.0
+# Seconds behind the server. Fighters stay closer to their real position.
+const RESIDENT_DELAY := 0.42
+const FIGHTER_DELAY := 0.20
+const RUN_PACE := 3.4
 
 var _world: RefCounted
 var _terrain: Terrain
 var _models := Models.new()
 var fog := Fog.new()
 var weather := Weather.new()
+var motion := WorldMotion.new()
+# Set only when the game runs on the Forward+ renderer.
+var _look: ForwardLook
 var _frame: Dictionary = {}
 var _own_id := ""
 var _show_own_name := false
@@ -89,6 +108,7 @@ var _sources: Dictionary = {}
 var _resources: Dictionary = {}
 var _occupied: Dictionary = {}
 var _surface_revision := 0
+var _placed_revision := -1
 var _selection: MeshInstance3D
 var _building_selection: MeshInstance3D
 var _selected_building := ""
@@ -115,16 +135,27 @@ var _calendar := 0.0
 
 func setup(world: RefCounted, language: String = "ru", show_own_name := false) -> void:
 	_world = world
+	_sources.clear()
+	_region = Vector2i.MAX
 	_language = language
 	_show_own_name = show_own_name
 	_terrain = Terrain.new()
 	add_child(_terrain)
 	_terrain.setup(world)
+	_terrain.set_undergrowth(_models)
+	_terrain.set_quality(_quality)
 	weather.name = "Weather"
 	add_child(weather)
 	weather.setup(int(world.get("_world_seed")))
 	weather.preferences(_quality == "low", _reduced_motion)
+	motion.setup(world, _ground)
+	add_child(motion)
+	motion.preferences(_quality == "low", _reduced_motion, _entities)
 	camera.make_current()
+	if _look == null and ForwardLook.active():
+		_look = ForwardLook.new()
+		_look.setup(self, _environment, _light, _fill)
+		_apply_picture_quality()
 	_update_camera()
 	_selection = _flat_marker(ImmediateMesh.new(), Color("d6b977ac"))
 	_selection.hide()
@@ -149,6 +180,8 @@ func set_language(language: String) -> void:
 
 func set_display_preferences(quality: String, reduce_motion: bool, interact_key: String) -> void:
 	_quality = quality
+	_terrain.set_quality(quality)
+	_models.set_low_detail(quality == "low")
 	if reduce_motion and not _reduced_motion:
 		for effect: Node3D in _effects.get_children():
 			effect.hide()
@@ -157,16 +190,34 @@ func set_display_preferences(quality: String, reduce_motion: bool, interact_key:
 			var shake: Tween = record.get("shake")
 			if shake != null and shake.is_valid():
 				shake.kill()
-				record.node.rotation.z = 0.0
+				_rock_resource(0.0, record.node, Vector3.RIGHT)
 	_reduced_motion = reduce_motion
 	weather.preferences(quality == "low", reduce_motion)
+	motion.preferences(quality == "low", reduce_motion, _entities)
 	_interact_key = interact_key
 	_light.shadow_enabled = quality != "low"
+	_apply_picture_quality()
 	for entity: Dictionary in _entities.values():
 		var fire: OmniLight3D = entity.get("fire")
 		if is_instance_valid(fire):
 			fire.visible = quality != "low"
 	_update_hint()
+
+func _exit_tree() -> void:
+	# The menus share this viewport and do not need smoothed 3D edges.
+	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
+	get_viewport().mesh_lod_threshold = MENU_LOD
+	if _look != null:
+		ForwardLook.release(get_viewport())
+
+func _apply_picture_quality() -> void:
+	get_viewport().msaa_3d = PICTURE_MSAA.get(_quality, Viewport.MSAA_DISABLED)
+	get_viewport().mesh_lod_threshold = PICTURE_LOD.get(_quality, MENU_LOD)
+	# Tone mapping runs inside the material shaders. Glow and grading need extra full-screen passes.
+	_environment.glow_enabled = _quality == "high"
+	_environment.adjustment_enabled = _quality != "low"
+	if _look != null:
+		_look.apply(get_viewport(), _quality, _reduced_motion)
 
 func book_at_screen_point(screen_point: Vector2) -> bool:
 	if not _book.is_visible_in_tree():
@@ -218,10 +269,11 @@ func follow_player() -> void:
 func face_target(target: Vector2) -> void:
 	var actor: Dictionary = _entities.get("players:" + _own_id, {})
 	if not actor.is_empty():
-		_face(actor.node, target - _point(_frame.get("players", {}).get(_own_id, {})))
+		motion.aim(actor, target - _point(_frame.get("players", {}).get(_own_id, {})))
 
 func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 	var initial := _frame.is_empty()
+	var previous := _frame
 	_frame = snapshot
 	_own_id = own_id
 	_calendar = float(snapshot.get("calendar_time", 0.0))
@@ -245,7 +297,8 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 		_follow_offset = Vector2.ZERO
 		_recenter(false)
 	_sync_resources(surface_changed or camera_warp)
-	_sync_entities()
+	motion.observe(previous, snapshot, _entities, _occupied, own_id)
+	_sync_entities(previous.get("drops", {}) if not initial else snapshot.get("drops", {}))
 	if camera_warp:
 		_update_camera()
 	_prune_strategy_selection()
@@ -615,9 +668,13 @@ func _process(delta: float) -> void:
 		_camera_center = _camera_center.lerp(_focus, weight)
 	_update_camera()
 	weather.update_weather(_calendar, _camera_center)
+	motion.climate = Vector2(weather.wet, weather.snow)
+	if motion.wake.advance(delta):
+		_terrain.set_wake(motion.wake.rings)
 	_models.climate(weather.wet, weather.snow, _reduced_motion or _quality == "low")
+	_models.reveal(player.node.position if not player.is_empty() else Vector3.ZERO, not player.is_empty())
 	_terrain.set_climate(weather.wet, weather.snow, _reduced_motion, _quality == "low")
-	_update_daylight()
+	_update_daylight(delta)
 	_recenter()
 	_update_building_fades(player, delta)
 	_update_strategy_markers()
@@ -676,7 +733,7 @@ func _update_camera() -> void:
 	camera.position = center + CAMERA_OFFSET
 	camera.look_at(center)
 
-func _update_daylight() -> void:
+func _update_daylight(delta := 0.0) -> void:
 	var sun := clampf((Calendar.daylight(_calendar) + 0.35) / 1.1, 0.0, 1.0)
 	var cloud := maxf(weather.wet, weather.snow)
 	_light.light_energy = lerpf(0.12, 0.87, sun) * (1.0 - 0.49 * cloud) + weather.flash
@@ -685,6 +742,17 @@ func _update_daylight() -> void:
 	_environment.background_color = Color("253044").lerp(Color("34494f"), sun)
 	_environment.ambient_light_energy = lerpf(0.44, 0.70, sun) * (1.0 - 0.13 * cloud) + weather.flash * 0.54
 	_environment.ambient_light_color = Color("9bb2df").lerp(Color("c2dbeb"), sun).lerp(Color("a4b9cb"), cloud * 0.5)
+	# Snow already brightens the ground, so a snowy night needs less exposure to stay dark.
+	_environment.tonemap_exposure = lerpf(NIGHT_EXPOSURE, DAY_EXPOSURE, sun) * (1.0 - 0.32 * weather.snow * (1.0 - sun))
+	if _look != null:
+		# Noon falls between sunrise and sunset. The night keeps the moon where it is.
+		var hour := fposmod(Calendar.minutes(_calendar), Calendar.MINUTES_PER_DAY) / 60.0
+		_look.daylight(sun, clampf((hour - 12.0) / 6.0, -1.0, 1.0), cloud, weather.snow, weather.flash,
+			Vector3(_camera_center.x, 0.0, _camera_center.y), delta)
+		for entity: Dictionary in _entities.values():
+			var fire: OmniLight3D = entity.get("fire")
+			if is_instance_valid(fire) and fire.visible:
+				_look.flicker(fire, sun)
 
 func _recenter(refresh_entities := true) -> void:
 	var size := get_viewport().get_visible_rect().size
@@ -703,26 +771,35 @@ func _recenter(refresh_entities := true) -> void:
 	var region := Vector2i(floori(_camera_center.x / 4.0), floori(_camera_center.y / 4.0))
 	if region == _region and radius == _radius:
 		return
+	var known_origin := _region * 4 + Vector2i(2, 2)
+	var known_radius := _radius if _region != Vector2i.MAX else -1
 	_region = region
 	_radius = radius
-	_sources.clear()
 	var origin := region * 4 + Vector2i(2, 2)
+	for cell: Vector2i in _sources.keys():
+		if cell.distance_squared_to(origin) > radius * radius:
+			_sources.erase(cell)
 	for y in range(-radius, radius + 1):
 		for x in range(-radius, radius + 1):
 			if x * x + y * y > radius * radius:
 				continue
 			var cell := origin + Vector2i(x, y)
+			# Most of the circle was already read before the step.
+			if known_radius >= 0 and cell.distance_squared_to(known_origin) <= known_radius * known_radius:
+				continue
 			if not _world.contains_cell(cell):
 				continue
 			var source: String = _world.resource_at(cell)
 			if not source.is_empty():
 				_sources[cell] = [source, _models.resource_model(source, _world.terrain(cell), cell)]
 	if refresh_entities:
-		_sync_resources(true)
+		_sync_resources(_placed_revision != _surface_revision)
 		_sync_entities()
 		_update_gate_navigation()
 
 func _sync_resources(surface_changed: bool) -> void:
+	if surface_changed:
+		_placed_revision = _surface_revision
 	var deposits: Dictionary = _frame.get("deposits", {})
 	var game_time := float(_frame.get("game_time", 0.0))
 	for cell: Vector2i in _resources.keys():
@@ -761,7 +838,10 @@ func _sync_resources(surface_changed: bool) -> void:
 			var remains := TreeRemains.new()
 			remains.position = _ground(Vector2(cell))
 			remains.rotation.y = _heading_for(cell)
+			# The falling tree keeps the size it had while standing.
+			remains.scale = Vector3.ONE * Models.tree_growth(cell)
 			remains.setup(stump, tree, age, _reduced_motion)
+			remains.landed.connect(motion.tree_landed)
 			add_child(remains)
 			_resources[cell] = {"node": remains, "source": source, "asset": asset, "available": false}
 			continue
@@ -771,6 +851,8 @@ func _sync_resources(surface_changed: bool) -> void:
 		var holder := Node3D.new()
 		holder.position = _ground(Vector2(cell))
 		holder.rotation.y = _heading_for(cell)
+		if source == "wood":
+			holder.scale = Vector3.ONE * Models.tree_growth(cell)
 		holder.add_child(visual)
 		_models.fit_model(visual, _resource_size(source))
 		if source not in TALL_SOURCES:
@@ -784,7 +866,7 @@ func _remove_resource(cell: Vector2i) -> void:
 	node.queue_free()
 	_resources.erase(cell)
 
-func _sync_entities() -> void:
+func _sync_entities(known_drops: Dictionary = _frame.get("drops", {})) -> void:
 	var seen: Dictionary = {}
 	var drop_slots: Dictionary = {}
 	for group: String in GROUPS:
@@ -824,6 +906,8 @@ func _sync_entities() -> void:
 				drop_slots[bucket] = index + 1
 				var angle := float(index) * 2.39996
 				entity.node.position = _ground(target + Vector2(cos(angle), sin(angle)) * minf(0.58, float(index) * 0.21))
+				if spawned and not known_drops.has(raw_id):
+					motion.toss(entity.visual, entity.node, _drop_source(target, str(data.get("group", ""))))
 			elif group == "sites":
 				entity.node.position = _ground(target)
 				var opened := bool(data.get("opened", false)) and fog.is_visible(Vector2i(target.round()))
@@ -837,6 +921,7 @@ func _sync_entities() -> void:
 			elif group in ["buildings", "settlements"]:
 				var base: Vector3 = entity.node.position
 				entity.node.position.y = _terrain.height_at(Vector2(base.x, base.z))
+				_paint_clan(entity, id if group == "settlements" else entity.owner)
 				if group != "buildings":
 					continue
 				_sync_building_state(entity, data)
@@ -855,6 +940,8 @@ func _sync_entities() -> void:
 						entity.fade = BuildingFade.new(_meshes(entity.visual))
 	for key: String in _entities.keys():
 		if not seen.has(key):
+			if _entities[key].has("dying"):
+				motion.fall(_entities[key])
 			_entities[key].node.hide()
 			_entities[key].node.queue_free()
 			_entities.erase(key)
@@ -889,8 +976,11 @@ func _entity_visible(group: String, id: String, data: Dictionary, target: Vector
 func _entity_spec(group: String, id: String, data: Dictionary) -> String:
 	match group:
 		"players": return "player"
-		"npcs": return _models.resident_model(str(data.get("role", "")))
-		"bandits": return "commander" if data.get("variant", "") in ["leader", "enforcer"] else "rival"
+		"npcs":
+			if data.has("fighter"):
+				return str(Clans.FIGHTERS[data.fighter].body)
+			return _models.resident_model(str(data.get("role", "")))
+		"bandits": return "commander" if data.get("variant", "") in ["leader", "enforcer", "chief"] else "rival"
 		"animals": return str(data.get("species", "pig"))
 		"buildings":
 			if Placement.is_gate(data):
@@ -992,6 +1082,8 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 		fire.omni_range = 5.0 if data.get("type") == "bonfire" else (2.2 if spec == "torch" else 3.2)
 		fire.visible = _quality != "low"
 		holder.add_child(fire)
+		if _look != null:
+			_look.kindle(fire, visual)
 	if humanoid or group in ["animals", "captives"]:
 		Motion.play(animation, &"Idle", true)
 	elif construct:
@@ -1008,7 +1100,9 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 	var nameplate: Label3D
 	if group in ["players", "npcs", "bandits", "captives"] and (group != "players" or id != _own_id or _show_own_name):
 		var hostile := group == "bandits"
-		var text := ("Бандит" if _language == "ru" else "Bandit") if hostile else str(data.get("name", ""))
+		var text := _barbarian_name(str(data.get("variant", ""))) if hostile else str(data.get("name", ""))
+		if data.has("fighter"):
+			text = "%s · %s" % [text, Clans.fighter_title(data.fighter, _language)]
 		if not text.is_empty():
 			var tint := Color("f69c83") if hostile else Color("fff2d1")
 			nameplate = _label(text, Color("9be0db") if group == "players" else tint, 28 if group == "players" else 21)
@@ -1022,12 +1116,33 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 	var fade: BuildingFade
 	if group == "buildings" and spec != "site" and (fence or BUILDING_HEIGHTS.has(data.get("type"))):
 		fade = BuildingFade.new(_meshes(visual))
-	return {"node": holder, "visual": visual, "spec": spec, "id": id, "group": group, "look": "", "gate_span": Placement.gate_span(data),
+	var entity := {"node": holder, "visual": visual, "spec": spec, "id": id, "group": group, "look": "", "gate_span": Placement.gate_span(data),
 		"target": target, "extent": extent, "animation": animation, "swing": false, "block": false,
 		"labor": &"", "carry": false, "health": float(data.get("health", data.get("hp", 100.0))), "fire": fire, "fade": fade,
 		"owner": str(data.get("owner", "")), "nameplate": nameplate, "site_label": site_label,
 		"motion_at": float(_frame.get("game_time", 0.0)), "running": false, "swimming": false, "move_hold": 0.0,
-		"motion_speed": 0.0, "travel_from": holder.position, "travel_length": 0.0, "travel_elapsed": 0.0}
+		"motion_speed": 0.0, "hurry": false, "has_aim": false, "delay": FIGHTER_DELAY, "travel_from": holder.position, "travel_length": 0.0, "travel_elapsed": 0.0}
+	if group in ACTORS:
+		motion.install(entity)
+		if group != "players":
+			entity.trail = Trail.new()
+			entity.trail.reset(target)
+	return entity
+
+func _barbarian_name(variant: String) -> String:
+	match variant:
+		"chief": return "Вождь варваров" if _language == "ru" else "Barbarian Chief"
+		"brute": return "Громила" if _language == "ru" else "Brute"
+	return "Варвар" if _language == "ru" else "Barbarian"
+
+## Flags of the settlement and cloth on its town hall and watchtowers take the color of the clan.
+func _paint_clan(entity: Dictionary, owner: String) -> void:
+	var clan := str(_frame.get("clans", {}).get(owner, ""))
+	if entity.get("clan", "") == clan or entity.spec not in ["town_hall", "watchtower", "banner"]:
+		return
+	entity.clan = clan
+	for visual in _meshes(entity.visual):
+		Avatar.wear_livery(visual, clan, "base" if entity.spec == "banner" else "cloth")
 
 func _sync_building_state(entity: Dictionary, data: Dictionary) -> void:
 	var progress := float(data.get("progress", 100.0))
@@ -1072,6 +1187,8 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	if entity.group == "players" and is_instance_valid(nameplate):
 		nameplate.text = str(data.get("name", ""))
 		nameplate.modulate = Teams.tint(int(data.get("team", 0)))
+	if entity.has("dying"):
+		motion.fall(entity, _fallen_double(entity))
 	var clothing := str(data.get("clothing", ""))
 	var held := Sim.Items.base_item(str(data.get("held_item", data.get("tool", ""))))
 	var player: bool = entity.group == "players"
@@ -1082,11 +1199,17 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 			role = "lumberjack"
 		elif entity.group == "bandits" and data.get("variant") in ["sentry", "enforcer"]:
 			role = str(data.variant)
+		elif entity.group == "bandits" and data.get("variant") == "brute":
+			role = "enforcer"
 		var appearance: Dictionary = data.get("appearance", {}) if player else data.get("appearance", _resident_look(entity.id))
-		var key := Avatar.appearance_key({"appearance": appearance, "clothing": clothing, "respawns": data.get("respawns", 0)}, role)
+		var livery := ""
+		if entity.group == "npcs" and data.get("role") == "guard":
+			livery = str(_frame.get("clans", {}).get(entity.owner, ""))
+		var key := Avatar.appearance_key({"appearance": appearance, "clothing": clothing, "respawns": data.get("respawns", 0)}, role) + livery
 		if entity.look != key:
-			Avatar.apply(entity.visual, appearance, clothing, role, native_props, player and Avatar.is_undressed(data))
+			Avatar.apply(entity.visual, appearance, clothing, role, native_props, player and Avatar.is_undressed(data), livery)
 			entity.look = key
+			entity.dress = [appearance, clothing, player and Avatar.is_undressed(data)]
 	entity.carry = int(data.get("carried", 0)) > 0
 	var previous: Vector2 = entity.target
 	var distance := previous.distance_to(target)
@@ -1099,6 +1222,10 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		entity.move_hold = 0.0
 		entity.motion_speed = 0.0
 		entity.motion_at = sample_at
+		if entity.has("trail"):
+			entity.trail.reset(target)
+	elif entity.has("trail"):
+		entity.trail.push(target)
 	elif distance > 0.012:
 		# Residents and wildlife make decisions less often than the network sends frames.
 		var interval := clampf(sample_at - float(entity.motion_at), 0.10, 0.28)
@@ -1108,15 +1235,17 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		entity.travel_from = node.position
 		entity.travel_length = interval
 		entity.travel_elapsed = 0.0
-		if entity.group == "animals":
-			entity.running = data.get("state") == "flee"
-		elif entity.group == "npcs":
-			entity.running = data.get("job_status") == "seeking_shelter" or (
-				not entity.carry and float(entity.motion_speed) > 3.75)
-		else:
-			entity.running = bool(data.get("running", float(entity.motion_speed) > 3.75))
+		entity.running = bool(data.get("running", float(entity.motion_speed) > 3.75))
+	if entity.group == "animals":
+		entity.hurry = data.get("state") == "flee"
+	elif entity.group == "npcs":
+		entity.hurry = data.get("job_status") == "seeking_shelter"
+	entity.delay = FIGHTER_DELAY if entity.group != "npcs" or data.get("job_status") in ["defending", "recovering_guard"] else RESIDENT_DELAY
 	var aim := Vector2(float(data.get("facing_x", 0.0)), float(data.get("facing_y", 0.0)))
-	_face(node, aim if aim.length_squared() > 0.01 else target - previous)
+	entity.has_aim = aim.length_squared() >= 0.01
+	if not entity.has_aim and not entity.has("trail"):
+		aim = target - previous
+	motion.aim(entity, aim, snap)
 	entity.target = target
 	entity.swimming = player and bool(data.get("swimming", false))
 	var swinging := bool(data.get("swing", float(data.get("swing_until", 0.0)) > float(_frame.get("game_time", 0.0))))
@@ -1136,10 +1265,8 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 				entity.shore_swing = clip
 			else:
 				_play_actor_swing(animation, clip)
-	elif health < float(entity.health):
-		if is_instance_valid(animation) and animation.has_animation(&"Hit"):
-			animation.speed_scale = 1.0
-			Motion.play(animation, &"Hit", false, 0.04, 1.55, true)
+	elif health < float(entity.health) and not motion.has_pending_hit(entity):
+		motion.play_hit(entity)
 	entity.swing = swinging
 	entity.health = health
 	entity.block = bool(data.get("block", false))
@@ -1151,14 +1278,50 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		entity.labor = &"Chop"
 	elif work is bool and work:
 		entity.labor = SWING_CLIPS.get(held, &"Idle")
+	if entity.labor != &"" and distance <= 0.012:
+		_face_work(entity, target)
 	var hand := "hammer" if entity.labor == &"Build" else held
+	entity.held_item = hand
 	if player:
-		entity.held_item = hand
 		Avatar.set_held_item(entity.visual, "" if entity.get("swim_pose", false) else hand)
-	elif entity.look != "" and not native_props:
+	elif entity.look != "" and (not native_props or data.has("fighter")):
 		Avatar.set_held_item(entity.visual, hand)
 	if snap:
 		_move_actor(entity, 0.0, true)
+
+# Snapshots have no aim for residents at work, so turn them toward the nearest thing they can be working on.
+func _face_work(entity: Dictionary, target: Vector2) -> void:
+	var cells: Dictionary = _occupied if entity.labor == &"Build" else _resources
+	var origin := Vector2i(target.round())
+	var best := 5.0
+	var work := Vector2.INF
+	for y in range(-2, 3):
+		for x in range(-2, 3):
+			var cell := origin + Vector2i(x, y)
+			var distance := target.distance_squared_to(Vector2(cell))
+			if distance < 0.04 or distance >= best or not cells.has(cell):
+				continue
+			if entity.labor != &"Build" and _resources[cell].source not in TALL_SOURCES:
+				continue
+			best = distance
+			work = Vector2(cell)
+	if work != Vector2.INF:
+		motion.aim(entity, work - target)
+
+# A defeated player keeps the model for the respawn, so the body on the ground is a copy.
+func _fallen_double(entity: Dictionary) -> Node3D:
+	var dress: Array = entity.get("dress", [{}, "", false])
+	var double := _models.instantiate_model("player", true)
+	double.scale = entity.visual.scale
+	Avatar.apply(double, dress[0], dress[1], "", false, dress[2])
+	return double
+
+# New items fly out of whoever dropped them. Loot and items without a nearby source fall from chest height.
+func _drop_source(target: Vector2, loot_from: String) -> Vector3:
+	var from := _nearest_swinger(target) if loot_from.is_empty() else target
+	if from == Vector2.INF or from.distance_squared_to(target) > 4.0:
+		from = target
+	return _ground(from) + Vector3.UP * 0.62
 
 func _play_actor_swing(animation: AnimationPlayer, clip: StringName) -> bool:
 	animation.speed_scale = 1.0
@@ -1224,12 +1387,21 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 		nameplate.pixel_size = camera.size * 0.00063
 	entity.move_hold = maxf(0.0, float(entity.move_hold) - delta)
 	var point := Vector2(node.position.x, node.position.z)
-	if float(entity.travel_length) > 0.0:
+	var trail: Trail = entity.get("trail")
+	if trail != null:
+		if delta > 0.0:
+			point = trail.advance(point, delta, entity.delay)
+		entity.motion_speed = trail.pace
+		# A gap between the thresholds keeps the gait from switching back and forth.
+		entity.running = bool(entity.hurry) or (not entity.carry and trail.pace > (RUN_PACE - 0.5 if entity.running else RUN_PACE))
+		if trail.moving() and not (entity.has_aim and entity.swing):
+			motion.aim(entity, trail.direction)
+	elif float(entity.travel_length) > 0.0:
 		entity.travel_elapsed = minf(float(entity.travel_elapsed) + delta, float(entity.travel_length))
 		var origin: Vector3 = entity.travel_from
 		point = Vector2(origin.x, origin.z).lerp(entity.target, float(entity.travel_elapsed) / float(entity.travel_length))
 	node.position = _ground(point)
-	var moving := float(entity.move_hold) > 0.0
+	var moving := trail.moving() if trail != null else float(entity.move_hold) > 0.0
 	var animation: AnimationPlayer = entity.animation
 	var swim_pose := false
 	if entity.group == "players":
@@ -1240,6 +1412,7 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 		_update_swimming_pose(entity, swim_pose, moving, delta, snap_pose)
 		Avatar.set_held_item(entity.visual, "" if swim_pose else entity.held_item)
 	_move_combat_health(entity)
+	motion.animate(entity, delta, _entities.get("players:" + _own_id, {}), _entities)
 	if not is_instance_valid(animation):
 		return
 	var blend := 0.0 if snap_pose else 0.12
@@ -1259,13 +1432,10 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 	if entity.block:
 		clip = &"Block"
 	elif moving:
-		clip = &"Run" if entity.running else (&"Carry" if entity.carry else &"Walk")
+		clip = motion.step_clip(entity)
 	elif entity.labor != &"":
 		clip = entity.labor
-	var reference := 4.4 if entity.running else 3.0
-	if entity.group == "animals":
-		reference = 3.25 if entity.running else 1.45
-	animation.speed_scale = clampf(float(entity.motion_speed) / reference, 0.74, 1.28) if moving else 1.0
+	animation.speed_scale = motion.gait(entity, clip, float(entity.motion_speed)) if moving else (float(entity.tempo) if clip == &"Idle" else 1.0)
 	if not Motion.play(animation, clip, true, blend):
 		Motion.play(animation, &"Walk" if moving else &"Idle", true, blend)
 
@@ -1274,13 +1444,17 @@ func _update_swimming_pose(entity: Dictionary, swimming: bool, moving: bool, del
 	var tilt := 0.0
 	var height := 0.0
 	if swimming:
-		tilt = 1.18 if moving else 0.22
-		height = -0.13 if moving else -0.65
-		if not _reduced_motion:
-			height += sin(float(_frame.get("game_time", 0.0)) * 8.0) * 0.025
-	var weight := 1.0 if snap_pose or _reduced_motion else 1.0 - exp(-9.0 * delta)
+		tilt = SWIM_TILT if moving else 0.14
+		height = -0.178 if moving else -0.655
+		var animation: AnimationPlayer = entity.animation
+		if not _reduced_motion and is_instance_valid(animation) and animation.is_playing() and animation.current_animation_length > 0.0:
+			# Every pull lifts the body a little.
+			height += 0.014 * sin(2.0 * TAU * animation.current_animation_position / animation.current_animation_length)
+	var weight := 1.0 if snap_pose or _reduced_motion else 1.0 - exp(-6.5 * delta)
 	visual.rotation.x = lerpf(visual.rotation.x, tilt, weight)
 	visual.position.y = lerpf(visual.position.y, height, weight)
+	# The body turns around its middle, not around the feet, so it does not jump ahead of its place.
+	visual.position.z = -SWIM_MIDDLE * sin(visual.rotation.x)
 	var name_height := lerpf(float(entity.get("name_height", PLAYER_NAME_HEIGHT)),
 		SWIM_NAME_HEIGHT if swimming else PLAYER_NAME_HEIGHT, weight)
 	entity.name_height = name_height
@@ -1362,7 +1536,7 @@ func _observe_world_sounds(events: Array, initial: bool) -> void:
 		var burst := Impact.new()
 		burst.position = _ground(point) + Vector3(0.06, 0.49 if cue.begins_with("stone") else 0.39, 0.23)
 		_effects.add_child(burst)
-		burst.burst(cue, serial, _quality == "low")
+		burst.burst(cue, serial, _quality == "low", _ground)
 		if cue not in ["wood-chop", "stone-hit"]:
 			continue
 		var record: Dictionary = _resources.get(cell, {})
@@ -1372,10 +1546,28 @@ func _observe_world_sounds(events: Array, initial: bool) -> void:
 		if previous != null:
 			previous.kill()
 		var node: Node3D = record.node
+		var hitter := _nearest_swinger(point)
+		var push := Vector2.RIGHT if hitter == Vector2.INF else (point - hitter).normalized()
 		var shake := node.create_tween()
-		shake.tween_property(node, "rotation:z", 0.065, 0.07)
-		shake.tween_property(node, "rotation:z", 0.0, 0.14)
+		shake.tween_method(_rock_resource.bind(node, Vector3(push.y, 0.0, -push.x)), 0.0, 1.0, 0.75)
 		record.shake = shake
+
+# A struck trunk rocks away from the blow and settles.
+func _rock_resource(progress: float, node: Node3D, axis: Vector3) -> void:
+	var yaw := _heading_for(Vector2i(Vector2(node.position.x, node.position.z).round()))
+	var swing := sin(progress * 19.0) * 0.085 * pow(1.0 - progress, 2.0)
+	node.basis = Basis(axis.normalized() if axis.length_squared() > 0.01 else Vector3.RIGHT, swing) * Basis(Vector3.UP, yaw).scaled_local(node.scale)
+
+func _nearest_swinger(point: Vector2) -> Vector2:
+	var best := 9.0
+	var found := Vector2.INF
+	for entity: Dictionary in _entities.values():
+		if entity.group in ["players", "npcs"]:
+			var distance := point.distance_squared_to(entity.target)
+			if distance > 0.01 and distance < best:
+				best = distance
+				found = entity.target
+	return found
 
 func _site_title(spec: String) -> String:
 	return "%s · %s" % [Sites.MARKERS[spec], Sites.TITLES[spec][0 if _language == "ru" else 1]]
@@ -1522,7 +1714,7 @@ static func _remove_shadows(node: Node3D) -> void:
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 static func _resource_size(source: String) -> Vector2:
-	var factor := 1.45 if source == "wood" else (1.04 if source in ["stone", "iron_ore"] else 0.74)
+	var factor := 1.95 if source == "wood" else (1.12 if source in ["stone", "iron_ore"] else 0.74)
 	return Vector2.ONE * factor
 
 static func _heading_for(cell: Vector2i) -> float:
@@ -1536,7 +1728,3 @@ static func _point(record: Dictionary) -> Vector2:
 
 static func _foundation(anchor: Vector2, footprint: Vector2i) -> Vector2:
 	return anchor + (Vector2(footprint) - Vector2.ONE) * 0.5
-
-static func _face(node: Node3D, direction: Vector2) -> void:
-	if direction.length_squared() > 0.002:
-		node.rotation.y = atan2(direction.x, direction.y)

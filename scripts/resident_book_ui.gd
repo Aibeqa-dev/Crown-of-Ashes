@@ -373,7 +373,7 @@ func _render_resident() -> void:
 	submit.text = _t("Назначить", "Assign") if cancel.disabled else _t("Сменить поручение", "Change assignment")
 	if npc.is_empty():
 		progress.hide()
-		details.text = _t("Спасите людей из лагерей разбойников. В книге они появятся, когда доберутся до поселения.", "Rescue people from bandit camps. They will appear here when they reach the settlement.")
+		details.text = _t("Спасите людей из лагерей варваров. В книге они появятся, когда доберутся до поселения.", "Rescue people from barbarian camps. They will appear here when they reach the settlement.")
 		return
 	gear_toggle.set_pressed_no_signal(bool(npc.get("auto_gear", false)))
 	var lines := PackedStringArray()

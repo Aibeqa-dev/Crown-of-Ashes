@@ -14,6 +14,10 @@ func _run() -> void:
 	preview.view.set_display_preferences("high", false, "E")
 	for shader: Shader in [preload("res://art/terrain_fog.gdshader"), preload("res://art/ash/canopy.gdshader")]:
 		_check(not shader.get_shader_uniform_list().is_empty(), "Shader uniforms are missing: " + shader.resource_path)
+	_check_picture(preview.view, "high", Viewport.MSAA_4X, true, true)
+	_check_picture(preview.view, "medium", Viewport.MSAA_2X, false, true)
+	_check_picture(preview.view, "low", Viewport.MSAA_DISABLED, false, false)
+	_check_picture(preview.view, "high", Viewport.MSAA_4X, true, true)
 	for mode in SKIES.size():
 		preview.select(mode)
 		await process_frame
@@ -51,11 +55,18 @@ func _run() -> void:
 	await create_timer(0.37).timeout
 	_check(effects.get_child_count() == 0, "Reduced motion emitted new particles")
 	await create_timer(0.42).timeout
+	preview.view.set_display_preferences("high", false, "E")
 	preview.queue_free()
 	await process_frame
+	_check(root.msaa_3d == Viewport.MSAA_DISABLED, "The world left edge smoothing on for the menus")
 	if _passed:
-		print("WEATHER_PREVIEW_OK four skies, three landmarks, both impacts and reduced motion")
+		print("WEATHER_PREVIEW_OK four skies, three landmarks, both impacts, picture quality and reduced motion")
 	quit(0 if _passed else 1)
+
+func _check_picture(view: Node3D, quality: String, msaa: Viewport.MSAA, glow: bool, grading: bool) -> void:
+	view.set_display_preferences(quality, false, "E")
+	_check(root.msaa_3d == msaa and view._environment.glow_enabled == glow
+		and view._environment.adjustment_enabled == grading, "Wrong picture settings for quality: " + quality)
 
 func _check(condition: bool, message: String) -> void:
 	if not condition:
