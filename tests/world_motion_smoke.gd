@@ -32,11 +32,11 @@ func _run() -> void:
 	frame.animals.chicken.x += 0.22
 	frame.animals.pig.x += 0.24
 	_step(0.09)
-	if not _expect_clip(&"Walk") or not _expect_joint_motion():
+	if not _expect_clip(&"Walk", true) or not _expect_joint_motion():
 		return
 	frame.game_time = 0.32
 	_step(0.12)
-	if not _expect_clip(&"Walk"):
+	if not _expect_clip(&"Walk", true):
 		return
 	frame.game_time = 0.48
 	frame.players.founder.x += 1.2
@@ -62,10 +62,12 @@ func _step(delta: float) -> void:
 	for key in ACTORS:
 		view._move_actor(view._entities[key], delta)
 
-func _expect_clip(clip: StringName) -> bool:
+# People jog at the ordinary pace of the game: a walk would skate over the ground.
+func _expect_clip(clip: StringName, people_may_jog := false) -> bool:
 	for key in ACTORS:
 		var animation: AnimationPlayer = view._entities.get(key, {}).get("animation")
-		if animation == null or animation.current_animation != clip or not animation.is_playing():
+		var jogs: bool = people_may_jog and not String(key).begins_with("animals") and animation != null and animation.current_animation == &"Run"
+		if animation == null or (animation.current_animation != clip and not jogs) or not animation.is_playing():
 			return _fail("%s should play %s, got %s" % [key, clip, animation.current_animation if animation else "none"])
 	return true
 
