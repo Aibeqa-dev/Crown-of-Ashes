@@ -141,6 +141,7 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	_terrain = Terrain.new()
 	add_child(_terrain)
 	_terrain.setup(world)
+	_terrain.set_undergrowth(_models)
 	_terrain.set_quality(_quality)
 	weather.name = "Weather"
 	add_child(weather)
@@ -670,6 +671,7 @@ func _process(delta: float) -> void:
 	if motion.wake.advance(delta):
 		_terrain.set_wake(motion.wake.rings)
 	_models.climate(weather.wet, weather.snow, _reduced_motion or _quality == "low")
+	_models.reveal(player.node.position if not player.is_empty() else Vector3.ZERO, not player.is_empty())
 	_terrain.set_climate(weather.wet, weather.snow, _reduced_motion, _quality == "low")
 	_update_daylight(delta)
 	_recenter()
@@ -1685,7 +1687,7 @@ static func _remove_shadows(node: Node3D) -> void:
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 static func _resource_size(source: String) -> Vector2:
-	var factor := 1.45 if source == "wood" else (1.04 if source in ["stone", "iron_ore"] else 0.74)
+	var factor := 1.95 if source == "wood" else (1.12 if source in ["stone", "iron_ore"] else 0.74)
 	return Vector2.ONE * factor
 
 static func _heading_for(cell: Vector2i) -> float:

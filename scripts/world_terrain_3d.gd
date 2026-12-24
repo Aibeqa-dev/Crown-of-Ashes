@@ -5,6 +5,9 @@ const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const TERRAIN_SHADER = preload("res://art/terrain_fog.gdshader")
 const WATER_SHADER = preload("res://art/nature/water.gdshader")
 const GRASS_SHADER = preload("res://art/nature/grass.gdshader")
+const MATTER_SHADER = preload("res://art/nature/matter.gdshader")
+const GROUND_COLOR = preload("res://art/nature/ground_color.jpg")
+const GROUND_NORMAL = preload("res://art/nature/ground_normal.jpg")
 const WAVES = preload("res://art/nature/water_waves.png")
 const CHUNK_SIZE := World.CHUNK_SIZE
 const WATER_LEVEL := World.WATER_SURFACE_Y
@@ -18,6 +21,7 @@ const HALF := Vector2(0.5, 0.5)
 const MAX_RELIEF_HEIGHT := 4.0
 const GRASS_PER_CELL := 14
 const GRASS_BLADES := 7
+const UNDERGROWTH := ["fern", "bush", "flowers", "tall_grass", "pebbles"]
 const GRASS_SHARE := {"high": 1.0, "medium": 0.5, "low": 0.0}
 
 var _beds: Dictionary[Vector2i, PackedFloat32Array] = {}
@@ -35,6 +39,8 @@ var _water_material: ShaderMaterial
 var _cover_material: ShaderMaterial
 var _grass_material: ShaderMaterial
 var _grass_mesh: ArrayMesh
+# Mesh and material of every decorative plant.
+var _plants: Dictionary[String, Array] = {}
 var _grass_share := 1.0
 var _grass_queue: Array[Vector2i] = []
 var _weather_amount := Vector2.ZERO
@@ -96,7 +102,15 @@ func setup(world: RefCounted) -> void:
 	_low_detail = false
 
 func _materials() -> Array[ShaderMaterial]:
-	return [_ground_material, _water_material, _cover_material, _grass_material]
+	var materials: Array[ShaderMaterial] = [_ground_material, _water_material, _cover_material, _grass_material]
+	for plant: Array in _plants.values():
+		if plant[1].shader != MATTER_SHADER:
+			materials.append(plant[1])
+	return materials
+
+func set_undergrowth(models: RefCounted) -> void:
+	for id: String in UNDERGROWTH:
+		_plants[id] = models.undergrowth(id)
 
 func set_quality(quality: String) -> void:
 	_grass_share = GRASS_SHARE.get(quality, 1.0)
@@ -104,6 +118,8 @@ func set_quality(quality: String) -> void:
 		var field := _chunks[coordinate].get_node_or_null(^"Grass") as MultiMeshInstance3D
 		if field != null:
 			_show_grass(field)
+			for plants in _chunks[coordinate].find_children("Plants_*", "MultiMeshInstance3D", false, false):
+				_show_grass(plants)
 		elif _grass_share > 0.0 and coordinate not in _grass_queue:
 			_grass_queue.append(coordinate)
 
@@ -210,6 +226,8 @@ func _finish_job(keep := true) -> void:
 func _material(roughness: float) -> ShaderMaterial:
 	var material := _landscape(TERRAIN_SHADER)
 	material.set_shader_parameter("surface_roughness", roughness)
+	material.set_shader_parameter("layer_color", GROUND_COLOR)
+	material.set_shader_parameter("layer_shape", GROUND_NORMAL)
 	return material
 
 func _landscape(shader: Shader) -> ShaderMaterial:
@@ -481,6 +499,7 @@ func _shape_chunk(job: Dictionary, with_grass: bool) -> void:
 	job.cover = _scatter(origin, bed, fields, job.pads)
 	if with_grass:
 		job.grass = _grass_buffer(origin, bed, fields, job.pads)
+		job.plants = _plant_buffers(origin, bed, fields, job.pads)
 
 func _place_chunk(job: Dictionary) -> MeshInstance3D:
 	var coordinate: Vector2i = job.at
@@ -500,6 +519,7 @@ func _place_chunk(job: Dictionary) -> MeshInstance3D:
 	add_child(instance)
 	if job.has("grass"):
 		_add_grass(instance, job.grass)
+		_add_plants(instance, job.plants)
 	elif _grass_share > 0.0:
 		_grass_queue.append(coordinate)
 	return instance
@@ -509,7 +529,77 @@ func _plant_grass(coordinate: Vector2i) -> void:
 	if chunk.has_node(^"Grass"):
 		return
 	var origin := coordinate * CHUNK_SIZE
-	_add_grass(chunk, _grass_buffer(origin, _beds[coordinate], _fields(origin, _world, {}), _pads))
+	var fields := _fields(origin, _world, {})
+	_add_grass(chunk, _grass_buffer(origin, _beds[coordinate], fields, _pads))
+	_add_plants(chunk, _plant_buffers(origin, _beds[coordinate], fields, _pads))
+
+# Ferns, bushes and tall grass gather in the woods and around trunks and rocks. They never block the way.
+func _plant_buffers(origin: Vector2i, bed: PackedFloat32Array, fields: Array[PackedColorArray], pads: Dictionary) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([_noise.seed, origin / CHUNK_SIZE, "undergrowth"])
+	var buffers := {}
+	for id: String in UNDERGROWTH:
+		buffers[id] = PackedFloat32Array()
+	for z in CHUNK_SIZE:
+		for x in CHUNK_SIZE:
+			var i := (z + MARGIN) * SIDE + x + MARGIN
+			var layer := fields[0][i]
+			var details := fields[1][i]
+			var tree := details.b > 0.0
+			var find := details.a > 0.0 and not tree
+			if layer.r > 0.20 or maxf(details.r, details.g) > 0.0 or find or pads.has(origin + Vector2i(x, z)):
+				continue
+			var cell := Vector2(x, z)
+			var patch := _noise.get_noise_2dv((Vector2(origin) + cell) * 0.42)
+			var bloom := _warp.get_noise_2dv((Vector2(origin) + cell) * 0.16)
+			var wood := layer.a
+			if layer.g > 0.12:
+				_plant(buffers.pebbles, bed, cell, rng, 2, 0.55, 0.45, 0.9, 1.9)
+				continue
+			if tree:
+				_plant(buffers.tall_grass, bed, cell, rng, 3, 0.60, 0.42, 0.7, 1.15, 0.30)
+				_plant(buffers.fern, bed, cell, rng, 2, 0.30 + 0.45 * wood, 0.46, 0.7, 1.1, 0.34)
+				continue
+			_plant(buffers.fern, bed, cell, rng, 2, 0.42 * wood, 0.45, 0.65, 1.15)
+			_plant(buffers.bush, bed, cell, rng, 1, 0.16 * wood + 0.10 * smoothstep(0.12, 0.40, patch), 0.35, 0.55, 0.95)
+			_plant(buffers.tall_grass, bed, cell, rng, 3, 0.85 * smoothstep(0.02, 0.34, patch) + 0.04, 0.48, 0.6, 1.1)
+			_plant(buffers.flowers, bed, cell, rng, 3, 0.75 * smoothstep(0.24, 0.42, bloom) * (1.0 - wood), 0.48, 0.6, 1.0)
+			_plant(buffers.pebbles, bed, cell, rng, 1, 0.05, 0.45, 0.7, 1.4)
+	return buffers
+
+func _plant(buffer: PackedFloat32Array, bed: PackedFloat32Array, cell: Vector2, rng: RandomNumberGenerator, count: int,
+		chance: float, reach: float, least: float, most: float, inner := 0.0) -> void:
+	for attempt in count:
+		if rng.randf() > chance:
+			continue
+		var at := cell + Vector2.from_angle(rng.randf() * TAU) * lerpf(inner, reach, sqrt(rng.randf()))
+		var height := _sample(bed, at)
+		if height < WATER_LEVEL + 0.09:
+			continue
+		var size := rng.randf_range(least, most)
+		var turn := Vector2.from_angle(rng.randf() * TAU) * size
+		buffer.append_array(PackedFloat32Array([
+			turn.x, 0.0, turn.y, at.x,
+			0.0, size, 0.0, height - 0.012,
+			-turn.y, 0.0, turn.x, at.y]))
+
+func _add_plants(chunk: MeshInstance3D, buffers: Dictionary) -> void:
+	for id: String in buffers:
+		if buffers[id].is_empty() or not _plants.has(id):
+			continue
+		var plants := MultiMesh.new()
+		plants.transform_format = MultiMesh.TRANSFORM_3D
+		plants.mesh = _plants[id][0]
+		plants.instance_count = buffers[id].size() / 12
+		plants.buffer = buffers[id]
+		var field := MultiMeshInstance3D.new()
+		field.name = "Plants_" + id
+		field.multimesh = plants
+		field.material_override = _plants[id][1]
+		if id != "bush":
+			field.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_show_grass(field)
+		chunk.add_child(field)
 
 func _grass_buffer(origin: Vector2i, bed: PackedFloat32Array, fields: Array[PackedColorArray], pads: Dictionary) -> PackedFloat32Array:
 	var rng := RandomNumberGenerator.new()

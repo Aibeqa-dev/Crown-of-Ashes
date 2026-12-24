@@ -1,0 +1,86 @@
+shader_type spatial;
+render_mode cull_disabled;
+
+// Leaf cards of trees and undergrowth. The atlas is painted by art/forge/leaves.py:
+// R light, G hue shift, B flowers, A coverage. COLOR: R light inside the crown, G hue shift, B sway.
+#include "res://art/nature/landscape.gdshaderinc"
+
+uniform sampler2D leaf_tex : filter_linear_mipmap, repeat_disable;
+uniform vec3 deep = vec3(0.010, 0.028, 0.012);
+uniform vec3 bright = vec3(0.150, 0.215, 0.040);
+// The color a crown drifts to where the hue shift is high.
+uniform vec3 warm = vec3(0.260, 0.225, 0.040);
+uniform vec3 petal = vec3(0.62, 0.56, 0.40);
+// Undergrowth is part of the ground and hides in the fog of war with it.
+uniform bool ground_plant = false;
+// The place of the player, and 1 while leaves in front of it should thin out.
+uniform vec4 hero = vec4(0.0);
+
+varying vec3 tint;
+varying float height_light;
+varying float upness;
+varying vec3 place;
+
+void vertex() {
+	vec3 root = MODEL_MATRIX[3].xyz;
+	vec3 at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	// Neighbors differ a little in color. The place keeps the choice stable.
+	place = at;
+	vec2 cell = floor(root.xz * 4.0 + 0.5);
+	float first = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+	float second = fract(first * 57.31);
+	tint = vec3(first, second, 1.0);
+	height_light = COLOR.r;
+	upness = normalize(MODEL_NORMAL_MATRIX * NORMAL).y;
+	if (ground_plant) {
+		vec2 fog = fog_at(root.xz);
+		tint.z = max(fog.r * 0.48, fog.g) * cloud_light(root.xz, TIME);
+	}
+	if (wind > 0.0) {
+		float gust = sin(at.x * 0.9 + at.z * 0.5 + TIME * 1.7) + 0.4 * sin(at.z * 2.7 + TIME * 3.6);
+		float flutter = sin(TIME * 6.1 + dot(at, vec3(9.1, 6.7, 8.3)));
+		VERTEX.x += (0.020 + 0.022 * rain) * COLOR.b * gust;
+		VERTEX += NORMAL * flutter * (0.007 + 0.010 * rain) * COLOR.b;
+	}
+}
+
+void fragment() {
+	vec4 leaf = texture(leaf_tex, UV);
+	// Mipmaps thin the leaves out, so distant ones get their coverage back.
+	vec2 texels = UV * vec2(textureSize(leaf_tex, 0));
+	float lod = log2(max(1.0, max(length(dFdx(texels)), length(dFdy(texels)))));
+	if (leaf.a * (1.0 + 0.10 * lod) < 0.5) {
+		discard;
+	}
+	if (hero.w > 0.0 && !IN_SHADOW_PASS) {
+		vec3 toward = INV_VIEW_MATRIX[2].xyz;
+		vec3 away = place - hero.xyz - vec3(0.0, 0.55, 0.0);
+		float ahead = dot(away, toward);
+		float gap = length(away - toward * ahead);
+		float veil = smoothstep(0.55, 1.05, gap) + step(ahead, 0.35);
+		float grain = fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715))));
+		if (veil < 1.0 && grain > 0.22 + 0.78 * veil) {
+			discard;
+		}
+	}
+	float light = clamp(leaf.r * 0.80 + 0.95 * (COLOR.r - 0.5) + 0.08, 0.0, 1.0);
+	float hue = clamp(0.34 * leaf.g + 0.45 * COLOR.g + 0.42 * tint.x - 0.30, 0.0, 1.0);
+	vec3 tone = mix(deep, mix(bright, warm, hue), light * light * (3.0 - 2.0 * light));
+	tone *= 0.86 + 0.30 * tint.y;
+	tone = mix(tone, petal * leaf.r, step(0.5, leaf.b));
+	tone *= 1.0 - 0.22 * rain;
+	// Snow lies on the outer, upper leaves and leaves the shade under them dark.
+	float frost = snow * smoothstep(0.62, 1.02, upness * 0.42 + COLOR.r * 0.46 + leaf.r * 0.42);
+	tone = mix(tone, vec3(0.62, 0.69, 0.76), frost * 0.90);
+	ALBEDO = pigment(tone) * tint.z;
+	// The bent normal must not flip on the far side of a leaf.
+	if (!FRONT_FACING) {
+		NORMAL = -NORMAL;
+	}
+#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
+	// Sunlight passes through the leaves.
+	BACKLIGHT = ALBEDO * vec3(0.85, 0.80, 0.30) * (1.0 - 0.8 * frost);
+#endif
+	ROUGHNESS = 0.82 - 0.25 * rain;
+	SPECULAR = 0.18;
+}

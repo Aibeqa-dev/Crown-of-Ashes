@@ -207,6 +207,7 @@ func _verify_grass(world: RefCounted, view: Node3D, terrain: Land) -> void:
 				_check(false, "Misplaced grass at %s" % point)
 				return
 	_check(tufts > 500, "Meadows have grass")
+	_verify_undergrowth(world, terrain)
 	for quality: String in ["medium", "low"]:
 		view.set_display_preferences(quality, false, "E")
 		var share: float = Land.GRASS_SHARE[quality]
@@ -216,6 +217,27 @@ func _verify_grass(world: RefCounted, view: Node3D, terrain: Land) -> void:
 				_check(field.visible == (share > 0.0) and field.multimesh.visible_instance_count
 					== ceili(field.multimesh.instance_count * share), "Grass amount follows quality: " + quality)
 	view.set_display_preferences("high", false, "E")
+
+# A lone road cell is not drawn as a track, so plants may grow there.
+func _is_track(world: RefCounted, cell: Vector2i) -> bool:
+	return world.terrain(cell) == "plain" and world._is_road(cell) \
+		and (world._is_road(cell + Vector2i.RIGHT) and world._is_road(cell + Vector2i.LEFT)
+			or world._is_road(cell + Vector2i.UP) and world._is_road(cell + Vector2i.DOWN))
+
+func _verify_undergrowth(world: RefCounted, terrain: Land) -> void:
+	var kinds := {}
+	for key: Vector2i in terrain._chunks:
+		for field: MultiMeshInstance3D in terrain._chunks[key].find_children("Plants_*", "MultiMeshInstance3D", false, false):
+			kinds[str(field.name)] = true
+			var buffer := field.multimesh.buffer
+			for index in range(0, buffer.size(), 12):
+				var point := Vector2(buffer[index + 3], buffer[index + 11]) + Vector2(key * Land.CHUNK_SIZE)
+				var cell := Vector2i(point.round())
+				if world.is_swimmable(cell) or _is_track(world, cell) \
+						or world.resource_at(cell) not in ["", "wood"] or absf(terrain.height_at(point) - buffer[index + 7]) > 0.02:
+					_check(false, "Misplaced undergrowth at %s" % point)
+					return
+	_check(kinds.size() == Land.UNDERGROWTH.size(), "Every kind of undergrowth grows somewhere")
 
 func _verify_foundation(terrain: Land) -> void:
 	var footprint := {Vector2i(15, 2): "test", Vector2i(16, 2): "test"}

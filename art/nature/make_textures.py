@@ -1,7 +1,6 @@
-"""Bakes the tileable textures used by the nature shaders. Requires numpy and Pillow.
+"""Bakes the tileable texture used by the water shader. Requires numpy and Pillow.
 
 water_waves.png  RG surface slope, B wave height, A foam noise
-leaf_fields.png  R broad-leaf mask, G broad-leaf shade, B needle mask, A needle shade
 """
 from pathlib import Path
 
@@ -51,29 +50,6 @@ def noise(size, rng, first, octaves):
     return (total - total.min()) / np.ptp(total)
 
 
-def leaves(count, length, width, seed, spread, size=512):
-    """Stamps overlapping leaves; later stamps cover earlier ones and get lighter."""
-    rng = np.random.default_rng(seed)
-    mask, shade = np.zeros((2, size, size))
-    reach = int(length + 2)
-    v, u = np.mgrid[-reach:reach + 1, -reach:reach + 1].astype(float)
-    for index in range(count):
-        angle = np.pi / 2 + rng.normal(0, spread)
-        along = (u * np.cos(angle) + v * np.sin(angle)) / length
-        across = (-u * np.sin(angle) + v * np.cos(angle)) / width
-        profile = np.clip(1 - along ** 2, 0, 1) * (1 - 0.35 * along)
-        inside = np.abs(across) < profile
-        vein = 1 - 0.28 * np.exp(-(across / 0.13) ** 2)
-        tone = (0.34 + 0.66 * index / count) * (0.80 + 0.2 * rng.random()) * vein * (0.88 + 0.12 * np.sign(across))
-        rows = (np.arange(-reach, reach + 1) + rng.integers(size)) % size
-        columns = (np.arange(-reach, reach + 1) + rng.integers(size)) % size
-        at = np.ix_(rows, columns)
-        mask[at] = np.where(inside, 1.0, mask[at])
-        shade[at] = np.where(inside, tone, shade[at])
-    # A dark filled background avoids bright fringes in the mip levels.
-    return mask, np.where(mask > 0, shade, 0.22)
-
-
 def save(name, channels):
     pixels = np.stack([np.clip(channel, 0, 1) for channel in channels], axis=-1)
     Image.fromarray(np.rint(pixels * 255).astype(np.uint8), "RGBA").save(HERE / name, optimize=True)
@@ -81,4 +57,3 @@ def save(name, channels):
 
 if __name__ == "__main__":
     waves()
-    save("leaf_fields.png", [*leaves(560, 25, 11, 7, 0.9), *leaves(1500, 25, 2.6, 11, 0.6)])

@@ -111,9 +111,9 @@ func daylight(day: float, turn: float, cloud: float, snow: float, flash: float, 
 	_environment.background_color = Color("141d2e").lerp(Color("34494f"), day)
 	_environment.ambient_light_color = Color("7090d6").lerp(Color("a9cbec"), day).lerp(Color("a9bccb"), cloud * 0.5)
 	_environment.ambient_light_energy = lerpf(0.40, 0.36, day) * (1.0 + 0.55 * cloud * day) + flash * 0.5
-	_environment.tonemap_exposure = lerpf(1.15, 0.92, day) * (1.0 - 0.22 * snow)
-	_environment.adjustment_contrast = lerpf(1.06, 1.15, day) + 0.05 * low_sun
-	_environment.adjustment_saturation = lerpf(1.10, 1.28, day)
+	_environment.tonemap_exposure = lerpf(1.18, 1.04, day) * (1.0 - 0.22 * snow)
+	_environment.adjustment_contrast = lerpf(1.06, 1.08, day) + 0.05 * low_sun
+	_environment.adjustment_saturation = lerpf(1.08, 1.06, day)
 	# Mist gathers at night and burns off by noon.
 	var mist := (1.0 - smoothstep(0.45, 0.85, day)) * risen * 0.13 + (1.0 - risen) * 0.16 + 0.006 + 0.10 * cloud
 	var material := _mist.material as ShaderMaterial

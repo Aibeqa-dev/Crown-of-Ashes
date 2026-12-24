@@ -21,7 +21,7 @@ void vertex() {
 	float soil = soil_at(broad, medium, 0.5, COLOR.g);
 	// The tuft starts in the ground color, so it reads as the same meadow.
 	vec3 turf = turf_color(clamp(straw + (COLOR.b - 0.5) * 0.42, 0.0, 1.0), COLOR.r);
-	blade = turf * mix(0.70, 1.28 + 0.40 * COLOR.b, tip);
+	blade = turf * mix(0.62, 1.55 + 0.75 * COLOR.b, tip);
 	blade *= 1.0 - 0.20 * rain;
 	blade = mix(blade, vec3(0.62, 0.67, 0.72), snow * (0.45 + 0.50 * tip));
 
@@ -43,9 +43,8 @@ void vertex() {
 void fragment() {
 	// Blades take the light of the ground they stand on.
 	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
-	ALBEDO = blade;
-#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 	ALBEDO = pigment(blade);
+#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 	BACKLIGHT = ALBEDO * 0.35;
 #endif
 	EMISSION = vec3(0.018, 0.023, 0.034) * unexplored;

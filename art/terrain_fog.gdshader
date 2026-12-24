@@ -5,6 +5,18 @@ render_mode cull_disabled;
 
 uniform float surface_roughness = 0.94;
 uniform bool ground_cover = false;
+// Layers: meadow, forest litter, path, pebbles, rock, bare soil. Colors average 0.5; normals keep the height in B.
+uniform sampler2DArray layer_color : filter_linear_mipmap, repeat_enable;
+uniform sampler2DArray layer_shape : filter_linear_mipmap, repeat_enable;
+
+// Picks a slightly sharper mipmap, because the camera always looks down at the same angle.
+const float SHARPEN = 0.62;
+const float MEADOW = 0.0;
+const float LITTER = 1.0;
+const float PATH = 2.0;
+const float PEBBLES = 3.0;
+const float ROCK = 4.0;
+const float SOIL = 5.0;
 
 varying vec2 world_tile;
 varying float slope;
@@ -22,6 +34,22 @@ void vertex() {
 	}
 }
 
+// A layer wins where its own bumps stand above what lies below, so edges follow blades and stones.
+float over(float weight, float height, float softness) {
+	return smoothstep(0.0, softness, weight * (1.0 + softness) + (height - 1.0) * (1.0 - weight) * step(0.001, weight) - softness * (1.0 - weight));
+}
+
+void lay(inout vec3 tone, inout vec3 relief, vec2 uv, vec2 dx, vec2 dy, float layer, vec3 paint, float weight, float bumps) {
+	if (weight < 0.004) {
+		return;
+	}
+	vec3 tex = textureGrad(layer_color, vec3(uv, layer), dx, dy).rgb * 2.0;
+	vec3 shape = textureGrad(layer_shape, vec3(uv, layer), dx, dy).rgb;
+	float share = over(weight, shape.b, 0.22);
+	tone = mix(tone, tex * paint, share);
+	relief = mix(relief, vec3((shape.rg - 0.5) * bumps, shape.b), share);
+}
+
 void fragment() {
 	vec2 fog = fog_at(world_tile);
 	float explored = fog.r;
@@ -31,7 +59,7 @@ void fragment() {
 	float roughness = surface_roughness;
 	float highlights = 0.18;
 	if (ground_cover) {
-		tone = mix(COLOR.rgb * (1.0 - 0.22 * rain), vec3(0.59, 0.64, 0.69), snow * 0.89);
+		tone = mix(0.62 * pow(COLOR.rgb, vec3(1.35)) * (1.0 - 0.22 * rain), vec3(0.59, 0.64, 0.69), snow * 0.89);
 		highlights = 0.04;
 	} else {
 		vec2 p = world_tile;
@@ -42,13 +70,31 @@ void fragment() {
 		float upland = COLOR.g;
 		float cliff = COLOR.b;
 		float wetness = UV2.x;
-		float verge = smoothstep(0.015, 0.355, wetness + (medium.g - 0.5) * 0.24 + (fine.r - 0.5) * 0.10);
 		float straw = straw_at(broad, medium, fine.r, forest, upland);
 		float soil = soil_at(broad, medium, fine.r, upland);
+		vec2 dx = dFdx(p) * SHARPEN;
+		vec2 dy = dFdy(p) * SHARPEN;
+
+		vec3 meadow = textureGrad(layer_color, vec3(p * 0.21, MEADOW), dx * 0.21, dy * 0.21).rgb * 2.0;
+		vec3 shape = textureGrad(layer_shape, vec3(p * 0.21, MEADOW), dx * 0.21, dy * 0.21).rgb;
+		if (detail) {
+			// A second, turned copy hides the repeating tile.
+			vec2 q = MEDIUM_TURN * p * 0.157 + 0.37;
+			mat2 turned = MEDIUM_TURN * 0.157;
+			float mask = smoothstep(0.42, 0.58, medium.g + (shape.b - 0.5) * 0.3);
+			meadow = mix(meadow, textureGrad(layer_color, vec3(q, MEADOW), turned * dx, turned * dy).rgb * 2.0, mask);
+			shape = mix(shape, textureGrad(layer_shape, vec3(q, MEADOW), turned * dx, turned * dy).rgb, mask);
+		}
 		vec3 turf = turf_color(straw, forest);
-		tone = mix(turf, vec3(0.305, 0.259, 0.188), soil * 0.85);
-		float mottling = 0.48 * (broad.r - 0.5) + 0.35 * (medium.r - 0.5) + 0.17 * (fine.r - 0.5);
-		tone += mottling * 0.117 + 0.04 * (COLOR.a - 0.5);
+		tone = turf * meadow * (0.80 + 0.40 * medium.r) * (0.90 + 0.20 * COLOR.a);
+		vec3 relief = vec3((shape.rg - 0.5) * 0.9, shape.b);
+
+		// Fallen leaves gather under the trees, bare soil shows through a dry meadow.
+		float litter = clamp(forest * 1.15 - 0.30 + (medium.r - 0.5) * 1.1, 0.0, 0.92);
+		litter = max(litter, smoothstep(0.25, 0.85, UV2.y + (fine.r - 0.5) * 0.35) * 0.80);
+		lay(tone, relief, p * 0.24, dx * 0.24, dy * 0.24, LITTER, vec3(0.098, 0.072, 0.036), litter, 1.0);
+		lay(tone, relief, p * 0.19, dx * 0.19, dy * 0.19, SOIL, vec3(0.180, 0.128, 0.068), soil * 0.66 * (1.0 - forest), 0.9);
+
 		float track = 0.0;
 		float rut = 0.0;
 		if (max(UV.x, UV.y) > 0.001) {
@@ -57,60 +103,71 @@ void fragment() {
 			center += (broad.r - 0.5) * 0.61 + (medium.r - 0.5) * 0.094;
 			vec2 across = abs(center.yx);
 			vec2 weights = smoothstep(vec2(0.03), vec2(0.68), UV);
-			vec2 wear = weights * (1.0 - smoothstep(vec2(0.32), vec2(0.72),
-				across + (fine.b - 0.5) * 0.088 + (fine.r - 0.5) * 0.12));
+			vec2 wear = weights * (1.0 - smoothstep(vec2(0.34), vec2(0.86),
+				across + (fine.b - 0.5) * 0.16 + (fine.r - 0.5) * 0.20));
 			track = max(wear.x, wear.y);
-			vec2 grooves = weights * (1.0 - smoothstep(vec2(0.014), vec2(0.089), abs(across - vec2(0.262))));
+			vec2 grooves = weights * (1.0 - smoothstep(vec2(0.02), vec2(0.13), abs(across - vec2(0.262))));
 			rut = max(grooves.x, grooves.y);
-			vec3 dust = mix(vec3(0.246, 0.202, 0.152), vec3(0.38, 0.317, 0.242), medium.r);
-			tone = mix(tone, dust * (1.0 - rut * (0.22 + 0.14 * rain) * (0.54 + 0.88 * fine.r)),
-				track * (0.88 + 0.10 * fine.g));
+			// Grass survives between the wheels.
+			vec2 spine = weights * (1.0 - smoothstep(vec2(0.03), vec2(0.12), across));
+			float path = track * (1.0 - 0.45 * max(spine.x, spine.y) * smoothstep(0.4, 0.6, medium.g));
+			vec3 dust = mix(vec3(0.150, 0.108, 0.062), vec3(0.262, 0.196, 0.118), medium.r) * (1.0 - 0.34 * rut);
+			lay(tone, relief, p * 0.27, dx * 0.27, dy * 0.27, PATH, dust, path, 1.3);
 		}
+
 		float rock = smoothstep(0.13, 0.62, cliff + 0.85 * slope + (medium.g - 0.5) * 0.18);
 		vec2 relief_bump = vec2(0.0);
 		if (rock > 0.0) {
 			// Steep faces take their texture from the side so it does not smear downhill.
-			vec3 facing = pow(abs(ground_normal), vec3(3.0));
+			vec3 facing = pow(abs(ground_normal), vec3(4.0));
 			facing /= facing.x + facing.y + facing.z;
-			vec4 stone = texture(fields, p * 0.21) * facing.y
-				+ texture(fields, ground_position.zy * 0.21) * facing.x
-				+ texture(fields, ground_position.xy * 0.21) * facing.z;
+			vec3 at = ground_position * 0.23;
+			vec3 stone = texture(layer_color, vec3(at.xz, ROCK)).rgb * facing.y
+				+ texture(layer_color, vec3(at.zy, ROCK)).rgb * facing.x
+				+ texture(layer_color, vec3(at.xy, ROCK)).rgb * facing.z;
+			vec3 crag = texture(layer_shape, vec3(at.xz, ROCK)).rgb * facing.y
+				+ texture(layer_shape, vec3(at.zy, ROCK)).rgb * facing.x
+				+ texture(layer_shape, vec3(at.xy, ROCK)).rgb * facing.z;
 			vec4 crack = texture(fields, (p + ground_position.yy * 0.7) * 0.083);
-			vec3 granite = mix(vec3(0.150, 0.147, 0.142), vec3(0.375, 0.360, 0.325),
-				smoothstep(0.22, 0.78, 0.55 * stone.r + 0.45 * broad.r));
+			vec3 granite = stone * 2.0 * mix(vec3(0.120, 0.112, 0.100), vec3(0.255, 0.232, 0.196), broad.r);
 			// Bedding layers tilt gently and are broken up by the noise.
 			float layer = ground_position.y * 3.4 + 0.35 * p.x + (crack.r - 0.5) * 3.2;
 			float seam = abs(fract(layer) - 0.5) * 2.0;
-			granite *= 0.80 + 0.26 * smoothstep(0.05, 0.42, seam);
-			float fissure = 1.0 - smoothstep(0.0, 0.055, abs(crack.g - 0.5));
-			granite *= 1.0 - 0.42 * fissure;
-			granite *= 0.80 + 0.40 * smoothstep(0.2, 0.8, stone.g);
+			granite *= 0.80 + 0.24 * smoothstep(0.05, 0.30, seam + (crag.b - 0.5) * 0.5);
+			granite *= 0.55 + 0.85 * crag.b;
 			// Moss and turf settle on the flatter ledges.
-			float ledge = smoothstep(0.17, 0.05, slope) * smoothstep(0.44, 0.60, 0.6 * medium.r + 0.4 * stone.r);
-			granite = mix(granite, turf * 0.92, 0.72 * ledge);
-			relief_bump = (vec2(stone.g, stone.b) - 0.5) * 0.9 + vec2(crack.g - 0.5, seam - 0.5) * 0.22;
-			tone = mix(tone, granite, rock);
+			float ledge = smoothstep(0.20, 0.05, slope) * smoothstep(0.42, 0.58, 0.6 * medium.r + 0.4 * crag.b);
+			granite = mix(granite, turf * meadow, 0.85 * ledge);
+			float share = over(rock, crag.b, 0.3);
+			relief_bump = (crag.rg - 0.5) * 2.6 + vec2(crack.g - 0.5, seam - 0.5) * 0.22;
+			tone = mix(tone, granite, share);
+			relief *= 1.0 - share;
+			rock = share;
 		}
-		vec3 bank = mix(vec3(0.37, 0.31, 0.223), vec3(0.176, 0.157, 0.114),
-			smoothstep(0.24, 0.51, wetness));
-		float gravel = smoothstep(0.14, 0.72, fine.a) * medium.g;
-		tone = mix(tone, bank + gravel * 0.054, verge);
-		float grit = (fine.g - 0.5) * 0.19 + (medium.b - 0.5) * 0.12 + (fine.b - 0.5) * 0.106;
-		tone *= 1.0 + grit * 1.24 - UV2.y * UV2.y * 0.56;
-		tone += (fine.a - 0.44) * 0.056 * (track + verge + rock);
-		float puddle = smoothstep(0.51, 0.83, medium.r * 0.7 + 0.3 * broad.b + rut * 0.27) * rain;
-		tone = mix(tone * (1.0 - 0.22 * rain), vec3(0.185, 0.202, 0.19), puddle * 0.57);
-		roughness -= 0.19 * rain + 0.29 * puddle + 0.10 * verge;
+
+		float verge = smoothstep(0.015, 0.30, wetness + (medium.g - 0.5) * 0.20 + (fine.r - 0.5) * 0.08);
+		vec3 bank = mix(vec3(0.250, 0.215, 0.165), vec3(0.085, 0.080, 0.062), smoothstep(0.24, 0.51, wetness));
+		lay(tone, relief, p * 0.46, dx * 0.46, dy * 0.46, PEBBLES, bank, verge, 1.6);
+
+		// Deep gaps between blades and stones stay dark.
+		tone *= 0.78 + 0.34 * relief.b;
+		tone *= 1.0 - UV2.y * UV2.y * 0.30;
+		float puddle = smoothstep(0.51, 0.83, medium.r * 0.7 + 0.3 * broad.b + rut * 0.27 - relief.b * 0.15) * rain;
+		tone = mix(tone * (1.0 - 0.28 * rain), vec3(0.055, 0.062, 0.060), puddle * 0.62);
+		roughness -= 0.19 * rain + 0.40 * puddle + 0.22 * smoothstep(0.24, 0.45, wetness);
+		highlights += 0.25 * puddle + 0.12 * rain;
 		float frost = snow * smoothstep(0.07, 0.55, broad.r * 0.25 + medium.r * 0.4 + fine.g * 0.32
 			+ snow * 0.13 - slope * 0.59 - 0.3 * rut - 0.36 * verge);
-		tone = mix(tone, vec3(0.68, 0.733, 0.774) * (0.88 + 0.16 * fine.g), frost);
+		tone = mix(tone, vec3(0.60, 0.66, 0.72) * (0.86 + 0.20 * fine.g), frost * (0.90 + 0.10 * relief.b));
 		if (detail) {
-			NORMAL = normalize(NORMAL + vec3(fine.g - 0.5, medium.b - 0.5, 0.0)
-				* (0.126 + verge * 0.10) + vec3(relief_bump.x, 0.0, relief_bump.y) * rock * 0.55);
+			// Texture space follows the world axes, so the bump is turned into view space directly.
+			vec2 lean = (relief.xy * 1.5 + relief_bump * rock) * (1.0 - 0.75 * frost) * (1.0 - puddle)
+				+ (vec2(fine.g, medium.b) - 0.5) * 0.10;
+			NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(lean.x, 0.0, -lean.y, 0.0)).xyz);
 		}
 	}
-#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 	tone = pigment(tone);
+#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 	if (ground_cover) {
 		// Tiny blades take the light of the ground, or their far sides turn black.
 		NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);

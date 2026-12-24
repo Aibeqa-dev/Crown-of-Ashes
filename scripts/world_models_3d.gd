@@ -5,32 +5,43 @@ const Motion = preload("res://scripts/asset_motion_3d.gd")
 const Catalogue = preload("res://data/asset_catalog_3d.gd")
 const Items = preload("res://scripts/inventory_system.gd")
 const Canopy = preload("res://art/ash/canopy.gdshader")
+const Foliage = preload("res://art/nature/foliage.gdshader")
 const Matter = preload("res://art/nature/matter.gdshader")
-const LEAVES = preload("res://art/nature/leaf_fields.png")
 const FIELDS = preload("res://art/valley_fields.png")
 const ASH_BUILDING_PATH := "res://art/ash/buildings/%s.glb"
 const ASH_NATURE_PATH := "res://art/ash/nature/%s.glb"
 const ASH_LOOT_PATH := "res://art/ash/loot/%s.glb"
 const NATURE_PROPS := ["pine", "spruce", "birch", "tree", "stump", "banner", "old_camp", "ruins", "old_mine"]
 const FOREST_TREES := ["pine", "spruce", "tree", "birch", "pine", "spruce"]
+# Extra shapes of the same thing. The cell picks one, so neighbors do not look copied.
+const VARIANTS := {"tree": ["tree", "tree_b", "tree_c"], "birch": ["birch", "birch_b"], "pine": ["pine", "pine_b"],
+	"spruce": ["spruce", "spruce_b"], "rock": ["rock", "rock_b", "rock_c"]}
+# Undergrowth that only decorates the land. The terrain plants it.
+const UNDERGROWTH := ["fern", "bush", "flowers", "tall_grass", "pebbles"]
 
-# Leaf color for trees whose crowns get individual leaves.
-const CROWNS := {
-	"pine": Color(2.10, 1.38, 1.05), "spruce": Color(1.75, 1.30, 1.15),
-	"tree": Color(0.98, 0.84, 0.95), "birch": Color(0.68, 0.72, 1.0),
+# Leaf colors in the shade, in the sun, and where a crown turns warmer.
+const LEAF_PAINT := {
+	"tree": [Vector3(0.010, 0.028, 0.012), Vector3(0.112, 0.160, 0.044), Vector3(0.190, 0.172, 0.046)],
+	"birch": [Vector3(0.026, 0.044, 0.010), Vector3(0.200, 0.215, 0.058), Vector3(0.330, 0.240, 0.056)],
+	"spruce": [Vector3(0.005, 0.016, 0.009), Vector3(0.076, 0.118, 0.050), Vector3(0.118, 0.134, 0.052)],
+	"pine": [Vector3(0.010, 0.026, 0.014), Vector3(0.096, 0.136, 0.062), Vector3(0.150, 0.152, 0.060)],
+	"bush": [Vector3(0.010, 0.026, 0.010), Vector3(0.096, 0.136, 0.042), Vector3(0.155, 0.146, 0.044)],
+	"fern": [Vector3(0.014, 0.034, 0.008), Vector3(0.112, 0.162, 0.042), Vector3(0.170, 0.170, 0.046)],
+	"flowers": [Vector3(0.020, 0.038, 0.010), Vector3(0.120, 0.165, 0.040), Vector3(0.180, 0.180, 0.050)],
+	"tall_grass": [Vector3(0.026, 0.038, 0.010), Vector3(0.205, 0.215, 0.060), Vector3(0.330, 0.265, 0.090)],
 }
-const CONIFERS := ["pine", "spruce"]
 # Paint, desaturation, moss and gloss for the solid parts of nature models.
 const MATTER := {
 	"clay": [Color(0.88, 0.80, 0.70), 0.52, 0.0, 0.25],
-	"branch": [Color(0.62, 0.66, 0.70), 0.42, 0.25, 0.0],
-	"ore_deposit": [Color(1.0, 0.92, 0.86), 0.42, 0.10, 0.45],
-	"rock": [Color(1.0, 1.0, 0.98), 0.12, 0.75, 0.0],
-	"stone": [Color(1.35, 1.32, 1.25), 0.10, 0.20, 0.0],
-	"birch": [Color(0.84, 0.84, 0.88), 0.25, 0.0, 0.0],
-	"tree": [Color(1.25, 1.25, 1.25), 0.25, 0.4, 0.0],
-	"pine": [Color(1.55, 1.50, 1.45), 0.20, 0.3, 0.0],
-	"spruce": [Color(1.45, 1.45, 1.45), 0.25, 0.4, 0.0],
+	"branch": [Color(1.9, 1.65, 1.35), 0.10, 0.10, 0.0],
+	"ore_deposit": [Color(2.0, 1.85, 1.75), 0.60, 0.10, 0.30],
+	"rock": [Color(3.1, 3.05, 2.95), 0.60, 0.50, 0.0],
+	"stone": [Color(4.6, 4.5, 4.3), 0.65, 0.0, 0.0],
+	"birch": [Color(0.92, 0.92, 0.92), 0.0, 0.0, 0.0],
+	"tree": [Color(0.80, 0.74, 0.66), 0.0, 0.5, 0.0],
+	"pine": [Color(1.05, 0.72, 0.52), 0.0, 0.2, 0.0],
+	"spruce": [Color(0.72, 0.64, 0.58), 0.0, 0.4, 0.0],
+	"pebbles": [Color(3.8, 3.7, 3.5), 0.65, 0.0, 0.0],
 }
 
 # Snow must not hide what the player looks for on the ground.
@@ -80,6 +91,7 @@ var _meshes: Dictionary = {}
 var _animal_meshes: Dictionary = {}
 var _animal_clips: Dictionary = {}
 var _nature_materials: Dictionary = {}
+var _crowns: Dictionary[String, ShaderMaterial] = {}
 var _wet := 0.0
 var _snow := 0.0
 var _calm := false
@@ -113,9 +125,24 @@ func climate(wet: float, snow: float, calm: bool) -> void:
 func _update_nature(material: ShaderMaterial) -> void:
 	material.set_shader_parameter(&"rain", _wet)
 	material.set_shader_parameter(&"snow", _snow)
-	if material.shader == Canopy:
+	if material.shader != Matter:
 		material.set_shader_parameter(&"wind", 0.0 if _calm else 1.0)
 		material.set_shader_parameter(&"detail", not _low)
+
+# Leaves between the camera and the hero thin out, so tall trees never hide the player.
+func reveal(hero: Vector3, shown: bool) -> void:
+	for id: String in _crowns:
+		_crowns[id].set_shader_parameter(&"hero", Vector4(hero.x, hero.y, hero.z, 1.0 if shown else 0.0))
+
+# Materials of plants the terrain draws itself, so they follow the same weather and fog of war.
+func undergrowth(id: String) -> Array:
+	var model := instantiate_model(id)
+	var visual := model as MeshInstance3D
+	if visual == null:
+		visual = model.find_children("*", "MeshInstance3D", true, false)[0]
+	var found := [visual.mesh, visual.get_surface_override_material(0)]
+	model.free()
+	return found
 
 func _apply_nature(model: Node3D, id: String) -> void:
 	for part in model.find_children("*", "MeshInstance3D", true, false) + [model]:
@@ -126,38 +153,47 @@ func _apply_nature(model: Node3D, id: String) -> void:
 			var source := visual.mesh.surface_get_material(surface) as StandardMaterial3D
 			if source == null or source.albedo_texture == null:
 				continue
-			if not _nature_materials.has(source):
+			# Leaves share one atlas but every kind of plant has its own colors.
+			var key: Variant = source
+			if not _nature_materials.has(key):
 				var material: ShaderMaterial
 				if source.resource_name == "foliage":
-					material = _foliage(id, visual.mesh, surface)
+					material = _foliage(id)
 				elif source.resource_name == "base" or id == "ore_deposit":
 					material = _matter(id)
+					if source.normal_texture != null:
+						material.set_shader_parameter(&"bump_tex", source.normal_texture)
+						material.set_shader_parameter(&"bump", 1.0)
 				else:
 					continue
-				material.set_shader_parameter(&"grain_tex", source.albedo_texture)
+				material.set_shader_parameter(&"grain_tex" if material.shader != Foliage else &"leaf_tex", source.albedo_texture)
 				_update_nature(material)
-				_nature_materials[source] = material
-			visual.set_surface_override_material(surface, _nature_materials[source])
+				_nature_materials[key] = material
+			visual.set_surface_override_material(surface, _nature_materials[key])
 
-func _foliage(id: String, mesh: Mesh, surface: int) -> ShaderMaterial:
+static func _family(id: String) -> String:
+	return id.trim_suffix("_b").trim_suffix("_c")
+
+func _foliage(id: String) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
-	material.shader = Canopy
-	if CROWNS.has(id):
-		var points: PackedVector3Array = mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]
-		var bounds := AABB(points[0], Vector3.ZERO)
-		for point in points:
-			bounds = bounds.expand(point)
-		var tint: Color = CROWNS[id]
-		material.set_shader_parameter(&"crown", 1.0)
-		material.set_shader_parameter(&"needles", id in CONIFERS)
-		material.set_shader_parameter(&"leaf_tex", LEAVES)
-		material.set_shader_parameter(&"crown_center", bounds.get_center())
-		material.set_shader_parameter(&"crown_extent", bounds.size * 0.5)
-		material.set_shader_parameter(&"leaf_tint", Vector3(tint.r, tint.g, tint.b))
+	var family := _family(id)
+	if not LEAF_PAINT.has(family):
+		material.shader = Canopy
+		return material
+	var paint: Array = LEAF_PAINT[family]
+	material.shader = Foliage
+	material.set_shader_parameter(&"fields", FIELDS)
+	material.set_shader_parameter(&"deep", paint[0])
+	material.set_shader_parameter(&"bright", paint[1])
+	material.set_shader_parameter(&"warm", paint[2])
+	if id in UNDERGROWTH:
+		material.set_shader_parameter(&"ground_plant", true)
+	else:
+		_crowns[id] = material
 	return material
 
 func _matter(id: String) -> ShaderMaterial:
-	var look: Array = MATTER.get(id, [Color.WHITE, 0.0, 0.2, 0.0])
+	var look: Array = MATTER.get(_family(id), [Color.WHITE, 0.0, 0.2, 0.0])
 	var paint: Color = look[0]
 	var material := ShaderMaterial.new()
 	material.shader = Matter
@@ -166,6 +202,7 @@ func _matter(id: String) -> ShaderMaterial:
 	material.set_shader_parameter(&"fade", look[1])
 	material.set_shader_parameter(&"moss", look[2])
 	material.set_shader_parameter(&"gloss", look[3])
+	material.set_shader_parameter(&"ore", 1.0 if id == "ore_deposit" else 0.0)
 	if id in SNOW_FREE:
 		material.set_shader_parameter(&"snow_cover", 0.32)
 	return material
@@ -182,7 +219,7 @@ func _ash_scene(path: String) -> PackedScene:
 func instantiate_model(id: String, animated := false) -> Node3D:
 	if id in ["pig", "chicken"]:
 		return animal_model(id)
-	var nature := id in NATURE_PROPS or RESOURCES.find_key(id) != null
+	var nature := id in NATURE_PROPS or id in UNDERGROWTH or VARIANTS.has(_family(id)) or RESOURCES.find_key(id) != null
 	var art_path := ASH_BUILDING_PATH % id
 	if id.begins_with("loot_"):
 		art_path = ASH_LOOT_PATH % id.trim_prefix("loot_")
@@ -210,12 +247,12 @@ func instantiate_model(id: String, animated := false) -> Node3D:
 	return _temporary_model("parcel")
 
 func resource_model(source: String, terrain: String, cell: Vector2i) -> String:
+	var model := str(RESOURCES.get(source, ""))
 	if source == "wood":
-		var variant := posmod(hash(cell), FOREST_TREES.size())
-		if terrain == "forest":
-			return FOREST_TREES[variant]
-		return "birch" if variant < 2 else "tree"
-	return str(RESOURCES.get(source, ""))
+		var kind := posmod(hash(cell), FOREST_TREES.size())
+		model = FOREST_TREES[kind] if terrain == "forest" else ("birch" if kind < 2 else "tree")
+	var shapes: Array = VARIANTS.get(model, [model])
+	return shapes[posmod(hash([cell, "shape"]), shapes.size())]
 
 func building_model(kind: String, built: bool) -> String:
 	return str(BUILDINGS.get(kind, "hut")) if built else "site"

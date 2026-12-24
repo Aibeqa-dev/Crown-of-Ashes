@@ -14,6 +14,7 @@
 - В art/ash/people есть также bare_m и bare_f, тело без снаряжения в льняном белье.
 - Общие текстуры ткани, кожи, металла, дерева, камня и штукатурки лежат в art/ash/fabric.
 - Модели собираются скриптами из art/forge, порядок описан в art/forge/README.md. Анатомическая основа людей взята из MakeHuman (MPFB2), лицензия CC0 1.0.
+- Растения, камни и коряги в art/ash/nature собирают art/forge/leaves.py, plants.py и scans.py. Сканы земли, коры, камня и дерева взяты с Poly Haven, лицензия CC0 1.0, список в art/forge/README.md.
 - Файлы art/motion_models и art/models нужны проекту. Игра использует исходные скелеты, анимации и инструменты и подключает новые модели через scripts/world_avatar_3d.gd и scripts/world_models_3d.gd.
 
 ## Масштаб
