@@ -118,6 +118,7 @@ const RESULTS := {
 	"near_warehouse": ["Подойдите к своему хранилищу.", "Move closer to your storage."],
 	"nothing_moved": ["Ресурсы закончились или нет места.", "No resources available or storage is full."],
 	"tired": ["Не хватает выносливости.", "Not enough stamina."],
+	"in_snow": ["Сначала выберитесь из сугроба.", "Get out of the snowdrift first."],
 	"miss": ["Промах.", "Miss."],
 	"building_hit": ["Постройка повреждена.", "Structure damaged."],
 	"building_destroyed": ["Постройка разрушена.", "Structure destroyed."],

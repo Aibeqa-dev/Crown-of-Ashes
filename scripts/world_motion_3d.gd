@@ -10,6 +10,7 @@ const ItemToss = preload("res://scripts/item_toss_3d.gd")
 const Motion = preload("res://scripts/asset_motion_3d.gd")
 const WaterWake = preload("res://scripts/water_wake_3d.gd")
 const SnowTracks = preload("res://scripts/snow_tracks_3d.gd")
+const SnowDrifts = preload("res://scripts/snow_drifts_3d.gd")
 const Items = preload("res://scripts/inventory_system.gd")
 const Avatar = preload("res://scripts/world_avatar_3d.gd")
 
@@ -43,6 +44,7 @@ var climate := Vector2.ZERO
 var ground_fx := GroundFx.new()
 var wake := WaterWake.new()
 var tracks := SnowTracks.new()
+var drifts := SnowDrifts.new()
 
 var _world: RefCounted
 var _ground: Callable
@@ -305,7 +307,12 @@ func animate(entity: Dictionary, delta: float, own_player: Dictionary, entities:
 	var moved: Vector3 = node.position - entity.last_point
 	entity.last_point = node.position
 	# Prints are part of the ground, so they stay in every quality and with reduced motion.
-	tracks.follow(entity, moved, delta, climate.y)
+	entity.snow_depth = drifts.depth_at(Vector2(node.position.x, node.position.z)) if entity.group in HUMANOIDS else 0.0
+	var prone: bool = entity.get("prone", false)
+	if entity.snow_depth > 0.0:
+		drifts.tread(entity, prone)
+	# Deep snow keeps a furrow instead of prints.
+	tracks.follow(entity, moved, delta, climate.y if entity.snow_depth < 0.04 else 0.0)
 	var turn_rate := clampf(wrapf(node.rotation.y - float(entity.last_yaw), -PI, PI) / delta, -9.0, 9.0)
 	entity.last_yaw = node.rotation.y
 	_receive_blow(entity, delta)
@@ -326,10 +333,10 @@ func animate(entity: Dictionary, delta: float, own_player: Dictionary, entities:
 	var motion: CharacterMotion = entity.get("body_motion")
 	if motion == null:
 		return
-	var swimming: bool = entity.get("swim_pose", false)
+	var upright: bool = not entity.get("swim_pose", false) and not prone
 	motion.held = Avatar.held_node(entity.visual)
 	motion.drive(_to_local(entity, velocity), _to_local(entity, entity.acceleration), turn_rate,
-		bool(entity.running) and velocity.length() > 2.0, not swimming)
+		bool(entity.running) and velocity.length() > 2.0, upright)
 	if velocity.length_squared() < 0.04:
 		motion.stride_target = 1.0
 	_live(entity, motion, velocity, delta, own_player, entities)
@@ -355,8 +362,8 @@ func _receive_blow(entity: Dictionary, delta: float) -> void:
 		motion.strike(push, strength)
 
 func play_hit(entity: Dictionary) -> void:
-	# A raid leader does not flinch while winding up.
-	if entity.get("casting", false):
+	# A raid leader does not flinch while winding up, and the snow holds a lying body.
+	if entity.get("casting", false) or entity.get("prone", false):
 		return
 	var animation: AnimationPlayer = entity.animation
 	if is_instance_valid(animation) and animation.has_animation(&"Hit"):
@@ -404,6 +411,8 @@ func _leave_steps(entity: Dictionary, velocity: Vector2) -> void:
 	var back := -Vector3(velocity.x, 0.0, velocity.y) * 0.10
 	if _world.is_swimmable(cell):
 		ground_fx.puff(GroundFx.WATER, at, 4, Color("cfe4e8c8"), 0.12, back)
+	elif float(entity.snow_depth) > 0.1:
+		ground_fx.puff(GroundFx.SNOW, at + Vector3.UP * float(entity.snow_depth), 5, Color("eef3f7d8"), 0.12, back * 0.5)
 	elif climate.y > 0.3:
 		ground_fx.puff(GroundFx.SNOW, at, 4 if entity.running else 2, Color("eef3f7d8"), 0.04, back)
 	elif climate.x > 0.4:
@@ -439,6 +448,11 @@ func _leave_wake(entity: Dictionary, velocity: Vector2, delta: float) -> void:
 	entity.wake_wait = 0.20 if moving else 0.85
 	var back := velocity.normalized() * 0.42 if moving else Vector2.ZERO
 	wake.ring(Vector2(node.position.x, node.position.z) - back, 1.0 if moving else 0.6)
+
+## Snow flies up around a person who drops into a drift.
+func plop(at: Vector3, ahead: Vector3) -> void:
+	for step in [-0.25, 0.1, 0.45]:
+		_dust(at + ahead * step, 9, 0.24)
 
 func _dust(at: Vector3, count: int, spread := 0.08, push := Vector3.ZERO) -> void:
 	if not _detailed():

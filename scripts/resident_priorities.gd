@@ -79,7 +79,7 @@ func seek_shelter(sim: RefCounted, id: String, npc: Dictionary, interval: float)
 	if not route.has("goal"):
 		status(npc, "shelter_unreachable")
 		return
-	var reached := move(sim, id, npc, route, FLEE_SPEED * interval)
+	var reached := move(sim, id, npc, route, sim.snow_speed(id, FLEE_SPEED) * interval)
 	if reached:
 		status(npc, "sheltered" if route.kind == "shelter" else "shelter_unreachable")
 	else:
@@ -116,7 +116,7 @@ func seek_care(sim: RefCounted, id: String, npc: Dictionary, interval: float) ->
 		if not supply.is_empty():
 			route = supply
 		cache_route(sim, id, npc, route)
-	if not move(sim, id, npc, route, WALK_SPEED * interval):
+	if not move(sim, id, npc, route, sim.snow_speed(id, WALK_SPEED) * interval):
 		status(npc, "seeking_care")
 		return true
 	status(npc, "recovering_care")

@@ -11,6 +11,8 @@ const FIRE_WARMING := 4.0
 const DAY_WARMING := 0.8
 const NIGHT_COOLING_AT_DUSK := 0.30
 const NIGHT_COOLING_AT_DAWN := 0.75
+# A person in a drift loses warmth this many times faster, and gets it back by day as much slower.
+const DRIFT_CHILL := 2.0
 const COLD_DAMAGE_WARMTH := 20.0
 const WATCH_RADIUS := 6.0
 const WATCH_TIME := 60.0
@@ -134,12 +136,13 @@ static func advance(sim: RefCounted, delta: float) -> void:
 		var owner := Teams.settlement_owner(id, int(player.get("team", 0)))
 		var location := point(player)
 		var warmth := float(player.get("warmth", DEFAULT_WARMTH))
+		var chill := 1.0 if str(sim.intents[id].get("snow", {}).get("stage", "")).is_empty() else DRIFT_CHILL
 		if has_nearby_heat(sim, location):
 			player.warmth = move_toward(warmth, 100.0, FIRE_WARMING * delta)
 		elif night:
-			player.warmth = move_toward(warmth, 0.0, cooling * delta)
+			player.warmth = move_toward(warmth, 0.0, cooling * chill * delta)
 		else:
-			player.warmth = move_toward(warmth, maxf(warmth, DEFAULT_WARMTH), DAY_WARMING * delta)
+			player.warmth = move_toward(warmth, maxf(warmth, DEFAULT_WARMTH), DAY_WARMING / chill * delta)
 		var hygiene := float(player.get("hygiene", DEFAULT_HYGIENE))
 		if sim.world.is_swimmable(Vector2i(location.round())):
 			player.hygiene = minf(100.0, hygiene + SWIMMING_HYGIENE_PER_SECOND * delta)

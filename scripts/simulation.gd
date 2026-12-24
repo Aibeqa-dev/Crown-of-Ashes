@@ -20,6 +20,7 @@ const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
 const Teams = preload("res://scripts/teams.gd")
 const Clans = preload("res://scripts/clans.gd")
+const Drifts = preload("res://scripts/snow_drifts.gd")
 const BUILDINGS := Economy.BUILDINGS
 const REACH := 2.25
 const TERRITORY := Placement.TERRITORY
@@ -71,7 +72,11 @@ const COMMAND_INTERVALS := {
 	"work_stop": 0.15, "resident_task": 0.25, "resident_cancel": 0.25, "resident_gear": 0.25,
 }
 
+# A person lying in the snow needs both hands to get out.
+const HAND_ACTIONS := ["gather", "mine", "attack", "bow_draw", "bow_release", "found", "build", "fence_line", "work", "dig", "plant", "harvest_crop"]
+
 var world: RefCounted
+var drifts := Drifts.new()
 var worker_system: RefCounted
 var wildlife: RefCounted
 var raid: RefCounted
@@ -80,6 +85,8 @@ var save_path: String
 var data: Dictionary
 var sessions := {}
 var intents := {}
+# Residents and enemies in a drift. It is not saved, so a loaded world starts with everyone on their feet.
+var snowbound: Dictionary[String, Dictionary] = {}
 var combat_until := {}
 var footprint := {}
 var open_gate_cells := {}
@@ -151,6 +158,7 @@ func open(seed: int, path: String) -> String:
 	data.version = Saves.VERSION
 	last_save = clock
 	world = World.new(int(data.seed), int(data.layout))
+	drifts.setup(world)
 	worker_system = Workers.new(self)
 	footprint.clear()
 	open_gate_cells.clear()
@@ -457,10 +465,19 @@ func advance(delta: float) -> void:
 		var direction: Vector2 = intent.get("direction", Vector2.ZERO) if current else Vector2.ZERO
 		var point := position(player)
 		var swimming: bool = world.is_swimmable(Vector2i(point.round()))
-		var blocking: bool = not swimming and current and intent.get("block", false) and player.stamina > 1.0
-		var running: bool = not swimming and current and intent.get("sprint", false) and not blocking \
+		var snow: Dictionary = intent.get_or_add("snow", {})
+		var depth := 0.0 if swimming else drifts.depth_at(point, calendar_time(), footprint)
+		Drifts.struggle(snow, depth, direction.length_squared() > 0.01, clock, delta)
+		var prone := is_prone(id)
+		if prone:
+			intent.erase("work_on")
+			intent.erase("bow_draw")
+		var blocking: bool = not swimming and not prone and current and intent.get("block", false) and player.stamina > 1.0
+		var running: bool = not swimming and str(snow.stage).is_empty() and current and intent.get("sprint", false) and not blocking \
 			and direction.length_squared() > 0.01 and player.stamina > 8.0
-		var speed := World.SWIM_SPEED if swimming else (1.45 if blocking else (4.4 if running else 3.0))
+		var speed := World.SWIM_SPEED if swimming else (4.4 if running else Drifts.speed(snow.stage, depth))
+		if blocking:
+			speed = minf(speed, 1.45)
 		var travel := direction * speed * delta
 		# Keep each axis step shorter than a cell so a long update cannot skip a blocker.
 		var steps := maxi(1, ceili(maxf(absf(travel.x), absf(travel.y)) / 0.5))
@@ -479,6 +496,7 @@ func advance(delta: float) -> void:
 			Sites.visit(self, player, point)
 
 	wildlife.advance(delta)
+	_advance_snowbound(delta)
 	raid.advance(delta)
 	rescue.advance(delta)
 	worker_system.advance(delta)
@@ -539,7 +557,43 @@ func active_block(id: String) -> bool:
 	var intent: Dictionary = intents.get(id, {})
 	var player: Dictionary = data.players[id]
 	return intent.get("block", false) and clock < float(intent.get("input_until", 0.0)) \
-		and player.stamina > 8.0 and not world.is_swimmable(Vector2i(position(player).round()))
+		and not is_prone(id) and player.stamina > 8.0 and not world.is_swimmable(Vector2i(position(player).round()))
+
+func is_prone(id: String) -> bool:
+	return snow_stage(id) in Drifts.PRONE
+
+## Falling and getting up take all of a person's attention.
+func is_pinned(id: String) -> bool:
+	return snow_stage(id) in [Drifts.FALL, Drifts.RISE]
+
+func snow_stage(id: String) -> String:
+	return intents.get(id, {}).get("snow", snowbound.get(id, {})).get("stage", "")
+
+## Speed of a resident or an enemy who would walk this fast on clear ground.
+func snow_speed(id: String, speed: float) -> float:
+	var state: Dictionary = snowbound.get(id, {})
+	return speed if state.is_empty() else minf(speed, Drifts.speed(state.stage, state.depth))
+
+func _advance_snowbound(delta: float) -> void:
+	var snowy := drifts.lie(calendar_time())
+	if not snowy and snowbound.is_empty():
+		return
+	for id: String in snowbound.keys():
+		if not data.npcs.has(id) and not data.bandits.has(id):
+			snowbound.erase(id)
+	for group: String in ["npcs", "bandits"]:
+		for id: String in data[group]:
+			var actor: Dictionary = data[group][id]
+			# A raid leader in the middle of a special move does not sink.
+			if actor.has("cast") or actor.has("leap"):
+				continue
+			var depth := drifts.depth_at(position(actor), calendar_time(), footprint) if snowy else 0.0
+			if depth <= 0.0 and not snowbound.has(id):
+				continue
+			var state: Dictionary = snowbound.get_or_add(id, {})
+			Drifts.trudge(state, depth, position(actor), group == "bandits" and actor.get("state") == "attack", clock, delta)
+			if depth <= 0.0 and str(state.stage).is_empty():
+				snowbound.erase(id)
 
 func command(peer: int, action: String, args: Array) -> String:
 	if not sessions.has(peer):
@@ -550,6 +604,8 @@ func command(peer: int, action: String, args: Array) -> String:
 	var player: Dictionary = data.players[id]
 	var owner := settlement_owner(id)
 	var intent: Dictionary = intents[id]
+	if action in HAND_ACTIONS and is_prone(id):
+		return "in_snow"
 	if action in ["bow_draw", "bow_cancel", "bow_release"]:
 		return _bow_action(id, player, intent, action, args)
 	if action == "attack" and equipped_item(player) == "bow":
@@ -2367,6 +2423,7 @@ func respawn(id: String, player: Dictionary) -> void:
 	intents[id].merge({"grace_until": clock + 5.0, "input_until": 0.0}, true)
 	intents[id].erase("work_on")
 	intents[id].erase("bow_draw")
+	intents[id].erase("snow")
 	combat_until.erase(id)
 
 func _drop_death_pack(player: Dictionary) -> bool:
@@ -2397,6 +2454,7 @@ func refresh_spatial() -> void:
 		record.working = intents[id].get("work_on", "")
 		record.running = bool(intents[id].get("running", false))
 		record.swimming = world.is_swimmable(Vector2i(position(player).round()))
+		record.snow = str(intents[id].get("snow", {}).get("stage", ""))
 		record.combat_hits = int(intents[id].get("combat_hits", 0))
 		record.swing = clock < float(intents[id].get("swing_until", 0.0))
 		record.block = active_block(id)
@@ -2412,6 +2470,8 @@ func refresh_spatial() -> void:
 				if record.get("job_status") == "sheltered":
 					continue
 				record = spatial_npc(record)
+				if snowbound.has(id):
+					record.snow = snow_stage(id)
 			if kind == "captives":
 				record = rescue.public_captive(record)
 			index_snapshot(kind, id, record)
@@ -2431,6 +2491,8 @@ func refresh_spatial() -> void:
 			public_bandit.cast = bandit.cast
 		if clock < float(bandit.get("frenzy_until", 0.0)):
 			public_bandit.frenzy = true
+		if snowbound.has(id):
+			public_bandit.snow = snow_stage(id)
 		index_snapshot("bandits", id, public_bandit)
 
 func index_snapshot(kind: String, id: String, record: Dictionary) -> void:

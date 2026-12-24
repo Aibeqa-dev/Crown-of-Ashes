@@ -49,7 +49,7 @@ func preferences(low: bool, reduce_motion: bool) -> void:
 		_update_precipitation()
 
 func phase_shift(day: int) -> float:
-	return float(posmod(hash([_seed, day]), 31))
+	return Calendar.weather_shift(day, _seed)
 
 func restart_thunder() -> void:
 	_last_thunder = -1
@@ -76,7 +76,7 @@ func update_weather(clock: float, focus: Vector2) -> void:
 	var snowing := phase >= 300.0 and phase < 392.0
 	kind = "snow" if snowing else ("storm" if storm else ("rain" if raining else "clear"))
 	wet = smoothstep(68.0, 96.0, phase) * (1.0 - smoothstep(207.0, 257.0, phase))
-	snow = smoothstep(300.0, 345.0, phase) * (1.0 - smoothstep(392.0, 443.0, phase))
+	snow = Calendar.snow_cover(clock, _seed)
 	_update_precipitation()
 	_update_audio(phase, storm)
 	flash = 0.0

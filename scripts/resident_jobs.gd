@@ -1323,7 +1323,7 @@ func advance_route(sim: RefCounted, id: String, npc: Dictionary, interval: float
 	if sim.navigation_blockers().has(cell) or not sim.can_move(Vector2(cell)):
 		reset(id)
 		return false
-	var moved := point(npc).move_toward(Vector2(cell), interval * 3.2)
+	var moved := point(npc).move_toward(Vector2(cell), interval * sim.snow_speed(id, 3.2))
 	npc.x = moved.x
 	npc.y = moved.y
 	if moved.is_equal_approx(Vector2(cell)):
