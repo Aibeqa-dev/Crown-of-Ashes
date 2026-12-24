@@ -194,7 +194,10 @@ func advance(delta: float) -> void:
 			advance_enemy(sim, id, sim.data.bandits[id], center, nearby)
 
 func advance_enemy(sim: RefCounted, id: String, enemy: Dictionary, center: Vector2, players: Array) -> void:
+	if sim.is_pinned(id):
+		return
 	var origin := point(enemy)
+	var speed: float = sim.snow_speed(id, Rules.BANDIT_SPEED)
 	var targets := players.filter(func(player: Dictionary) -> bool:
 		return sim.clock >= float(sim.intents[player.id].get("grace_until", 0.0)) \
 			and center.distance_squared_to(player.point) <= CAMP_LEASH * CAMP_LEASH \
@@ -213,12 +216,12 @@ func advance_enemy(sim: RefCounted, id: String, enemy: Dictionary, center: Vecto
 				var guard_factor: float = sim.Clans.bonus(sim.clan_of(sim.settlement_owner(target.id)), "raid_damage")
 				sim.damage_player(target.id, float(ENEMIES[enemy.variant].damage) * guard_factor)
 			return
-		if sim.raid.move_actor(sim, id, enemy, Vector2i(where.round()), Rules.BANDIT_SPEED, Rules.SIM_STEP, true):
+		if sim.raid.move_actor(sim, id, enemy, Vector2i(where.round()), speed, Rules.SIM_STEP, true):
 			enemy.state = "chase"
 			return
 	var post := Vector2i(int(enemy.base_x), int(enemy.base_y))
 	if origin.distance_squared_to(Vector2(post)) > 0.25 \
-			and sim.raid.move_actor(sim, id, enemy, post, Rules.BANDIT_SPEED, Rules.SIM_STEP):
+			and sim.raid.move_actor(sim, id, enemy, post, speed, Rules.SIM_STEP):
 		enemy.state = "advance"
 	else:
 		enemy.state = "waiting"

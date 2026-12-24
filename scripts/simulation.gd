@@ -85,6 +85,8 @@ var save_path: String
 var data: Dictionary
 var sessions := {}
 var intents := {}
+# Residents and enemies in a drift. It is not saved, so a loaded world starts with everyone on their feet.
+var snowbound: Dictionary[String, Dictionary] = {}
 var combat_until := {}
 var footprint := {}
 var open_gate_cells := {}
@@ -494,6 +496,7 @@ func advance(delta: float) -> void:
 			Sites.visit(self, player, point)
 
 	wildlife.advance(delta)
+	_advance_snowbound(delta)
 	raid.advance(delta)
 	rescue.advance(delta)
 	worker_system.advance(delta)
@@ -557,7 +560,40 @@ func active_block(id: String) -> bool:
 		and not is_prone(id) and player.stamina > 8.0 and not world.is_swimmable(Vector2i(position(player).round()))
 
 func is_prone(id: String) -> bool:
-	return intents.get(id, {}).get("snow", {}).get("stage", "") in Drifts.PRONE
+	return snow_stage(id) in Drifts.PRONE
+
+## Falling and getting up take all of a person's attention.
+func is_pinned(id: String) -> bool:
+	return snow_stage(id) in [Drifts.FALL, Drifts.RISE]
+
+func snow_stage(id: String) -> String:
+	return intents.get(id, {}).get("snow", snowbound.get(id, {})).get("stage", "")
+
+## Speed of a resident or an enemy who would walk this fast on clear ground.
+func snow_speed(id: String, speed: float) -> float:
+	var state: Dictionary = snowbound.get(id, {})
+	return speed if state.is_empty() else minf(speed, Drifts.speed(state.stage, state.depth))
+
+func _advance_snowbound(delta: float) -> void:
+	var snowy := drifts.lie(calendar_time())
+	if not snowy and snowbound.is_empty():
+		return
+	for id: String in snowbound.keys():
+		if not data.npcs.has(id) and not data.bandits.has(id):
+			snowbound.erase(id)
+	for group: String in ["npcs", "bandits"]:
+		for id: String in data[group]:
+			var actor: Dictionary = data[group][id]
+			# A raid leader in the middle of a special move does not sink.
+			if actor.has("cast") or actor.has("leap"):
+				continue
+			var depth := drifts.depth_at(position(actor), calendar_time(), footprint) if snowy else 0.0
+			if depth <= 0.0 and not snowbound.has(id):
+				continue
+			var state: Dictionary = snowbound.get_or_add(id, {})
+			Drifts.trudge(state, depth, position(actor), group == "bandits" and actor.get("state") == "attack", clock, delta)
+			if depth <= 0.0 and str(state.stage).is_empty():
+				snowbound.erase(id)
 
 func command(peer: int, action: String, args: Array) -> String:
 	if not sessions.has(peer):
@@ -2434,6 +2470,8 @@ func refresh_spatial() -> void:
 				if record.get("job_status") == "sheltered":
 					continue
 				record = spatial_npc(record)
+				if snowbound.has(id):
+					record.snow = snow_stage(id)
 			if kind == "captives":
 				record = rescue.public_captive(record)
 			index_snapshot(kind, id, record)
@@ -2453,6 +2491,8 @@ func refresh_spatial() -> void:
 			public_bandit.cast = bandit.cast
 		if clock < float(bandit.get("frenzy_until", 0.0)):
 			public_bandit.frenzy = true
+		if snowbound.has(id):
+			public_bandit.snow = snow_stage(id)
 		index_snapshot("bandits", id, public_bandit)
 
 func index_snapshot(kind: String, id: String, record: Dictionary) -> void:

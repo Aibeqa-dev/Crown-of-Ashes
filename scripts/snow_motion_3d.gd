@@ -1,5 +1,5 @@
 extends RefCounted
-## Builds the clips of a person in deep snow: wading, falling, crawling, resting and getting up.
+## Builds the clips of a person in deep snow: wading, falling, crawling, resting, striking from the ground and getting up.
 ## Every pose names the places of the hips, hands and feet, and the limbs bend to reach them.
 ## So a planted hand or foot stays where it is while the body moves over it.
 ## Places are in the units of the rig: y is the height above the snow, z points ahead, x to the left.
@@ -12,9 +12,11 @@ const FALL := &"snow/Fall"
 const CRAWL := &"snow/Crawl"
 const REST := &"snow/Rest"
 const RISE := &"snow/Rise"
+const STRIKE := &"snow/Strike"
 const WADE_SECONDS := 0.88
 const CRAWL_SECONDS := 1.20
 const REST_SECONDS := 3.6
+const STRIKE_SECONDS := 0.95
 const SAMPLES := 40
 # World units in one unit of the rig.
 const RIG_SCALE := 0.90 / 1.619
@@ -51,6 +53,7 @@ static func install(model: Node3D, player: AnimationPlayer) -> void:
 		library.add_animation(&"Crawl", _clip(path, rig, CRAWL_SECONDS, true, _crawl))
 		library.add_animation(&"Rest", _clip(path, rig, REST_SECONDS, true, _rest))
 		library.add_animation(&"Rise", _clip(path, rig, Drifts.RISE_SECONDS, false, _along.bind(_rise_keys())))
+		library.add_animation(&"Strike", _clip(path, rig, STRIKE_SECONDS, false, _along.bind(_strike_keys())))
 		_libraries[path] = library
 	player.add_animation_library(LIBRARY, _libraries[path])
 
@@ -294,6 +297,27 @@ static func _rise_keys() -> Array:
 			"handL": Vector3(0.38, 0.83, 0.06), "handR": Vector3(-0.38, 0.83, 0.06),
 			"footL": Vector3(0.12, ANKLE, 0.03), "footR": Vector3(-0.12, ANKLE, -0.02), "soleL": Vector3(0, 5, 0), "soleR": Vector3(0, -5, 0),
 		}],
+	]
+
+# Propped up on the left arm, the body rolls back and sweeps the weapon over the snow, high enough to stay out of it.
+static func _strike_keys() -> Array:
+	var lying := _rest(0.0)
+	return [
+		[0.0, lying],
+		[0.16, {
+			"hips": Vector3(0.0, 0.33, -0.12), "turn": Vector3(62, 0, 0), "spine": Vector3(-8, -12, 6), "chest": Vector3(-18, -24, 8),
+			"head": Vector3(-22, 16, 0),
+			"handL": Vector3(0.24, 0.045, 0.50), "handR": Vector3(-0.52, 0.86, 0.28), "elbowR": Vector3(-1, 0.3, -0.6),
+		}],
+		[0.30, {
+			"hips": Vector3(0.0, 0.33, -0.08), "turn": Vector3(66, 0, 0), "spine": Vector3(-4, 6, -4), "chest": Vector3(-14, 12, -4),
+			"head": Vector3(-28, -4, 0),
+			"handR": Vector3(-0.16, 0.62, 0.86), "elbowR": Vector3(-1, 0.6, -0.2),
+		}],
+		[0.44, {
+			"spine": Vector3(0, 12, -6), "chest": Vector3(-10, 20, -6), "handR": Vector3(0.22, 0.48, 0.68),
+		}],
+		[STRIKE_SECONDS, lying],
 	]
 
 # A smooth path through the listed moments. A key names only what changes.

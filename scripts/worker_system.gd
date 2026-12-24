@@ -192,6 +192,8 @@ func advance_residents(sim: RefCounted, delta: float) -> void:
 			break
 
 func tick_resident(sim: RefCounted, id: String, npc: Dictionary, interval: float) -> void:
+	if sim.is_pinned(id):
+		return
 	if not npc.get("arrived", true):
 		arrive(sim, id, npc, interval)
 		return
@@ -306,7 +308,7 @@ func tick_worker(sim: RefCounted, id: String, npc: Dictionary, interval: float) 
 			else:
 				routes.erase(id)
 			return
-		var moved := point(npc).move_toward(waypoint, interval * 3.2)
+		var moved := point(npc).move_toward(waypoint, interval * sim.snow_speed(id, 3.2))
 		npc.x = moved.x
 		npc.y = moved.y
 		if moved.is_equal_approx(waypoint):

@@ -111,7 +111,8 @@ static func act(raids: RefCounted, sim: RefCounted, raid: Dictionary, anchor: Ve
 		return true
 	if kind.has("healing"):
 		_heal(raids, sim, raid, id, boss, kind)
-	if targets.is_empty():
+	# A leader who lies in the snow has only a weapon to fight with.
+	if targets.is_empty() or sim.is_prone(id):
 		return false
 	if sim.clock >= float(boss.get("move_at", 0.0)) and _begin(raids, sim, raid, id, boss, kind, targets):
 		raids.forget_actor_route(id)

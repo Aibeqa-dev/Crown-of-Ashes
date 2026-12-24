@@ -1114,6 +1114,7 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 		# Keep both libraries installed before playback and transitions begin.
 		Motion.local_library(animation, &"")
 		SwimMotion.install(visual, animation)
+	if humanoid and animation != null:
 		SnowMotion.install(visual, animation)
 	var fire: OmniLight3D
 	if group == "camps" or (group == "buildings" and spec in ["campfire", "bonfire", "torch"]):
@@ -1167,7 +1168,8 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 		"labor": &"", "carry": false, "health": float(data.get("health", data.get("hp", 100.0))), "fire": fire, "fade": fade,
 		"owner": str(data.get("owner", "")), "nameplate": nameplate, "site_label": site_label,
 		"motion_at": float(_frame.get("game_time", 0.0)), "running": false, "swimming": false, "move_hold": 0.0,
-		"motion_speed": 0.0, "hurry": false, "has_aim": false, "prone": false, "snow_depth": 0.0, "snow_age": 0.0, "delay": FIGHTER_DELAY, "travel_from": holder.position, "travel_length": 0.0, "travel_elapsed": 0.0}
+		"motion_speed": 0.0, "hurry": false, "has_aim": false, "prone": false, "snow_depth": 0.0, "snow_age": 0.0, "delay": FIGHTER_DELAY, "travel_from": holder.position, "travel_length": 0.0, "travel_elapsed": 0.0,
+		"stand_name_height": nameplate.position.y if nameplate != null else PLAYER_NAME_HEIGHT}
 	if group in ACTORS:
 		motion.install(entity)
 		if group != "players":
@@ -1298,10 +1300,13 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	entity.target = target
 	entity.swimming = player and bool(data.get("swimming", false))
 	var stage := str(data.get("snow", ""))
-	if player and (snap or stage != str(entity.get("snow_stage", ""))):
+	if entity.group != "animals" and (snap or stage != str(entity.get("snow_stage", ""))):
 		entity.snow_stage = stage
 		entity.snow_age = 0.0
 		entity.prone = stage in Drifts.PRONE
+		var hands := Avatar.held_node(entity.visual)
+		if entity.group == "npcs" and hands != null:
+			hands.put_away = entity.prone
 	var swinging := bool(data.get("swing", float(data.get("swing_until", 0.0)) > float(_frame.get("game_time", 0.0))))
 	var health := float(data.get("health", data.get("hp", entity.health)))
 	_update_combat_health(entity, data, health, sample_at, swinging)
@@ -1322,6 +1327,10 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 				entity.shore_swing = clip
 			else:
 				_play_actor_swing(animation, clip)
+	elif stage == Drifts.CRAWL and entity.group == "bandits" and swinging and not bool(entity.swing):
+		if is_instance_valid(animation):
+			animation.speed_scale = 1.0
+			Motion.play(animation, SnowMotion.STRIKE, false, 0.06, 1.0, true)
 	elif health < float(entity.health) and not motion.has_pending_hit(entity):
 		motion.play_hit(entity)
 	entity.swing = swinging
@@ -1505,7 +1514,7 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 		Avatar.set_held_item(entity.visual, "" if swim_pose or entity.prone else entity.held_item)
 	_move_combat_health(entity)
 	motion.animate(entity, delta, _entities.get("players:" + _own_id, {}), _entities)
-	if entity.group == "players":
+	if entity.group != "animals":
 		_update_snow_pose(entity, delta, snap_pose)
 	if not is_instance_valid(animation):
 		return
@@ -1562,10 +1571,18 @@ func _update_swimming_pose(entity: Dictionary, swimming: bool, moving: bool, del
 func _update_snow_pose(entity: Dictionary, delta: float, snap_pose: bool) -> void:
 	var before := float(entity.snow_age)
 	entity.snow_age = before + delta
+	var visual: Node3D = entity.visual
 	if not entity.prone:
+		# The swimming pose does this for players.
+		if entity.group != "players" and entity.has("snow_lift"):
+			visual.rotation.x = 0.0
+			visual.position.y = 0.0
+			entity.erase("snow_lift")
+			entity.erase("snow_pitch")
+			if is_instance_valid(entity.nameplate):
+				entity.nameplate.position.y = entity.stand_name_height
 		return
 	var node: Node3D = entity.node
-	var visual: Node3D = entity.visual
 	var stage: String = entity.snow_stage
 	var share := SnowMotion.prone_share(stage, entity.snow_age)
 	if _reduced_motion:
@@ -1583,7 +1600,7 @@ func _update_snow_pose(entity: Dictionary, delta: float, snap_pose: bool) -> voi
 	visual.rotation.x = float(entity.snow_pitch) * share
 	visual.position.y = float(entity.snow_lift) * share
 	visual.position.z = entity.stagger.y
-	entity.name_height = lerpf(PLAYER_NAME_HEIGHT, LYING_NAME_HEIGHT, share)
+	entity.name_height = lerpf(entity.stand_name_height, LYING_NAME_HEIGHT, share)
 	if is_instance_valid(entity.nameplate):
 		entity.nameplate.position.y = entity.name_height
 	if stage == Drifts.FALL and before < SnowMotion.KNEES_DOWN and entity.snow_age >= SnowMotion.KNEES_DOWN:
@@ -1606,6 +1623,8 @@ func _play_in_snow(entity: Dictionary, moving: bool, blend: float) -> bool:
 		if stage == Drifts.RISE:
 			# The next snapshot may be late, so the clip must not start again.
 			return entity.snow_age >= Drifts.RISE_SECONDS or Motion.play(animation, SnowMotion.RISE, false, blend)
+		if animation.is_playing() and animation.current_animation == SnowMotion.STRIKE:
+			return true
 		if not moving:
 			return Motion.play(animation, SnowMotion.REST, true, maxf(blend, 0.3))
 		animation.speed_scale = clampf(pace / Drifts.CRAWL_SPEED, 0.6, 1.5)

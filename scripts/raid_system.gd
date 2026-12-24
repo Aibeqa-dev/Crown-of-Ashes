@@ -171,10 +171,12 @@ func choose_spawn(sim: RefCounted, center: Dictionary, entrance: Vector2i, count
 
 func advance_bandit(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: String, bandit: Dictionary) -> void:
 	var position := point(bandit)
+	if sim.is_pinned(id):
+		return
 	var targets := combat_targets(sim, position, anchor)
 	if Bosses.is_boss(bandit.get("variant", "")) and Bosses.act(self, sim, raid, anchor, id, bandit, targets):
 		return
-	var speed := Rules.BANDIT_SPEED * Bosses.pace(sim, bandit)
+	var speed: float = sim.snow_speed(id, Rules.BANDIT_SPEED * Bosses.pace(sim, bandit))
 	for target in targets:
 		var where: Vector2 = target.position
 		if sim.in_melee_range(position, where, where - position):
@@ -279,7 +281,7 @@ func advance_siege(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: Strin
 			if result != "building_hit":
 				_siege_plans.erase(id)
 		return
-	if plan.has("path") and follow_path(sim, bandit, plan.path, Rules.BANDIT_SPEED * Bosses.pace(sim, bandit), Rules.SIM_STEP):
+	if plan.has("path") and follow_path(sim, bandit, plan.path, sim.snow_speed(id, Rules.BANDIT_SPEED * Bosses.pace(sim, bandit)), Rules.SIM_STEP):
 		bandit.state = "advance"
 		return
 	if plan.has("target"):
@@ -410,7 +412,9 @@ func tick_guard(id: String, npc: Dictionary, interval: float) -> bool:
 	if fighter.has("healing"):
 		heal_allies(sim, npc, float(fighter.healing) * interval)
 	var pursuit := Clans.FIGHTER_PURSUIT if not fighter.is_empty() else Rules.PURSUIT_RADIUS
-	var speed := float(fighter.get("speed", Rules.GUARD_SPEED))
+	var speed: float = sim.snow_speed(id, float(fighter.get("speed", Rules.GUARD_SPEED)))
+	# Defenders need their feet to fight. Raiders strike even from the ground.
+	var lying: bool = sim.is_prone(id)
 	var targets := living_ids(sim, raid.id)
 	targets.sort_custom(func(a: String, b: String) -> bool:
 		return origin.distance_squared_to(point(sim.data.bandits[a])) < origin.distance_squared_to(point(sim.data.bandits[b])))
@@ -421,13 +425,16 @@ func tick_guard(id: String, npc: Dictionary, interval: float) -> bool:
 			break
 		if not fighter.is_empty() and fighter_reaches(sim, origin, where, fighter):
 			_routes.erase(route_id)
-			fighter_strike(sim, npc, fighter, target, origin)
+			npc.state = "guard"
+			npc.working = false
+			if not lying:
+				fighter_strike(sim, npc, fighter, target, origin)
 			return true
 		if sim.in_melee_range(origin, where, where - origin):
 			_routes.erase(route_id)
 			npc.state = "guard"
 			npc.working = false
-			if sim.clock >= float(npc.get("raid_attack_at", 0.0)):
+			if not lying and sim.clock >= float(npc.get("raid_attack_at", 0.0)):
 				npc.raid_attack_at = sim.clock + Rules.GUARD_SWING_INTERVAL
 				npc.swing_until = sim.clock + 0.38
 				npc.swing = true
@@ -454,8 +461,6 @@ func fighter_reaches(sim: RefCounted, origin: Vector2, target: Vector2, fighter:
 	return origin.distance_squared_to(target) <= reach * reach and sim.can_shoot(origin, target)
 
 func fighter_strike(sim: RefCounted, npc: Dictionary, fighter: Dictionary, target: String, origin: Vector2) -> void:
-	npc.state = "guard"
-	npc.working = false
 	if sim.clock < float(npc.get("raid_attack_at", 0.0)):
 		return
 	npc.raid_attack_at = sim.clock + float(fighter.interval)

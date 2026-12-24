@@ -5,6 +5,7 @@ const Drifts = preload("res://scripts/snow_drifts.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Scene = preload("res://World3D.tscn")
 const SnowMotion = preload("res://scripts/snow_motion_3d.gd")
+const Avatar = preload("res://scripts/world_avatar_3d.gd")
 const STEP := 0.05
 const SNOWY := 350.0
 const CLEAR := 38.0
@@ -32,10 +33,13 @@ func _run() -> void:
 		_check_crossing()
 		_check_edge()
 		_check_melting()
+		_check_resident()
+		_check_enemy()
 		_check_view("high", false)
+		_check_enemy_view()
 		_check_view("low", true)
 	if _passed:
-		print("SNOW_DRIFTS_OK random places, wading, fall, crawl, rise, busy hands, melting, clips and furrows")
+		print("SNOW_DRIFTS_OK random places, wading, fall, crawl, rise, busy hands, melting, clips, furrows, residents and enemies")
 	quit(0 if _passed else 1)
 
 func _check_places() -> void:
@@ -101,6 +105,89 @@ func _check_melting() -> void:
 		_walk(Vector2.ZERO, false)
 	_check(_stage().is_empty(), "People get up when the snow melts")
 	_set_phase(SNOWY)
+
+func _check_resident() -> void:
+	_place(Vector2(0.0, 9.0))
+	var center := Vector2i(drift.center.round())
+	sim.data.npcs.snow_resident = {"name": "Мира", "owner": id, "x": center.x - 4.0, "y": float(center.y), "health": 100.0, "state": "idle", "carried": 0}
+	_check(sim.worker_system.send_to("snow_resident", center + Vector2i(4, 0)), "A resident finds a way through the drift")
+	var npc: Dictionary = sim.data.npcs.snow_resident
+	var seen: Array[String] = []
+	for step in 900:
+		var before := Sim.position(npc)
+		_walk(Vector2.ZERO, false)
+		var stage := sim.snow_stage("snow_resident")
+		if seen.is_empty() or seen[-1] != stage:
+			seen.append(stage)
+		if stage in [Drifts.FALL, Drifts.RISE]:
+			_check(Sim.position(npc) == before, "A fallen resident stays in place")
+		if npc.arrived:
+			break
+	_check(npc.arrived and seen.slice(0, 6) == ["", Drifts.WADE, Drifts.FALL, Drifts.CRAWL, Drifts.RISE, ""], "A resident crawls through the drift: %s" % [seen])
+	sim.data.npcs.erase("snow_resident")
+	_walk(Vector2.ZERO, false)
+	_check(not sim.snowbound.has("snow_resident"), "Nobody who left is remembered")
+
+# The enemy comes for a player who stands on the other side of the drift.
+func _raise_enemy() -> Dictionary:
+	_place(Vector2(1.0, 0.0))
+	sim.data.captives.clear()
+	sim.data.rescue_camps.clear()
+	sim.data.bandits.clear()
+	sim.data.rescue_camps.snow_camp = {"x": drift.center.x, "y": drift.center.y, "guards": ["snow_enemy"], "captives": [], "loot_pending": {}}
+	sim.data.bandits.snow_enemy = {"camp_id": "snow_camp", "variant": "sentry", "x": drift.center.x - 3.6, "y": drift.center.y, "base_x": drift.center.x,
+		"base_y": drift.center.y, "health": 500.0, "max_health": 500.0, "held_item": "stone_knife", "state": "waiting", "attack_at": 0.0, "swing_until": 0.0}
+	return sim.data.bandits.snow_enemy
+
+func _check_enemy() -> void:
+	var enemy := _raise_enemy()
+	var hurt := false
+	for step in 400:
+		# A step away keeps the player out of reach until the enemy has fallen.
+		if not sim.is_prone("snow_enemy"):
+			player.x = maxf(drift.center.x + 1.0, enemy.x + 2.5)
+		else:
+			player.x = enemy.x + 0.9
+			player.y = enemy.y
+		_walk(Vector2.ZERO, false)
+		if player.health < 100.0:
+			_check(sim.snow_stage("snow_enemy") == Drifts.CRAWL, "An enemy strikes only after the fall")
+			hurt = true
+	_check(hurt, "An enemy strikes from the ground")
+	_check(sim.snow_stage("snow_enemy") == Drifts.CRAWL, "An enemy who fights stays down")
+	player.x = drift.center.x + 20.0
+	enemy.base_x = enemy.x
+	enemy.base_y = enemy.y
+	for step in 80:
+		_walk(Vector2.ZERO, false)
+	_check(sim.snow_stage("snow_enemy") == Drifts.WADE, "A lonely enemy gets up: %s" % sim.snow_stage("snow_enemy"))
+
+func _check_enemy_view() -> void:
+	view = Scene.instantiate()
+	root.add_child(view)
+	view.setup(sim.world)
+	view.set_process(false)
+	view.set_display_preferences("high", false, "E")
+	view.snap_focus(drift.center)
+	var enemy := _raise_enemy()
+	var clips := {}
+	for step in 260:
+		player.x = enemy.x + (0.9 if sim.is_prone("snow_enemy") else 2.5)
+		player.y = enemy.y
+		_walk(Vector2.ZERO, false)
+		_show()
+		if not view._entities.has("bandits:snow_enemy"):
+			continue
+		var actor: Dictionary = view._entities["bandits:snow_enemy"]
+		actor.animation.advance(STEP)
+		clips[actor.animation.current_animation] = true
+		if actor.animation.current_animation == SnowMotion.STRIKE:
+			_check(not Avatar.held_node(actor.visual).shown.is_empty(), "The enemy strikes with a weapon")
+	for clip in [SnowMotion.WADE, SnowMotion.FALL, SnowMotion.STRIKE]:
+		_check(clips.has(clip), "An enemy shows %s: %s" % [clip, clips.keys()])
+	view.free()
+	sim.data.bandits.clear()
+	sim.data.rescue_camps.clear()
 
 func _check_view(quality: String, reduced: bool) -> void:
 	view = Scene.instantiate()
@@ -173,7 +260,7 @@ func _check_skirt() -> void:
 	var actor: Dictionary = view._entities["players:" + id]
 	var animation: AnimationPlayer = actor.animation
 	var rig: Skeleton3D = actor.visual.find_children("*", "Skeleton3D", true, false)[0]
-	for clip: StringName in [SnowMotion.WADE, SnowMotion.FALL, SnowMotion.CRAWL, SnowMotion.REST, SnowMotion.RISE]:
+	for clip: StringName in [SnowMotion.WADE, SnowMotion.FALL, SnowMotion.CRAWL, SnowMotion.REST, SnowMotion.STRIKE, SnowMotion.RISE]:
 		var worst := 0.0
 		animation.play(clip, 0.0)
 		for step in 20:

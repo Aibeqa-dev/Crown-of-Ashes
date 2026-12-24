@@ -25,6 +25,10 @@ const CRAWL_SPEED := 0.48
 const WADE_SECONDS := 1.5
 const FALL_SECONDS := 1.35
 const RISE_SECONDS := 1.15
+# Residents and enemies move in jumps between decisions, so a short stop is still walking.
+const STEP_GAP := 0.4
+# Seconds without a step after which they give up crawling and get up.
+const IDLE_SECONDS := 0.8
 
 const WADE := "wade"
 const FALL := "fall"
@@ -56,6 +60,9 @@ func select_day(calendar: float) -> bool:
 	_day = day
 	_blocks.clear()
 	return true
+
+func lie(calendar: float) -> bool:
+	return growth(Calendar.snow_cover(calendar, _seed)) > 0.0
 
 func depth_at(point: Vector2, calendar: float, occupied: Dictionary) -> float:
 	var grown := growth(Calendar.snow_cover(calendar, _seed))
@@ -123,9 +130,9 @@ func _pile(block: Vector2i) -> Dictionary:
 			drift.cells.append(cell)
 	return drift
 
-## Moves a player's struggle with the snow one step on: wading, falling, crawling and getting up.
+## Moves a person's struggle with the snow one step on: wading, falling, crawling and getting up.
 static func struggle(state: Dictionary, depth: float, walking: bool, now: float, delta: float) -> void:
-	if state.is_empty():
+	if not state.has("stage"):
 		_enter(state, "", now)
 	var stage: String = state.stage
 	var spent := now - float(state.since)
@@ -147,6 +154,17 @@ static func struggle(state: Dictionary, depth: float, walking: bool, now: float,
 				state.toil = float(state.toil) + delta
 				if float(state.toil) >= WADE_SECONDS:
 					_enter(state, FALL, now)
+
+## The same for residents and enemies, whose steps are known only from their places.
+## One who is busy, such as an enemy striking from the ground, stays down.
+static func trudge(state: Dictionary, depth: float, point: Vector2, busy: bool, now: float, delta: float) -> void:
+	if state.get("at", Vector2.INF) != point:
+		state.at = point
+		state.moved = now
+	state.depth = depth
+	if state.get("stage", "") == CRAWL and not busy and now - maxf(state.moved, state.since) > IDLE_SECONDS:
+		_enter(state, RISE, now)
+	struggle(state, depth, now - float(state.moved) < STEP_GAP, now, delta)
 
 static func _enter(state: Dictionary, stage: String, now: float) -> void:
 	state.stage = stage

@@ -19,6 +19,8 @@ var item := ""
 ## Used when the character holds nothing of their own, such as the spear of a guard.
 var spare := ""
 var shown := ""
+## Residents need both hands to crawl out of the snow.
+var put_away := false
 
 var _rig: Skeleton3D
 var _player: AnimationPlayer
@@ -53,7 +55,9 @@ func is_calm() -> bool:
 func refresh() -> void:
 	var clip := _clip()
 	var wanted := item if not item.is_empty() else spare
-	if clip in EMPTY:
+	if put_away:
+		wanted = ""
+	elif clip in EMPTY:
 		wanted = "" if clip != &"Death" else shown
 	elif WORK.has(clip):
 		var work: String = WORK[clip]
