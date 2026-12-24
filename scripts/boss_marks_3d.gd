@@ -65,7 +65,7 @@ func _mark(cast: Dictionary, spot: Vector2) -> Dictionary:
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(node)
 	return {"node": node, "paint": paint, "move": cast.move, "spot": spot, "radius": float(cast.radius),
-		"wind": maxf(0.1, float(cast.wind)), "left": 0.0, "burst": 0.0, "strength": 0.45 if cast.move == "howl" else 1.0}
+		"wind": maxf(0.1, float(cast.wind)), "left": 0.0, "burst": 0.0, "strength": 0.2 if cast.move == "howl" else 1.0}
 
 func _disc(spot: Vector2, base: Vector3, radius: float) -> ArrayMesh:
 	var points := PackedVector3Array()
