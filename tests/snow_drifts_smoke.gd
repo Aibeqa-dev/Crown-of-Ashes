@@ -129,6 +129,8 @@ func _check_view(quality: String, reduced: bool) -> void:
 		_show()
 	for clip in [SnowMotion.WADE, SnowMotion.FALL, SnowMotion.CRAWL, SnowMotion.RISE]:
 		_check(clips.has(clip), "%s is shown with %s effects" % [clip, quality])
+	if quality == "high":
+		_check_grip()
 	var visual: Node3D = view._entities["players:" + id].visual
 	_check(lowest < 0.62, "A crawling person lies on the snow: %.2f" % lowest)
 	_check(absf(visual.rotation.x) < 0.02 and absf(visual.position.y) < 0.02, "The person stands straight again")
@@ -145,6 +147,25 @@ func _check_view(quality: String, reduced: bool) -> void:
 	_check(drifts.count() == 0, "Drifts melt with the snow")
 	_set_phase(SNOWY)
 	view.free()
+
+# A planted hand must stay on its place in the snow while the body crawls over it.
+func _check_grip() -> void:
+	var actor: Dictionary = view._entities["players:" + id]
+	var animation: AnimationPlayer = actor.animation
+	var rig: Skeleton3D = actor.visual.find_children("*", "Skeleton3D", true, false)[0]
+	animation.play(SnowMotion.CRAWL, 0.0)
+	for side: String in ["L", "R"]:
+		var start := 0.0 if side == "R" else 0.5
+		var places: Array[Vector3] = []
+		for step in 9:
+			var phase := start + 0.05 + 0.05 * step
+			animation.seek(fposmod(phase, 1.0) * SnowMotion.CRAWL_SECONDS, true)
+			var hand := rig.get_bone_global_pose(rig.find_bone("Palm" + side)).origin
+			hand.z += Drifts.CRAWL_SPEED * phase * SnowMotion.CRAWL_SECONDS / SnowMotion.RIG_SCALE
+			places.append(hand)
+		for place in places:
+			_check(place.distance_to(places[0]) < 0.05, "Hand %s slides over the snow by %.3f" % [side, place.distance_to(places[0])])
+			_check(place.y < 0.08, "Hand %s presses into the snow" % side)
 
 func _show() -> void:
 	sim.refresh_spatial()

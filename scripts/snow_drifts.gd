@@ -19,12 +19,12 @@ const HIGH_PEAK := 0.35
 const SHALLOW := 0.08
 const DEEP := 0.20
 const WALK_SPEED := 3.0
-const WADE_SPEED := 1.0
-const CRAWL_SPEED := 0.6
+const WADE_SPEED := 0.85
+const CRAWL_SPEED := 0.48
 # Seconds of walking in deep snow before the fall.
-const WADE_SECONDS := 1.3
-const FALL_SECONDS := 0.9
-const RISE_SECONDS := 0.9
+const WADE_SECONDS := 1.5
+const FALL_SECONDS := 1.35
+const RISE_SECONDS := 1.15
 
 const WADE := "wade"
 const FALL := "fall"

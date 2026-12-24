@@ -65,39 +65,38 @@ static func _crawl_pose(rig: Skeleton3D, phase: float) -> Dictionary:
 	# One breath per cycle, under the recovering arm. Otherwise the face looks ahead.
 	var breath := pow(maxf(0.0, cos(TAU * (phase - 0.74))), 2.0)
 	var pose := {
-		"Pelvis": euler(0.0, hips, 0.0),
-		"Chest": euler(-5.0, roll - hips, 0.0),
-		"Head": euler(0.0, -roll - breath * 62.0, 0.0) * euler(lerpf(-34.0, -14.0, breath), 0.0, 0.0),
+		"Pelvis": _euler(0.0, hips, 0.0),
+		"Chest": _euler(-5.0, roll - hips, 0.0),
+		"Head": _euler(0.0, -roll - breath * 62.0, 0.0) * _euler(lerpf(-34.0, -14.0, breath), 0.0, 0.0),
 	}
-	bend_arm(pose, rig, "R", CRAWL, phase)
-	bend_arm(pose, rig, "L", CRAWL, phase + 0.5)
+	_arm(pose, rig, "R", CRAWL, phase)
+	_arm(pose, rig, "L", CRAWL, phase + 0.5)
 	for side: String in ["R", "L"]:
 		var beat := TAU * (phase * KICKS + (0.0 if side == "R" else 0.5))
 		# The knee follows the hip a little later, so the kick runs down the leg like a whip.
-		pose["Thigh" + side] = euler(3.0 - 13.0 * sin(beat), -hips * 0.5, 0.0)
-		pose["Shin" + side] = euler(15.0 + 14.0 * sin(beat + 1.1), 0.0, 0.0)
-		pose["Foot" + side] = euler(52.0 + 12.0 * sin(beat + 2.0), 0.0, 0.0)
+		pose["Thigh" + side] = _euler(3.0 - 13.0 * sin(beat), -hips * 0.5, 0.0)
+		pose["Shin" + side] = _euler(15.0 + 14.0 * sin(beat + 1.1), 0.0, 0.0)
+		pose["Foot" + side] = _euler(52.0 + 12.0 * sin(beat + 2.0), 0.0, 0.0)
 	return pose
 
 static func _tread_pose(rig: Skeleton3D, phase: float) -> Dictionary:
 	var sway := sin(TAU * phase)
 	var pose := {
-		"Pelvis": euler(0.0, 0.0, 0.0),
-		"Chest": euler(2.0, 4.0 * sway, 0.0),
-		"Head": euler(-14.0, -4.0 * sway, 0.0),
+		"Pelvis": _euler(0.0, 0.0, 0.0),
+		"Chest": _euler(2.0, 4.0 * sway, 0.0),
+		"Head": _euler(-14.0, -4.0 * sway, 0.0),
 	}
-	bend_arm(pose, rig, "R", SCULL, phase)
-	bend_arm(pose, rig, "L", SCULL, phase + 0.08)
+	_arm(pose, rig, "R", SCULL, phase)
+	_arm(pose, rig, "L", SCULL, phase + 0.08)
 	for side: String in ["R", "L"]:
 		var out := 1.0 if side == "L" else -1.0
 		var beat := TAU * (phase + (0.0 if side == "R" else 0.5))
-		pose["Thigh" + side] = euler(-34.0 + 16.0 * sin(beat), 0.0, out * (13.0 + 8.0 * cos(beat)))
-		pose["Shin" + side] = euler(48.0 + 26.0 * sin(beat + 1.2), 0.0, 0.0)
-		pose["Foot" + side] = euler(28.0, 0.0, 0.0)
+		pose["Thigh" + side] = _euler(-34.0 + 16.0 * sin(beat), 0.0, out * (13.0 + 8.0 * cos(beat)))
+		pose["Shin" + side] = _euler(48.0 + 26.0 * sin(beat + 1.2), 0.0, 0.0)
+		pose["Foot" + side] = _euler(28.0, 0.0, 0.0)
 	return pose
 
-## Bends an arm so that the hand follows a path given relative to the shoulder.
-static func bend_arm(pose: Dictionary, rig: Skeleton3D, side: String, path: Array, phase: float) -> void:
+static func _arm(pose: Dictionary, rig: Skeleton3D, side: String, path: Array, phase: float) -> void:
 	var shoulder := rig.get_bone_global_rest(rig.find_bone("Arm" + side)).origin
 	var elbow := rig.get_bone_global_rest(rig.find_bone("Fore" + side)).origin
 	var palm := rig.get_bone_global_rest(rig.find_bone("Palm" + side)).origin
@@ -140,5 +139,5 @@ static func _along(path: Array, phase: float) -> Array[Vector3]:
 			path[posmod(index - 1, count)][part], path[(index + 2) % count][part], share))
 	return result
 
-static func euler(x: float, y: float, z: float) -> Quaternion:
+static func _euler(x: float, y: float, z: float) -> Quaternion:
 	return Quaternion.from_euler(Vector3(deg_to_rad(x), deg_to_rad(y), deg_to_rad(z)))

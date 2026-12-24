@@ -81,10 +81,10 @@ const BOSS_NAME_GAP := 0.42
 const BOSS_LOOK := {"skin": 1, "hair_color": 1}
 const SWIM_TILT := 1.28
 const SWIM_MIDDLE := 0.44
-# Half the thickness of a lying body, and the share of a drift that stays under it.
-const LYING_HEIGHT := 0.075
+# The share of a drift that stays under a lying body, and half the length of that body.
 const LYING_ON_SNOW := 0.55
-const LYING_NAME_HEIGHT := 0.72
+const LYING_REACH := 0.36
+const LYING_NAME_HEIGHT := 0.78
 const SWIM_NAME_HEIGHT := 0.65 - World.WATER_SURFACE_Y
 const ACTOR_WARP_DISTANCE_SQUARED := 36.0
 # Seconds behind the server. Fighters stay closer to their real position.
@@ -1571,22 +1571,24 @@ func _update_snow_pose(entity: Dictionary, delta: float, snap_pose: bool) -> voi
 	if _reduced_motion:
 		share = 0.0 if stage == Drifts.RISE else 1.0
 	# The body lies along the slope, on the snow that it has pressed down.
-	var ahead := Vector2(node.global_basis.z.x, node.global_basis.z.z) * SWIM_MIDDLE
+	var ahead := Vector2(node.global_basis.z.x, node.global_basis.z.z) * LYING_REACH
 	var point := Vector2(node.position.x, node.position.z)
 	var front := _snow_top(point + ahead)
 	var back := _snow_top(point - ahead)
-	var lift := maxf((front + back) * 0.5, _snow_top(point)) - node.position.y + LYING_HEIGHT
-	var pitch := atan2(back - front, SWIM_MIDDLE * 2.0)
+	var lift := maxf((front + back) * 0.5, _snow_top(point)) - node.position.y
+	var pitch := atan2(back - front, LYING_REACH * 2.0)
 	var weight := 1.0 if snap_pose or _reduced_motion or before == 0.0 else 1.0 - exp(-9.0 * delta)
 	entity.snow_lift = lerpf(float(entity.get("snow_lift", lift)), lift, weight)
 	entity.snow_pitch = lerpf(float(entity.get("snow_pitch", pitch)), pitch, weight)
-	visual.rotation.x = (SnowMotion.TILT + float(entity.snow_pitch)) * share
+	visual.rotation.x = float(entity.snow_pitch) * share
 	visual.position.y = float(entity.snow_lift) * share
-	visual.position.z = entity.stagger.y - SWIM_MIDDLE * sin(visual.rotation.x)
+	visual.position.z = entity.stagger.y
 	entity.name_height = lerpf(PLAYER_NAME_HEIGHT, LYING_NAME_HEIGHT, share)
 	if is_instance_valid(entity.nameplate):
 		entity.nameplate.position.y = entity.name_height
-	if stage == Drifts.FALL and before < SnowMotion.LANDING and entity.snow_age >= SnowMotion.LANDING:
+	if stage == Drifts.FALL and before < SnowMotion.KNEES_DOWN and entity.snow_age >= SnowMotion.KNEES_DOWN:
+		motion.plop(Vector3(point.x, node.position.y + float(entity.snow_lift), point.y), Vector3.ZERO)
+	elif stage == Drifts.FALL and before < SnowMotion.LANDING and entity.snow_age >= SnowMotion.LANDING:
 		motion.plop(Vector3(point.x, node.position.y + float(entity.snow_lift), point.y), node.global_basis.z)
 
 func _snow_top(point: Vector2) -> float:
