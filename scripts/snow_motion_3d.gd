@@ -23,6 +23,14 @@ const KNEES_DOWN := 0.30
 const LANDING := 0.60
 const STAND_UP := 0.80
 const ANKLE := 0.121
+# Chains of a skirt around the body, and how far its cloth is from the chains: front, front side, side, back side, back.
+const SKIRTS := 8
+const SKIRT_GAP: Array[float] = [0.035, 0.045, 0.09, 0.03, 0.015]
+const SKIRT_HALF_WIDTH := 0.09
+const SKIRT_MOST := 2.3
+# Shape of a leg in trousers and boots, with a little room: the share of the way along the bone and the thickness there.
+const THIGH: Array[Vector2] = [Vector2(0.15, 0.13), Vector2(0.32, 0.13), Vector2(0.49, 0.127), Vector2(0.66, 0.123), Vector2(0.83, 0.113), Vector2(1.0, 0.103)]
+const SHIN: Array[Vector2] = [Vector2(0.2, 0.103), Vector2(0.4, 0.107), Vector2(0.6, 0.107), Vector2(0.8, 0.095), Vector2(1.0, 0.08)]
 const SIDES := {"L": 1.0, "R": -1.0}
 
 static var _libraries: Dictionary[NodePath, AnimationLibrary] = {}
@@ -66,15 +74,32 @@ static func _clip(path: NodePath, rig: Skeleton3D, seconds: float, loop: bool, p
 	for bone in rig.get_bone_count():
 		clip.track_set_path(clip.add_track(Animation.TYPE_ROTATION_3D), NodePath("%s:%s" % [path, rig.get_bone_name(bone)]))
 	var hip_height := rig.get_bone_global_rest(rig.find_bone("Pelvis")).origin.y
+	var poses: Array[Dictionary] = []
 	for step in SAMPLES + 1:
 		var at := seconds * step / SAMPLES
 		# Loops are described by their phase, single moves by seconds.
 		var places: Dictionary = pose.call(float(step % SAMPLES) / SAMPLES if loop else at)
-		var bones := _bend(rig, places)
+		poses.append(_bend(rig, places))
 		clip.position_track_insert_key(0, at, places.hips - Vector3.UP * hip_height)
-		for bone in rig.get_bone_count():
-			clip.rotation_track_insert_key(bone + 1, at, bones.get(rig.get_bone_name(bone), Quaternion.IDENTITY))
+	for bone in rig.get_bone_count():
+		var name := rig.get_bone_name(bone)
+		var turns: Array[Quaternion] = []
+		for bones in poses:
+			turns.append(bones.get(name, Quaternion.IDENTITY))
+		if name.begins_with("Skirt") or name.begins_with("Cloak"):
+			_soften(turns, loop)
+		for step in SAMPLES + 1:
+			clip.rotation_track_insert_key(bone + 1, seconds * step / SAMPLES, turns[step])
 	return clip
+
+# Cloth has weight: it does not jump when a leg reaches it.
+static func _soften(turns: Array[Quaternion], loop: bool) -> void:
+	for round in 6:
+		var before := turns.duplicate()
+		for step in turns.size():
+			var last := posmod(step - 1, SAMPLES) if loop else maxi(step - 1, 0)
+			var next := (step + 1) % SAMPLES if loop else mini(step + 1, SAMPLES)
+			turns[step] = before[last].slerp(before[next], 0.5).slerp(before[step], 0.5)
 
 # ---- Moves
 
@@ -107,7 +132,7 @@ static func _wade(phase: float) -> Dictionary:
 			# The foot is pulled straight up out of its hole before it swings over the snow.
 			var share := (step - STANCE) / (1.0 - STANCE)
 			foot.z = lerpf(-0.46, 0.54, smoothstep(0.12, 0.92, share)) * reach
-			foot.y += 0.075 * (1.0 - smoothstep(0.0, 0.3, share)) + 0.36 * pow(sin(PI * clampf(share, 0.0, 1.0)), 0.8)
+			foot.y += 0.075 * (1.0 - smoothstep(0.0, 0.3, share)) + 0.29 * pow(sin(PI * clampf(share, 0.0, 1.0)), 0.8)
 			foot.x += out * 0.07 * sin(PI * share)
 			pitch = 38.0 * (1.0 - smoothstep(0.15, 0.75, share)) - 12.0 * smoothstep(0.7, 1.0, share)
 		places["foot" + side] = foot
@@ -126,11 +151,11 @@ static func _crawl(phase: float) -> Dictionary:
 	var bend := cos(TAU * (phase - 0.03))
 	var places := {
 		"hips": Vector3(0.04 * lean, 0.325 + 0.018 * cos(beat), -0.10 + 0.045 * sin(beat - 0.9)),
-		"turn": Vector3(80.0 + 3.0 * cos(beat - 0.6), 0.0, 0.0),
+		"turn": Vector3(75.0 + 3.0 * cos(beat - 0.6), 0.0, 0.0),
 		# Along a lying spine y rolls the body and z bends it sideways.
 		"hipsway": Vector3(0.0, 9.0 * lean, 10.0 * bend),
-		"spine": Vector3(8.0, -5.0 * lean, -10.0 * bend),
-		"chest": Vector3(-6.0 - 4.0 * cos(beat - 1.2), -10.0 * lean, -10.0 * bend),
+		"spine": Vector3(11.0, -5.0 * lean, -10.0 * bend),
+		"chest": Vector3(-4.0 - 4.0 * cos(beat - 1.2), -10.0 * lean, -10.0 * bend),
 		"head": Vector3(-46.0 + 7.0 * cos(beat - 1.8), 4.0 * lean, 7.0 * bend),
 	}
 	var stride := Drifts.CRAWL_SPEED * CRAWL_SECONDS / RIG_SCALE
@@ -141,11 +166,11 @@ static func _crawl(phase: float) -> Dictionary:
 		var pull := fposmod(phase + (0.0 if side == "R" else 0.5), 1.0)
 		var hand := Vector3(out * 0.20, 0.045, 0.0)
 		if pull < STANCE:
-			hand.z = lerpf(0.83, 0.83 - reach, pull / STANCE)
+			hand.z = lerpf(0.81, 0.81 - reach, pull / STANCE)
 			hand.y -= 0.03 * sin(PI * pull / STANCE)
 		else:
 			var share := (pull - STANCE) / (1.0 - STANCE)
-			hand.z = lerpf(0.83 - reach, 0.83, smoothstep(0.0, 0.95, share))
+			hand.z = lerpf(0.81 - reach, 0.81, smoothstep(0.0, 0.95, share))
 			hand.y += 0.17 * sin(PI * pow(share, 0.8))
 			hand.x += out * 0.12 * sin(PI * share)
 		places["hand" + side] = hand
@@ -155,15 +180,15 @@ static func _crawl(phase: float) -> Dictionary:
 		var knee := Vector3(out * 0.15, 0.07, 0.0)
 		var lift := 0.0
 		if push < STANCE:
-			knee.z = lerpf(0.13, 0.13 - reach, push / STANCE)
+			knee.z = lerpf(0.07, 0.07 - reach, push / STANCE)
 		else:
 			var share := (push - STANCE) / (1.0 - STANCE)
-			knee.z = lerpf(0.13 - reach, 0.13, smoothstep(0.0, 1.0, share))
+			knee.z = lerpf(0.07 - reach, 0.07, smoothstep(0.0, 1.0, share))
 			lift = sin(PI * share)
 			knee.y += 0.07 * lift
-			knee.x += out * 0.13 * lift
+			knee.x += out * 0.07 * lift
 		places["foot" + side] = knee + Vector3(-out * 0.02, 0.02 + 0.05 * lift, -0.35)
-		places["knee" + side] = Vector3(out * (0.25 + 0.5 * lift), -1.0, 0.55)
+		places["knee" + side] = Vector3(out * (0.25 + 0.25 * lift), -1.0, 0.55)
 		places["sole" + side] = Vector3(128.0 - 14.0 * lift, 0.0, 0.0)
 	return places
 
@@ -236,22 +261,22 @@ static func _rise_keys() -> Array:
 	return [
 		[0.0, _crawl(0.0)],
 		[0.24, {
-			"hips": Vector3(0.0, 0.39, -0.10), "turn": Vector3(62, 0, 0), "hipsway": Vector3.ZERO,
-			"spine": Vector3(4, 0, 0), "chest": Vector3(-6, 0, 0), "head": Vector3(-34, 0, 0),
+			"hips": Vector3(0.0, 0.42, -0.10), "turn": Vector3(56, 0, 0), "hipsway": Vector3.ZERO,
+			"spine": Vector3(8, 0, 0), "chest": Vector3(-2, 0, 0), "head": Vector3(-34, 0, 0),
 			"handL": Vector3(0.24, 0.05, 0.60), "handR": Vector3(-0.24, 0.05, 0.62),
 			"elbowL": Vector3(1, 0.2, -0.6), "elbowR": Vector3(-1, 0.2, -0.6),
 			"footL": Vector3(0.18, 0.16, -0.24), "footR": Vector3(-0.14, 0.09, -0.42),
 			"kneeL": Vector3(0.5, 0.2, 1), "kneeR": Vector3(-0.15, -0.7, 1), "soleL": Vector3(60, 6, 0), "soleR": Vector3(100, 0, 0),
 		}],
 		[0.46, {
-			"hips": Vector3(-0.01, 0.46, -0.06), "turn": Vector3(40, 0, -3), "spine": Vector3(14, 0, 0), "chest": Vector3(6, -4, 0),
+			"hips": Vector3(-0.01, 0.52, -0.08), "turn": Vector3(26, 0, -3), "spine": Vector3(20, 0, 0), "chest": Vector3(13, -4, 0),
 			"head": Vector3(-30, 0, 0),
 			"handL": Vector3(0.25, 0.50, 0.40), "handR": Vector3(-0.27, 0.12, 0.44),
 			"footL": Vector3(0.14, ANKLE, 0.16), "footR": Vector3(-0.13, 0.12, -0.40),
 			"kneeL": Vector3(0.25, 0, 1), "kneeR": Vector3(-0.1, -0.3, 1), "soleL": Vector3(0, 6, 0), "soleR": Vector3(78, 0, 0),
 		}],
 		[0.68, {
-			"hips": Vector3(0.02, 0.60, 0.05), "turn": Vector3(32, 0, 0), "spine": Vector3(16, 0, 0), "chest": Vector3(8, 2, 0),
+			"hips": Vector3(0.02, 0.60, 0.05), "turn": Vector3(22, 0, 0), "spine": Vector3(20, 0, 0), "chest": Vector3(13, 2, 0),
 			"head": Vector3(-26, 0, 0),
 			"handL": Vector3(0.24, 0.58, 0.36), "handR": Vector3(-0.34, 0.52, 0.30),
 			"elbowL": Vector3(1, 0, -0.8), "elbowR": Vector3(-1, 0, -0.8),
@@ -331,7 +356,7 @@ static func _bend(rig: Skeleton3D, places: Dictionary) -> Dictionary:
 		var shin := _reach(pose, rig, ["Thigh" + side, "Shin" + side, "Foot" + side], pelvis, hip,
 			places["foot" + side], places["knee" + side], Vector3.RIGHT)
 		pose["Foot" + side] = shin.inverse() * _turned(places["sole" + side])
-	_drape(pose, clampf(cos(deg_to_rad(places.turn.x)), 0.0, 1.0))
+	_drape(pose, rig)
 	return pose
 
 static func _offset(rig: Skeleton3D, bone: String) -> Vector3:
@@ -362,26 +387,82 @@ static func _frame(direction: Vector3, hinge: Vector3) -> Basis:
 	var x := (hinge - y * hinge.dot(y)).normalized()
 	return Basis(x, y, x.cross(y))
 
-# Skirts follow the legs under them. On a lying person the cloak keeps to the back.
-static func _drape(pose: Dictionary[String, Quaternion], upright: float) -> void:
-	var rest := Quaternion.IDENTITY
-	var left := pose["ThighL"]
-	var right := pose["ThighR"]
-	var hem := lerpf(0.35, 1.0, upright)
-	pose["Skirt0a"] = rest.slerp(left.slerp(right, 0.5), 0.85)
-	for side: Array in [[left, 1, 2, 3], [right, 7, 6, 5]]:
-		pose["Skirt%da" % side[1]] = rest.slerp(side[0], 0.85)
-		pose["Skirt%da" % side[2]] = rest.slerp(side[0], 0.65 * hem)
-		pose["Skirt%da" % side[3]] = rest.slerp(side[0], 0.35 * hem * hem)
-	# The back of the skirt is pressed to the legs, or it would stick out through the cloak.
-	for chain in [3, 4, 5]:
-		pose["Skirt%da" % chain] = _turned(Vector3(-15.0 * (1.0 - upright), 0.0, 0.0)) * pose.get("Skirt%da" % chain, rest)
-	var raised := (pose["Spine"] * pose["Chest"]).inverse()
+# Clothes lie over the legs. The legs are rows of balls, and every chain of the skirt opens until it clears them.
+# The other clips only look at the knees (`drape` in art/forge/moves.py), which is too rough for legs bent this far.
+static func _drape(pose: Dictionary[String, Quaternion], rig: Skeleton3D) -> void:
+	var up := pose["Pelvis"] * Vector3.UP
+	# On a lying person nothing hangs, so the cloth keeps to the body.
+	var lying := 1.0 - smoothstep(0.35, 0.75, up.y)
+	var down := (pose["Pelvis"].inverse() * Vector3.DOWN).lerp(Vector3.DOWN, lying).normalized()
+	var legs: Array[Vector4] = []
+	for side: String in SIDES:
+		var hip := _offset(rig, "Thigh" + side)
+		var turn := pose["Thigh" + side]
+		var knee := hip + turn * _offset(rig, "Shin" + side)
+		var ankle := knee + turn * pose["Shin" + side] * _offset(rig, "Foot" + side)
+		for share: Vector2 in THIGH:
+			var place := hip.lerp(knee, share.x)
+			legs.append(Vector4(place.x, place.y, place.z, share.y))
+		for share: Vector2 in SHIN:
+			var place := knee.lerp(ankle, share.x)
+			legs.append(Vector4(place.x, place.y, place.z, share.y))
+	var skirt: Array[Vector4] = []
+	for chain in SKIRTS:
+		var angle := TAU * chain / SKIRTS
+		var out := Vector3(sin(angle), 0.0, cos(angle))
+		var axis := Vector3.DOWN.cross(out)
+		var gap := SKIRT_GAP[mini(chain, SKIRTS - chain)]
+		var hang := clampf(asin(clampf(down.dot(out), -1.0, 1.0)), -0.12, 0.35)
+		var root := _offset(rig, "Skirt%da" % chain)
+		var turned := 0.0
+		for link in 3:
+			var name := "Skirt%d%s" % [chain, "abc"[link]]
+			var open := _clear(legs, root, out, gap, SKIRT_HALF_WIDTH, hang, 0.24, SKIRT_MOST)
+			pose[name] = Quaternion(axis, open - turned)
+			turned = open
+			if link < 2:
+				root += Quaternion(axis, open) * _offset(rig, "Skirt%d%s" % [chain, "bc"[link]])
+				skirt.append(Vector4(root.x, root.y, root.z, gap + 0.045))
+	# The cloak lies on the back, on the skirt and on the legs, all seen from the chest.
+	var to_chest := (pose["Spine"] * pose["Chest"]).inverse()
+	var body: Array[Vector4] = [Vector4(0.0, 0.0, 0.0, 0.135), Vector4(0.0, 0.1, 0.0, 0.125), Vector4(0.0, -0.1, 0.0, 0.135)]
+	body.append_array(legs)
+	body.append_array(skirt)
+	for index in body.size():
+		var ball := body[index]
+		var place := to_chest * (Vector3(ball.x, ball.y, ball.z) - _offset(rig, "Spine")) - pose["Chest"].inverse() * _offset(rig, "Chest")
+		body[index] = Vector4(place.x, place.y, place.z, ball.w)
+	var falling := ((pose["Pelvis"] * to_chest.inverse()).inverse() * Vector3.DOWN)
+	var hanging := clampf(atan2(-falling.z, maxf(-falling.y, 0.2)), -0.3, 0.4)
 	for chain in 3:
-		pose["Cloak%da" % chain] = rest.slerp(raised, 0.3 * (1.0 - upright))
-		# It sags over the hips instead of standing out like a board.
-		for link in ["b", "c", "d"]:
-			pose["Cloak%d%s" % [chain, link]] = _turned(Vector3(-5.5 * (1.0 - upright), 0.0, 0.0))
+		var root := _offset(rig, "Cloak%da" % chain)
+		var turned := 0.0
+		for link in 4:
+			var open := _clear(body, root, Vector3.FORWARD, 0.025, 0.09 if chain == 1 else 0.16, hanging, 0.3, 1.2)
+			pose["Cloak%d%s" % [chain, "abcd"[link]]] = Quaternion(Vector3.RIGHT, open - turned)
+			turned = open
+			if link < 3:
+				root += Quaternion(Vector3.RIGHT, open) * _offset(rig, "Cloak%d%s" % [chain, "bcd"[link]])
+
+## The least angle from the vertical at which a strip of cloth hanging from a place has every ball behind it.
+static func _clear(balls: Array[Vector4], root: Vector3, out: Vector3, gap: float, half_width: float,
+		hang: float, length: float, most: float) -> float:
+	var open := hang
+	for ball in balls:
+		var place := Vector3(ball.x, ball.y, ball.z) - root
+		var ahead := place.dot(out)
+		var aside := maxf(0.0, absf(place.dot(Vector3(out.z, 0.0, -out.x))) - half_width)
+		if aside >= ball.w:
+			continue
+		var far := Vector2(ahead, place.y).length()
+		var bulge := sqrt(ball.w * ball.w - aside * aside) - gap
+		var toward := atan2(ahead, -place.y)
+		var needed := toward + asin(clampf(bulge / maxf(far, 0.001), -1.0, 1.0))
+		# What is past the end, right above the cloth or beside it does not touch it.
+		var free := maxf(smoothstep(length, length + 0.14, far), smoothstep(2.1, 2.8, absf(toward)))
+		free = maxf(free, smoothstep(0.5, 1.0, aside / ball.w))
+		open = maxf(open, lerpf(needed, hang, free))
+	return minf(open, most)
 
 static func _turned(degrees: Vector3) -> Quaternion:
 	return Quaternion.from_euler(degrees * PI / 180.0)

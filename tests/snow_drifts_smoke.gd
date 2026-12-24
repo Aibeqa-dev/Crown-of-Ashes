@@ -131,6 +131,7 @@ func _check_view(quality: String, reduced: bool) -> void:
 		_check(clips.has(clip), "%s is shown with %s effects" % [clip, quality])
 	if quality == "high":
 		_check_grip()
+		_check_skirt()
 	var visual: Node3D = view._entities["players:" + id].visual
 	_check(lowest < 0.62, "A crawling person lies on the snow: %.2f" % lowest)
 	_check(absf(visual.rotation.x) < 0.02 and absf(visual.position.y) < 0.02, "The person stands straight again")
@@ -166,6 +167,34 @@ func _check_grip() -> void:
 		for place in places:
 			_check(place.distance_to(places[0]) < 0.05, "Hand %s slides over the snow by %.3f" % [side, place.distance_to(places[0])])
 			_check(place.y < 0.08, "Hand %s presses into the snow" % side)
+
+# The middle of a thigh and the knee must stay behind the skirt, however far the leg is bent.
+func _check_skirt() -> void:
+	var actor: Dictionary = view._entities["players:" + id]
+	var animation: AnimationPlayer = actor.animation
+	var rig: Skeleton3D = actor.visual.find_children("*", "Skeleton3D", true, false)[0]
+	for clip: StringName in [SnowMotion.WADE, SnowMotion.FALL, SnowMotion.CRAWL, SnowMotion.REST, SnowMotion.RISE]:
+		var worst := 0.0
+		animation.play(clip, 0.0)
+		for step in 20:
+			animation.seek(animation.get_animation(clip).length * step / 20.0, true)
+			var from_body := rig.get_bone_global_pose(rig.find_bone("Pelvis")).affine_inverse()
+			for side: String in ["L", "R"]:
+				var hip := from_body * rig.get_bone_global_pose(rig.find_bone("Thigh" + side)).origin
+				var knee := from_body * rig.get_bone_global_pose(rig.find_bone("Shin" + side)).origin
+				for share: float in [0.4, 0.6, 0.8, 1.0]:
+					for chain in 8:
+						var out := Vector3(sin(TAU * chain / 8.0), 0.0, cos(TAU * chain / 8.0))
+						var top := from_body * rig.get_bone_global_pose(rig.find_bone("Skirt%da" % chain))
+						var middle := from_body * rig.get_bone_global_pose(rig.find_bone("Skirt%db" % chain))
+						var place := hip.lerp(knee, share) - top.origin
+						var far := place.length()
+						if absf(place.dot(Vector3(out.z, 0.0, -out.x))) > 0.06 or far > 0.3:
+							continue
+						var upper := top.origin.distance_to(middle.origin)
+						var cloth := (middle.origin - top.origin) * minf(far / upper, 1.0) - middle.basis.y * maxf(far - upper, 0.0)
+						worst = maxf(worst, atan2(place.dot(out), -place.y) - atan2(cloth.dot(out), -cloth.y))
+		_check(worst < 0.1, "The leg goes through the skirt in %s by %.2f rad" % [clip, worst])
 
 func _show() -> void:
 	sim.refresh_spatial()
