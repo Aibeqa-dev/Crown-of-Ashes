@@ -251,6 +251,7 @@ class Figure:
             h = hem + .022 + .006 * np.interp(np.arctan2(p.pos[:, 0], p.pos[:, 2]) % (2 * np.pi), a, wave)
             p = self.stripe(p, h - p.pos[:, 1], trim)
         p = p.rim(.008, None)
+        p.hang = "skirt"
         return self.add(p)
 
     def shell(self, off, y0, y1, mat, col, arms=.35, relax=4, neck=None, front=None):
@@ -471,7 +472,10 @@ class Figure:
         # Joined edge
         e = p.border()
         off = len(p.pos)
-        self.add(Part(np.r_[p.pos, back.pos], [[y, x, x + off, y + off] for x, y in e], np.r_[p.w, back.w], mat, np.r_[p.col, back.col]))
+        edge = Part(np.r_[p.pos, back.pos], [[y, x, x + off, y + off] for x, y in e], np.r_[p.w, back.w], mat, np.r_[p.col, back.col])
+        self.add(edge)
+        for q in (p, back, edge):
+            q.hang = "cloak"
         if clasp:
             for sx in (-1, 1):
                 z = cast.outer((sx * .062, 1.265, 0), (0, 0, 1), .4)

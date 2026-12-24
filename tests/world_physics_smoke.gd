@@ -103,6 +103,7 @@ func _check_melee_hit() -> void:
 	_check(offset.x > 0.03 and absf(offset.z) < 0.02, "a sword blow pushes the bandit away from the hero")
 	_check(thief.animation.current_animation == &"Hit", "a sword blow plays the hit clip at once")
 	var rig: Skeleton3D = thief.visual.find_children("*", "Skeleton3D", true, false)[0]
+	_check(thief.visual.find_children("EquippedItem", "", true, false).size() == 1, "the bandit holds a weapon")
 	var motion: SkeletonModifier3D = thief.body_motion
 	var flinch := 0.0
 	for _index in 12:
@@ -152,6 +153,10 @@ func _check_arrow_and_fall() -> void:
 	_advance(1.4)
 	_check(body.position.x > start + 0.1, "the body slides away from the shot")
 	_check(is_equal_approx(body.position.y, view._ground(Vector2(body.position.x, body.position.z)).y), "the body rests on the ground")
+	var rig: Skeleton3D = body.find_children("*", "Skeleton3D", true, false)[0]
+	for bone: String in ["Head", "Pelvis", "ShinL", "ShinR"]:
+		var height := (rig.global_transform * rig.get_bone_global_pose(rig.find_bone(bone))).origin.y - body.position.y
+		_check(height > -0.03 and height < 0.42, "the loose body lies on the ground: %s at %.2f" % [bone, height])
 	_advance(Fallen.LIE_SECONDS + Fallen.SINK_SECONDS)
 	_check(body.is_queued_for_deletion(), "the body disappears after its timer")
 

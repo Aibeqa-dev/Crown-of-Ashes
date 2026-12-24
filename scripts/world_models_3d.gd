@@ -66,6 +66,12 @@ const RESIDENTS := {
 	"miner": "miner", "hunter": "hunter", "farmer": "farmer", "smith": "smith",
 	"cook": "cook", "medic": "medic", "merchant": "merchant", "fisher": "fisher",
 }
+# Every person moves on one rig. The avatar script dresses it for the role.
+const PEOPLE_RIG := "player"
+const PEOPLE := [
+	"worker", "builder", "guard", "miner", "hunter", "farmer", "smith", "cook", "medic", "merchant", "fisher",
+	"archer", "swordsman", "commander", "rival",
+]
 const ITEM_SUBSTITUTES := {
 	"fiber": "reed", "rope": "reed", "plank": "wood", "iron_ore": "ore", "iron_pickaxe": "pickaxe",
 	"iron_shovel": "shovel", "iron_sword": "stone_sword", "iron_knife": "stone_knife", "iron_shield": "shield",
@@ -235,7 +241,7 @@ func instantiate_model(id: String, animated := false) -> Node3D:
 		return _temporary_model(id)
 	var key := str(int(animated)) + ":" + id
 	if not _scenes.has(key):
-		var fallback := "campfire" if id == "bonfire" else id
+		var fallback := "campfire" if id == "bonfire" else (PEOPLE_RIG if animated and id in PEOPLE else id)
 		var path := Motion.model_path(fallback, animated)
 		if not ResourceLoader.exists(path, "PackedScene"):
 			# The fire and river from the pack were supplied only as animated GLBs.

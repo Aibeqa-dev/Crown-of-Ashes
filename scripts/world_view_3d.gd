@@ -1405,7 +1405,7 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 	if entity.block:
 		clip = &"Block"
 	elif moving:
-		clip = &"Run" if entity.running else (&"Carry" if entity.carry else &"Walk")
+		clip = motion.step_clip(entity)
 	elif entity.labor != &"":
 		clip = entity.labor
 	animation.speed_scale = motion.gait(entity, clip, float(entity.motion_speed)) if moving else (float(entity.tempo) if clip == &"Idle" else 1.0)
@@ -1420,7 +1420,7 @@ func _update_swimming_pose(entity: Dictionary, swimming: bool, moving: bool, del
 		tilt = SWIM_TILT if moving else 0.14
 		height = -0.178 if moving else -0.655
 		var animation: AnimationPlayer = entity.animation
-		if not _reduced_motion and is_instance_valid(animation) and animation.current_animation_length > 0.0:
+		if not _reduced_motion and is_instance_valid(animation) and animation.is_playing() and animation.current_animation_length > 0.0:
 			# Every pull lifts the body a little.
 			height += 0.014 * sin(2.0 * TAU * animation.current_animation_position / animation.current_animation_length)
 	var weight := 1.0 if snap_pose or _reduced_motion else 1.0 - exp(-6.5 * delta)

@@ -7,6 +7,7 @@ import glb
 from human import Base, WIDTH, BONES, BI, unit, smooth
 from wear import *
 from figure import *
+import rig
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "../ash/people")
@@ -29,10 +30,12 @@ def materials():
     return out
 
 
-def ambient(parts, rays=28, reach=.28):
+def ambient(parts, rays=28, reach=.28, trim=True):
     """Baked soft shadow for every vertex."""
-    allp = merge([_plain(p) for p in parts])
-    t = allp.bvh()
+    t = merge([_plain(p) for p in parts]).bvh()
+    # Cloth moves, so it can bare whatever it covers in the drafted pose.
+    fixed = [p for p in parts if not getattr(p, "hang", None)]
+    still = merge([_plain(p) for p in fixed]).bvh() if trim and fixed else None
     d0 = unit(RNG(5).normal(size=(rays, 3)))
     out = []
     for p in parts:
@@ -48,7 +51,9 @@ def ambient(parts, rays=28, reach=.28):
                 if h[0] is not None:
                     hits += 1
                     s += 1 - (h[3] / reach) ** .8 * .8
-            occ[k], blind[k] = s / rays, hits == rays
+            occ[k] = s / rays
+            if still and hits == rays and p.mat not in ("skin", "eye") and not getattr(p, "hang", None):
+                blind[k] = all(still.ray_cast(o, Vector(d), reach)[0] is not None for d in unit(d0 + nn * 1.02))
         occ = occ[inv.ravel()]
         # Faces buried under other layers are never seen.
         if p.mat not in ("skin", "eye"):
@@ -69,7 +74,7 @@ def linear(c):
 
 
 def surfaces(parts, stretch=(1 / WIDTH, 1, 1), skinned=True, dirt=True, height=None, index=None):
-    ao = ambient(parts)
+    ao = ambient(parts, trim=skinned)
     out = []
     names = index or [m[0] for m in MATS]
     for mi, mat in enumerate(names):
@@ -87,7 +92,7 @@ def surfaces(parts, stretch=(1 / WIDTH, 1, 1), skinned=True, dirt=True, height=N
                 np.add.at(s, e[:, 0], p.pos[e[:, 1]]); np.add.at(s, e[:, 1], p.pos[e[:, 0]])
                 g = np.bincount(e.ravel(), minlength=len(p.pos))[:, None]
                 k = -((s / np.maximum(g, 1) - p.pos) * n).sum(1) * (g[:, 0] < 24)
-                col = col * (1 + np.clip(k * 45, -.22, .20))[:, None]
+                col = col * (1 + np.clip(k * 55, -.30, .34) + .10 * n[:, 1])[:, None]
             strength = .55 if mat in ("skin", "eye") else 1.0
             shade = 1 - (1 - a) * strength
             tone = np.stack([shade ** (.86 if mat == "skin" else .96), shade, shade ** 1.03], 1)
@@ -157,7 +162,7 @@ FACES = {
 def person(base, seed, targets, face, female=False, **kw):
     t = dict(targets); t.update(FACES[face])
     kw.setdefault("head", 1.24)
-    kw.setdefault("shoulder", .185 if female else .222)
+    kw.setdefault("shoulder", .168 if female else .195)
     return Figure(base, t, seed, female, **kw)
 
 
@@ -516,12 +521,24 @@ for g in "mf":
         CAST[f"hero_{g}{i}"] = lambda b, g=g, i=i: hero(b, g == "f", i)
 
 
+def skeleton(path, s, mats, tex, name):
+    order = [rig.game(b) for b in rig.ORDER]
+    parent = {rig.game(b): rig.game(c) for b, c in rig.PARENT.items()}
+    rest = {rig.game(b): v for b, v in rig.REST.items()}
+    clips = dict(np.load(os.path.join(HERE, "clips.npz")))
+    glb.figure(path, s, mats, tex, name, order, parent, rest, clips)
+
+
+def bare_rig():
+    """The rig that the game animates. Its only triangle is hidden; bodies are added at run time."""
+    n = 3
+    s = {"pos": np.array([[0, 0, 0], [.001, 0, 0], [0, 0, .001]]), "nrm": np.tile([0., 1, 0], (n, 1)), "uv": np.zeros((n, 2)), "col": np.ones((n, 3)),
+         "joints": np.zeros((n, 4), int), "weights": np.tile([1., 0, 0, 0], (n, 1)), "idx": np.array([0, 2, 1]), "material": 0}
+    skeleton(f"{HERE}/../motion_models/player.glb", [s], [{"name": "rig"}], [], "player")
+
+
 def build(name):
     f = CAST[name](Base())
-    if name.startswith("hero"):         # the game measures the standing hero
-        lo, hi = min(p.pos[:, 1].min() for p in f.parts), max(p.pos[:, 1].max() for p in f.parts)
-        for p in f.parts:
-            p.pos[:, 1] = .010 + (p.pos[:, 1] - lo) * 1.619 / (hi - lo)
     if name.startswith("bare"):         # the rig stands on soles, bare feet take their place
         lo = min(p.pos[:, 1].min() for p in f.parts)
         for p in f.parts:
@@ -530,29 +547,33 @@ def build(name):
     for p in f.parts:
         if p.mat not in ("skin", "hair", "eye"):      # natural dyes are muted
             g = p.col @ (.3, .55, .15)
-            p.col = g[:, None] * (1.0, .985, .95) * .32 + p.col * .68
+            p.col = g[:, None] * (1.0, .985, .95) * .24 + p.col * .76
         if p.mat == "mail":
             p.tile = .19
         elif p.mat in ("base", "metal"):
             p.tile = .20
         elif p.mat in ("cloth", "legs"):
             p.tile = .12
-    # Rig joints are listed in the skin; map our bones onto them.
-    rig = os.path.join(HERE, "../motion_models/player.glb")
-    j, _ = glb.read(rig)
-    names = [j["nodes"][k]["name"] for k in j["skins"][0]["joints"]]
-    m = np.array([names.index(b.replace("+", "R").replace("-", "L")) for b in BONES])
+    for p in f.parts:
+        rig.settle(p)
+        p.pos = rig.lengthen(p.pos)
+    if name.startswith("hero"):         # the game measures the standing hero
+        lo, hi = min(p.pos[:, 1].min() for p in f.parts), max(p.pos[:, 1].max() for p in f.parts)
+        for p in f.parts:
+            p.pos[:, 1] = .001 + (p.pos[:, 1] - lo) * 1.618 / (hi - lo)
+    m = np.array([rig.ORDER.index(b) for b in BONES])
     s = surfaces(f.parts)
     for x in s:
         x["joints"] = m[x["joints"]] * (x["weights"] > 0)
     tex = [f"../fabric/{t}_{k}.png" for t in TEX for k in ("grain", "normal")]
-    glb.replace_mesh(rig, f"{OUT}/{name}.glb", s, materials(), tex, name)
+    skeleton(f"{OUT}/{name}.glb", s, materials(), tex, name)
     return name, sum(len(x["idx"]) for x in s), sum(len(x["pos"]) for x in s)
 
 
 if __name__ == "__main__":
     from multiprocessing import Pool
     names = sys.argv[1:] or list(CAST)
+    bare_rig()
     with Pool(4, maxtasksperchild=1) as pool:
         for r in pool.imap_unordered(build, names):
             print(*r, flush=True)

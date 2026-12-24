@@ -1,11 +1,11 @@
 extends RefCounted
 
 const Looks = preload("res://art/character_sprites.gd")
+const HeldItem = preload("res://scripts/held_item_3d.gd")
 const ART := "res://art/ash/people/%s.glb"
 const HERO_HEIGHT := 0.90
 const STANDING_HEIGHT := 1.619
 const HEIGHT_SCALE := HERO_HEIGHT / STANDING_HEIGHT
-const WIDTH_SCALE := 0.79
 # Paint used on the meshes. Player choices are applied as a ratio to it.
 const SKIN_BASE := Color("d6a27d")
 const HAIR_BASE := Color("493129")
@@ -13,29 +13,25 @@ const HAIR_BASE := Color("493129")
 const NECK_WEIGHT := 0.2
 const PART_PREFIX := "AvatarPart_"
 const LOOK_META := &"world_avatar_look"
-const TOOL_META := &"world_avatar_tool_mesh"
+const HELD_NODE_META := &"world_avatar_held_node"
+const CLOTH_META := &"world_avatar_cloth"
 const RIG_META := &"world_avatar_rig"
 const HELD_META := &"world_avatar_item"
-const ORIGINAL_META := &"world_avatar_source"
 const REQUIRED_BONES := [
 	"Pelvis", "Chest", "Head", "ArmL", "ArmR", "ForeL", "ForeR", "PalmL", "PalmR",
 	"ThighL", "ThighR", "ShinL", "ShinR", "FootL", "FootR",
 ]
-const ITEM_BONES := {
-	"axe": ["Axe"], "pickaxe": ["Pick"], "stone_sword": ["Sword"],
-	"hammer": ["Hammer"], "bow": ["Bow", "Arrow", "StringU", "StringD"], "shield": ["Guard"],
+# What a role holds between jobs when the snapshot names no tool.
+const ROLE_TOOLS := {
+	"guard": "spear", "swordsman": "iron_sword", "archer": "bow", "hunter": "bow", "miner": "pickaxe", "lumberjack": "axe",
+	"farmer": "fork", "smith": "hammer", "cook": "ladle", "medic": "basket", "fisher": "rod", "builder": "hammer",
+	"commander": "iron_sword", "rival": "axe", "sentry": "spear", "enforcer": "iron_sword",
 }
-const HAND_ITEMS := ["axe", "pickaxe", "stone_sword", "stone_knife", "shovel", "bow", "shield"]
-const HAND_ITEM_MODELS := {
-	"iron_pickaxe": "pickaxe", "iron_shovel": "shovel", "iron_sword": "stone_sword",
-	"iron_knife": "stone_knife", "iron_shield": "shield",
-}
-const NATIVE_PROP_BONES := ["Trade", "Axe", "Pick", "Sword", "Hammer", "Bow", "Guard", "Box", "Arrow", "StringU", "StringD"]
 
-static var _tools: Dictionary[Mesh, Dictionary] = {}
 static var _bodies: Dictionary[String, Array] = {}
 static var _dyes: Dictionary[BaseMaterial3D, Dictionary] = {}
 static var _heads: Dictionary[Mesh, ArrayMesh] = {}
+static var _cloth: Dictionary[Mesh, PackedStringArray] = {}
 
 
 static func is_undressed(data: Dictionary) -> bool:
@@ -45,7 +41,7 @@ static func is_undressed(data: Dictionary) -> bool:
 static func visual_scale(appearance: Dictionary = {}) -> Vector3:
 	var look := Looks.normalized(appearance)
 	var width := lerpf(0.88, 1.12, float(look.build) / 100.0)
-	return Vector3(WIDTH_SCALE * width, 1.0, width) * HEIGHT_SCALE
+	return Vector3(width, 1.0, width) * HEIGHT_SCALE
 
 
 static func appearance_key(data: Dictionary, role := "") -> String:
@@ -78,7 +74,7 @@ static func apply(model: Node3D, appearance: Dictionary, clothing: String, role 
 	if source.is_empty():
 		return
 	model.set_meta(RIG_META, skeleton)
-	_prepare_rig_mesh(skeleton)
+	_hide_rig_mesh(skeleton)
 	for node: Node in skeleton.get_children():
 		if node.name.begins_with(PART_PREFIX):
 			skeleton.remove_child(node)
@@ -86,62 +82,30 @@ static func apply(model: Node3D, appearance: Dictionary, clothing: String, role 
 
 	_body(skeleton, source, look, clothing, hero, hero and undressed and clothing.is_empty())
 	model.set_meta(LOOK_META, key)
-	var held := str(model.get_meta(HELD_META, ""))
-	model.remove_meta(HELD_META)
-	if native_props:
-		_show_tools(skeleton, NATIVE_PROP_BONES)
-	else:
-		set_held_item(model, held)
+	skeleton.set_meta(CLOTH_META, PackedStringArray() if hero and undressed and clothing.is_empty() else _cloth_of(source))
+	var hands: Dictionary[String, BoneAttachment3D] = {"L": _attach(skeleton, "PalmL"), "R": _attach(skeleton, "PalmR")}
+	var held := HeldItem.new()
+	held.name = PART_PREFIX + "Held"
+	skeleton.add_child(held)
+	var players := model.find_children("*", "AnimationPlayer", true, false)
+	held.spare = str(ROLE_TOOLS.get(role, "")) if native_props else ""
+	held.item = str(model.get_meta(HELD_META, ""))
+	held.setup(skeleton, players[0] as AnimationPlayer if not players.is_empty() else null, hands)
+	model.set_meta(HELD_NODE_META, held)
 
 
 static func set_held_item(model: Node3D, item: String) -> void:
 	if not is_instance_valid(model) or str(model.get_meta(HELD_META, "--")) == item:
 		return
-	var skeleton := model.get_meta(RIG_META, null) as Skeleton3D if model.has_meta(RIG_META) else null
-	if not is_instance_valid(skeleton):
+	var held := held_node(model)
+	if held == null:
 		return
 	model.set_meta(HELD_META, item)
-	var hand := skeleton.get_node_or_null(PART_PREFIX + "PalmR") as BoneAttachment3D
-	if hand == null:
-		return
-	var previous := hand.get_node_or_null("EquippedItem")
-	if previous != null:
-		hand.remove_child(previous)
-		previous.queue_free()
-	var asset: String = HAND_ITEM_MODELS.get(item, item)
-	if not _show_tools(skeleton, ITEM_BONES.get(asset, [])) and asset in HAND_ITEMS:
-		var path := "res://art/models/%s.glb" % asset
-		if not ResourceLoader.exists(path, "PackedScene"):
-			return
-		var scene := load(path) as PackedScene
-		var prop := scene.instantiate() as Node3D
-		prop.name = "EquippedItem"
-		prop.scale = Vector3.ONE * (0.74 if asset == "stone_knife" else 0.66)
-		prop.rotation_degrees = Vector3(14, 0, -26)
-		prop.position = Vector3(0, -0.05, 0.012)
-		hand.add_child(prop)
+	held.hold(item, held.spare)
 
 
-static func _show_tools(skeleton: Skeleton3D, tool_bones: Array) -> bool:
-	var baked := false
-	var cache_key := ",".join(tool_bones)
-	for child in skeleton.get_children():
-		if not child is MeshInstance3D or not child.has_meta(ORIGINAL_META):
-			continue
-		var visual := child as MeshInstance3D
-		visual.hide()
-		if tool_bones.is_empty():
-			continue
-		var source := visual.get_meta(ORIGINAL_META) as Mesh
-		var meshes: Dictionary = _tools.get_or_add(source, {})
-		if not meshes.has(cache_key):
-			meshes[cache_key] = _only_bones(source, visual.skin, skeleton, tool_bones)
-		var tool_mesh: ArrayMesh = meshes[cache_key]
-		if tool_mesh.get_surface_count() > 0:
-			visual.mesh = tool_mesh
-			visual.show()
-			baked = true
-	return baked
+static func held_node(model: Node3D) -> HeldItem:
+	return model.get_meta(HELD_NODE_META, null) as HeldItem if model.has_meta(HELD_NODE_META) else null
 
 
 static func _attach(skeleton: Skeleton3D, bone: String) -> BoneAttachment3D:
@@ -170,7 +134,7 @@ static func _body_source(kind: String) -> Array:
 	return _bodies.get(kind, [])
 
 
-# Keep the original rig for action clips, tool bones and swimming.
+# All bodies share the rig with the clips, swimming and cloth.
 static func _body(skeleton: Skeleton3D, source: Array, look: Dictionary, clothing: String, hero: bool, undressed: bool) -> void:
 	var body := MeshInstance3D.new()
 	body.name = PART_PREFIX + "Body"
@@ -184,7 +148,6 @@ static func _body(skeleton: Skeleton3D, source: Array, look: Dictionary, clothin
 	body.skin = source[1]
 	body.skeleton = ^".."
 	skeleton.add_child(body)
-	_attach(skeleton, "PalmR")
 
 	var outfit: Dictionary = Looks.OUTFITS.get(clothing, {})
 	var palette := {
@@ -227,14 +190,33 @@ static func _undressed_body(skeleton: Skeleton3D, look: Dictionary) -> void:
 	_dye(bare, {"skin": Color(Looks.SKIN_COLORS[look.skin]) / SKIN_BASE})
 
 
-static func _prepare_rig_mesh(skeleton: Skeleton3D) -> void:
-	if skeleton.has_meta(TOOL_META):
-		return
+static func _hide_rig_mesh(skeleton: Skeleton3D) -> void:
 	for node in skeleton.get_children():
-		if node is MeshInstance3D and node.mesh != null and not node.name.begins_with(PART_PREFIX):
-			node.set_meta(ORIGINAL_META, node.mesh)
+		if node is MeshInstance3D and not node.name.begins_with(PART_PREFIX):
 			node.hide()
-	skeleton.set_meta(TOOL_META, true)
+
+
+## Chains of cloth joints that the body really uses, such as "Skirt" and "Cloak".
+static func _cloth_of(source: Array) -> PackedStringArray:
+	var mesh: Mesh = source[0]
+	if _cloth.has(mesh):
+		return _cloth[mesh]
+	var skin: Skin = source[1]
+	var found := PackedStringArray()
+	var used := {}
+	for surface in mesh.get_surface_count():
+		var arrays := mesh.surface_get_arrays(surface)
+		var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+		for entry in bones.size():
+			if weights[entry] > 0.05:
+				used[bones[entry]] = true
+	for index: int in used:
+		var kind := String(skin.get_bind_name(index)).left(5)
+		if kind in ["Skirt", "Cloak"] and kind not in found:
+			found.append(kind)
+	_cloth[mesh] = found
+	return found
 
 
 static func _only_bones(source: Mesh, skin: Skin, skeleton: Skeleton3D, bone_names: Array, skin_weight := 0.98) -> ArrayMesh:

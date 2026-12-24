@@ -1,4 +1,4 @@
-"""Replaces the skinned mesh of a character GLB. Skeleton and clips stay untouched."""
+"""Writes GLB files: skinned figures with skeleton and clips, and plain models."""
 import json, struct
 import numpy as np
 
@@ -55,31 +55,39 @@ def primitive(w, s, skinned=True):
     return {"attributes": at, "indices": w.array(s["idx"].astype("<u4").ravel(), "SCALAR", 5125, 34963), "material": s["material"]}
 
 
-def replace_mesh(rig_path, out_path, surfaces, materials, textures, name):
-    j, blob = read(rig_path)
-    acc, views = j["accessors"], j["bufferViews"]
-    keep = [s for a in j["animations"] for s in a["samplers"]]
-    old = {}
-    ids = {s[k] for s in keep for k in ("input", "output")} | {k["inverseBindMatrices"] for k in j["skins"]}
-    size = {"SCALAR": 1, "VEC3": 3, "VEC4": 4, "MAT4": 16}
-    for i in sorted(ids):
-        a = acc[i]
-        assert a["componentType"] == 5126
-        o = views[a["bufferView"]].get("byteOffset", 0) + a.get("byteOffset", 0)
-        n = size[a["type"]]
-        old[i] = np.frombuffer(blob, "<f4", a["count"] * n, o).reshape(a["count"], n)
-        kind = a["type"]
-        old[i] = (old[i][:, 0] if n == 1 else old[i], kind)
+def figure(out_path, surfaces, materials, textures, name, order, parent, rest, clips):
+    """order: joint names with parents first. clips: arrays of moves.pack."""
+    j = {"asset": {"version": "2.0", "generator": "Crown of Ashes | forge"}, "scene": 0}
     w = Writer(j)
-    new = {i: w.array(a, kind, 5126, bounds=kind == "SCALAR") for i, (a, kind) in old.items()}
-    for s in keep:
-        s["input"], s["output"] = new[s["input"]], new[s["output"]]
-    for k in j["skins"]:
-        k["inverseBindMatrices"] = new[k["inverseBindMatrices"]]
+    ids = {b: i + 1 for i, b in enumerate(order)}
+    nodes = [{"name": name, "mesh": 0, "skin": 0}]
+    for b in order:
+        at = rest[b] - rest[parent[b]] if b in parent else rest[b]
+        n = {"name": b, "translation": [float(x) for x in at]}
+        kids = [ids[c] for c in order if parent.get(c) == b]
+        if kids:
+            n["children"] = kids
+        nodes.append(n)
+    j["nodes"], j["scenes"] = nodes, [{"nodes": [0, 1]}]
+    bind = np.tile(np.eye(4, dtype="<f4"), (len(order), 1, 1))
+    for i, b in enumerate(order):
+        bind[i, 3, :3] = -rest[b]                   # column major
+    j["skins"] = [{"joints": [ids[b] for b in order], "skeleton": 1, "inverseBindMatrices": w.array(bind.reshape(-1, 16), "MAT4", 5126)}]
+    j["animations"] = []
+    for clip in dict.fromkeys(k.split("/")[0] for k in clips):
+        t = w.array(clips[clip + "/time"].astype("<f4"), "SCALAR", 5126, bounds=True)
+        a = {"name": clip, "samplers": [], "channels": []}
+        for k in clips:
+            head, bone = k.split("/")
+            if head != clip or bone == "time":
+                continue
+            move = bone.endswith(".pos")
+            a["channels"].append({"sampler": len(a["samplers"]), "target": {"node": ids[bone.removesuffix(".pos")], "path": "translation" if move else "rotation"}})
+            a["samplers"].append({"input": t, "output": w.array(clips[k].astype("<f4"), "VEC3" if move else "VEC4", 5126), "interpolation": "LINEAR"})
+        j["animations"].append(a)
     j["images"] = [{"uri": t} for t in textures]
     j["samplers"] = [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}]
     j["textures"] = [{"source": i, "sampler": 0} for i in range(len(textures))]
     j["materials"] = materials
     j["meshes"] = [{"name": name, "primitives": [primitive(w, s) for s in surfaces]}]
-    j["asset"]["generator"] = "Crown of Ashes | forge"
     w.save(out_path)

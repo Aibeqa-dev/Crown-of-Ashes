@@ -10,6 +10,7 @@ const ItemToss = preload("res://scripts/item_toss_3d.gd")
 const Motion = preload("res://scripts/asset_motion_3d.gd")
 const WaterWake = preload("res://scripts/water_wake_3d.gd")
 const Items = preload("res://scripts/inventory_system.gd")
+const Avatar = preload("res://scripts/world_avatar_3d.gd")
 
 const HUMANOIDS := ["players", "npcs", "bandits"]
 const FIGHTERS := ["players", "npcs", "bandits", "animals"]
@@ -23,10 +24,12 @@ const STAGGER_STIFFNESS := 120.0
 const STAGGER_DAMPING := 15.0
 const GAZE_RANGE := 5.0
 # Ground covered per second by the feet of each clip at normal speed, in world units.
-const CLIP_PACE := {&"Walk": 0.74, &"Carry": 0.62, &"Run": 1.64}
+const CLIP_PACE := {&"Walk": 0.62, &"Carry": 0.59, &"Run": 1.75}
+# Above this pace a walk would have to skate, so the legs switch to a jog.
+const JOG_PACE := 1.7
 const ANIMAL_PACE := {&"Walk": 0.62, &"Run": 1.45}
 const MAX_STRIDE := 1.35
-const MAX_CADENCE := 2.1
+const MAX_CADENCE := 2.3
 const GREETING_RANGE := 3.0
 const GREETING_PAUSE := 45.0
 const DUST_COLORS := {
@@ -72,7 +75,7 @@ func preferences(low: bool, reduced: bool, entities: Dictionary) -> void:
 	for entity: Dictionary in entities.values():
 		var body: CharacterMotion = entity.get("body_motion")
 		if body != null:
-			body.active = _detailed()
+			body.enable(_detailed())
 			body.settle()
 		if reduced and entity.has("stagger"):
 			entity.stagger = Vector2.ZERO
@@ -105,8 +108,16 @@ func install(entity: Dictionary) -> void:
 		if not rigs.is_empty():
 			var body := CharacterMotion.new()
 			body.setup(rigs[0], seed_value)
-			body.active = body.active and _detailed()
+			body.enable(_detailed())
+			body.ground = _ground
 			entity.body_motion = body
+
+func step_clip(entity: Dictionary) -> StringName:
+	if entity.carry and not entity.running:
+		return &"Carry"
+	var limit := JOG_PACE - (0.25 if entity.get("jog", false) else 0.0)
+	entity.jog = entity.running or float(entity.motion_speed) > limit
+	return &"Run" if entity.jog else &"Walk"
 
 ## Returns the clip speed that matches the feet to the ground. Longer strides share the work with faster steps.
 func gait(entity: Dictionary, clip: StringName, speed: float) -> float:
@@ -242,15 +253,17 @@ func fall(entity: Dictionary, double: Node3D = null) -> void:
 	visual.position = Vector3.ZERO
 	visual.rotation = Vector3.ZERO
 	var motion: CharacterMotion = entity.get("body_motion")
+	var cloth: RefCounted = null
 	if motion != null and double == null:
-		motion.active = false
+		cloth = motion.let_go()
 	var animal: bool = entity.group == "animals"
 	var body := FallenBody.new()
 	add_child(body)
 	body.setup(visual, Transform3D(Basis(Vector3.UP, entity.node.rotation.y), entity.node.position),
 		blow.get("push", Vector2.ZERO) * (2.6 if animal else 2.1), float(blow.get("delay", 0.0)),
 		(0.13 if entity.spec == "pig" else 0.07) if animal else 0.0,
-		_ground, _is_blocked, func(at: Vector3) -> void: _dust(at, 5 if animal else 9, 0.35))
+		_ground, _is_blocked, func(at: Vector3) -> void: _dust(at, 5 if animal else 9, 0.35),
+		Vector2.ZERO if animal else Vector2(entity.velocity), _detailed(), cloth)
 	_bodies = _bodies.filter(func(node: Variant) -> bool: return is_instance_valid(node))
 	_bodies.append(body)
 	if _bodies.size() > MAX_BODIES:
@@ -310,6 +323,7 @@ func animate(entity: Dictionary, delta: float, own_player: Dictionary, entities:
 	if motion == null:
 		return
 	var swimming: bool = entity.get("swim_pose", false)
+	motion.held = Avatar.held_node(entity.visual)
 	motion.drive(_to_local(entity, velocity), _to_local(entity, entity.acceleration), turn_rate,
 		bool(entity.running) and velocity.length() > 2.0, not swimming)
 	if velocity.length_squared() < 0.04:
@@ -377,7 +391,7 @@ func _leave_steps(entity: Dictionary, velocity: Vector2) -> void:
 		_splash_stroke(entity, phase, velocity)
 		return
 	var node: Node3D = entity.node
-	var side := node.basis.x * (0.07 if phase == 0 else -0.07)
+	var side := node.basis.x * (-0.07 if phase == 0 else 0.07)
 	var at := node.position + side - Vector3(velocity.x, 0.0, velocity.y).normalized() * 0.08
 	var cell := Vector2i(Vector2(at.x, at.z).round())
 	var back := -Vector3(velocity.x, 0.0, velocity.y) * 0.10
@@ -394,7 +408,7 @@ func _leave_steps(entity: Dictionary, velocity: Vector2) -> void:
 func _splash_stroke(entity: Dictionary, phase: int, velocity: Vector2) -> void:
 	var node: Node3D = entity.node
 	var ahead := Vector3(velocity.x, 0.0, velocity.y).normalized()
-	var side := Vector3(ahead.z, 0.0, -ahead.x) * (0.13 if phase == 0 else -0.13)
+	var side := Vector3(ahead.z, 0.0, -ahead.x) * (-0.13 if phase == 0 else 0.13)
 	var hand := node.position + ahead * 0.62 + side
 	ground_fx.puff(GroundFx.WATER, hand, 3, Color("cfe4e8b0"), 0.05, ahead * 0.3)
 	ground_fx.puff(GroundFx.WATER, node.position - ahead * 0.44, 3, Color("cfe4e8b0"), 0.08, -ahead * 0.15)

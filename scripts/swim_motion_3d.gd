@@ -60,14 +60,14 @@ static func _clip(path: NodePath, rig: Skeleton3D, seconds: float, pose: Callabl
 
 static func _crawl_pose(rig: Skeleton3D, phase: float) -> Dictionary:
 	# The body rolls toward the arm that pulls, which lifts the other shoulder out of the water.
-	var roll := ROLL * cos(TAU * (phase - 0.78))
+	var roll := -ROLL * cos(TAU * (phase - 0.78))
 	var hips := roll * 0.4
 	# One breath per cycle, under the recovering arm. Otherwise the face looks ahead.
 	var breath := pow(maxf(0.0, cos(TAU * (phase - 0.74))), 2.0)
 	var pose := {
 		"Pelvis": _euler(0.0, hips, 0.0),
 		"Chest": _euler(-5.0, roll - hips, 0.0),
-		"Head": _euler(0.0, -roll + breath * 62.0, 0.0) * _euler(lerpf(-34.0, -14.0, breath), 0.0, 0.0),
+		"Head": _euler(0.0, -roll - breath * 62.0, 0.0) * _euler(lerpf(-34.0, -14.0, breath), 0.0, 0.0),
 	}
 	_arm(pose, rig, "R", CRAWL, phase)
 	_arm(pose, rig, "L", CRAWL, phase + 0.5)
@@ -89,7 +89,7 @@ static func _tread_pose(rig: Skeleton3D, phase: float) -> Dictionary:
 	_arm(pose, rig, "R", SCULL, phase)
 	_arm(pose, rig, "L", SCULL, phase + 0.08)
 	for side: String in ["R", "L"]:
-		var out := 1.0 if side == "R" else -1.0
+		var out := 1.0 if side == "L" else -1.0
 		var beat := TAU * (phase + (0.0 if side == "R" else 0.5))
 		pose["Thigh" + side] = _euler(-34.0 + 16.0 * sin(beat), 0.0, out * (13.0 + 8.0 * cos(beat)))
 		pose["Shin" + side] = _euler(48.0 + 26.0 * sin(beat + 1.2), 0.0, 0.0)

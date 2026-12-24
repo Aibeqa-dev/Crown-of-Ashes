@@ -10,20 +10,29 @@ const GAZE_RATE := 5.5
 const GAZE_YAW_LIMIT := 1.15
 const GAZE_PITCH_LIMIT := 0.45
 const GESTURE_BLEND := 0.24
-const STAND_BONES := ["Root", "Chest", "Head", "ArmL", "ArmR", "ThighL", "ThighR", "ShinL", "ShinR", "FootL", "FootR"]
+const NEEDED_BONES := [
+	"Root", "Pelvis", "Spine", "Chest", "Neck", "Head", "ClavL", "ClavR", "ArmL", "ArmR", "ForeL", "ForeR", "PalmR",
+	"ThighL", "ThighR", "ShinL", "ShinR", "FootL", "FootR",
+]
+const FOOT_REACH := 0.22
+const HeldItem = preload("res://scripts/held_item_3d.gd")
+const Cloth = preload("res://scripts/cloth_springs_3d.gd")
 # Euler degrees. "swing" is added to "bone" at the given rate.
-# Upper arms stay below shoulder height: the clothed meshes tear when raised further.
 const GESTURES := {
-	&"wave": {"seconds": 1.9, "rate": 11.0, "bone": "ForeL", "swing": Vector3(0, 0, 24),
-		"pose": {"ArmL": Vector3(-14, 0, -62), "ForeL": Vector3(-20, 0, -84)}},
-	&"stretch": {"seconds": 2.4, "rate": 3.0, "bone": "Chest", "swing": Vector3(5, 0, 0),
-		"pose": {"ArmL": Vector3(8, 0, -66), "ArmR": Vector3(8, 0, 66), "ForeL": Vector3(0, 0, -70), "ForeR": Vector3(0, 0, 70), "Chest": Vector3(-11, 0, 0), "Head": Vector3(-14, 0, 0)}},
+	&"wave": {"seconds": 1.9, "rate": 11.0, "bone": "ForeL", "swing": Vector3(0, 0, 22),
+		"pose": {"ClavL": Vector3(0, 0, 8), "ArmL": Vector3(-20, 0, 52), "ForeL": Vector3(-14, 0, 78)}},
+	&"stretch": {"seconds": 2.6, "rate": 3.0, "bone": "Chest", "swing": Vector3(4, 0, 0),
+		"pose": {"ClavL": Vector3(0, 0, 12), "ClavR": Vector3(0, 0, -12), "ArmL": Vector3(-24, 0, 78), "ArmR": Vector3(-24, 0, -78),
+			"ForeL": Vector3(0, 0, 62), "ForeR": Vector3(0, 0, -62), "Spine": Vector3(-7, 0, 0), "Chest": Vector3(-9, 0, 0), "Head": Vector3(-14, 0, 0)}},
 	&"look_around": {"seconds": 2.8, "rate": 2.3, "bone": "Head", "swing": Vector3(0, 46, 0), "pose": {"Head": Vector3.ZERO}},
 }
 
 var gesture: StringName = &""
 ## Leg swing compared with the clip.
 var stride_target := 1.0
+## Returns the surface point below a position, so that both feet find the slope.
+var ground: Callable
+var held: HeldItem
 
 var _bones: Dictionary[String, int] = {}
 var _phase := 0.0
@@ -41,16 +50,31 @@ var _calm := 1.0
 var _calm_target := 1.0
 var _standing := true
 var _gesture_age := 0.0
+var _cloth: Cloth
+var _pole := 0.0
+var _pole_pose: Array[Quaternion] = []
+var _foot_lift: Dictionary[String, float] = {"L": 0.0, "R": 0.0}
 
 func setup(rig: Skeleton3D, seed_value: int) -> void:
 	name = "CharacterMotion"
 	_phase = float(posmod(seed_value, 628)) * 0.01
 	for index in rig.get_bone_count():
 		_bones[String(rig.get_bone_name(index))] = index
-	for bone: String in STAND_BONES + ["Pelvis", "ForeL", "ForeR"]:
+	for bone: String in NEEDED_BONES:
 		if not _bones.has(bone):
 			active = false
+			rig.add_child(self)
+			return
 	rig.add_child(self)
+	_cloth = Cloth.new()
+	_cloth.setup(rig)
+	_pole_pose = _shape_pole_arm(rig)
+
+## Turns the detailed movement on or off, cloth included.
+func enable(on: bool) -> void:
+	active = on and not _pole_pose.is_empty()
+	if _cloth != null:
+		_cloth.enable(active)
 
 ## Velocity and acceleration use the character's own axes: x is sideways and y is forward.
 func drive(velocity: Vector2, acceleration: Vector2, turn_rate: float, running: bool, standing: bool) -> void:
@@ -58,7 +82,7 @@ func drive(velocity: Vector2, acceleration: Vector2, turn_rate: float, running: 
 	var pitch := clampf(velocity.y * 0.016 + acceleration.y * 0.012, -0.24, 0.24)
 	var roll := clampf(turn_rate * velocity.y * 0.014 + acceleration.x * 0.012, -0.22, 0.22)
 	_lean_target = Vector2(pitch, -roll) if standing else Vector2.ZERO
-	if running or not standing:
+	if running or not standing or velocity.length_squared() > 0.25:
 		cancel_gesture()
 	_exertion_target = 1.0 if running else 0.0
 
@@ -94,25 +118,107 @@ func settle() -> void:
 	_gaze = Vector2.ZERO
 	_gaze_target = Vector2.ZERO
 	gesture = &""
+	if _cloth != null:
+		_cloth.settle()
+
+## Stops steering a defeated body. The clothes keep swinging.
+func let_go() -> Cloth:
+	active = false
+	return _cloth
 
 func _process_modification_with_delta(delta: float) -> void:
 	var rig := get_skeleton()
 	if rig == null:
 		return
+	if _cloth != null:
+		_cloth.refresh()
+		_cloth.wind(Vector3(0.5, 0.0, 0.3) * (sin(_phase) + 0.6 * sin(_phase * 2.0 + 1.0)) * 0.4)
 	_advance(minf(delta, 0.05))
 	if _standing and _stride > 1.005:
 		_lengthen_stride(rig)
 	var breath := sin(_phase)
 	var depth := 0.014 + 0.05 * _exertion
 	_turn(rig, "Root", Vector3(_lean.x, 0.0, _lean.y))
-	_turn(rig, "Chest", Vector3(-breath * depth + _flinch.x, _gaze.x * 0.24, _flinch.y))
+	_turn(rig, "Spine", Vector3(-breath * depth * 0.4 + _flinch.x * 0.5, _gaze.x * 0.10, _flinch.y * 0.5))
+	_turn(rig, "Chest", Vector3(-breath * depth * 0.6 + _flinch.x * 0.6, _gaze.x * 0.16, _flinch.y * 0.6))
 	# The head stays level while the body leans.
-	_turn(rig, "Head", Vector3(_gaze.y + breath * depth * 0.6 - _lean.x * 0.6 + _flinch.x * 0.7,
-		_gaze.x * 0.76, _flinch.y * 0.7 - _lean.y * 0.6))
-	_turn(rig, "ArmL", Vector3(0.0, 0.0, -breath * depth * 1.3))
-	_turn(rig, "ArmR", Vector3(0.0, 0.0, breath * depth * 1.3))
+	var nod := Vector3(_gaze.y + breath * depth * 0.6 - _lean.x * 0.6 + _flinch.x * 0.6,
+		_gaze.x * 0.74, _flinch.y * 0.6 - _lean.y * 0.6)
+	_turn(rig, "Neck", nod * 0.4)
+	_turn(rig, "Head", nod * 0.6)
+	_turn(rig, "ClavL", Vector3(0.0, 0.0, breath * depth * 1.1))
+	_turn(rig, "ClavR", Vector3(0.0, 0.0, -breath * depth * 1.1))
+	_hold_pole(rig, delta)
 	if not gesture.is_empty():
 		_apply_gesture(rig)
+	if _standing and ground.is_valid():
+		_plant_feet(rig, delta)
+
+# A spear stands upright beside the body: the forearm points ahead with the thumb on top.
+func _shape_pole_arm(rig: Skeleton3D) -> Array[Quaternion]:
+	var upper := rig.get_bone_rest(_bones["ForeR"]).origin.normalized()
+	var lower := rig.get_bone_rest(_bones["PalmR"]).origin.normalized()
+	var arm := Quaternion(upper, Vector3(-0.30, -0.95, -0.05).normalized())
+	var fore := Quaternion(Vector3.UP, 0.18) * Quaternion(Vector3.RIGHT, deg_to_rad(-88.0)) * Quaternion(lower, Vector3.DOWN)
+	var palm := Quaternion(Vector3.RIGHT, deg_to_rad(-88.0))
+	return [arm, arm.inverse() * fore, fore.inverse() * palm]
+
+func _hold_pole(rig: Skeleton3D, delta: float) -> void:
+	var wanted := is_instance_valid(held) and held.is_pole() and held.is_calm() and _standing
+	_pole = move_toward(_pole, 1.0 if wanted else 0.0, delta * 5.0)
+	if _pole <= 0.0:
+		return
+	var weight := smoothstep(0.0, 1.0, _pole) * 0.94
+	for step in 3:
+		var bone: int = _bones[["ArmR", "ForeR", "PalmR"][step]]
+		rig.set_bone_pose_rotation(bone, rig.get_bone_pose_rotation(bone).slerp(_pole_pose[step], weight))
+
+# Lowers the body to the lower foot and bends the other knee, so nobody floats on a slope.
+func _plant_feet(rig: Skeleton3D, delta: float) -> void:
+	var space := rig.global_transform
+	var scale_y := space.basis.y.length()
+	var feet: Dictionary[String, Transform3D] = {}
+	var ease := 1.0 - exp(-14.0 * delta)
+	var drop := 0.0
+	for side: String in _foot_lift:
+		var pose := rig.get_bone_global_pose(_bones["Foot" + side])
+		feet[side] = pose
+		var at := space * pose.origin
+		var surface: Vector3 = ground.call(Vector2(at.x, at.z))
+		var lift := clampf((surface.y - space.origin.y) / scale_y, -FOOT_REACH, FOOT_REACH)
+		_foot_lift[side] = lerpf(_foot_lift[side], lift, ease)
+		drop = minf(drop, _foot_lift[side])
+	if absf(_foot_lift["L"]) < 0.008 and absf(_foot_lift["R"]) < 0.008:
+		return
+	var root: int = _bones["Root"]
+	rig.set_bone_pose_position(root, rig.get_bone_pose_position(root) + Vector3.UP * drop)
+	for side: String in feet:
+		_reach_foot(rig, side, feet[side], feet[side].origin + Vector3.UP * _foot_lift[side])
+
+func _reach_foot(rig: Skeleton3D, side: String, foot: Transform3D, target: Vector3) -> void:
+	var pelvis := rig.get_bone_global_pose(_bones["Pelvis"])
+	var thigh := pelvis * rig.get_bone_pose(_bones["Thigh" + side])
+	var shin := thigh * rig.get_bone_pose(_bones["Shin" + side])
+	var upper := thigh.origin.distance_to(shin.origin)
+	var lower := shin.origin.distance_to((shin * rig.get_bone_pose(_bones["Foot" + side])).origin)
+	var line := target - thigh.origin
+	var reach := clampf(line.length(), absf(upper - lower) + 0.01, (upper + lower) * 0.998)
+	line = line.normalized()
+	var ahead := shin.basis.z - line * shin.basis.z.dot(line)
+	if ahead.length_squared() < 0.0001:
+		return
+	var along := (reach * reach + upper * upper - lower * lower) / (2.0 * reach)
+	var knee := thigh.origin + line * along + ahead.normalized() * sqrt(maxf(0.0, upper * upper - along * along))
+	var ankle := thigh.origin + line * reach
+	var turn := Quaternion((shin.origin - thigh.origin).normalized(), (knee - thigh.origin).normalized())
+	var thigh_basis := Basis(turn) * thigh.basis
+	var old_ankle := shin * rig.get_bone_pose(_bones["Foot" + side]).origin
+	var bent := Basis(turn) * shin.basis
+	var bend := Quaternion((turn * (old_ankle - shin.origin)).normalized(), (ankle - knee).normalized())
+	var shin_basis := Basis(bend) * bent
+	rig.set_bone_pose_rotation(_bones["Thigh" + side], (pelvis.basis.inverse() * thigh_basis).get_rotation_quaternion())
+	rig.set_bone_pose_rotation(_bones["Shin" + side], (thigh_basis.inverse() * shin_basis).get_rotation_quaternion())
+	rig.set_bone_pose_rotation(_bones["Foot" + side], (shin_basis.inverse() * foot.basis).get_rotation_quaternion())
 
 func _advance(delta: float) -> void:
 	_exertion = move_toward(_exertion, _exertion_target, delta * (0.22 if _exertion_target > _exertion else 0.15))
@@ -133,8 +239,6 @@ func _lengthen_stride(rig: Skeleton3D) -> void:
 	var before := _lowest_foot(rig)
 	for bone: String in ["ThighL", "ThighR", "ShinL", "ShinR"]:
 		_swing_more(rig, bone, _stride)
-	for bone: String in ["ArmL", "ArmR"]:
-		_swing_more(rig, bone, 1.0 + (_stride - 1.0) * 0.5)
 	# Wider steps lift the feet, so lower the body until the standing foot is back on the ground.
 	var root: int = _bones["Root"]
 	rig.set_bone_pose_position(root, rig.get_bone_pose_position(root) + Vector3.UP * (before - _lowest_foot(rig)))

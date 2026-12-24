@@ -8,17 +8,18 @@ import gzip, json, os
 import numpy as np
 
 DATA = os.environ.get("MPFB_DATA", "")
-WIDTH = 0.79  # Avatar.WIDTH_SCALE, applied by the game on X at run time.
-# Rest joints of the game rig, in displayed proportions. The game calls +X "R".
-J = {
-    "Pelvis": (0, .77, 0), "Chest": (0, .884, 0), "Head": (0, 1.33, 0),
-    "Thigh+": (.149, .76, 0), "Shin+": (.149, .458, .015), "Foot+": (.149, .171, 0),
-    "Arm+": (.33, 1.25, 0), "Fore+": (.458, 1.023, .028), "Palm+": (.470, .838, .249),
-    "Thigh-": (-.149, .76, 0), "Shin-": (-.149, .458, .015), "Foot-": (-.149, .171, 0),
-    "Arm-": (-.33, 1.25, 0), "Fore-": (-.458, 1.023, .028), "Palm-": (-.470, .911, .249),
-}
-J = {k: np.array(v, float) * (WIDTH, 1, 1) for k, v in J.items()}
+WIDTH = 1.0
+# Joints of the drafting pose. rig.py turns them into the proportions and bones of the game.
+J = {"Pelvis": (0, .77, 0), "Chest": (0, .884, 0), "Head": (0, 1.33, 0)}
+for _s, _x in (("+", 1), ("-", -1)):
+    J.update({"Thigh" + _s: (_x * .100, .76, 0), "Shin" + _s: (_x * .108, .458, .012), "Foot" + _s: (_x * .112, .171, -.006),
+              "Arm" + _s: (_x * .195, 1.245, -.012), "Fore" + _s: (_x * .325, 1.008, -.020), "Palm" + _s: (_x * .418, .800, .040)})
+J = {k: np.array(v, float) for k, v in J.items()}
 BONES = ["Pelvis", "Chest", "Head"] + [b + s for s in "+-" for b in ("Thigh", "Shin", "Foot", "Arm", "Fore", "Palm")]
+# Bones that only the finished figure uses, see rig.py.
+SKIRT, CLOAK = 8, 3
+BONES += ["Spine", "Neck", "Clav+", "Clav-", "Toe+", "Toe-"]
+BONES += [f"Skirt{i}{k}" for i in range(SKIRT) for k in "abc"] + [f"Cloak{i}{k}" for i in range(CLOAK) for k in "abcd"]
 BI = {b: i for i, b in enumerate(BONES)}
 
 
@@ -119,7 +120,7 @@ def body(base, targets, shoulder=.225, chest_depth=1.0, head=1.12, neck=1.0, gir
     yt = [.76 - 4 * s0, .76, 1.25, 1.612 - (top - chin_y) * hs]
     y = np.interp(v[:, 1], ys, yt)
     y = np.where(v[:, 1] > chin_y, yt[3] + (v[:, 1] - chin_y) * hs, y)
-    k = np.array([[-4, .118 / hip[0]], [hip[1], .118 / hip[0]], [(hip[1] + sh[1]) / 2, (.118 / hip[0] + shoulder / sh[0]) / 2 * girth],
+    k = np.array([[-4, .104 / hip[0]], [hip[1], .104 / hip[0]], [(hip[1] + sh[1]) / 2, (.104 / hip[0] + shoulder / sh[0]) / 2 * girth],
                   [sh[1], shoulder / sh[0]], [hd[1], s0 * 1.08 * neck], [chin_y, hs], [99, hs]])
     kx = np.interp(v[:, 1], k[:, 0], k[:, 1])
     dz = np.interp(v[:, 1], [hip[1] - 2, hip[1], sh[1], hd[1], chin_y], [s0 * 1.05, s0 * 1.08 * girth, s0 * 1.05 * chest_depth, s0 * 1.08 * neck, hs])
@@ -156,11 +157,11 @@ def body(base, targets, shoulder=.225, chest_depth=1.0, head=1.12, neck=1.0, gir
         kn = lambda f: jt(f"{s}-finger-{f}-1")
         up = unit(kn(2) - kn(5))            # thumb side of the hand
         fd = unit(J["Palm" + c] - J["Fore" + c])
-        gup = unit(np.array([-.12 * sx, 1, .35]))
-        out["Fore" + c] = bone(H["elbow"], H["hand"], J["Fore" + c], J["Palm" + c] - fd * .035, arm, unit(up + (0, 0, 1.2)), unit(gup + (0, 0, .4)))
+        gup = unit(np.array([-.20 * sx, .10, 1]))
+        out["Fore" + c] = bone(H["elbow"], H["hand"], J["Fore" + c], J["Palm" + c] - fd * .035, arm, up, gup)
         hand_len = s0 * 1.12
         b = H["hand"] + (kn(3) - H["hand"])
-        gd = unit(fd + (0, .28, 0))
+        gd = unit(fd + (-.10 * sx, 0, .06))
         out["Palm" + c] = bone(H["hand"], b, J["Palm" + c] - fd * .035, J["Palm" + c] - fd * .035 + gd * np.linalg.norm(b - H["hand"]) * hand_len, hand_len, up, gup)
         fingers = [f"{f}_0{n}_{s}" for f in ("index", "middle", "ring", "pinky", "thumb") for n in (1, 2, 3)]
         W["Thigh" + c] = base.weight("thigh_" + s)

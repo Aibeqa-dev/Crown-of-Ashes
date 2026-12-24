@@ -108,7 +108,7 @@ func _run() -> void:
 	view.set_snapshot(land, owner)
 	# Let the displayed player complete the buffered travel to the bank.
 	view._move_actor(actor, float(actor.travel_length))
-	if not check(animation.current_animation == &"Walk", "restore walking after reaching the rendered bank"):
+	if not check(animation.current_animation in [&"Walk", &"Run"], "restore walking after reaching the rendered bank"):
 		return
 	view._move_actor(actor, 0.90)
 	if not check(animation.current_animation == &"Idle" and absf(actor.visual.position.y) < 0.01
