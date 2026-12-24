@@ -21,6 +21,21 @@ const SPAWN_RADIUS := 34
 const SPAWN_CANDIDATES := 96
 const SPAWN_RETRY := 2.0
 const SIM_STEP := 0.125
+const REST_DAYS := Vector2i(2, 3)
+const AFTERMATH := 6.0
+const WAVE_GROWTH := 2
+const LARGEST_GROUP := 20
+const BRUTE_WAVE := 2
+const CHIEF_WAVE := 3
+# Every repelled raid makes the next one stronger, up to a limit.
+const HEALTH_GROWTH := 0.06
+const DAMAGE_GROWTH := 0.04
+const LAST_GROWING_WAVE := 10
+const WARRIORS := {
+	"": {"health": BANDIT_HEALTH, "damage": BANDIT_DAMAGE, "weapon": BANDIT_WEAPON, "structure": 1.0},
+	"brute": {"health": 68.0, "damage": 12.0, "weapon": "axe", "structure": 1.75},
+	"chief": {"health": 150.0, "damage": 15.0, "weapon": "iron_sword", "structure": 1.5},
+}
 const LOOT := ["stone", "wood", "rope", "camp_meal"]
 
 static func schedule(seed_value: int, world_id := "") -> Dictionary:
@@ -33,8 +48,38 @@ static func schedule(seed_value: int, world_id := "") -> Dictionary:
 		"id": "first-" + world_id if not world_id.is_empty() else ID,
 		"day": day, "minute": minute, "size": rng.randi_range(MIN_BANDITS, MAX_BANDITS),
 		"due_minute": due_minute, "due_at": (due_minute - Calendar.START_MINUTE) * Calendar.DAY_SECONDS / Calendar.MINUTES_PER_DAY,
-		"state": "scheduled", "owner": "", "target": "", "loot_pending": {},
+		"state": "scheduled", "owner": "", "target": "", "loot_pending": {}, "serial": 1, "wave": 1,
 	}
+
+## Plans the raid after `previous`. Only a repelled raid makes the next group larger.
+static func schedule_next(seed_value: int, previous: Dictionary, now_minute: int, world_id := "") -> Dictionary:
+	var serial := int(previous.get("serial", 1)) + 1
+	var wave := int(previous.get("wave", 1)) + int(previous.get("repelled", true))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([seed_value, serial])
+	var rest := rng.randi_range(REST_DAYS.x * Calendar.MINUTES_PER_DAY, REST_DAYS.y * Calendar.MINUTES_PER_DAY)
+	var due_minute := now_minute + rest
+	return {
+		"id": "raid-%d-%s" % [serial, world_id], "day": floori(float(due_minute) / Calendar.MINUTES_PER_DAY) + 1,
+		"minute": due_minute % Calendar.MINUTES_PER_DAY,
+		"size": mini(LARGEST_GROUP, rng.randi_range(MIN_BANDITS, MAX_BANDITS) + (wave - 1) * WAVE_GROWTH),
+		"due_minute": due_minute, "due_at": (due_minute - Calendar.START_MINUTE) * Calendar.DAY_SECONDS / Calendar.MINUTES_PER_DAY,
+		"state": "scheduled", "owner": "", "target": "", "loot_pending": previous.get("loot_pending", {}),
+		"serial": serial, "wave": wave,
+	}
+
+## One chief leads from the third wave on, and every fourth warrior is a brute from the second.
+static func warrior(wave: int, index: int) -> Dictionary:
+	var variant := ""
+	if wave >= CHIEF_WAVE and index == 0:
+		variant = "chief"
+	elif wave >= BRUTE_WAVE and index % 4 == 1:
+		variant = "brute"
+	var growth := mini(wave, LAST_GROWING_WAVE) - 1
+	var kind: Dictionary = WARRIORS[variant]
+	var health := roundf(float(kind.health) * (1.0 + HEALTH_GROWTH * growth))
+	return {"variant": variant, "health": health, "max_health": health, "held_item": kind.weapon,
+		"damage": float(kind.damage) * (1.0 + DAMAGE_GROWTH * growth), "structure": kind.structure}
 
 static func loot(seed_value: int, bandit_id: String) -> Dictionary:
 	var rng := RandomNumberGenerator.new()

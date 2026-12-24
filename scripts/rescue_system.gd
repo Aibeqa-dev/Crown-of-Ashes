@@ -210,7 +210,8 @@ func advance_enemy(sim: RefCounted, id: String, enemy: Dictionary, center: Vecto
 			if sim.clock >= float(enemy.attack_at):
 				enemy.attack_at = sim.clock + Rules.BANDIT_SWING_INTERVAL
 				enemy.swing_until = sim.clock + 0.38
-				sim.damage_player(target.id, float(ENEMIES[enemy.variant].damage))
+				var guard_factor: float = sim.Clans.bonus(sim.clan_of(sim.settlement_owner(target.id)), "raid_damage")
+				sim.damage_player(target.id, float(ENEMIES[enemy.variant].damage) * guard_factor)
 			return
 		if sim.raid.move_actor(sim, id, enemy, Vector2i(where.round()), Rules.BANDIT_SPEED, Rules.SIM_STEP, true):
 			enemy.state = "chase"

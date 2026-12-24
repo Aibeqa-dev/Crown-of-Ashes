@@ -3,6 +3,7 @@ extends RefCounted
 const Items = preload("res://scripts/inventory_system.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const Services = preload("res://scripts/settlement_services.gd")
+const Clans = preload("res://scripts/clans.gd")
 const ResidentJobs = preload("res://scripts/resident_jobs.gd")
 const ResidentPriorities = preload("res://scripts/resident_priorities.gd")
 const UPDATE_STEP := 0.25
@@ -209,6 +210,13 @@ func tick_resident(sim: RefCounted, id: String, npc: Dictionary, interval: float
 		enter_override(sim, id, npc, "guard_post")
 		tick_worker(sim, id, npc, interval)
 		return
+	if npc.has("fighter"):
+		if overrides.erase(id):
+			routes.erase(id)
+			npc.job_status = "idle"
+		npc.health = minf(float(npc.max_health), float(npc.health) + Clans.FIGHTER_REST_HEALING * interval)
+		tick_worker(sim, id, npc, interval)
+		return
 	if priorities.tick(sim, id, npc, interval):
 		enter_override(sim, id, npc, "needs_or_shelter")
 		return
@@ -328,6 +336,7 @@ func tick_worker(sim: RefCounted, id: String, npc: Dictionary, interval: float) 
 			if left > 0:
 				sim.take_resource(routine.target, "wood", left)
 				var taken := mini(left, sim.world.resource_amount(routine.target, "wood"))
+				taken = ceili(taken * Clans.bonus(sim.clan_of(npc.owner), "logs"))
 				npc.carried_item = "log"
 				npc.carried += taken
 				npc.worked += taken
@@ -408,6 +417,9 @@ func choose_guard_post(sim: RefCounted, id: String, npc: Dictionary, from: Vecto
 				npc.job_status = status
 				npc.job_detail = bid
 				return
+	if npc.has("fighter"):
+		choose_idle_activity(sim, id, npc, from)
+		return
 	npc.job_status = "station_required" if towers.is_empty() else "no_path"
 	npc.job_detail = "watchtower"
 	idle(id, npc, "waiting")
@@ -497,7 +509,7 @@ func set_route(sim: RefCounted, id: String, npc: Dictionary, from: Vector2i, goa
 func assign_job(owner: String, id: String, role: String) -> String:
 	var sim: RefCounted = simulation.get_ref()
 	var npc: Dictionary = sim.data.npcs.get(id, {})
-	if npc.is_empty() or npc.owner != owner or role not in ["builder", "lumberjack", "guard", "idle"]:
+	if npc.is_empty() or npc.owner != owner or npc.has("fighter") or role not in ["builder", "lumberjack", "guard", "idle"]:
 		return "denied"
 	if role == "builder" and not sim.has_completed_building(owner, "builder_hut"):
 		return "prerequisite"
@@ -539,6 +551,7 @@ func construct(sim: RefCounted, building: Dictionary, work: float) -> void:
 	var previous := float(building.progress)
 	if previous >= 100.0 or not sim.construction_allowed(building):
 		return
+	work *= Clans.bonus(sim.clan_of(building.owner), "building")
 	var progress := minf(100.0, previous + 100.0 * work / sim.BUILDINGS[building.type].build_seconds)
 	if progress >= 100.0 and sim.BUILDINGS[building.type].blocking:
 		var cells := Placement.building_cells(building)
@@ -564,7 +577,7 @@ func work(sim: RefCounted, building: Dictionary, interval: float) -> bool:
 	if building.has("upgrade_to") and sim.construction_allowed(building):
 		var design: Resource = sim.BUILDINGS[building.upgrade_to]
 		var previous := float(building.upgrade_progress)
-		var progress := minf(100.0, previous + interval * 100.0 / design.build_seconds)
+		var progress := minf(100.0, previous + interval * 100.0 * Clans.bonus(sim.clan_of(building.owner), "building") / design.build_seconds)
 		building.upgrade_progress = progress
 		if progress > previous:
 			construction_sound(sim, building, progress >= 100.0)

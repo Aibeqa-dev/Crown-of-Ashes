@@ -2,6 +2,8 @@ extends RefCounted
 
 const Looks = preload("res://art/character_sprites.gd")
 const HeldItem = preload("res://scripts/held_item_3d.gd")
+const Clans = preload("res://scripts/clans.gd")
+const LIVERY = preload("res://art/ash/livery.gdshader")
 const ART := "res://art/ash/people/%s.glb"
 const HERO_HEIGHT := 0.90
 const STANDING_HEIGHT := 1.619
@@ -54,10 +56,10 @@ static func appearance_key(data: Dictionary, role := "") -> String:
 	return key if role.is_empty() else key + ":" + role
 
 
-static func apply(model: Node3D, appearance: Dictionary, clothing: String, role := "", native_props := false, undressed := false) -> void:
+static func apply(model: Node3D, appearance: Dictionary, clothing: String, role := "", native_props := false, undressed := false, livery := "") -> void:
 	if not is_instance_valid(model):
 		return
-	var key := appearance_key({"appearance": appearance, "clothing": clothing, "respawns": int(undressed)}, role)
+	var key := appearance_key({"appearance": appearance, "clothing": clothing, "respawns": int(undressed)}, role) + livery
 	if str(model.get_meta(LOOK_META, "")) == key:
 		return
 	var skeletons := model.find_children("*", "Skeleton3D", true, false)
@@ -80,7 +82,7 @@ static func apply(model: Node3D, appearance: Dictionary, clothing: String, role 
 			skeleton.remove_child(node)
 			node.queue_free()
 
-	_body(skeleton, source, look, clothing, hero, hero and undressed and clothing.is_empty())
+	_body(skeleton, source, look, clothing, hero, hero and undressed and clothing.is_empty(), livery)
 	model.set_meta(LOOK_META, key)
 	skeleton.set_meta(CLOTH_META, PackedStringArray() if hero and undressed and clothing.is_empty() else _cloth_of(source))
 	var hands: Dictionary[String, BoneAttachment3D] = {"L": _attach(skeleton, "PalmL"), "R": _attach(skeleton, "PalmR")}
@@ -135,7 +137,7 @@ static func _body_source(kind: String) -> Array:
 
 
 # All bodies share the rig with the clips, swimming and cloth.
-static func _body(skeleton: Skeleton3D, source: Array, look: Dictionary, clothing: String, hero: bool, undressed: bool) -> void:
+static func _body(skeleton: Skeleton3D, source: Array, look: Dictionary, clothing: String, hero: bool, undressed: bool, livery := "") -> void:
 	var body := MeshInstance3D.new()
 	body.name = PART_PREFIX + "Body"
 	var original: Mesh = source[0]
@@ -158,8 +160,32 @@ static func _body(skeleton: Skeleton3D, source: Array, look: Dictionary, clothin
 		palette.cloth = Color(outfit.torso) / Color("3b5758") if hero else Color(outfit.torso).lightened(0.33)
 		palette.legs = Color(outfit.legs) / Color("443d36")
 	_dye(body, palette)
+	if outfit.is_empty() and not livery.is_empty():
+		wear_livery(body, livery)
 	if undressed:
 		_undressed_body(skeleton, look)
+
+
+## Redyes the cloth of a person, flag or awning in the color of a clan. An empty clan restores it.
+static func wear_livery(body: MeshInstance3D, clan: String, surface := "cloth") -> void:
+	for index in body.mesh.get_surface_count():
+		var material := body.mesh.surface_get_material(index) as BaseMaterial3D
+		if material == null or material.resource_name != surface:
+			continue
+		if clan.is_empty():
+			body.set_surface_override_material(index, null)
+			continue
+		var liveries: Dictionary = _dyes.get_or_add(material, {})
+		if not liveries.has(clan):
+			var dyed := ShaderMaterial.new()
+			dyed.shader = LIVERY
+			dyed.set_shader_parameter("dye", Clans.color(clan))
+			dyed.set_shader_parameter("grain", material.albedo_texture)
+			dyed.set_shader_parameter("relief", material.normal_texture)
+			dyed.set_shader_parameter("relief_depth", material.normal_scale)
+			dyed.set_shader_parameter("crimson_only", material.resource_name == "base")
+			liveries[clan] = dyed
+		body.set_surface_override_material(index, liveries[clan])
 
 
 static func _dye(body: MeshInstance3D, palette: Dictionary) -> void:

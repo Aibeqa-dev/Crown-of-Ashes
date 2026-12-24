@@ -168,7 +168,10 @@ func check_battle(path: String) -> bool:
 	if not check(finished.open(0, path).is_empty(), "reload the completed raid"):
 		return false
 	finished.advance(900.0)
-	return check(finished.raid.summary().state == "completed" and living_members(finished, raid_id).is_empty(), "completed first raid does not recur after loading or skipping time")
+	var next: Dictionary = finished.data.first_raid
+	return check(next.id != raid_id and next.state == "scheduled" and int(next.wave) == 2 and int(next.size) > size \
+			and float(next.due_at) >= finished.calendar_time() + 2.0 * Calendar.DAY_SECONDS - 1.0 and living_members(finished, raid_id).is_empty(),
+		"a repelled raid never respawns its own group and is followed by a larger one after at least two days")
 
 func check_late_altar(path: String) -> bool:
 	var sim := Sim.new()

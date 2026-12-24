@@ -18,6 +18,7 @@ const BuildingFade = preload("res://scripts/building_fade_3d.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const TreeRemains = preload("res://scripts/tree_remains_3d.gd")
 const Teams = preload("res://scripts/teams.gd")
+const Clans = preload("res://scripts/clans.gd")
 const Sim = preload("res://scripts/simulation.gd")
 const Weather = preload("res://scripts/world_weather.gd")
 const Impact = preload("res://scripts/impact_fx.gd")
@@ -920,6 +921,7 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {})) -> void:
 			elif group in ["buildings", "settlements"]:
 				var base: Vector3 = entity.node.position
 				entity.node.position.y = _terrain.height_at(Vector2(base.x, base.z))
+				_paint_clan(entity, id if group == "settlements" else entity.owner)
 				if group != "buildings":
 					continue
 				_sync_building_state(entity, data)
@@ -974,8 +976,11 @@ func _entity_visible(group: String, id: String, data: Dictionary, target: Vector
 func _entity_spec(group: String, id: String, data: Dictionary) -> String:
 	match group:
 		"players": return "player"
-		"npcs": return _models.resident_model(str(data.get("role", "")))
-		"bandits": return "commander" if data.get("variant", "") in ["leader", "enforcer"] else "rival"
+		"npcs":
+			if data.has("fighter"):
+				return str(Clans.FIGHTERS[data.fighter].body)
+			return _models.resident_model(str(data.get("role", "")))
+		"bandits": return "commander" if data.get("variant", "") in ["leader", "enforcer", "chief"] else "rival"
 		"animals": return str(data.get("species", "pig"))
 		"buildings":
 			if Placement.is_gate(data):
@@ -1095,7 +1100,9 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 	var nameplate: Label3D
 	if group in ["players", "npcs", "bandits", "captives"] and (group != "players" or id != _own_id or _show_own_name):
 		var hostile := group == "bandits"
-		var text := ("Бандит" if _language == "ru" else "Bandit") if hostile else str(data.get("name", ""))
+		var text := _barbarian_name(str(data.get("variant", ""))) if hostile else str(data.get("name", ""))
+		if data.has("fighter"):
+			text = "%s · %s" % [text, Clans.fighter_title(data.fighter, _language)]
 		if not text.is_empty():
 			var tint := Color("f69c83") if hostile else Color("fff2d1")
 			nameplate = _label(text, Color("9be0db") if group == "players" else tint, 28 if group == "players" else 21)
@@ -1121,6 +1128,21 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 			entity.trail = Trail.new()
 			entity.trail.reset(target)
 	return entity
+
+func _barbarian_name(variant: String) -> String:
+	match variant:
+		"chief": return "Вождь варваров" if _language == "ru" else "Barbarian Chief"
+		"brute": return "Громила" if _language == "ru" else "Brute"
+	return "Варвар" if _language == "ru" else "Barbarian"
+
+## Flags of the settlement and cloth on its town hall and watchtowers take the color of the clan.
+func _paint_clan(entity: Dictionary, owner: String) -> void:
+	var clan := str(_frame.get("clans", {}).get(owner, ""))
+	if entity.get("clan", "") == clan or entity.spec not in ["town_hall", "watchtower", "banner"]:
+		return
+	entity.clan = clan
+	for visual in _meshes(entity.visual):
+		Avatar.wear_livery(visual, clan, "base" if entity.spec == "banner" else "cloth")
 
 func _sync_building_state(entity: Dictionary, data: Dictionary) -> void:
 	var progress := float(data.get("progress", 100.0))
@@ -1177,10 +1199,15 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 			role = "lumberjack"
 		elif entity.group == "bandits" and data.get("variant") in ["sentry", "enforcer"]:
 			role = str(data.variant)
+		elif entity.group == "bandits" and data.get("variant") == "brute":
+			role = "enforcer"
 		var appearance: Dictionary = data.get("appearance", {}) if player else data.get("appearance", _resident_look(entity.id))
-		var key := Avatar.appearance_key({"appearance": appearance, "clothing": clothing, "respawns": data.get("respawns", 0)}, role)
+		var livery := ""
+		if entity.group == "npcs" and data.get("role") == "guard":
+			livery = str(_frame.get("clans", {}).get(entity.owner, ""))
+		var key := Avatar.appearance_key({"appearance": appearance, "clothing": clothing, "respawns": data.get("respawns", 0)}, role) + livery
 		if entity.look != key:
-			Avatar.apply(entity.visual, appearance, clothing, role, native_props, player and Avatar.is_undressed(data))
+			Avatar.apply(entity.visual, appearance, clothing, role, native_props, player and Avatar.is_undressed(data), livery)
 			entity.look = key
 			entity.dress = [appearance, clothing, player and Avatar.is_undressed(data)]
 	entity.carry = int(data.get("carried", 0)) > 0
@@ -1257,7 +1284,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	entity.held_item = hand
 	if player:
 		Avatar.set_held_item(entity.visual, "" if entity.get("swim_pose", false) else hand)
-	elif entity.look != "" and not native_props:
+	elif entity.look != "" and (not native_props or data.has("fighter")):
 		Avatar.set_held_item(entity.visual, hand)
 	if snap:
 		_move_actor(entity, 0.0, true)

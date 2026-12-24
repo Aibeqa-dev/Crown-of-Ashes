@@ -64,6 +64,7 @@ func _connect_world() -> bool:
 	host.confirm_host_start()
 	if not await _wait_for(func() -> bool: return not host_id.is_empty() and not client.frame.is_empty(), "receive the first game snapshot"):
 		return false
+	client.toggle_panel("")
 	sim = host.simulation
 	sim.world = ClearWorld.new(1848)
 	sim.last_save = INF
