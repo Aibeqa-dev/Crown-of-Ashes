@@ -6,6 +6,7 @@ const Sim = preload("res://scripts/simulation.gd")
 const World = preload("res://scripts/world_system.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
 const Items = preload("res://scripts/inventory_system.gd")
+const Foes = preload("res://tests/foe_fixture.gd")
 
 class ClearWorld extends World:
 	func _terrain_value(_cell: Vector2i) -> int:
@@ -22,7 +23,7 @@ var sim: RefCounted
 var archer: Dictionary
 var host_id := ""
 var port := 0
-var building := ""
+var raider := ""
 var feedback: Array[String] = []
 var neutral_pointer: Vector2
 
@@ -38,7 +39,7 @@ func _run() -> void:
 	host.close(false)
 	for suffix in ["", ".bak"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
-	print("BOW_AIM_OK ENet and refusal of protocol 26, server minimum and single-use draw, cursor reticle, early release, GUI/Esc/RMB/equip/focus/respawn cancellations, building and player hits")
+	print("BOW_AIM_OK ENet and refusal of protocol 26, server minimum and single-use draw, cursor reticle, early release, GUI/Esc/RMB/equip/focus/respawn cancellations, raider hits and safe companions")
 	quit(0)
 
 func _connect_world() -> bool:
@@ -55,8 +56,8 @@ func _connect_world() -> bool:
 	client.bind(guest, {"lang": "en"})
 	guest.get_parent().add_child(client)
 	guest.lobby_updated.connect(func(_state: Dictionary) -> void: guest.enter_running_world(), CONNECT_ONE_SHOT)
-	if not _check(host.host_named("Bow check", "127.0.0.1", port, "Host", "a".repeat(48), {}, path, 1848, 1).is_empty()
-			and guest.connect_to("127.0.0.1", port, "Archer", "b".repeat(48), {}, Callable(), 2) == OK,
+	if not _check(host.host_named("Bow check", "127.0.0.1", port, "Host", "a".repeat(48), {}, path).is_empty()
+			and guest.connect_to("127.0.0.1", port, "Archer", "b".repeat(48)) == OK,
 			"open a host and a remote graphical client"):
 		return false
 	if not await _wait_for(func() -> bool: return host.lobby_state.get("rows", []).size() == 2, "enter the lobby"):
@@ -75,16 +76,15 @@ func _connect_world() -> bool:
 	Pack.add_to_slot(archer.bag, "bow", 1, 0)
 	Pack.add_to_slot(archer.bag, "stone_sword", 1, 1)
 	Pack.add(archer.bag, "arrow", 7)
-	var opponent: Dictionary = sim.data.players[host_id]
-	opponent.x = -5.0
-	opponent.y = 0.0
-	building = sim.place_building(sim.settlement_owner(host_id), "wood_fence", Vector2i(5, 0), {})
-	sim.data.buildings[building].progress = 100.0
+	var companion: Dictionary = sim.data.players[host_id]
+	companion.x = -5.0
+	companion.y = 0.0
+	raider = Foes.post(sim, Vector2(5, 0))
 	client.view._world = sim.world
 	client.view.snap_focus(Vector2.ZERO)
 	if not await _wait_for(func() -> bool:
-			return (client.equipped_item() == "bow" and client.frame.get("buildings", {}).has(building)
-				and client.player_position().is_equal_approx(Vector2.ZERO)), "receive the bow and the enemy building"):
+			return (client.equipped_item() == "bow" and client.frame.get("bandits", {}).has(raider)
+				and client.player_position().is_equal_approx(Vector2.ZERO)), "receive the bow and the raider"):
 		return false
 	neutral_pointer = root.get_visible_rect().size * 0.5 + Vector2(55, 52)
 	return true
@@ -109,16 +109,16 @@ func _verify_old_protocol() -> bool:
 func _verify_server_early_release() -> bool:
 	feedback.clear()
 	guest.send_action("bow_draw", [101])
-	guest.send_action("bow_release", [Vector2.RIGHT, building, 101])
+	guest.send_action("bow_release", [Vector2.RIGHT, raider, 101])
 	if not await _wait_for(func() -> bool: return "bow_not_ready" in feedback,
 			"reject an immediate release sent directly over ENet"):
 		return false
 	feedback.clear()
-	guest.send_action("bow_release", [Vector2.RIGHT, building, 101])
+	guest.send_action("bow_release", [Vector2.RIGHT, raider, 101])
 	if not await _wait_for(func() -> bool: return "bow_not_ready" in feedback, "a premature release consumes its draw token"):
 		return false
 	feedback.clear()
-	guest.send_action("attack", [Vector2.RIGHT, building])
+	guest.send_action("attack", [Vector2.RIGHT, raider])
 	if not await _wait_for(func() -> bool: return "bow_not_ready" in feedback, "reject the obsolete instant bow attack"):
 		return false
 	return _unchanged("server-side rejections spend no arrows or durability")
@@ -253,29 +253,30 @@ func _verify_input() -> bool:
 func _verify_hit() -> bool:
 	if not await _begin_ready():
 		return false
-	var record: Dictionary = sim.data.buildings[building]
-	var health := float(record.hp)
+	var record: Dictionary = sim.data.bandits[raider]
+	var health := float(record.health)
 	var screen: Vector2 = client.view.camera.unproject_position(Vector3(5.0, 0.9, 0.0))
 	_move_pointer(screen, MOUSE_BUTTON_MASK_LEFT)
 	await process_frame
 	if not _check(client.bow_reticle.position.distance_to(screen - Vector2(28, 28)) < 0.1, "follow the current aim point"):
 		return false
 	_mouse(screen, MOUSE_BUTTON_LEFT, false)
-	if not await _wait_for(func() -> bool: return float(record.hp) == health - Items.BOW_DAMAGE, "hit the building chosen at release"):
+	if not await _wait_for(func() -> bool: return float(record.health) == health - Items.BOW_DAMAGE, "hit the raider chosen at release"):
 		return false
 	if not _check(Pack.summary(archer.bag).arrow == 6 and Pack.remaining_durability(archer.bag[0]) == 74,
 			"spend exactly one arrow and one use"):
 		return false
-	var victim: Dictionary = sim.data.players[host_id]
-	var health_before := float(victim.health)
+	var companion: Dictionary = sim.data.players[host_id]
+	var health_before := float(companion.health)
 	guest.send_action("bow_draw", [102])
 	if not await _wait_for(func() -> bool:
 			var draw: Dictionary = client.frame.get("bow_draw", {})
 			return draw.get("id") == 102 and float(client.frame.game_time) >= float(draw.ready_at), "receive readiness for the next shot"):
 		return false
+	feedback.clear()
 	guest.send_action("bow_release", [Vector2.LEFT, host_id, 102])
-	return await _wait_for(func() -> bool: return float(victim.health) == health_before - Items.BOW_DAMAGE,
-		"damage a hostile player through the same release command")
+	return await _wait_for(func() -> bool: return "miss" in feedback, "answer a shot aimed at another player") \
+		and _check(float(companion.health) == health_before, "an arrow never wounds another player")
 
 func _begin_ready() -> bool:
 	_move_pointer(neutral_pointer)

@@ -83,7 +83,7 @@ func check_rescue(path: String) -> bool:
 		return false
 	move(player, where)
 	var supplies := Pack.summary(player.bag)
-	if not check(sim.command(1, "rescue", [captive_id]) == "rescue_found_first" and captive.owner == owner and Pack.summary(player.bag) == supplies
+	if not check(sim.command(1, "rescue", [captive_id]) == "rescue_found_first" and captive.owner == sim.settlement_owner(owner) and Pack.summary(player.bag) == supplies
 			and sim.data.npcs.is_empty(), "free the captive without paying even before founding a settlement"):
 		return false
 	var camps_before: int = sim.data.rescue_camps.size()
@@ -95,12 +95,13 @@ func check_rescue(path: String) -> bool:
 		return false
 	owner = sim.login(1, HOST_TOKEN, "Алёна")
 	player = sim.data.players[owner]
-	if not check(sim.data.captives[captive_id].owner == owner and sim.data.rescue_camps.size() == camps_before
+	if not check(sim.data.captives[captive_id].owner == sim.settlement_owner(owner) and sim.data.rescue_camps.size() == camps_before
 			and sim.data.rescue_camps[camp_id].guards.is_empty(), "reload keeps the rescued person and the defeated guards without duplicating camps"):
 		return false
 	var guest := sim.login(2, GUEST_TOKEN, "Богдан")
 	move(sim.data.players[guest], where)
-	if not check(sim.command(2, "rescue", [captive_id]) == "captive_claimed", "a second player cannot claim the rescued person"):
+	if not check(sim.command(2, "rescue", [captive_id]) == "rescue_found_first"
+			and sim.data.captives[captive_id].owner == sim.settlement_owner(owner), "a second player keeps the rescued person in the same settlement"):
 		return false
 	sim.logout(2)
 	var altar := finish_building(sim, owner, "settlement_center", spawn)
@@ -253,7 +254,7 @@ func beat_enemy(sim: RefCounted, player: Dictionary, id: String) -> bool:
 	return check(not sim.data.bandits.has(id), "the camp enemy can be defeated")
 
 func finish_building(sim: RefCounted, owner: String, kind: String, cell: Vector2i) -> String:
-	var id: String = sim.place_building(owner, kind, cell, {})
+	var id: String = sim.place_building(sim.settlement_owner(owner), kind, cell, {})
 	sim.data.buildings[id].progress = 100.0
 	sim.building_finished(sim.data.buildings[id])
 	return id

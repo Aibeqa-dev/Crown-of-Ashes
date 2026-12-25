@@ -75,11 +75,11 @@ static func settle(sim: RefCounted, hero: String, moment: float, stores: Diction
 	player.clothing = "padded_clothing"
 	for item: String in GEAR:
 		Pack.add(player.bag, item, GEAR[item])
-	sim.choose_clan(owner, Clans.CLANS.keys()[0])
+	sim.choose_clan(sim.settlement_owner(owner), Clans.CLANS.keys()[0])
 	for index in PEOPLE.size():
 		var spot: Vector2i = sim._clear_standing_cell(entrance + Vector2i(index * 2 - 5, 3), entrance)
 		sim.data.npcs[sim.next_id("n")] = {
-			"owner": owner, "name": PEOPLE[index][0], "x": spot.x, "y": spot.y, "health": 100.0, "role": PEOPLE[index][1], "tool": "axe",
+			"owner": sim.settlement_owner(owner), "name": PEOPLE[index][0], "x": spot.x, "y": spot.y, "health": 100.0, "role": PEOPLE[index][1], "tool": "axe",
 			"state": "idle", "carried": 0, "worked": 0, "delivered": 0, "bag": Pack.new_bag(),
 		}
 	var due := Calendar.minutes(sim.calendar_time()) + QUIET_DAYS * Calendar.MINUTES_PER_DAY

@@ -9,7 +9,6 @@ const Settings = preload("res://scripts/settings_system.gd")
 const SettingsMenu = preload("res://scripts/settings_ui.gd")
 const PauseMenu = preload("res://scripts/pause_menu.gd")
 const DeathScreen = preload("res://scripts/death_screen.gd")
-const MatchResult = preload("res://scripts/match_result.gd")
 const GameAudio = preload("res://scripts/game_audio.gd")
 const InventoryUI = preload("res://scripts/inventory_ui.gd")
 const ChestUI = preload("res://scripts/chest_ui.gd")
@@ -76,7 +75,7 @@ const RESULTS := {
 	"rock_broken": ["Залежь разбита. Подберите с земли: %s ×%s.", "Deposit broken. Pick up from the ground: %s ×%s."],
 	"depleted": ["Источник истощён.", "This deposit is depleted."],
 	"full": ["Инвентарь заполнен.", "Your inventory is full."],
-	"settled": ["Поселение уже основано. На команду разрешено одно поселение.", "A settlement already exists. Each team can found one settlement."],
+	"settled": ["Поселение уже основано. Оно одно на всех игроков.", "A settlement already exists. All players share it."],
 	"overlap": ["Слишком близко к другому поселению.", "Too close to another settlement."],
 	"terrain": ["Для строительства нужна сухая пригодная поверхность.", "Buildings need appropriate dry ground."],
 	"founded": ["Поселение основано. Теперь можно строить.", "Settlement founded. You can now build here."],
@@ -134,15 +133,9 @@ const RESULTS := {
 	"whirl_weapon": ["Для вихря возьмите в руки оружие ближнего боя.", "Hold a melee weapon to use the whirlwind."],
 	"in_snow": ["Сначала выберитесь из сугроба.", "Get out of the snowdrift first."],
 	"miss": ["Промах.", "Miss."],
-	"building_hit": ["Постройка повреждена.", "Structure damaged."],
-	"building_destroyed": ["Постройка разрушена.", "Structure destroyed."],
-	"building_allied": ["Нельзя атаковать постройку своей команды.", "You cannot attack your team's structure."],
-	"building_weapon_required": ["Для атаки постройки возьмите оружие.", "Equip a weapon to attack a structure."],
+	"building_allied": ["Это постройка вашего поселения.", "This structure belongs to your settlement."],
 	"no_arrows": ["У вас нет стрел.", "You have no arrows."],
 	"bow_not_ready": ["Удерживайте ЛКМ до полного натяжения.", "Hold LMB until the bow is fully drawn."],
-	"hit": ["Противник ранен.", "Your opponent is wounded."],
-	"blocked": ["Противник ослабил удар блоком.", "Your opponent blocked most of the damage."],
-	"defeated": ["Противник повержен.", "Your opponent has fallen."],
 	"animal_hit": ["Животное ранено.", "The animal is wounded."],
 	"animal_killed": ["Животное добыто. Подберите припасы с земли.", "Animal hunted. Pick up its drops."],
 	"bandit_hit": ["Варвар ранен.", "The barbarian is wounded."],
@@ -305,7 +298,6 @@ var pause_view: Control
 var audio: Node
 var overlay: CanvasLayer
 var death_screen := DeathScreen.new()
-var match_result := MatchResult.new()
 var fps_label: Label
 var fps_elapsed := 0.0
 var camera_multiplier := 1.0
@@ -419,8 +411,6 @@ func _build_overlays() -> void:
 	fps_label.add_theme_color_override("font_outline_color", Color("#111711"))
 	fps_label.add_theme_constant_override("outline_size", 5)
 	overlay.add_child(death_screen)
-	overlay.add_child(match_result)
-	match_result.menu_requested.connect(_pause_action.bind("menu"))
 
 func _sync_preferences() -> void:
 	var prefs: Dictionary = settings.values
@@ -468,7 +458,6 @@ func show_menu(reason := "") -> void:
 	_cancel_strategy_drag()
 	_end_bow_draw()
 	death_screen.dismiss()
-	match_result.hide()
 	bow_cancelled_right = false
 	pause_view.hide()
 	if settings_view.visible:
@@ -501,7 +490,6 @@ func show_menu(reason := "") -> void:
 		menu.server_requested.connect(_reserve_server)
 		menu.lobby_enter_requested.connect(_enter_lobby_world)
 		menu.lobby_left.connect(_leave_lobby)
-		menu.lobby_team_selected.connect(session.select_lobby_team)
 		menu.network_join_requested.connect(_join_from_creator)
 		menu.porthole_join_requested.connect(_join_porthole)
 		menu.porthole_download_requested.connect(_setup_porthole)
@@ -1023,7 +1011,6 @@ func _snapshot(next: Dictionary) -> void:
 		if design != null and not Placement.progression_code(frame, design).is_empty():
 			clear_build()
 	var current := player_record()
-	var match_winner := int(frame.get("match_winner_team", 0))
 	var respawned := int(current.get("respawns", 0)) > int(previous.get("respawns", 0))
 	if bow_started_msec >= 0 and (respawned or not _can_draw_bow() or int(frame.get("equipped", -1)) != bow_slot):
 		_end_bow_draw()
@@ -1036,7 +1023,7 @@ func _snapshot(next: Dictionary) -> void:
 	if initial or respawned:
 		camera_anchor = player_position()
 		view.snap_focus(camera_anchor)
-		if not initial and match_winner == 0:
+		if not initial:
 			_show_death(current)
 	view.set_snapshot(frame, own_id)
 	hud.set_weather(view.weather.kind, Calendar.is_night(float(frame.get("calendar_time", 0.0))))
@@ -1077,11 +1064,6 @@ func _snapshot(next: Dictionary) -> void:
 	elif not rebuilding and was_rebuilding and same_settlement:
 		hud.notify(loc("Центр восстановлен. Строительство снова доступно.",
 			"The center has been rebuilt. Construction can resume."))
-	if match_winner > 0 and not match_result.visible:
-		_close_world_panels()
-		_end_bow_draw()
-		death_screen.dismiss()
-		match_result.present(match_winner, int(current.get("team", 0)), language)
 
 func _show_death(player: Dictionary) -> void:
 	_close_world_panels()
@@ -1274,11 +1256,10 @@ func _feedback(code: String) -> void:
 		var cue: String = {
 			"wood": "gather", "stone": "gather", "dug": "gather", "crafted": "craft", "weapon_upgraded": "craft",
 			"harvested": "gather", "harvested_crop": "gather", "planted": "ui", "healed": "ui",
-			"dropped": "drop", "picked_up": "pickup", "hit": "hit", "blocked": "hit",
-			"defeated": "hit", "clan_joined": "build", "skill_gained": "craft", "fighter_hired": "build", "placed": "build", "fence_placed": "build", "founded": "build", "fence_upgrade_started": "build", "gate_converted": "build",
+			"dropped": "drop", "picked_up": "pickup",
+			"clan_joined": "build", "skill_gained": "craft", "fighter_hired": "build", "placed": "build", "fence_placed": "build", "founded": "build", "fence_upgrade_started": "build", "gate_converted": "build",
 			"animal_hit": "hit", "animal_killed": "hit",
 			"bandit_hit": "hit", "bandit_defeated": "hit",
-			"building_hit": "hit", "building_destroyed": "hit",
 		}.get(action, "")
 		if cue.is_empty() and not frame.has("sound_events"):
 			cue = {"chopped": "wood-chop", "tree_felled": "tree-fall", "rock_hit": "stone-hit", "rock_broken": "stone-break"}.get(action, "")
@@ -1332,7 +1313,7 @@ func _movement_held(action: String, arrow: Key) -> bool:
 	return _held(action) or (Input.is_physical_key_pressed(arrow) and arrow not in settings.values.get("keys", {}).values())
 
 func _modal_open() -> bool:
-	return match_result.visible or death_screen.visible or settings_view.visible or pause_view.visible or panel == "storage"
+	return death_screen.visible or settings_view.visible or pause_view.visible or panel == "storage"
 
 func _open_settings() -> void:
 	_cancel_strategy_drag()
@@ -1365,8 +1346,6 @@ func _quit_client() -> void:
 	get_tree().quit()
 
 func _input(event: InputEvent) -> void:
-	if match_result.is_visible_in_tree():
-		return
 	if death_screen.is_visible_in_tree():
 		get_viewport().set_input_as_handled()
 		return
@@ -1737,10 +1716,6 @@ func _combat_target() -> Dictionary:
 	var pointer := pointer_on_map()
 	var aim: Dictionary = view.building_attack_target(pointer_on_screen())
 	var before_distance := float(aim.get("distance", INF))
-	var other: String = view.opponent_at_point(pointer, before_distance)
-	var target: Dictionary = frame.get("players", {}).get(other, {})
-	if not target.is_empty() and float(target.get("health", 100.0)) > 0.0:
-		return {"id": other, "point": point(target)}
 	var bandit_id: String = view.bandit_at_point(pointer, before_distance)
 	var bandit: Dictionary = frame.get("bandits", {}).get(bandit_id, {})
 	if not bandit.is_empty() and float(bandit.get("health", 100.0)) > 0.0:
@@ -1749,10 +1724,6 @@ func _combat_target() -> Dictionary:
 	var animal: Dictionary = frame.get("animals", {}).get(animal_id, {})
 	if not animal.is_empty() and animal.get("state") != "dead" and float(animal.get("health", 100.0)) > 0.0:
 		return {"id": animal_id, "point": point(animal)}
-	if not aim.is_empty():
-		var building: Dictionary = frame.get("buildings", {}).get(aim.id, {})
-		if not building.is_empty() and building.get("owner") != settlement_owner():
-			return {"id": aim.id, "point": aim.point}
 	return {}
 
 func _attack_target(id: String, target: Vector2, bow_release := false) -> void:

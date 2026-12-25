@@ -130,7 +130,7 @@ func check_proximity(source: Vector2i) -> bool:
 	return check(events_for(listener).is_empty() and events_for(owner).is_empty(), "old sounds expire")
 
 func check_construction(start: Vector2i) -> bool:
-	var house_id: String = sim.place_building(owner, "house", start + Vector2i(3, 2), {})
+	var house_id: String = sim.place_building(sim.settlement_owner(owner), "house", start + Vector2i(3, 2), {})
 	var house: Dictionary = sim.data.buildings[house_id]
 	move(player, Vector2(sim.entrance_of(house)))
 	if not check(sim.command(1, "work", [house_id]) == "working" and new_events().is_empty(),

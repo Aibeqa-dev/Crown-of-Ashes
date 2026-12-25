@@ -57,7 +57,7 @@ func setup_village() -> bool:
 		return false
 	stand_at_altar()
 	for index in 3:
-		if not check(ResidentFixture.arriving(sim, owner, "Житель %d" % (index + 1)) == "rescued", "send rescued resident %d to their home" % (index + 1)):
+		if not check(ResidentFixture.arriving(sim, sim.settlement_owner(owner), "Житель %d" % (index + 1)) == "rescued", "send rescued resident %d to their home" % (index + 1)):
 			return false
 	var residents: Array = sim.data.npcs.keys()
 	if not until(func() -> bool: return sim.data.npcs.values().all(func(npc: Dictionary) -> bool: return npc.get("arrived", true)),
@@ -330,7 +330,7 @@ func build_fixture(kind: String) -> String:
 					var entry: Vector2i = sim.entrance_of(sim.data.buildings[altar])
 					if sim.world.find_path(entry, entrance, blocked, 650).is_empty():
 						continue
-				var id: String = sim.place_building(owner, kind, anchor, {})
+				var id: String = sim.place_building(sim.settlement_owner(owner), kind, anchor, {})
 				sim.data.buildings[id].progress = 100.0
 				sim.building_finished(sim.data.buildings[id])
 				return id

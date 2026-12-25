@@ -75,8 +75,8 @@ static func settle(sim: RefCounted, hero: String, wave: int, clan: String) -> vo
 		build(sim, owner, kind, center)
 	player.x = entrance.x
 	player.y = entrance.y
-	sim.choose_clan(owner, clan)
-	sim.data.raids_repelled[owner] = wave - 1
+	sim.choose_clan(sim.settlement_owner(owner), clan)
+	sim.data.raids_repelled[sim.settlement_owner(owner)] = wave - 1
 	for item: String in GEAR:
 		Pack.add(player.bag, item, GEAR[item])
 	for _index in Clans.fighter_limit(wave - 1):
@@ -88,7 +88,7 @@ static func settle(sim: RefCounted, hero: String, wave: int, clan: String) -> vo
 	for index in GUARDS.size():
 		var spot: Vector2i = sim._clear_standing_cell(entrance + Vector2i(index * 2 - 2, 3), entrance)
 		sim.data.npcs[sim.next_id("n")] = {
-			"owner": owner, "name": GUARDS[index], "x": spot.x, "y": spot.y, "health": 100.0, "role": "guard", "tool": "stone_sword",
+			"owner": sim.settlement_owner(owner), "name": GUARDS[index], "x": spot.x, "y": spot.y, "health": 100.0, "role": "guard", "tool": "stone_sword",
 			"state": "idle", "carried": 0, "worked": 0, "delivered": 0, "bag": Pack.new_bag(),
 		}
 	# The hero has grown along with the village and has skill points to spend.
@@ -122,7 +122,7 @@ static func build(sim: RefCounted, owner: String, kind: String, center: Vector2i
 				for y in range(-1, size.y + 1):
 					free = free and sim.can_build_at(cell + Vector2i(x, y))
 			if free:
-				var id: String = sim.place_building(owner, kind, cell, {})
+				var id: String = sim.place_building(sim.settlement_owner(owner), kind, cell, {})
 				sim.data.buildings[id].progress = 100.0
 				sim.building_finished(sim.data.buildings[id])
 				return id

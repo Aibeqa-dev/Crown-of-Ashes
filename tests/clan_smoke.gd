@@ -181,13 +181,13 @@ func found_village(clan: String) -> Dictionary:
 	check(sim.open(1848, path).is_empty(), "open a world")
 	var id: String = sim.login(1, KEY, "Алёна")
 	var owner: String = sim.settlement_owner(id)
-	var altar: String = sim.place_building(owner, "settlement_center", Vector2i.ZERO, {})
+	var altar: String = sim.place_building(sim.settlement_owner(owner), "settlement_center", Vector2i.ZERO, {})
 	sim.data.buildings[altar].progress = 100.0
 	sim.building_finished(sim.data.buildings[altar])
 	var player: Dictionary = sim.data.players[id]
 	move_to(player, Vector2(sim.entrance_of(sim.data.buildings[altar])))
 	if not clan.is_empty():
-		check(sim.choose_clan(owner, clan) == "clan_joined", "found a village of " + clan)
+		check(sim.choose_clan(sim.settlement_owner(owner), clan) == "clan_joined", "found a village of " + clan)
 	return {"sim": sim, "id": id, "owner": owner, "player": player, "path": path, "altar": altar}
 
 func stock(player: Dictionary) -> void:

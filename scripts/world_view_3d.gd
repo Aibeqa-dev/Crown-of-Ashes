@@ -19,7 +19,6 @@ const GateNavigation = preload("res://scripts/gate_navigation_3d.gd")
 const BuildingFade = preload("res://scripts/building_fade_3d.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const TreeRemains = preload("res://scripts/tree_remains_3d.gd")
-const Teams = preload("res://scripts/teams.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const BossMarks = preload("res://scripts/boss_marks_3d.gd")
@@ -614,9 +613,6 @@ func resource_at_point(cursor: Vector2) -> Dictionary:
 			best = distance
 			result = {"cell": cell, "source": record.source}
 	return result if not result.is_empty() and best < _ground_hit_distance(ray) else {}
-
-func opponent_at_point(cursor: Vector2, before_distance := INF) -> String:
-	return _pick_entity(cursor, "players", "", _own_id, before_distance)
 
 func resident_under_cursor(screen_point: Vector2, eligible: Dictionary) -> String:
 	if eligible.is_empty():
@@ -1284,7 +1280,6 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	if entity.group == "players" and is_instance_valid(nameplate):
 		var level := Heroes.level(data)
 		nameplate.text = str(data.get("name", "")) + (" · %d" % level if level > 1 else "")
-		nameplate.modulate = Teams.tint(int(data.get("team", 0)))
 	if entity.has("dying"):
 		motion.fall(entity, _fallen_double(entity))
 	var clothing := str(data.get("clothing", ""))

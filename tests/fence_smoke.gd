@@ -22,7 +22,7 @@ func _run() -> void:
 	owner = sim.login(1, KEY, "Строитель")
 	player = sim.data.players[owner]
 	center = Vector2i(player.spawn_x, player.spawn_y)
-	var altar: String = sim.place_building(owner, "settlement_center", center, {})
+	var altar: String = sim.place_building(sim.settlement_owner(owner), "settlement_center", center, {})
 	sim.data.buildings[altar].progress = 100.0
 	sim.building_finished(sim.data.buildings[altar])
 	var corner := fence_corner()

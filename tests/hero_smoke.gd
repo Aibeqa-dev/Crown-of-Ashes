@@ -80,8 +80,6 @@ func check_sources() -> void:
 	var sim: RefCounted = village.sim
 	var player: Dictionary = village.player
 	var friend: String = sim.login(2, ALLY, "Мирон")
-	sim.data.players[friend].team = 1
-	player.team = 1
 	var spot := Sim.position(player)
 	move_to(sim.data.players[friend], spot + Vector2(0.0, 3.0))
 	foe(sim, spot + Vector2(1.0, 0.0), "", 1.0)
@@ -296,7 +294,7 @@ func found() -> Dictionary:
 	check(sim.open(1848, path).is_empty(), "open a world")
 	var id: String = sim.login(1, KEY, "Алёна")
 	var owner: String = sim.settlement_owner(id)
-	var altar: String = sim.place_building(owner, "settlement_center", Vector2i.ZERO, {})
+	var altar: String = sim.place_building(sim.settlement_owner(owner), "settlement_center", Vector2i.ZERO, {})
 	sim.data.buildings[altar].progress = 100.0
 	sim.building_finished(sim.data.buildings[altar])
 	var player: Dictionary = sim.data.players[id]

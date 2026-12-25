@@ -50,7 +50,7 @@ func check_build_rotation() -> bool:
 
 	var player: Dictionary = sim.data.players[owner]
 	var spawn := Vector2i(player.spawn_x, player.spawn_y)
-	var altar: String = sim.place_building(owner, "settlement_center", spawn, {})
+	var altar: String = sim.place_building(sim.settlement_owner(owner), "settlement_center", spawn, {})
 	var center: Dictionary = sim.data.buildings[altar]
 	center.progress = 100.0
 	sim.building_finished(center)
@@ -64,7 +64,7 @@ func check_build_rotation() -> bool:
 	var well: Vector2i = sim.entrance_of(center) + Vector2i.RIGHT
 	if well in [cell, entry, cell + Vector2i.RIGHT, cell + Vector2i.DOWN]:
 		well += Vector2i.DOWN * 3
-	var well_id: String = sim.place_building(owner, "well", well, {})
+	var well_id: String = sim.place_building(sim.settlement_owner(owner), "well", well, {})
 	sim.data.buildings[well_id].progress = 100.0
 	# Simulate the prerequisite and payment without waiting for unrelated work orders.
 	for item: String in Sim.BUILDINGS[kind].cost():

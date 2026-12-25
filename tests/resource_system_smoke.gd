@@ -305,7 +305,7 @@ func save_and_regrow(file: String, stump: Vector2i) -> bool:
 		return false
 	player.bag.assign(bag)
 	player.equipped = equipped
-	for id in sim.by_owner.get(owner, []):
+	for id in sim.by_owner.get(sim.settlement_owner(owner), []):
 		var building: Dictionary = sim.data.buildings[id]
 		if building.type == "garden":
 			move_to(sim.entrance_of(building))
@@ -418,16 +418,16 @@ func build(kind: String, cell := NONE) -> bool:
 		if not check(amount(item) == int(materials[item]) - int(cost[item]) and int(paid.get(item, 0)) == int(cost[item]),
 				"record the one-time contribution of " + item + " for " + kind):
 			return false
-	if kind == "settlement_center" and not check(not sim.data.settlements.has(owner), "center unlocks the settlement on completion"):
+	if kind == "settlement_center" and not check(not sim.data.settlements.has(sim.settlement_owner(owner)), "center unlocks the settlement on completion"):
 		return false
 	return finish(id)
 
 func find_site(kind: String, expected := "") -> Vector2i:
 	var definition: Resource = Economy.BUILDINGS[kind]
-	var center := Vector2i(Sim.position(sim.data.settlements[owner])) if sim.data.settlements.has(owner) else spawn
-	var status: Dictionary = sim.building_counts(owner)
-	var frame := {"players": {owner: player}, "npcs": sim.data.npcs, "buildings": sim.data.buildings,
-		"own_settlement": sim.data.settlements.get(owner, {}), "known_settlements": sim.data.settlements,
+	var center := Vector2i(Sim.position(sim.data.settlements[sim.settlement_owner(owner)])) if sim.data.settlements.has(sim.settlement_owner(owner)) else spawn
+	var status: Dictionary = sim.building_counts(sim.settlement_owner(owner))
+	var frame := {"players": {owner: player}, "settlement_owner": sim.settlement_owner(owner), "npcs": sim.data.npcs, "buildings": sim.data.buildings,
+		"own_settlement": sim.data.settlements.get(sim.settlement_owner(owner), {}), "known_settlements": sim.data.settlements,
 		"completed": status.completed, "build_counts": status.counts, "available_materials": Pack.summary(player.bag)}
 	for distance in range(1, 9):
 		for x in range(-distance, distance + 1):
@@ -456,7 +456,7 @@ func finish(id: String) -> bool:
 	return check(false, "complete " + str(building.type))
 
 func find_owned(kind: String) -> String:
-	for id in sim.by_owner.get(owner, []):
+	for id in sim.by_owner.get(sim.settlement_owner(owner), []):
 		if sim.data.buildings[id].type == kind:
 			return id
 	return ""

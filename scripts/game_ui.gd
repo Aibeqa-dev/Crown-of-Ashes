@@ -17,7 +17,6 @@ const Items = preload("res://scripts/inventory_system.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Simulation = preload("res://scripts/simulation.gd")
-const Teams = preload("res://scripts/teams.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Heroes = preload("res://scripts/heroes.gd")
 const SkillBar = preload("res://scripts/skill_bar.gd")
@@ -50,7 +49,6 @@ const PANEL_HOTBAR_CLEARANCE := 120.0
 const STARTER_TIP_HEIGHT := 77.0
 ## How long the experience bar stays after a gain, in seconds.
 const XP_SHOWN := 3.0
-const TEAM_BADGE_GAP := 14.0
 const BUTTON_MARGINS := Vector4(13, 4, 13, 4)
 
 ## Cuts the map to a circle on the screen corner or to rounded corners in the map window, and draws the rim over it.
@@ -294,8 +292,6 @@ var stone: Label
 var world_time: Label
 var season_plate: SeasonUI
 var settlement_winter: Label
-var team_badge: PanelContainer
-var team_label: Label
 var raid_badge: PanelContainer
 var raid_count: Label
 var boss_plates: Array[Dictionary] = []
@@ -387,18 +383,12 @@ func setup(selected_language: String) -> void:
 	toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	toast.add_child(toast_label)
 	toast.hide()
-	starter_tip.resized.connect(_layout_team_badge)
 	preview_info.visibility_changed.connect(_layout_notice)
 	resized.connect(_layout_panels)
-	_layout_team_badge()
 	_layout_panels()
 
 func refresh(frame: Dictionary, own_id: String) -> void:
 	var player: Dictionary = frame.get("players", {}).get(own_id, {})
-	var team := Teams.valid_id(int(player.get("team", 0)))
-	team_badge.visible = team > 0
-	team_label.text = Teams.title(team, language)
-	team_label.add_theme_color_override("font_color", Teams.tint(team))
 	var pocket: Dictionary = frame.get("inventory", {})
 	var available_materials: Dictionary = frame.get("available_materials", pocket)
 	var stock: Dictionary = frame.get("stock", {})
@@ -594,13 +584,11 @@ func show_panel(which: String) -> void:
 	skill_bar.visible = vitals.visible
 	minimap_frame.visible = which not in ["map","inventory","storage","resident_book","resident_inventory"]
 	weather_plate.visible = which not in ["build", "settlement", "building_use"]
-	team_badge.modulate.a = 0.0 if which in ["build","settlement","building_use"] else 1.0
 	needs_alerts_dock.visible = which not in ["map", "inventory", "storage", "resident_book", "resident_inventory"]
 	starter_tip.visible = active_panel.is_empty() and not starter_label.text.is_empty()
 	for key in panel_views:
 		var view: Control = panel_views[key]
 		view.visible = key == active_panel
-	_layout_team_badge()
 	_layout_panels()
 	if active_panel == "map" and map_source != null:
 		main_map.update_map(map_source, map_frame, map_player, map_fog)
@@ -620,13 +608,6 @@ func _refresh_hint() -> void:
 		starter_label.text = hint
 		starter_tip.offset_bottom = starter_tip.offset_top + STARTER_TIP_HEIGHT
 	starter_tip.visible = active_panel.is_empty() and not hint.is_empty()
-	_layout_team_badge()
-
-func _layout_team_badge() -> void:
-	var top := starter_tip.get_rect().end.y + TEAM_BADGE_GAP if starter_tip.visible else 86.0
-	var height := maxf(32.0, team_badge.size.y)
-	team_badge.offset_top = top
-	team_badge.offset_bottom = top + height
 
 func set_bindings(labels: Dictionary) -> void:
 	bindings = labels
@@ -702,12 +683,6 @@ func _layout_panels() -> void:
 	_layout_notice()
 
 func _build_header() -> void:
-	team_badge = _plate(INK, EDGE, Vector4(12, 5, 12, 5))
-	_pin(team_badge, 0, 0, Rect2(20, 86, 200, 31))
-	team_label = _label("", 15, BONE)
-	team_badge.add_child(team_label)
-	team_badge.hide()
-
 	resource_plate = _plate(INK, EDGE, Vector4(22, 7, 22, 7))
 	_pin(resource_plate, 0.5, 0, Rect2(-234, 20, 468, 54))
 	var resources := _row(10)

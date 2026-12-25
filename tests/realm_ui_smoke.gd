@@ -67,7 +67,7 @@ func _check_language(language: String, viewport_size: Vector2) -> void:
 		bag[8 + index] = {"item": contents[index], "qty": 1}
 	bag[31] = {"item": "bandage", "qty": 4}
 	var frame := {
-		"players": {"a": {"name": "Alexandra", "x": 0, "y": 0, "team": 1}},
+		"players": {"a": {"name": "Alexandra", "x": 0, "y": 0}},
 		"bag": bag, "equipped": 7, "inventory": {"wood": 1, "stone": 1, "log": 1},
 		"needs": {"hunger": true, "cold_damage": true},
 	}
@@ -123,7 +123,7 @@ func _check_language(language: String, viewport_size: Vector2) -> void:
 	inv.quick_slots[7].pressed.emit()
 	check(equips == [["equip", [7]]], "the world hotbar still equips slot 8 " + language)
 	_check_center_rebuilding(hud, frame, language)
-	await _check_team_badge_and_notice(hud, language, viewport_size)
+	await _check_hints_and_notice(hud, language, viewport_size)
 	_check_ledger(stage, language)
 	stage.free()
 
@@ -236,7 +236,7 @@ func _check_slot_move(source: Inventory.ItemSlot, destination: Inventory.ItemSlo
 		and destination._can_drop_data(Vector2.ZERO, drag), "can move %d to %d %s" % [source.index, destination.index, context])
 	destination._drop_data(Vector2.ZERO, drag)
 
-func _check_team_badge_and_notice(hud: Control, language: String, viewport_size: Vector2) -> void:
+func _check_hints_and_notice(hud: Control, language: String, viewport_size: Vector2) -> void:
 	var context := "%s %s" % [language, viewport_size]
 	var long_hint := "Подойдите к веткам и камням. Нажмите E, чтобы подобрать материалы для первого инструмента." if language == "ru" \
 		else "Approach the branches and stones. Press E to collect enough material for your first tool."
@@ -244,19 +244,8 @@ func _check_team_badge_and_notice(hud: Control, language: String, viewport_size:
 	await process_frame
 	await process_frame
 	check(hud.starter_label.get_line_count() >= 2, "starter hint wraps " + context)
-	check(hud.team_badge.visible and hud.team_badge.get_global_rect().position.y >= hud.starter_tip.get_global_rect().end.y + 10.0,
-		"team badge clears wrapped hint including its frame " + context)
-	hud.show_panel("map")
-	hud.show_panel("")
-	hud.set_interaction_hint(long_hint + " " + long_hint)
-	await process_frame
-	await process_frame
-	check(hud.team_badge.get_global_rect().position.y >= hud.starter_tip.get_global_rect().end.y + 10.0,
-		"team badge follows after a panel closes and hint changes " + context)
 	hud.set_starter_hint("")
-	hud.set_interaction_hint("")
-	check(not hud.starter_tip.visible and hud.team_badge.offset_top >= hud.weather_plate.offset_bottom + 8.0 and hud.team_badge.offset_top < 100.0,
-		"team badge returns when the hint clears " + context)
+	check(not hud.starter_tip.visible, "the hint panel hides without a hint " + context)
 	hud.show_placement("settlement_center", {}, "Choose a free cell.", false)
 	await process_frame
 	check(not hud.toast.get_global_rect().intersects(hud.preview_info.get_global_rect()),

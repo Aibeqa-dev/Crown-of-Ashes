@@ -46,7 +46,7 @@ func verify_saved_exploration() -> bool:
 			"unexplored ground and enemy are hidden from one player and visible to the other"):
 		return false
 
-	sim.data.npcs.scout = {"owner": owner, "x": HIDDEN.x - 3, "y": HIDDEN.y, "delivered": 0, "health": 100.0}
+	sim.data.npcs.scout = {"owner": sim.settlement_owner(owner), "x": HIDDEN.x - 3, "y": HIDDEN.y, "delivered": 0, "health": 100.0}
 	sim.refresh_spatial()
 	var scouted := sim.snapshot(owner)
 	fog.apply_snapshot(scouted.fog)

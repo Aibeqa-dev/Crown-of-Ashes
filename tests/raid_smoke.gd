@@ -73,7 +73,7 @@ func check_battle(path: String) -> bool:
 	var player: Dictionary = sim.data.players[owner]
 	move_to(player, Vector2(door))
 	Pack.add(player.bag, "stone_sword", 1)
-	if not check(ResidentFixture.arriving(sim, owner, "Мира") == "rescued" and not home.is_empty(), "accept a rescued resident at the settlement"):
+	if not check(ResidentFixture.arriving(sim, sim.settlement_owner(owner), "Мира") == "rescued" and not home.is_empty(), "accept a rescued resident at the settlement"):
 		return false
 	var guard_id: String = sim.data.npcs.keys()[0]
 	for step in 32:
@@ -178,7 +178,7 @@ func check_late_altar(path: String) -> bool:
 	if not check(sim.open(55, path).is_empty(), "open a second raid world"):
 		return false
 	var owner := sim.login(1, HOST_KEY, "Алёна")
-	var altar := sim.place_building(owner, "settlement_center", Vector2i.ZERO, {})
+	var altar := sim.place_building(sim.settlement_owner(owner), "settlement_center", Vector2i.ZERO, {})
 	var plan: Dictionary = sim.data.first_raid
 	sim.clock = float(plan.due_at) - 0.25
 	sim.advance(0.25)
@@ -194,25 +194,21 @@ func check_siege(path: String) -> bool:
 	var sim := Sim.new()
 	if not check(sim.open(1848, path).is_empty(), "open the siege world"):
 		return false
-	var player_id := sim.login(1, HOST_KEY, "Алёна", {}, 1)
-	var outsider_id := sim.login(2, GUEST_KEY, "Богдан", {}, 2)
+	var player_id := sim.login(1, HOST_KEY, "Алёна")
 	var owner := sim.settlement_owner(player_id)
-	var outsider := sim.settlement_owner(outsider_id)
 	var terrain := SiegeWorld.new()
 	sim.world = terrain
 	var player: Dictionary = sim.data.players[player_id]
 	move_to(player, Vector2(2, 0))
-	move_to(sim.data.players[outsider_id], Vector2(-12, 6))
 	var center := finish_building(sim, owner, "settlement_center", Vector2i(4, -1))
 	var house := finish_building(sim, owner, "house", Vector2i(6, -2))
 	var distant_house := finish_building(sim, owner, "house", Vector2i(32, 4))
-	var foreign_house := finish_building(sim, outsider, "house", Vector2i(-1, 1))
 	var gate := finish_building(sim, owner, "wood_fence", Vector2i(1, 0))
 	finish_building(sim, owner, "wood_fence", Vector2i(1, -1))
 	finish_building(sim, owner, "wood_fence", Vector2i(1, 1))
 	Pack.add(player.bag, "wood", 4)
 	Pack.add(player.bag, "rope", 1)
-	if not check(sim.convert_gate(owner, player, gate) == "gate_converted", "build a wide gate across the only passage"):
+	if not check(sim.convert_gate(sim.settlement_owner(owner), player, gate) == "gate_converted", "build a wide gate across the only passage"):
 		return false
 	var barrier: Dictionary = sim.data.buildings[gate]
 	var gate_cells := Placement.building_cells(barrier)
@@ -223,7 +219,6 @@ func check_siege(path: String) -> bool:
 	barrier.hp = 8.0
 	sim.data.buildings[center].hp = 4.0
 	sim.data.buildings[house].hp = 8.0
-	var foreign_health := float(sim.data.buildings[foreign_house].hp)
 	var distant_health := float(sim.data.buildings[distant_house].hp)
 	var raid: Dictionary = sim.data.first_raid
 	# With the short east bank, every cell inside the closed gate is in town territory.
@@ -291,9 +286,8 @@ func check_siege(path: String) -> bool:
 			and not sim.data.buildings.has(house) and sim.raid.summary().remaining == 0,
 			"the raid ends after the last local target is destroyed"):
 		return false
-	return check(float(sim.data.buildings[foreign_house].hp) == foreign_health
-			and float(sim.data.buildings[distant_house].hp) == distant_health and sim.data.bandits.has("other"),
-			"neither a third-party building nor a distant same-owner building nor an unrelated raid is removed")
+	return check(float(sim.data.buildings[distant_house].hp) == distant_health and sim.data.bandits.has("other"),
+			"neither a distant building nor an unrelated raid is removed")
 
 func siege_step(sim: RefCounted) -> void:
 	sim.clock += RaidRules.SIM_STEP
@@ -384,7 +378,7 @@ func player_strike(sim: RefCounted, player: Dictionary, victim: String) -> Strin
 	return sim.command(1, "attack", [Vector2.DOWN, victim])
 
 func finish_building(sim: RefCounted, owner: String, kind: String, cell: Vector2i) -> String:
-	var id: String = sim.place_building(owner, kind, cell, {})
+	var id: String = sim.place_building(sim.settlement_owner(owner), kind, cell, {})
 	sim.data.buildings[id].progress = 100.0
 	sim.building_finished(sim.data.buildings[id])
 	return id

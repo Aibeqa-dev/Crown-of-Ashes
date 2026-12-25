@@ -48,7 +48,7 @@ func _verify() -> bool:
 	sim.world = ClearWorld.new(SEED)
 	var id := sim.login(1, TOKEN, "Елшибек")
 	var player: Dictionary = sim.data.players[id]
-	sim.data.settlements[id] = {"owner": id, "x": VILLAGE.x, "y": VILLAGE.y, "name": "Ashvale"}
+	sim.data.settlements[sim.settlement_owner(id)] = {"owner": sim.settlement_owner(id), "x": VILLAGE.x, "y": VILLAGE.y, "name": "Ashvale"}
 	player.spawn_x = 3
 	player.spawn_y = 2
 	player.x = FALL.x
@@ -106,7 +106,7 @@ func _verify() -> bool:
 			and player.clothing == "" and carried.wood == 23 and carried.leather_clothing == 1,
 			"recover remaining items and clothing into slots, removing the depleted backpack"):
 		return false
-	restored.data.settlements.erase(id)
+	restored.data.settlements.erase(restored.settlement_owner(id))
 	player.bag = Pack.new_bag()
 	restored.respawn(id, player)
 	return _check(Sim.position(player) == Vector2(3, 2) and not player.respawn_dropped_bag

@@ -335,12 +335,12 @@ func _verify_ridge_targets() -> void:
 	var screen := camera.unproject_position(ground + Vector3.UP * 0.51)
 	var front: Vector2 = view.pick_map(screen)
 	_check(front.distance_to(point) > 1.0, "The ridge is between the camera and fixture actor")
-	var frame := {"settlement_owner": "p", "players": {"p": {"x": 7.0, "y": 6.0},
-		"enemy": {"x": point.x, "y": point.y}}}
+	var frame := {"settlement_owner": "p", "players": {"p": {"x": 7.0, "y": 6.0}},
+		"bandits": {"raider": {"x": point.x, "y": point.y}}}
 	view.set_snapshot(frame, "p")
-	_check(view._entities.has("players:enemy") and view.opponent_at_point(front).is_empty(),
-		"Ridge occludes the opponent's target")
-	frame.players.erase("enemy")
+	_check(view._entities.has("bandits:raider") and view.bandit_at_point(front).is_empty(),
+		"Ridge occludes the raider's target")
+	frame.bandits = {}
 	frame.npcs = {"worker": {"x": point.x, "y": point.y, "owner": "p", "role": "idle"}}
 	frame.resident_book = {"altar": Vector2i(point), "available": true}
 	view.set_snapshot(frame, "p")

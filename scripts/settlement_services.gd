@@ -3,7 +3,6 @@ extends RefCounted
 const Pack = preload("res://scripts/pack_inventory.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
-const Teams = preload("res://scripts/teams.gd")
 const Winter = preload("res://scripts/winter.gd")
 const DAY_SECONDS := Calendar.DAY_SECONDS
 const MAX_HEAT_RADIUS := 5
@@ -147,7 +146,7 @@ static func advance(sim: RefCounted, delta: float) -> void:
 			cooling *= BLIZZARD_CHILL
 	for id: String in sim.intents:
 		var player: Dictionary = sim.data.players[id]
-		var owner := Teams.settlement_owner(id, int(player.get("team", 0)))
+		var owner: String = sim.settlement_owner(id)
 		var location := point(player)
 		var warmth := float(player.get("warmth", DEFAULT_WARMTH))
 		var chill := 1.0 if str(sim.intents[id].get("snow", {}).get("stage", "")).is_empty() else DRIFT_CHILL

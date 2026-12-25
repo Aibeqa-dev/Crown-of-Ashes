@@ -7,7 +7,7 @@ const Saves = preload("res://scripts/save_system.gd")
 const World = preload("res://scripts/world_system.gd")
 const HOST_TOKEN := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 const ALLY_TOKEN := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-const RIVAL_TOKEN := "cccccccccccccccccccccccccccccccccccccccccccccccc"
+const THIRD_TOKEN := "cccccccccccccccccccccccccccccccccccccccccccccccc"
 
 class ClearWorld extends World:
 	func _terrain_value(_cell: Vector2i) -> int:
@@ -38,10 +38,10 @@ func _shared_village() -> bool:
 	port_probe.close()
 	var host := _peer("Host")
 	var guest := _peer("Ally")
-	var rival := _peer("Rival")
-	if not _check(host.host_named("Team town", "127.0.0.1", port, "Host", HOST_TOKEN, {}, path, 1848, 3).is_empty()
-			and guest.connect_to("127.0.0.1", port, "Ally", ALLY_TOKEN, {}, Callable(), 3) == OK
-			and rival.connect_to("127.0.0.1", port, "Rival", RIVAL_TOKEN, {}, Callable(), 4) == OK, "open a three-player lobby"):
+	var third := _peer("Third")
+	if not _check(host.host_named("Team town", "127.0.0.1", port, "Host", HOST_TOKEN, {}, path).is_empty()
+			and guest.connect_to("127.0.0.1", port, "Ally", ALLY_TOKEN) == OK
+			and third.connect_to("127.0.0.1", port, "Third", THIRD_TOKEN) == OK, "open a three-player lobby"):
 		return false
 	if not await _wait_for(func() -> bool: return host.lobby_state.get("rows", []).size() == 3, "stage both clients"):
 		return false
@@ -53,14 +53,15 @@ func _shared_village() -> bool:
 	var owner: String = sim.settlement_owner(ids.Host)
 	var leader: Dictionary = sim.data.players[ids.Host]
 	var teammate: Dictionary = sim.data.players[ids.Ally]
-	var opponent: Dictionary = sim.data.players[ids.Rival]
-	if not _check(sim.settlement_owner(ids.Ally) == owner and sim.settlement_owner(ids.Rival) != owner
-			and int(leader.spawn_x) == int(teammate.spawn_x) and int(leader.spawn_y) == int(teammate.spawn_y),
-			"teammates start together with a common settlement identity"):
+	var third_player: Dictionary = sim.data.players[ids.Third]
+	if not _check(sim.settlement_owner(ids.Ally) == owner and sim.settlement_owner(ids.Third) == owner
+			and [teammate, third_player].all(func(player: Dictionary) -> bool:
+				return int(leader.spawn_x) == int(player.spawn_x) and int(leader.spawn_y) == int(player.spawn_y)),
+			"all players start together with a common settlement identity"):
 		return false
 	_stand(leader, Vector2i(0, 2))
 	_stand(teammate, Vector2i(1, 2))
-	_stand(opponent, Vector2i(2, 2))
+	_stand(third_player, Vector2i(2, 2))
 	_supply(leader, "settlement_center")
 	_supply(teammate, "settlement_center")
 	host.send_action("found", [])
@@ -82,16 +83,16 @@ func _shared_village() -> bool:
 			"rejected team center reserves no land and charges no materials"):
 		return false
 	_stand(teammate, Vector2i(1, 2))
-	rival.send_action("work", [altar])
-	if not await _wait_for(func() -> bool: return results.Rival == "denied", "a rival cannot work on the center"):
+	third.send_action("work", [altar])
+	if not await _wait_for(func() -> bool: return results.Third == "working", "a third player helps with the center"):
 		return false
 	guest.send_action("work", [altar])
-	if not await _wait_for(func() -> bool: return sim.data.settlements.has(owner), "an ally finishes the host's center"):
+	if not await _wait_for(func() -> bool: return sim.data.settlements.has(owner), "the others finishes the host's center"):
 		return false
 	if not await _wait_for(func() -> bool:
 		return (frames.Host.get("own_settlement", {}).get("owner") == owner
-			and frames.Ally.get("own_settlement", {}).get("owner") == owner and frames.Rival.get("own_settlement", {}).is_empty()),
-		"both allies receive the same village, the rival has their own scope"):
+			and frames.Ally.get("own_settlement", {}).get("owner") == owner and frames.Third.get("own_settlement", {}).get("owner") == owner),
+		"all three players receive the same village"):
 		return false
 	_stand(teammate, second_site + Sim.BUILDINGS.settlement_center.entrance)
 	results.Ally = ""
@@ -123,47 +124,42 @@ func _shared_village() -> bool:
 	sim.data.buildings[chest].stock.wood = 7
 	var entrance: Vector2i = sim.entrance_of(sim.data.buildings[chest])
 	_stand(teammate, entrance)
-	_stand(opponent, entrance)
+	_stand(third_player, entrance)
 	if not await _wait_for(func() -> bool:
-		return (frames.Ally.get("storages", {}).has(chest) and frames.Rival.get("buildings", {}).has(chest)
-			and not frames.Rival.buildings[chest].has("stock")), "the stock is shared with the team only"):
+		return frames.Ally.get("storages", {}).has(chest) and frames.Third.get("storages", {}).has(chest),
+		"the stock is shared with everyone nearby"):
 		return false
-	results.Rival = ""
-	rival.send_action("stock_move", [chest, ["wood", -1], 2])
+	results.Third = ""
+	third.send_action("stock_move", [chest, ["wood", -1], 2])
 	guest.send_action("stock_move", [chest, ["wood", -1], 3])
-	if not await _wait_for(func() -> bool: return results.Ally == "withdrawn:3" and results.Rival == "denied",
-			"the common chest admits an ally and denies a rival"):
+	if not await _wait_for(func() -> bool: return (results.Ally == "withdrawn:3" and results.Third == "withdrawn:2"
+			and int(sim.data.buildings[chest].stock.wood) == 2), "the common chest serves two players at once"):
 		return false
 	if not await _build_fence_line(host, guest, sim, leader, teammate, owner):
 		return false
-	var rival_site := Vector2i(22, 0)
-	_stand(opponent, rival_site + Sim.BUILDINGS.settlement_center.entrance)
-	_supply(opponent, "settlement_center")
-	rival.send_action("found", [])
-	if not await _wait_for(func() -> bool: return results.Rival == "placed",
-			"another team may found an independent center"):
-		return false
-	var rival_center: String = sim.footprint[rival_site]
-	var rival_owner: String = sim.settlement_owner(ids.Rival)
-	rival.send_action("work", [rival_center])
-	if not await _wait_for(func() -> bool: return sim.data.settlements.has(rival_owner),
-			"both teams can finish one center in the same world"):
+	var other_site := Vector2i(22, 0)
+	_stand(third_player, other_site + Sim.BUILDINGS.settlement_center.entrance)
+	_supply(third_player, "settlement_center")
+	third.send_action("found", [])
+	if not await _wait_for(func() -> bool: return results.Third == "settled" and not sim.footprint.has(other_site),
+			"no player founds a separate village"):
 		return false
 	guest.close()
-	rival.close()
+	third.close()
 	host.close()
 	var restored := Sim.new()
-	if not _check(restored.open(0, path).is_empty() and restored.data.settlements.size() == 2
-			and int(restored.building_counts(owner).counts.settlement_center) == 1
-			and int(restored.building_counts(rival_owner).counts.settlement_center) == 1,
-			"reopen the world with one completed center per team"):
+	if not _check(restored.open(0, path).is_empty() and restored.data.settlements.size() == 1
+			and int(restored.building_counts(owner).counts.settlement_center) == 1,
+			"reopen the world with its single village"):
 		return false
-	var guest_id := restored.login(2, ALLY_TOKEN, "Ally", {}, 4, true)
+	var guest_id := restored.login(2, ALLY_TOKEN, "Ally")
 	var returning: Dictionary = restored.data.players[guest_id]
 	_stand(returning, Vector2i(3, 1))
-	return _check(restored.data.buildings[house].owner == owner and restored.settlement_owner(guest_id) != owner
-			and restored.work_at(guest_id, returning, house) == "denied",
-			"changing teams leaves ownership with the original settlement")
+	var damaged: Dictionary = restored.data.buildings[house]
+	damaged.hp = float(damaged.hp) - 2.0
+	return _check(damaged.owner == owner and restored.settlement_owner(guest_id) == owner
+			and restored.work_at(guest_id, returning, house) == "working",
+			"a returning player keeps access to the shared village")
 
 func _build_fence_line(host: Node, guest: Node, sim: RefCounted, leader: Dictionary, teammate: Dictionary, owner: String) -> bool:
 	var first := Vector2i(-3, 1)
@@ -219,31 +215,55 @@ func _migrate_old_villages() -> bool:
 		return false
 	sim.data.layout = World.COMPACT_LAYOUT
 	sim.world = World.new(1848, World.COMPACT_LAYOUT)
-	var first := sim.login(1, HOST_TOKEN, "Host", {}, 3)
-	var second := sim.login(2, ALLY_TOKEN, "Ally", {}, 3)
-	var solo := sim.login(3, RIVAL_TOKEN, "Solo")
-	var first_center := _old_center(sim, first, Vector2i.ZERO, 20.0)
-	var outpost := _old_center(sim, second, Vector2i(20, 0), 50.0)
-	_old_center(sim, solo, Vector2i(45, 0), 60.0)
-	var stock := sim.place_building(second, "chest", Vector2i(22, 0), {})
+	var first := sim.login(1, HOST_TOKEN, "Host")
+	var second := sim.login(2, ALLY_TOKEN, "Ally")
+	var solo := sim.login(3, THIRD_TOKEN, "Solo")
+	var first_center := _old_center(sim, "team_2", Vector2i.ZERO, 20.0)
+	var second_center := _old_center(sim, "team_3", Vector2i(20, 0), 50.0)
+	var solo_center := _old_center(sim, solo, Vector2i(45, 0), 60.0)
+	var stock := sim.place_building("team_3", "chest", Vector2i(22, 0), {})
 	sim.data.buildings[stock].progress = 100.0
 	sim.data.buildings[stock].stock.stone = 17
+	sim.data.players[first].team = 2
+	sim.data.players[second].team = 3
+	sim.data.players[solo].team = 0
+	sim.data.npcs["n_solo"] = {"owner": solo, "name": "Мира", "x": 46, "y": 3, "role": "idle", "arrived": true}
+	sim.data.raids_repelled = {"team_2": 1, solo: 3}
+	sim.data.match_winner_team = 2
 	sim.data.version = Saves.SMITH_VERSION
 	for player: Dictionary in sim.data.players.values():
 		player.bag = player.bag.slice(0, Pack.LEGACY_SLOT_COUNT)
-	if not _check(sim.save() == OK, "write an old v12 world with two villages on one team"):
+	if not _check(sim.save() == OK, "write an old v12 world with two team villages and a lone player's village"):
 		return false
 	var restored := Sim.new()
 	if not _check(restored.open(0, old_path).is_empty(), "load an old v12 world"):
 		return false
 	var owner := restored.settlement_owner(first)
-	var team: Dictionary = restored.data.settlements[owner]
-	return _check(restored.data.version == Saves.VERSION and int(restored.data.layout) == World.COMPACT_LAYOUT
-			and restored.data.settlements.size() == 2
-			and restored.altar_id(owner) == first_center and restored.altar_id(owner, Vector2(20, 2)) == outpost
-			and team.outposts.size() == 1 and restored.data.buildings[stock].owner == owner
-			and restored.data.buildings[stock].stock.stone == 17 and restored.data.settlements.has(solo),
-			"merge two team villages, preserve the outpost and stock, and leave the solo village intact")
+	var village: Dictionary = restored.data.settlements.get(owner, {})
+	if not _check(restored.data.version == Saves.VERSION and int(restored.data.layout) == World.COMPACT_LAYOUT
+			and restored.data.settlements.size() == 1 and village.get("outposts", []).size() == 2
+			and float(village.founded_at) == 20.0
+			and restored.altar_id(owner) == first_center and restored.altar_id(owner, Vector2(20, 2)) == second_center
+			and restored.altar_id(owner, Vector2(45, 2)) == solo_center,
+			"the oldest village leads and the other two become its outposts"):
+		return false
+	if not _check(restored.data.buildings.values().all(func(building: Dictionary) -> bool: return building.owner == owner)
+			and restored.data.buildings[stock].stock.stone == 17 and restored.data.npcs.n_solo.owner == owner
+			and int(restored.data.raids_repelled[owner]) == 3 and restored.data.raids_repelled.size() == 1
+			and not restored.data.has("match_winner_team"),
+			"buildings, stock, residents and raid progress move to the shared village, the old victory is forgotten"):
+		return false
+	var visitor: Dictionary = restored.data.players[restored.login(3, THIRD_TOKEN, "Solo")]
+	_stand(visitor, Vector2i(restored.entrance_of(restored.data.buildings[stock])))
+	if not _check(restored.command(3, "stock_move", [stock, ["stone", -1], 2]) == "withdrawn:2",
+			"the former lone player uses the chest of another village"):
+		return false
+	if not _check(restored.save() == OK, "save the united world"):
+		return false
+	var again := Sim.new()
+	return _check(again.open(0, old_path).is_empty() and again.data.settlements.size() == 1
+			and again.data.settlements[owner].outposts.size() == 2 and again.altar_id(owner) == first_center,
+			"loading the united world again changes nothing")
 
 func _rebuild_destroyed_center() -> bool:
 	var siege_path := path.get_basename() + "-siege.json"
@@ -251,18 +271,16 @@ func _rebuild_destroyed_center() -> bool:
 	if not _check(sim.open(1848, siege_path).is_empty(), "create siege village fixture"):
 		return false
 	sim.world = ClearWorld.new(1848)
-	var defender_id := sim.login(1, HOST_TOKEN, "Defender", {}, 3)
-	var ally_id := sim.login(2, ALLY_TOKEN, "Ally", {}, 3)
-	var enemy_id := sim.login(3, RIVAL_TOKEN, "Attacker", {}, 4)
+	var defender_id := sim.login(1, HOST_TOKEN, "Defender")
+	var ally_id := sim.login(2, ALLY_TOKEN, "Ally")
+	var third_id := sim.login(3, THIRD_TOKEN, "Third")
 	var defender: Dictionary = sim.data.players[defender_id]
 	var ally: Dictionary = sim.data.players[ally_id]
-	var enemy: Dictionary = sim.data.players[enemy_id]
 	var owner := sim.settlement_owner(defender_id)
 	var entrance: Vector2i = Sim.BUILDINGS.settlement_center.entrance
 	defender.spawn_x = 0
 	defender.spawn_y = 0
 	_stand(ally, Vector2i(-4, 2))
-	_stand(enemy, Vector2i(36, 2))
 	_supply(defender, "campfire")
 	_supply(defender, "shelter")
 	_stand(defender, Vector2i(5, 2))
@@ -287,19 +305,18 @@ func _rebuild_destroyed_center() -> bool:
 	sim.data.buildings[outpost].progress = 100.0
 	sim.building_finished(sim.data.buildings[outpost])
 	var village: Dictionary = sim.data.settlements[owner].duplicate(true)
-	_old_center(sim, sim.settlement_owner(enemy_id), Vector2i(36, 0), sim.clock)
 	var work := _prepare_siege_work(sim, defender_id, ally_id)
 	if work.is_empty():
 		return false
-	if not _strike_center(sim, enemy, center_id):
+	if not _strike_center(sim, center_id):
 		return false
 	var damaged_village: Dictionary = sim.data.settlements.get(owner, {})
 	if not _check(not sim.footprint.has(Vector2i.ZERO) and sim.data.buildings.has(outpost)
 			and damaged_village.get("name") == village.name and damaged_village.get("founded_at") == village.founded_at
 			and damaged_village.get("outposts") == village.outposts
 			and _rebuild_flags(sim, defender_id, true, false) and _rebuild_flags(sim, ally_id, true, false)
-			and _rebuild_flags(sim, enemy_id, false, false),
-			"the main falls, preserving the historical outpost and settlement identity and locking only its team"):
+			and _rebuild_flags(sim, third_id, true, false),
+			"the main falls, preserving the historical outpost and settlement identity and locking construction for everyone"):
 		return false
 	if not _assert_siege_pause(sim, defender_id, ally_id, work, campfire):
 		return false
@@ -325,15 +342,13 @@ func _rebuild_destroyed_center() -> bool:
 	restored.world = ClearWorld.new(1848)
 	defender_id = restored.login(1, HOST_TOKEN, "Defender")
 	ally_id = restored.login(2, ALLY_TOKEN, "Ally")
-	enemy_id = restored.login(3, RIVAL_TOKEN, "Attacker")
 	defender = restored.data.players[defender_id]
 	ally = restored.data.players[ally_id]
-	enemy = restored.data.players[enemy_id]
 	if not _check(_rebuild_flags(restored, defender_id, true, true) and restored.data.buildings.has(outpost)
 			and float(restored.data.buildings[replacement].progress) == 0.0,
 			"loading a completed outpost and a foundation preserves the lock"):
 		return false
-	if not _strike_center(restored, enemy, replacement):
+	if not _strike_center(restored, replacement):
 		return false
 	if not _check(_rebuild_flags(restored, ally_id, true, false) and not restored.footprint.has(Vector2i.ZERO),
 			"destroying the unfinished replacement keeps the lock and releases its site"):
@@ -373,9 +388,6 @@ func _prepare_siege_work(sim: RefCounted, defender_id: String, ally_id: String) 
 	_supply(ally, "chest")
 	var far_cell := Vector2i(-18, 0)
 	if not _check(sim.build(ally_id, ally, "chest", far_cell) == "too_far", "placement still requires player proximity"):
-		return {}
-	_stand(ally, Vector2i(36, 5))
-	if not _check(sim.build(ally_id, ally, "chest", Vector2i(36, 4)) == "territory", "rival territory remains protected"):
 		return {}
 	_stand(ally, far_cell + Vector2i.DOWN)
 	if not _check(sim.build(ally_id, ally, "chest", far_cell) == "placed", "place a chest well outside the former radius"):
@@ -461,15 +473,9 @@ func _assert_siege_pause(sim: RefCounted, defender_id: String, ally_id: String, 
 			"repair applies while the interrupted fence line no longer has active work")
 
 
-func _strike_center(sim: RefCounted, enemy: Dictionary, center: String) -> bool:
-	sim.data.buildings[center].hp = 1.0
-	_stand(enemy, Vector2i(-1, 0))
-	enemy.bag = Pack.new_bag()
-	enemy.equipped = 0
-	enemy.morale = 100.0
-	Pack.add_to_slot(enemy.bag, "stone_sword", 1, 0)
-	return _check(sim.command(3, "attack", [Vector2.RIGHT, center]) == "building_destroyed",
-			"an enemy melee attack destroys the designated center")
+func _strike_center(sim: RefCounted, center: String) -> bool:
+	return _check(sim.npc_attack_building(Vector2(-1, 0), center, 1000.0) == "building_destroyed",
+			"a raider destroys the designated center")
 
 
 func _rebuild_flags(sim: RefCounted, actor: String, required: bool, placed: bool) -> bool:

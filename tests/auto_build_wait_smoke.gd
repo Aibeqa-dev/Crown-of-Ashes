@@ -47,13 +47,13 @@ func _fixture(has_storage: bool) -> Dictionary:
 	player.merge({"x": center_entry.x, "y": center_entry.y}, true)
 	var storage := _built(game, owner, "chest", Vector2i(-2, 5)) if has_storage else ""
 	var point := Vector2i(2, 8)
-	game.send_rescued_resident(owner, {"name": "Waiting helper"}, "", point, point)
+	game.send_rescued_resident(game.settlement_owner(owner), {"name": "Waiting helper"}, "", point, point)
 	game.advance(0.25)
 	var id: String = game.data.npcs.keys()[0]
 	return {"game": game, "world": world, "id": id, "npc": game.data.npcs[id], "player": player, "storage": storage}
 
 func _built(game: RefCounted, owner: String, kind: String, cell: Vector2i) -> String:
-	var id: String = game.place_building(owner, kind, cell, {})
+	var id: String = game.place_building(game.settlement_owner(owner), kind, cell, {})
 	game.data.buildings[id].progress = 100.0
 	game.building_finished(game.data.buildings[id])
 	return id

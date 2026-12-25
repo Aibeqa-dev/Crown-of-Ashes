@@ -22,7 +22,7 @@ func _run() -> void:
 	if not check(sim.open(1848, path).is_empty(), "open the chest test world"):
 		return
 	owner = sim.login(1, OWNER_KEY, "Гончар")
-	chest_id = sim.place_building(owner, "chest", Vector2i(4, 0), {})
+	chest_id = sim.place_building(sim.settlement_owner(owner), "chest", Vector2i(4, 0), {})
 	var chest: Dictionary = sim.data.buildings[chest_id]
 	chest.progress = 100.0
 	chest.stock = {"stone": 58, "reed": 2}
@@ -74,8 +74,8 @@ func _run() -> void:
 	sim.data.players[guest].x = entrance.x
 	sim.data.players[guest].y = entrance.y
 	sim.refresh_spatial()
-	if not expect(2, ["stone", -1], 1, "denied") or not check(not sim.snapshot(guest).storages.has(chest_id),
-			"foreign players cannot inspect or alter private storage"):
+	if not expect(2, ["stone", -1], 1, "withdrawn:1") or not check(sim.snapshot(guest).storages.has(chest_id),
+			"every player shares the chest"):
 		return
 	player.x += 50
 	if not expect(1, ["stone", -1], 1, "near_warehouse"):
@@ -138,7 +138,7 @@ func test_quick_access_migration() -> bool:
 	old_player.equipped = 7
 	var resident_bag := Pack.new_bag().slice(0, Pack.LEGACY_SLOT_COUNT)
 	resident_bag[23] = {"item": "axe", "qty": 1, "durabilities": [9]}
-	legacy.npcs["archer"] = {"owner": owner, "name": "Лучник", "x": old_player.x, "y": old_player.y,
+	legacy.npcs["archer"] = {"owner": sim.settlement_owner(owner), "name": "Лучник", "x": old_player.x, "y": old_player.y,
 		"bag": resident_bag, "tool": "bow", "tool_durability": 21}
 	if not check(Saves.write_world(migration_path, legacy) == OK, "write a v13 world with both 24-slot bags"):
 		return false

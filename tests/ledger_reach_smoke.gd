@@ -54,7 +54,7 @@ func _run() -> void:
 	var camp := _place("campfire", CAMP)
 	var entry: Vector2i = sim.entrance_of(sim.data.buildings[center])
 	var spawn := Vector2i(1, 4)
-	sim.send_rescued_resident(owner, {"name": "Resident"}, "", spawn, spawn)
+	sim.send_rescued_resident(sim.settlement_owner(owner), {"name": "Resident"}, "", spawn, spawn)
 	sim.advance(0.25)
 	resident_id = sim.data.npcs.keys()[0]
 	_position(Vector2(entry))
@@ -70,7 +70,7 @@ func _check_building_priority(book_position: Vector2, camp: String) -> bool:
 	var far := book_position + Vector2(1.35, 0.0)
 	_position(far)
 	if not _expect(not bool(client.frame.resident_book.available)
-			and sim.resident_command(owner, player, "resident_gear", [resident_id, false]) == "near_altar",
+			and sim.resident_command(sim.settlement_owner(owner), player, "resident_gear", [resident_id, false]) == "near_altar",
 			"reject the book and resident commands from across the path"):
 		return false
 	_interact_at(Vector2(CAMP))
@@ -87,7 +87,7 @@ func _check_book(book_position: Vector2) -> bool:
 	_position(book_position)
 	_interact_at(book_position)
 	if not _expect(client.panel == "resident_book"
-			and sim.resident_command(owner, player, "resident_gear", [resident_id, true]) == "gear_enabled",
+			and sim.resident_command(sim.settlement_owner(owner), player, "resident_gear", [resident_id, true]) == "gear_enabled",
 			"E opens the book and resident commands work at its stand"):
 		return false
 	_position(book_position + Vector2(1.35, 0.0))
@@ -101,7 +101,7 @@ func _check_resource_priority(book_position: Vector2) -> bool:
 		"E gathers the aimed branch instead of defaulting to the book (%s)" % feedback)
 
 func _place(kind: String, cell: Vector2i) -> String:
-	var id: String = sim.place_building(owner, kind, cell, {})
+	var id: String = sim.place_building(sim.settlement_owner(owner), kind, cell, {})
 	sim.data.buildings[id].progress = 100.0
 	sim.building_finished(sim.data.buildings[id])
 	return id

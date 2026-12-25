@@ -123,7 +123,7 @@ func _check_cold() -> void:
 func _check_resident() -> void:
 	_place(Vector2(0.0, 9.0))
 	var center := Vector2i(drift.center.round())
-	sim.data.npcs.snow_resident = {"name": "Мира", "owner": id, "x": center.x - 4.0, "y": float(center.y), "health": 100.0, "state": "idle", "carried": 0}
+	sim.data.npcs.snow_resident = {"name": "Мира", "owner": sim.settlement_owner(id), "x": center.x - 4.0, "y": float(center.y), "health": 100.0, "state": "idle", "carried": 0}
 	_check(sim.worker_system.send_to("snow_resident", center + Vector2i(4, 0)), "A resident finds a way through the drift")
 	var npc: Dictionary = sim.data.npcs.snow_resident
 	var seen: Array[String] = []
