@@ -10,7 +10,16 @@ const EXECUTABLE_NAME := "porthole.exe"
 const START_TIMEOUT_MS := 25000
 const READ_CHUNK := 8192
 const MAX_PENDING_BYTES := 16384
+# Porthole reports each connection every few seconds. A connection without news is gone.
+const LINK_REPORT_MS := 15000
 
+## Whether anyone in this tunnel is reached through a Steam relay instead of directly.
+var relayed: bool:
+	get:
+		var now := Time.get_ticks_msec()
+		return _relayed.values().any(func(seen_at: int) -> bool: return now - seen_at < LINK_REPORT_MS)
+
+var _relayed := {}
 var _pid := -1
 var _stdout: FileAccess
 var _stderr: FileAccess
@@ -65,6 +74,7 @@ func stop() -> void:
 	_stdout = null
 	_stderr = null
 	_pending.clear()
+	_relayed.clear()
 	_ready_reported = false
 	_game_port = 0
 	_deadline = 0
@@ -128,6 +138,12 @@ func _handle_event(line: String) -> void:
 	if name == "error" or (not _hosting and name in ["denied", "password_required"]):
 		_fail_active("porthole_closed" if _ready_reported else "porthole_start_failed")
 		return
+	if name == "link":
+		var peer := str(event.get("steam_id", ""))
+		if event.get("relayed") == true and event.get("connecting") != true:
+			_relayed[peer] = Time.get_ticks_msec()
+		else:
+			_relayed.erase(peer)
 	if _ready_reported:
 		return
 	if _hosting and name == "server_ready":

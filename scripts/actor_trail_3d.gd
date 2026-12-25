@@ -13,6 +13,8 @@ const SURGE_PACE := 13.0
 const SURGE_SECONDS := 0.45
 const FINISH_PACE := 1.1
 const QUIET_SECONDS := 0.36
+const LEAD_RATE := 22.0
+const LEAD_STILL := 0.12
 
 var pace := 0.0
 var direction := Vector2.ZERO
@@ -24,8 +26,16 @@ var _samples: Array[Vector2] = []
 var _clock := 0.0
 var _started := 0.0
 var _surge := 0.0
+var _led := false
+var _lead := Vector2.ZERO
+
+## From now on the actor keeps to this point and does not replay the snapshots.
+func lead(point: Vector2) -> void:
+	_led = true
+	_lead = point
 
 func reset(at: Vector2) -> void:
+	_lead = at
 	_points.clear()
 	_samples.clear()
 	_length = 0.0
@@ -37,6 +47,9 @@ func surge() -> void:
 	_surge = SURGE_SECONDS
 
 func push(point: Vector2) -> void:
+	if _led:
+		_end = point
+		return
 	var distance := _end.distance_to(point)
 	if distance < 0.0001:
 		return
@@ -48,11 +61,13 @@ func push(point: Vector2) -> void:
 	_end = point
 
 func moving() -> bool:
-	return not _points.is_empty()
+	return pace > LEAD_STILL if _led else not _points.is_empty()
 
 ## Returns the next rendered position. `delay` is how far behind the server the actor may walk.
 func advance(from: Vector2, delta: float, delay: float) -> Vector2:
 	_clock += delta
+	if _led:
+		return _advance_to_lead(from, delta)
 	while not _samples.is_empty() and _clock - _samples[0].x > WINDOW:
 		_samples.pop_front()
 	if _points.is_empty():
@@ -84,4 +99,12 @@ func advance(from: Vector2, delta: float, delay: float) -> Vector2:
 		left -= gap
 		_length = maxf(0.0, _length - gap)
 		_points.pop_front()
+	return at
+
+func _advance_to_lead(from: Vector2, delta: float) -> Vector2:
+	var at := from.lerp(_lead, 1.0 - exp(-LEAD_RATE * delta))
+	var step := at - from
+	if step.length() > LEAD_STILL * delta:
+		direction = step.normalized()
+	pace = lerpf(pace, minf(step.length() / delta, SURGE_PACE), 1.0 - exp(-LEAD_RATE * delta))
 	return at

@@ -4,6 +4,7 @@ const World = preload("res://scripts/world_system.gd")
 const WorldScene = preload("res://World3D.tscn")
 const LaunchMenu = preload("res://scripts/launch_menu.gd")
 const PortholeTunnel = preload("res://scripts/porthole_tunnel.gd")
+const PlayerPrediction = preload("res://scripts/player_prediction.gd")
 const PortholeSetup = preload("res://scripts/porthole_setup.gd")
 const LastServer = preload("res://scripts/last_server.gd")
 const QUIET_LINK_SECONDS := 3.0
@@ -293,6 +294,8 @@ var fence_preview_reason := ""
 var frame_serial := 0
 var preview_serial := -1
 var move_time := 0.0
+var move_sent := []
+var prediction := PlayerPrediction.new()
 var joining := false
 var connecting_after_bind_failure := false
 var join_timeout: Timer
@@ -410,9 +413,9 @@ func _build_overlays() -> void:
 	fps_label = LaunchMenu.label("", 15, Color("#e9dbbb"))
 	overlay.add_child(fps_label)
 	fps_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	fps_label.offset_left = -72.0
+	fps_label.offset_left = -200.0
 	fps_label.offset_top = 80.0
-	fps_label.offset_right = 72.0
+	fps_label.offset_right = 200.0
 	fps_label.offset_bottom = 105.0
 	fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	fps_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -453,7 +456,16 @@ func _process(delta: float) -> void:
 	fps_elapsed += delta
 	if fps_elapsed >= 0.35:
 		fps_elapsed = 0.0
-		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
+		fps_label.text = "%d FPS" % Engine.get_frames_per_second() + _link_summary()
+
+func _link_summary() -> String:
+	var ping: int = session.ping_ms() if not frame.is_empty() else -1
+	if ping < 0:
+		return ""
+	var text := loc(" · пинг %d мс", " · ping %d ms") % ping
+	if porthole.relayed:
+		text += loc(" · через ретранслятор", " · relayed")
+	return text
 
 func _key_labels(keys: Dictionary) -> Dictionary:
 	var labels := {}
@@ -950,6 +962,7 @@ func _welcomed(id: String, seed: int) -> void:
 	connecting_after_bind_failure = false
 	own_id = id
 	world = World.new(seed, int(session.world_layout))
+	prediction.setup(world)
 	if is_instance_valid(menu):
 		layer.remove_child(menu)
 		menu.queue_free()
@@ -1070,6 +1083,8 @@ func _snapshot(next: Dictionary) -> void:
 		if not initial:
 			_show_death(current)
 	view.set_snapshot(frame, own_id)
+	if not session.server_mode:
+		prediction.observe(frame, current)
 	hud.set_weather(view.weather.kind, Calendar.is_night(float(frame.get("calendar_time", 0.0))))
 	audio.observe_world_sounds(frame.get("sound_events", []), player_position(), initial)
 	hud.refresh(frame, own_id)
@@ -1347,11 +1362,18 @@ func _physics_process(delta: float) -> void:
 		view.follow_player()
 	hud.set_heading(view.heading())
 	move_time += delta
-	if move_time >= 0.06:
+	var blocking := (not strategy and not blocked and selected_build.is_empty() and bow_started_msec < 0
+		and not bow_cancelled_right and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))
+	var move := [Vector2.ZERO if strategy else map_direction, running, blocking]
+	# A new direction leaves sooner than a repeated one, but turning the view must not use up the host's message budget.
+	if move_time >= (0.06 if move == move_sent else 0.04):
 		move_time = 0.0
-		var blocking := (not strategy and not blocked and selected_build.is_empty() and bow_started_msec < 0
-			and not bow_cancelled_right and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))
-		session.send_move(Vector2.ZERO if strategy else map_direction, running, blocking)
+		move_sent = move
+		prediction.sent(session.send_move(move[0], running, blocking), move[0], running, blocking)
+	if not session.server_mode:
+		prediction.advance(delta)
+		if prediction.active:
+			view.lead_player(prediction.position)
 	if not selected_build.is_empty():
 		var cell := cursor_cell()
 		var dragging := fence_drag_start != Vector2i.MAX and fence_drag_start != cell

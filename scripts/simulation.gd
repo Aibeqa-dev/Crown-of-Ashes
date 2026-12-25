@@ -29,6 +29,8 @@ const JOIN_SEARCH_RADIUS := 8
 # The names of the first team in earlier versions, so their JSON v15 saves stay valid both ways.
 const SHARED_TEAM := 1
 const SHARED_OWNER := "team_1"
+const RUN_SPEED := 4.4
+const BLOCK_SPEED := 1.45
 const SNAPSHOT_RANGE := 50
 const WORLD_SOUND_RADIUS := 14.0
 const WORLD_SOUND_LIFETIME := 1.5
@@ -582,14 +584,31 @@ func logout(peer: int) -> void:
 	combat_until.erase(id)
 	sessions.erase(peer)
 
-func input_for(peer: int, direction: Vector2, sprint: bool, block: bool) -> void:
+func input_for(peer: int, direction: Vector2, sprint: bool, block: bool, serial := 0) -> void:
 	var id: String = sessions.get(peer, "")
 	if id.is_empty():
 		return
 	intents[id].merge({
 		"direction": direction.limit_length(), "sprint": sprint, "block": block,
-		"input_until": clock + 0.45,
+		"input_until": clock + 0.45, "input_serial": serial, "input_at": clock,
 	}, true)
+
+## What a guest needs to move its own hero without waiting: the input applied here, for how long, and the hero's speeds.
+func _input_summary(id: String, player: Dictionary) -> Dictionary:
+	var intent: Dictionary = intents[id]
+	var snow: Dictionary = intent.get("snow", {})
+	var stage := str(snow.get("stage", ""))
+	var walk := Drifts.speed(stage, drifts.depth_at(position(player), calendar_time(), footprint))
+	var share := _pace_share(player)
+	var able := stage.is_empty() and float(player.stamina) > 8.0
+	return {
+		"serial": int(intent.get("input_serial", 0)), "age": clock - float(intent.get("input_at", clock)),
+		"pace": {"walk": walk * share, "run": (RUN_SPEED if able else walk) * share,
+			"block": (minf(walk, BLOCK_SPEED) if float(player.stamina) > 1.0 else walk) * share, "swim": World.SWIM_SPEED * share},
+	}
+
+func _pace_share(player: Dictionary) -> float:
+	return (1.0 + Heroes.gain(player, "stride")) * (Winter.HERO_PACE if gale else 1.0)
 
 func advance(delta: float) -> void:
 	var last_day := floori(calendar_time() / GAME_DAY_SECONDS)
@@ -612,12 +631,10 @@ func advance(delta: float) -> void:
 		var blocking: bool = not swimming and not prone and current and intent.get("block", false) and player.stamina > 1.0
 		var running: bool = not swimming and str(snow.stage).is_empty() and current and intent.get("sprint", false) and not blocking \
 			and direction.length_squared() > 0.01 and player.stamina > 8.0
-		var speed := World.SWIM_SPEED if swimming else (4.4 if running else Drifts.speed(snow.stage, depth))
+		var speed := World.SWIM_SPEED if swimming else (RUN_SPEED if running else Drifts.speed(snow.stage, depth))
 		if blocking:
-			speed = minf(speed, 1.45)
-		speed *= 1.0 + Heroes.gain(player, "stride")
-		if gale:
-			speed *= Winter.HERO_PACE
+			speed = minf(speed, BLOCK_SPEED)
+		speed *= _pace_share(player)
 		var dash := _dash_direction(intent) if not prone else Vector2.ZERO
 		var dashing := dash != Vector2.ZERO
 		if dashing:
@@ -2694,6 +2711,7 @@ func snapshot(id: String) -> Dictionary:
 		"resident_book": book, "manual_work": intents[id].get("work_on", ""),
 	}
 	result.skill_ready = intents[id].get("skill_ready", {}).duplicate()
+	result.input = _input_summary(id, player)
 	var needs := _player_needs(player, Calendar.is_night(result.calendar_time) or Winter.is_harsh(self), true)
 	if not needs.is_empty():
 		result.needs = needs
