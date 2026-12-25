@@ -69,11 +69,12 @@ static func use_item(player: Dictionary, item: String) -> String:
 	if FOOD_RECOVERY.has(item):
 		var recovery: Dictionary = FOOD_RECOVERY[item]
 		var satiety := float(player.get("satiety", MAX_SATIETY))
-		if float(player.health) >= MAX_HEALTH and float(player.stamina) >= 100.0 and satiety >= MAX_SATIETY:
+		var strongest := float(player.get("max_health", MAX_HEALTH))
+		if float(player.health) >= strongest and float(player.stamina) >= 100.0 and satiety >= MAX_SATIETY:
 			return "healthy"
 		if not Pack.charge_materials(player.bag, {item: 1}):
 			return "cost"
-		player.health = minf(MAX_HEALTH, float(player.health) + float(recovery.health))
+		player.health = minf(strongest, float(player.health) + float(recovery.health))
 		player.stamina = minf(100.0, float(player.stamina) + float(recovery.stamina))
 		player.satiety = minf(MAX_SATIETY, satiety + float(recovery.satiety))
 		return "meal_eaten"

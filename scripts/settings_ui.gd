@@ -32,6 +32,10 @@ const ACTIONS := {
 	"mode": ["Сменить режим", "Switch mode"],
 	"reset_camera": ["Сброс камеры", "Reset camera"],
 	"rotate_build": ["Повернуть постройку", "Rotate building"],
+	"hero": ["Умения героя", "Hero skills"],
+	"skill_dash": ["Рывок", "Dash"],
+	"skill_whirl": ["Вихрь", "Whirlwind"],
+	"skill_rally": ["Боевой клич", "Rallying cry"],
 }
 const RESOLUTIONS := [
 	"960x600", "1152x720", "1280x720", "1280x800", "1440x900", "1600x900",
@@ -256,8 +260,8 @@ func _build_game() -> void:
 func _build_controls() -> void:
 	var blocks := _row(11)
 	form.add_child(blocks)
-	_key_group(blocks, _t("Персонаж", "Character"), ["move_up", "move_down", "move_left", "move_right", "sprint", "interact"])
-	_key_group(blocks, _t("Интерфейс", "Interface"), ["inventory", "build", "rotate_build", "settlement", "map", "mode", "reset_camera"])
+	_key_group(blocks, _t("Персонаж", "Character"), ["move_up", "move_down", "move_left", "move_right", "sprint", "interact", "skill_dash", "skill_whirl", "skill_rally"])
+	_key_group(blocks, _t("Интерфейс", "Interface"), ["inventory", "hero", "build", "rotate_build", "settlement", "map", "mode", "reset_camera"])
 	form.add_child(_label(_t("Панель быстрого доступа", "Hotbar"), 18, BONE, true))
 	var quick := GridContainer.new()
 	quick.columns = 4

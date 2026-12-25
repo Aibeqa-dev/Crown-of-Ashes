@@ -5,6 +5,7 @@ extends SceneTree
 
 const Sim = preload("res://scripts/simulation.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
+const Heroes = preload("res://scripts/heroes.gd")
 const Profiles = preload("res://scripts/character_profiles.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const Clans = preload("res://scripts/clans.gd")
@@ -90,6 +91,8 @@ static func settle(sim: RefCounted, hero: String, wave: int, clan: String) -> vo
 			"owner": owner, "name": GUARDS[index], "x": spot.x, "y": spot.y, "health": 100.0, "role": "guard", "tool": "stone_sword",
 			"state": "idle", "carried": 0, "worked": 0, "delivered": 0, "bag": Pack.new_bag(),
 		}
+	# The hero has grown along with the village and has skill points to spend.
+	player.xp = Heroes.xp_for(mini(Heroes.MAX_LEVEL, wave + 3))
 	var raid: Dictionary = sim.data.first_raid
 	var due := Calendar.minutes(sim.calendar_time()) + roundi(NOTICE_SECONDS * Calendar.MINUTES_PER_DAY / Calendar.DAY_SECONDS)
 	raid.merge({

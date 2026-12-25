@@ -62,7 +62,7 @@ static func perform(sim: RefCounted, owner: String, player: Dictionary, building
 		"rest":
 			player.stamina = 100.0
 			player.warmth = maxf(float(player.get("warmth", DEFAULT_WARMTH)), 85.0)
-			player.health = minf(100.0, float(player.health) + 10.0)
+			player.health = minf(float(player.get("max_health", 100.0)), float(player.health) + 10.0)
 			if Economy.BUILDINGS[building.type].function_id == "home":
 				player.home_building = building_id
 				return "home_rest"

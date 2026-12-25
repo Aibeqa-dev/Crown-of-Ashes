@@ -18,6 +18,8 @@ const Placement = preload("res://scripts/building_placement.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Teams = preload("res://scripts/teams.gd")
 const Clans = preload("res://scripts/clans.gd")
+const Heroes = preload("res://scripts/heroes.gd")
+const SkillBar = preload("res://scripts/skill_bar.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const World = preload("res://scripts/world_system.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
@@ -261,6 +263,13 @@ var preview_status: Label
 var found_option: Button
 var rescue_option: Button
 var clan_option: Button
+var level_label: Label
+var gain_label: Label
+var gain_fade: Tween
+var xp_bar: ProgressBar
+var hero_option: Button
+var skill_bar: SkillBar
+var seen_xp := -1
 var ledger_option: Button
 var stock_picker: OptionButton
 var stock_amount: Label
@@ -360,10 +369,12 @@ func refresh(frame: Dictionary, own_id: String, strategy: bool) -> void:
 		timber.text += " · %s %d" % [_t("Брёвна", "Logs"), logs]
 	stone.text = "%s  %d" % [_t("Камень", "Stone"), stone_count]
 	survivor.text = str(player.get("name", _t("Выживший", "Survivor")))
+	health_bar.max_value = float(player.get("max_health", 100))
 	health_bar.value = float(player.get("health", 100))
 	stamina_bar.value = float(player.get("stamina", 100))
 	health_value.text = str(roundi(health_bar.value))
 	stamina_value.text = str(roundi(stamina_bar.value))
+	_refresh_hero(player, frame)
 	var calendar_time := float(frame.get("calendar_time", frame.get("game_time", 0.0)))
 	var air := "%+d °C" % roundi(Calendar.air_temperature(calendar_time))
 	needs.text = _t("Тепло %d · На улице %s\nГигиена %d · Сытость %d · Мораль %d",
@@ -417,6 +428,25 @@ func refresh(frame: Dictionary, own_id: String, strategy: bool) -> void:
 	if open_storage_button.visible:
 		open_storage_button.text = _t("Открыть склад", "Open warehouse") if frame.storages[nearby_storage_id].type == "warehouse" else _t("Открыть сундук", "Open chest")
 	map_summary.text = _t("Позиция  %s  ·  Поселения  %d", "Position  %s  ·  Settlements  %d") % [coords.text, frame.get("known_settlements", {}).size()]
+
+func _refresh_hero(player: Dictionary, frame: Dictionary) -> void:
+	var points := Heroes.points(player)
+	var progress := Heroes.progress(player)
+	level_label.text = _t("ур. %d", "lv. %d") % Heroes.level(player)
+	xp_bar.max_value = maxi(1, progress.y)
+	xp_bar.value = progress.x if progress.y > 0 else 1
+	hero_option.text = _t("Умения", "Skills") if points == 0 else _t("Умения · очков: %d", "Skills · points: %d") % points
+	hero_option.add_theme_stylebox_override("normal", _button_face(Color("6b4a1e") if points > 0 else SURFACE, GOLD if points > 0 else EDGE))
+	skill_bar.refresh(player, frame.get("skill_ready", {}), float(frame.get("game_time", 0.0)), bindings)
+	var experience := int(player.get("xp", 0))
+	if seen_xp >= 0 and experience > seen_xp:
+		gain_label.text = _t("+%d опыта", "+%d xp") % (experience - seen_xp)
+		gain_label.modulate.a = 1.0
+		if gain_fade != null:
+			gain_fade.kill()
+		gain_fade = create_tween()
+		gain_fade.tween_property(gain_label, "modulate:a", 0.0, 0.6).set_delay(1.8)
+	seen_xp = experience
 
 func _refresh_needs_alerts(state: Dictionary) -> void:
 	var any_visible := false
@@ -516,7 +546,8 @@ func set_map(world: RefCounted, frame: Dictionary, own_id: String, visibility: F
 
 func show_panel(which: String) -> void:
 	active_panel = which
-	vitals.visible = which not in ["build","settlement","building_use","inventory","storage","resident_book","resident_inventory","clan"]
+	vitals.visible = which not in ["build","settlement","building_use","inventory","storage","resident_book","resident_inventory","clan","hero"]
+	skill_bar.visible = vitals.visible
 	minimap_frame.visible = which not in ["map","inventory","storage","resident_book","resident_inventory"]
 	team_badge.modulate.a = 0.0 if which in ["build","settlement","building_use"] else 1.0
 	needs_alerts_dock.visible = which not in ["map", "inventory", "storage", "resident_book", "resident_inventory"]
@@ -562,6 +593,7 @@ func set_bindings(labels: Dictionary) -> void:
 	_set_shortcut(panel_buttons.build, _t("Строить", "Build"), "build", "B")
 	_set_shortcut(panel_buttons.settlement, _t("Поселение", "Settlement"), "settlement", "O")
 	_set_shortcut(panel_buttons.map, _t("Карта", "Map"), "map", "M")
+	_set_shortcut(hero_option, hero_option.text, "hero", "H")
 	_update_strategy_label()
 
 func _update_strategy_label() -> void:
@@ -613,7 +645,7 @@ func _layout_notice() -> void:
 		var side_panel: Control = panel_views[active_panel]
 		side_right = side_panel.offset_right + 12.0
 		beside = size.x * 0.5 - 254.0 < side_right
-	var above := beside or active_panel in ["inventory", "map", "storage", "resident_inventory", "resident_book"]
+	var above := beside or active_panel in ["inventory", "map", "storage", "resident_inventory", "resident_book", "hero"]
 	resource_plate.visible = not (above and toast.visible)
 	toast.anchor_left = 0.0 if beside else 0.5
 	toast.anchor_right = toast.anchor_left
@@ -695,7 +727,10 @@ func _build_header() -> void:
 func _build_vitals() -> void:
 	var plate := _plate(INK, EDGE, Vector4(16, 12, 16, 13))
 	vitals = plate
-	_pin(plate, 0, 1, Rect2(20, -195, 297, 171))
+	_pin(plate, 0, 1, Rect2(20, -253, 297, 229))
+	skill_bar = SkillBar.new()
+	skill_bar.setup()
+	_pin(skill_bar, 0, 1, Rect2(20, -319, 184, 56))
 	var stack := _column(5)
 	plate.add_child(stack)
 	survivor = _label(_t("Выживший", "Survivor"), 18, BONE, true)
@@ -705,6 +740,14 @@ func _build_vitals() -> void:
 	name_row.add_child(Royal.image("mode",Vector2(20,21)))
 	survivor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_row.add_child(survivor)
+	gain_label = _label("", 13, GOLD)
+	gain_label.modulate.a = 0.0
+	name_row.add_child(gain_label)
+	level_label = _label("", 15, GOLD, true)
+	name_row.add_child(level_label)
+	xp_bar = _bar(Color("cf9d43"))
+	xp_bar.custom_minimum_size.y = 5
+	stack.add_child(xp_bar)
 	var row := _row(8)
 	stack.add_child(row)
 	row.add_child(Royal.image("heart", Vector2(14, 14)))
@@ -722,6 +765,9 @@ func _build_vitals() -> void:
 	stack.add_child(HSeparator.new())
 	needs = _label("", 13, DIM)
 	stack.add_child(needs)
+	hero_option = _button(_t("Умения", "Skills"), "panel", "hero")
+	hero_option.custom_minimum_size.y = 34
+	stack.add_child(hero_option)
 
 func _build_minimap() -> void:
 	var plate := _plate(INK, EDGE, Vector4(13, 12, 13, 12))

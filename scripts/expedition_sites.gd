@@ -103,6 +103,7 @@ static func visit(sim: RefCounted, player: Dictionary, point: Vector2) -> void:
 		# The ground limit applies to the whole reward before any drops are created.
 		if sim.drop_materials(Vector2(cell), LOOT[site.kind], "site_" + id):
 			site.opened = true
+			sim.grant_xp(sim.hero_id(player), sim.Heroes.XP.site)
 		return
 
 static func known(sim: RefCounted, explored: Dictionary, sight: Array) -> Dictionary:

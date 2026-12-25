@@ -480,7 +480,7 @@ func heal_allies(sim: RefCounted, healer: Dictionary, amount: float) -> void:
 	for id: String in sim.sessions.values():
 		var player: Dictionary = sim.data.players[id]
 		if sim.settlement_owner(id) == healer.owner and origin.distance_to(point(player)) <= Clans.HEALING_RADIUS:
-			player.health = minf(100.0, float(player.health) + amount)
+			player.health = minf(sim.Heroes.max_health(player), float(player.health) + amount)
 	for npc: Dictionary in sim.data.npcs.values():
 		if npc.owner == healer.owner and not npc.has("raid_recover_at") and origin.distance_to(point(npc)) <= Clans.HEALING_RADIUS:
 			npc.health = minf(float(npc.get("max_health", 100.0)), float(npc.get("health", 100.0)) + amount)
@@ -541,6 +541,7 @@ func finish_raid(sim: RefCounted, raid: Dictionary, repelled: bool) -> void:
 	raid.repelled = repelled
 	if repelled:
 		sim.data.raids_repelled[raid.owner] = int(sim.data.raids_repelled.get(raid.owner, 0)) + 1
+		sim.grant_settlement_xp(raid.owner, sim.Heroes.XP.raid + sim.Heroes.XP.raid_wave * int(raid.get("wave", 1)))
 	raid.completed_at = sim.clock
 
 func forget_actor_route(id: String) -> void:

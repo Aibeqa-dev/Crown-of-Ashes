@@ -17,6 +17,8 @@ const ResidentBookUI = preload("res://scripts/resident_book_ui.gd")
 const ResidentInventoryUI = preload("res://scripts/resident_inventory_ui.gd")
 const ClanUI = preload("res://scripts/clan_ui.gd")
 const Clans = preload("res://scripts/clans.gd")
+const HeroUI = preload("res://scripts/hero_ui.gd")
+const Heroes = preload("res://scripts/heroes.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 # Seconds of calendar time before a raid when the lookouts speak up. Six hours of a game day.
 const RAID_WARNING := 120.0
@@ -118,6 +120,17 @@ const RESULTS := {
 	"near_warehouse": ["Подойдите к своему хранилищу.", "Move closer to your storage."],
 	"nothing_moved": ["Ресурсы закончились или нет места.", "No resources available or storage is full."],
 	"tired": ["Не хватает выносливости.", "Not enough stamina."],
+	"in_water": ["В воде это не получится.", "This does not work in water."],
+	"skill_gained": ["Умение изучено.", "Skill learned."],
+	"skill_learned": ["Это умение уже изучено полностью.", "This skill is already complete."],
+	"skill_locked": ["Сначала вложите два очка в эту ветвь.", "Spend two points in this branch first."],
+	"skill_points": ["Нет очков умений. Они приходят с новым уровнем.", "No skill points. They come with a new level."],
+	"skill_unknown": ["Герой ещё не изучил это умение.", "The hero has not learned this skill yet."],
+	"skill_resting": ["Умение ещё не готово.", "The skill is not ready yet."],
+	"skills_forgotten": ["Умения забыты, очки вернулись.", "Skills forgotten. The points are back."],
+	"no_skills": ["Забывать пока нечего.", "There is nothing to forget yet."],
+	"in_combat": ["Сначала выйдите из боя.", "Leave the fight first."],
+	"whirl_weapon": ["Для вихря возьмите в руки оружие ближнего боя.", "Hold a melee weapon to use the whirlwind."],
 	"in_snow": ["Сначала выберитесь из сугроба.", "Get out of the snowdrift first."],
 	"miss": ["Промах.", "Miss."],
 	"building_hit": ["Постройка повреждена.", "Structure damaged."],
@@ -240,6 +253,7 @@ var chest_view: Control
 var resident_book: Control
 var resident_inventory_view: Control
 var clan_view: Control
+var hero_view: Control
 var clan_offered := false
 var raid_warned := ""
 var resident_zone_selecting := false
@@ -411,6 +425,7 @@ func _sync_preferences() -> void:
 	if is_instance_valid(hud):
 		hud.set_bindings(key_labels)
 		inventory_view.set_bindings(key_labels)
+		hero_view.set_bindings(key_labels)
 		_update_starter_hint()
 	if is_instance_valid(view):
 		view.set_display_preferences(prefs.effects, prefs.reduce_motion, key_labels.interact)
@@ -464,6 +479,7 @@ func show_menu(reason := "") -> void:
 		resident_book = null
 		resident_inventory_view = null
 		clan_view = null
+		hero_view = null
 	if not is_instance_valid(menu):
 		menu = LaunchMenu.new()
 		menu.setup(language)
@@ -943,6 +959,14 @@ func _build_hud() -> void:
 	resident_inventory_view.close_requested.connect(func() -> void:
 		if panel == "resident_inventory":
 			toggle_panel(""))
+	hero_view = HeroUI.new()
+	hud.add_child(hero_view)
+	hero_view.setup(language)
+	hero_view.learned.connect(func(skill: String) -> void: session.send_action("learn_skill", [skill]))
+	hero_view.forgotten.connect(func() -> void: session.send_action("forget_skills"))
+	hero_view.close_requested.connect(func() -> void:
+		if panel == "hero":
+			toggle_panel(""))
 	clan_view = ClanUI.new()
 	hud.add_child(clan_view)
 	clan_view.setup(language)
@@ -954,6 +978,8 @@ func _build_hud() -> void:
 	if not frame.is_empty():
 		clan_view.refresh(frame)
 		clan_view.visible = panel == "clan"
+		hero_view.refresh(player_record())
+		hero_view.visible = panel == "hero"
 		hud.refresh(frame, own_id, strategy)
 		hud.set_map(world, frame, own_id, view.fog)
 		inventory_view.refresh(frame, own_id)
@@ -1010,6 +1036,10 @@ func _snapshot(next: Dictionary) -> void:
 	hud.set_map(world, frame, own_id, view.fog)
 	inventory_view.refresh(frame, own_id)
 	clan_view.refresh(frame)
+	hero_view.refresh(current)
+	if not initial and Heroes.level(current) > Heroes.level(previous):
+		hud.notify(loc("Уровень %d! Здоровье и силы восстановлены. Новое очко умений ждёт вас (%s).",
+			"Level %d! Health and stamina are restored. A new skill point is waiting (%s).") % [Heroes.level(current), OS.get_keycode_string(settings.key("hero"))])
 	if frame.has("clan") and not clan_offered:
 		clan_offered = true
 		if frame.clan.is_empty() and panel.is_empty():
@@ -1188,7 +1218,7 @@ func _feedback(code: String) -> void:
 			"wood": "gather", "stone": "gather", "dug": "gather", "crafted": "craft", "weapon_upgraded": "craft",
 			"harvested": "gather", "harvested_crop": "gather", "planted": "ui", "healed": "ui",
 			"dropped": "drop", "picked_up": "pickup", "hit": "hit", "blocked": "hit",
-			"defeated": "hit", "clan_joined": "build", "fighter_hired": "build", "placed": "build", "fence_placed": "build", "founded": "build", "fence_upgrade_started": "build", "gate_converted": "build",
+			"defeated": "hit", "clan_joined": "build", "skill_gained": "craft", "fighter_hired": "build", "placed": "build", "fence_placed": "build", "founded": "build", "fence_upgrade_started": "build", "gate_converted": "build",
 			"animal_hit": "hit", "animal_killed": "hit",
 			"bandit_hit": "hit", "bandit_defeated": "hit",
 			"building_hit": "hit", "building_destroyed": "hit",
@@ -1206,14 +1236,10 @@ func _physics_process(delta: float) -> void:
 			_update_bow_reticle()
 		else:
 			_end_bow_draw()
-	var blocked := _modal_open() or panel in ["inventory", "clan"] or (panel == "resident_book" and not resident_zone_selecting)
-	var direction := Vector2.ZERO
+	var blocked := _modal_open() or panel in ["inventory", "clan", "hero"] or (panel == "resident_book" and not resident_zone_selecting)
+	var map_direction := Vector2.ZERO
 	if not blocked and not get_viewport().gui_get_focus_owner() is LineEdit:
-		direction = Vector2(
-			float(_movement_held("move_right", KEY_RIGHT)) - float(_movement_held("move_left", KEY_LEFT)),
-			float(_movement_held("move_down", KEY_DOWN)) - float(_movement_held("move_up", KEY_UP))
-		)
-	var map_direction: Vector2 = view.screen_direction_to_map(direction)
+		map_direction = _movement_direction()
 	var running := not blocked and _held("sprint")
 	if strategy:
 		camera_anchor += map_direction * delta * (12.0 if running else 8.0) * camera_multiplier
@@ -1337,6 +1363,9 @@ func _input(event: InputEvent) -> void:
 	elif panel == "inventory" and not pause_view.visible and event.physical_keycode == settings.key("inventory"):
 		toggle_panel("")
 		get_viewport().set_input_as_handled()
+	elif panel == "hero" and not pause_view.visible and event.physical_keycode == settings.key("hero"):
+		toggle_panel("")
+		get_viewport().set_input_as_handled()
 	elif panel == "resident_book" and not pause_view.visible and event.physical_keycode in [settings.key("settlement"), settings.key("interact")]:
 		if resident_zone_selecting:
 			_finish_resident_zone()
@@ -1350,7 +1379,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_end_bow_draw(true)
 		get_viewport().set_input_as_handled()
 		return
-	if frame.is_empty() or _modal_open() or panel in ["resident_inventory", "clan"]:
+	if frame.is_empty() or _modal_open() or panel in ["resident_inventory", "clan", "hero"]:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key: int = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
@@ -1503,12 +1532,17 @@ func _play_key(code: int) -> bool:
 			_end_bow_draw()
 			session.send_action("equip", [index])
 			return true
-	for screen in ["inventory", "build", "settlement", "map"]:
+	for screen in ["inventory", "build", "settlement", "map", "hero"]:
 		if code == settings.key(screen):
 			if screen == "settlement" and not frame.get("center_rebuild_required", false) and _book_available():
 				_open_resident_book()
 			else:
 				toggle_panel(screen)
+			return true
+	for skill: String in Heroes.ACTIVE:
+		if code == settings.key(Heroes.ACTIVE[skill]):
+			if panel != "inventory" and not strategy:
+				_use_skill(skill)
 			return true
 	if panel != "inventory" and code == settings.key("mode"):
 		toggle_mode()
@@ -1526,6 +1560,23 @@ func _play_key(code: int) -> bool:
 		view.snap_focus(camera_anchor)
 		return true
 	return false
+
+func _use_skill(skill: String) -> void:
+	if Heroes.rank(player_record(), skill) == 0:
+		hud.notify(message("skill_unknown") + " " + loc("Умения открываются клавишей %s.", "Press %s to open the skills.") % OS.get_keycode_string(settings.key("hero")))
+		return
+	# A dash follows the pressed keys, or the pointer when the hero stands still.
+	var direction := _movement_direction()
+	if direction.is_zero_approx():
+		direction = pointer_on_map() - player_position()
+	_end_bow_draw()
+	session.send_action("use_skill", [skill, direction.normalized()])
+
+func _movement_direction() -> Vector2:
+	return view.screen_direction_to_map(Vector2(
+		float(_movement_held("move_right", KEY_RIGHT)) - float(_movement_held("move_left", KEY_LEFT)),
+		float(_movement_held("move_down", KEY_DOWN)) - float(_movement_held("move_up", KEY_UP))
+	))
 
 func _cancel_fence_drag() -> void:
 	fence_drag_start = Vector2i.MAX
@@ -2187,6 +2238,7 @@ func toggle_panel(which: String) -> void:
 	resident_book.visible = panel == "resident_book"
 	resident_inventory_view.visible = panel == "resident_inventory"
 	clan_view.visible = panel == "clan"
+	hero_view.visible = panel == "hero"
 
 func _resident_inventories() -> Dictionary:
 	return frame.get("resident_inventories", {})
