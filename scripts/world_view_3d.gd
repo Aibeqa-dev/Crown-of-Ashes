@@ -114,6 +114,9 @@ var _quality := "high"
 var _reduced_motion := false
 var _focus := Vector2.ZERO
 var _camera_center := Vector2.ZERO
+# How far the camera is turned around its center, and the turn that it is easing to.
+var _yaw := 0.0
+var _turn := 0.0
 var _follow_player := false
 var _follow_offset := Vector2.ZERO
 var _region := Vector2i.MAX
@@ -272,6 +275,19 @@ func screen_direction_to_map(direction: Vector2) -> Vector2:
 
 func zoom_by(factor: float) -> void:
 	_zoom = clampf(_zoom / factor, 6.5, 26.0)
+
+## Swings the camera around its center. A positive angle moves it to its own right.
+func turn_by(angle: float) -> void:
+	_turn += angle
+
+func reset_turn() -> void:
+	# Come back the short way, however many times the camera went around.
+	_yaw = wrapf(_yaw, -PI, PI)
+	_turn = 0.0
+
+## Direction on the map that points up on the screen.
+func heading() -> Vector2:
+	return screen_direction_to_map(Vector2.UP)
 
 func reset_zoom() -> void:
 	_zoom = START_ZOOM
@@ -688,6 +704,7 @@ func get_nearby_captive_id() -> String:
 func _process(delta: float) -> void:
 	var weight := 1.0 if _reduced_motion else 1.0 - exp(-11.0 * delta)
 	camera.size = lerpf(camera.size, _zoom, weight)
+	_yaw = lerpf(_yaw, _turn, weight) if absf(_turn - _yaw) > 0.0005 else _turn
 	_tremor = move_toward(_tremor, 0.0, delta * 2.2)
 	for key: String in _entities:
 		var entity: Dictionary = _entities[key]
@@ -785,7 +802,7 @@ func _update_camera() -> void:
 		var player: Dictionary = _entities.get("players:" + _own_id, {})
 		if not player.is_empty():
 			center.y = 0.45 + player.node.position.y
-	camera.position = center + CAMERA_OFFSET
+	camera.position = center + CAMERA_OFFSET.rotated(Vector3.UP, _yaw)
 	camera.look_at(center)
 	if _tremor > 0.0:
 		var phase := Time.get_ticks_msec() * 0.001
