@@ -23,6 +23,7 @@ const Teams = preload("res://scripts/teams.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const BossMarks = preload("res://scripts/boss_marks_3d.gd")
+const Heroes = preload("res://scripts/heroes.gd")
 const Sim = preload("res://scripts/simulation.gd")
 const Weather = preload("res://scripts/world_weather.gd")
 const Impact = preload("res://scripts/impact_fx.gd")
@@ -1235,7 +1236,8 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	var node: Node3D = entity.node
 	var nameplate: Label3D = entity.nameplate
 	if entity.group == "players" and is_instance_valid(nameplate):
-		nameplate.text = str(data.get("name", ""))
+		var level := Heroes.level(data)
+		nameplate.text = str(data.get("name", "")) + (" · %d" % level if level > 1 else "")
 		nameplate.modulate = Teams.tint(int(data.get("team", 0)))
 	if entity.has("dying"):
 		motion.fall(entity, _fallen_double(entity))
@@ -1331,10 +1333,12 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		if is_instance_valid(animation):
 			animation.speed_scale = 1.0
 			Motion.play(animation, SnowMotion.STRIKE, false, 0.06, 1.0, true)
-	elif health < float(entity.health) and not motion.has_pending_hit(entity):
+	elif health < float(entity.health) and not entity.has("spin") and not motion.has_pending_hit(entity):
 		motion.play_hit(entity)
 	entity.swing = swinging
 	entity.health = health
+	if player:
+		_observe_hero(entity, data, target, spawned)
 	entity.block = bool(data.get("block", false))
 	var work: Variant = data.get("working", "")
 	entity.labor = &""
@@ -1354,6 +1358,56 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		Avatar.set_held_item(entity.visual, hand)
 	if snap:
 		_move_actor(entity, 0.0, true)
+
+# Skills and new levels of every visible hero. What happened before the hero came into view is over.
+func _observe_hero(entity: Dictionary, data: Dictionary, target: Vector2, spawned: bool) -> void:
+	var level := Heroes.level(data)
+	var grown := not spawned and level > int(entity.get("level", level))
+	entity.level = level
+	var skill: Dictionary = data.get("skill", {})
+	var used := not spawned and not skill.is_empty() and float(skill.at) > float(entity.get("skill_at", -1.0))
+	entity.skill_at = float(skill.get("at", -1.0))
+	var fx := motion.ground_fx
+	var base := _ground(target)
+	var lively := _quality != "low" and not _reduced_motion
+	if grown:
+		_boss_marks.flash(target, 1.7, Color("ffcf5a"), 0.85)
+		if lively:
+			for step in 18:
+				var out := Vector2.from_angle(TAU * step / 18.0)
+				fx.puff(&"leaf", base + Vector3(out.x * 0.5, 0.15, out.y * 0.5), 2, Color("ffd873"), 0.1, Vector3(0.0, 1.3, 0.0))
+	if not used:
+		return
+	var animation: AnimationPlayer = entity.animation
+	match str(skill.id):
+		"dash":
+			if entity.has("trail"):
+				entity.trail.surge()
+			if lively:
+				fx.puff(&"dust", _ground(Vector2(entity.node.position.x, entity.node.position.z)) + Vector3.UP * 0.08, 14, Color("a89a80c8"), 0.25)
+		"whirl":
+			_boss_marks.flash(target, float(Heroes.SKILLS.whirl.radius), Color("e9dcc0"), 0.6)
+			_spin(entity)
+			if lively:
+				for step in 14:
+					var out := Vector2.from_angle(TAU * step / 14.0)
+					fx.puff(&"dust", _ground(target + out * 1.3) + Vector3.UP * 0.08, 2, Color("a89a80b8"), 0.15, Vector3(out.x, 0.1, out.y))
+		"rally":
+			_boss_marks.flash(target, float(Heroes.SKILLS.rally.radius), Color("ffc94d"), 0.6)
+			if is_instance_valid(animation) and not entity.prone:
+				animation.speed_scale = 1.0
+				Motion.play(animation, Bosses.CAST_CLIPS.howl, false, 0.1, 1.5, true)
+
+func _spin(entity: Dictionary) -> void:
+	var visual: Node3D = entity.visual
+	if _reduced_motion or entity.has("spin"):
+		return
+	entity.spin = true
+	var turn := visual.create_tween()
+	turn.tween_property(visual, "rotation:y", TAU, 0.42).from(0.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	turn.tween_callback(func() -> void:
+		visual.rotation.y = 0.0
+		entity.erase("spin"))
 
 # A leader winds up in step with the mark on the ground, even for a player who has just come into view.
 func _play_cast(entity: Dictionary, data: Dictionary, now: float) -> void:

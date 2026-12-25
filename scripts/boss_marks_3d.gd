@@ -51,6 +51,15 @@ func observe(casts: Dictionary, now: float) -> void:
 		else:
 			mark.strength = 0.0
 
+## A ring that spreads over the ground at once, for the skills of heroes.
+func flash(spot: Vector2, radius: float, tint: Color, strength := 0.7) -> void:
+	var key := "flash:%d" % Time.get_ticks_usec()
+	var mark := _mark({"move": "", "radius": radius, "wind": 1.0}, spot)
+	mark.paint.set_shader_parameter("tint", tint)
+	mark.burst = 0.001
+	mark.strength = strength
+	_marks[key] = mark
+
 func count() -> int:
 	return _marks.size()
 

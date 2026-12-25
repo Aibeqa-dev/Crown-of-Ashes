@@ -21,6 +21,7 @@ const Sites = preload("res://scripts/expedition_sites.gd")
 const Teams = preload("res://scripts/teams.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Drifts = preload("res://scripts/snow_drifts.gd")
+const Heroes = preload("res://scripts/heroes.gd")
 const BUILDINGS := Economy.BUILDINGS
 const REACH := 2.25
 const TERRITORY := Placement.TERRITORY
@@ -69,11 +70,12 @@ const COMMAND_INTERVALS := {
 	"convert_gate": 0.30, "set_gate": 0.30,
 	"wear": 0.2, "unwear": 0.2,
 	"choose_clan": 0.5, "hire_fighter": 0.5,
+	"learn_skill": 0.2, "forget_skills": 0.5, "use_skill": 0.1,
 	"work_stop": 0.15, "resident_task": 0.25, "resident_cancel": 0.25, "resident_gear": 0.25,
 }
 
 # A person lying in the snow needs both hands to get out.
-const HAND_ACTIONS := ["gather", "mine", "attack", "bow_draw", "bow_release", "found", "build", "fence_line", "work", "dig", "plant", "harvest_crop"]
+const HAND_ACTIONS := ["gather", "mine", "attack", "bow_draw", "bow_release", "found", "build", "fence_line", "work", "dig", "plant", "harvest_crop", "use_skill"]
 
 var world: RefCounted
 var drifts := Drifts.new()
@@ -148,6 +150,7 @@ func open(seed: int, path: String) -> String:
 		var garment := str(player.get("clothing", "clothing" if old_characters else ""))
 		player.clothing = garment if garment in Pack.GARMENTS else ""
 		player.satiety = clampf(float(player.get("satiety", StationWork.MAX_SATIETY)), 0.0, StationWork.MAX_SATIETY)
+		Heroes.restore(player)
 	data.layout = int(data.get("layout", 1))
 	clock = float(data.get("clock", 0.0))
 	calendar_offset = float(data.get("calendar_offset", 0.0))
@@ -251,10 +254,141 @@ func clan_of_actor(actor: Dictionary) -> String:
 		return ""
 	if actor.has("owner"):
 		return clan_of(actor.owner)
-	for id: String in data.players:
-		if is_same(data.players[id], actor):
-			return clan_of(settlement_owner(id))
+	return clan_of(settlement_owner(hero_id(actor)))
+
+## The ID of a player record. Residents and guards get an empty one.
+func hero_id(actor: Dictionary) -> String:
+	if not actor.has("owner"):
+		for id: String in data.players:
+			if is_same(data.players[id], actor):
+				return id
 	return ""
+
+## A new level restores the hero, so it can turn a losing fight.
+func grant_xp(id: String, amount: int) -> void:
+	var hero: Dictionary = data.players.get(id, {})
+	if hero.is_empty() or amount <= 0:
+		return
+	var before := Heroes.level(hero)
+	hero.xp = mini(int(hero.get("xp", 0)) + amount, Heroes.xp_for(Heroes.MAX_LEVEL))
+	if Heroes.level(hero) > before:
+		hero.health = Heroes.max_health(hero)
+		hero.stamina = 100.0
+		emit_world_sound("level-up", position(hero))
+
+## Online heroes of a settlement, for experience that the whole village earns.
+func grant_settlement_xp(owner: String, amount: int) -> void:
+	for id: String in sessions.values():
+		if settlement_owner(id) == owner:
+			grant_xp(id, amount)
+
+func _grant_kill(actor: Dictionary, amount: int) -> void:
+	var slayer := hero_id(actor)
+	if slayer.is_empty():
+		return
+	grant_xp(slayer, amount)
+	for id: String in sessions.values():
+		if id != slayer and settlement_owner(id) == settlement_owner(slayer) \
+				and position(data.players[id]).distance_to(position(actor)) <= Heroes.SHARE_RADIUS:
+			grant_xp(id, roundi(amount * Heroes.SHARE))
+
+func learn_skill(player: Dictionary, skill: String) -> String:
+	var problem := Heroes.learn_problem(player, skill)
+	if not problem.is_empty():
+		return problem
+	var skills: Dictionary = player.get_or_add("skills", {})
+	skills[skill] = Heroes.rank(player, skill) + 1
+	var gained := Heroes.max_health(player) - float(player.get("max_health", Heroes.BASE_HEALTH))
+	player.max_health = Heroes.max_health(player)
+	player.health = float(player.health) + maxf(0.0, gained)
+	return "skill_gained"
+
+func forget_skills(id: String, player: Dictionary) -> String:
+	if player.get("skills", {}).is_empty():
+		return "no_skills"
+	if combat_until.has(id):
+		return "in_combat"
+	player.skills = {}
+	player.max_health = Heroes.max_health(player)
+	player.health = minf(float(player.health), player.max_health)
+	return "skills_forgotten"
+
+func use_skill(id: String, player: Dictionary, intent: Dictionary, skill: String, direction: Vector2) -> String:
+	if not Heroes.ACTIVE.has(skill) or Heroes.rank(player, skill) == 0:
+		return "skill_unknown"
+	var record: Dictionary = Heroes.SKILLS[skill]
+	var ready: Dictionary = intent.get_or_add("skill_ready", {})
+	if clock < float(ready.get(skill, 0.0)):
+		return "skill_resting"
+	if world.is_swimmable(Vector2i(position(player).round())):
+		return "in_water"
+	if player.stamina < float(record.stamina):
+		return "tired"
+	match skill:
+		"dash":
+			if direction.length_squared() < 0.01:
+				return "denied"
+			intent.dash = {"direction": direction.normalized(), "until": clock + float(record.seconds)}
+			intent.erase("work_on")
+			intent.erase("bow_draw")
+			emit_world_sound("gust", position(player))
+		"whirl":
+			var tool: String = player.bag[int(player.equipped)].get("item", "")
+			if not Items.WEAPON_DAMAGE.has(Items.base_item(tool)):
+				return "whirl_weapon"
+			_whirl(id, player, tool, record)
+			emit_world_sound("gust", position(player))
+			intent.attack = clock + float(COMMAND_INTERVALS.attack)
+			intent.swing_until = clock + 0.38
+			intent.erase("work_on")
+		"rally":
+			_rally(id, player, record)
+	player.stamina = float(player.stamina) - float(record.stamina)
+	ready[skill] = clock + float(record.cooldown)
+	intent.skill = {"id": skill, "at": clock}
+	return ""
+
+func _whirl(id: String, player: Dictionary, tool: String, record: Dictionary) -> void:
+	var origin := position(player)
+	var damage := strike_damage(player, Items.melee_damage(tool)) * float(record.power)
+	var reached := func(target: Vector2) -> bool:
+		return origin.distance_to(target) <= float(record.radius) and _attack_path_clear(origin, target, "", false)
+	var struck := false
+	combat_until[id] = clock + COMBAT_DISPLAY_TIME
+	for bandit_id: String in data.bandits.keys():
+		var bandit: Dictionary = data.bandits.get(bandit_id, {})
+		if not bandit.is_empty() and float(bandit.health) > 0.0 and reached.call(position(bandit)):
+			struck = _hit_bandit(player, bandit_id, damage, origin, true) != "miss" or struck
+	for other: String in sessions.values():
+		if other != id and not Teams.allied(player, data.players[other]) and reached.call(position(data.players[other])):
+			struck = damage_player(other, damage) != "miss" or struck
+	if struck:
+		Pack.wear_weapon(player.bag, int(player.equipped))
+		_adjust_morale(player, HIT_MORALE)
+
+func _rally(id: String, player: Dictionary, record: Dictionary) -> void:
+	var origin := position(player)
+	var owner := settlement_owner(id)
+	for other: String in sessions.values():
+		var hero: Dictionary = data.players[other]
+		if settlement_owner(other) == owner and origin.distance_to(position(hero)) <= float(record.radius):
+			hero.health = minf(Heroes.max_health(hero), float(hero.health) + float(record.healing))
+			_adjust_morale(hero, float(record.morale))
+	for npc: Dictionary in data.npcs.values():
+		if npc.owner == owner and not npc.has("raid_recover_at") and origin.distance_to(position(npc)) <= float(record.radius):
+			npc.health = minf(float(npc.get("max_health", 100.0)), float(npc.get("health", 100.0)) + float(record.healing))
+			npc.morale = minf(100.0, float(npc.get("morale", Services.DEFAULT_MORALE)) + float(record.morale))
+	emit_world_sound("war-horn", origin)
+
+## A dash keeps its direction and passes neither walls nor water.
+func _dash_direction(intent: Dictionary) -> Vector2:
+	var dash: Dictionary = intent.get("dash", {})
+	if dash.is_empty():
+		return Vector2.ZERO
+	if clock >= float(dash.until):
+		intent.erase("dash")
+		return Vector2.ZERO
+	return dash.direction
 
 func choose_clan(owner: String, clan: String) -> String:
 	if not Clans.valid(clan):
@@ -391,7 +525,7 @@ func login(peer: int, token: String, display_name: String, appearance: Dictionar
 		"appearance": Appearance.normalized(appearance), "clothing": "",
 		"spawn_x": home.x, "spawn_y": home.y, "health": 100.0, "stamina": 100.0,
 		"satiety": StationWork.MAX_SATIETY,
-		"bag": Pack.new_bag(), "equipped": 0, "xp": 0, "respawns": 0,
+		"bag": Pack.new_bag(), "equipped": 0, "xp": 0, "skills": {}, "max_health": Heroes.BASE_HEALTH, "respawns": 0,
 		"starter_stone": STARTER_STONE,
 	}
 	sessions[peer] = id
@@ -478,20 +612,26 @@ func advance(delta: float) -> void:
 		var speed := World.SWIM_SPEED if swimming else (4.4 if running else Drifts.speed(snow.stage, depth))
 		if blocking:
 			speed = minf(speed, 1.45)
+		speed *= 1.0 + Heroes.gain(player, "stride")
+		var dash := _dash_direction(intent) if not prone else Vector2.ZERO
+		var dashing := dash != Vector2.ZERO
+		if dashing:
+			direction = dash
+			speed = float(Heroes.SKILLS.dash.speed)
 		var travel := direction * speed * delta
 		# Keep each axis step shorter than a cell so a long update cannot skip a blocker.
 		var steps := maxi(1, ceili(maxf(absf(travel.x), absf(travel.y)) / 0.5))
 		var step := travel / float(steps)
 		for _index in steps:
-			if can_move(point + Vector2(step.x, 0.0), true):
+			if can_move(point + Vector2(step.x, 0.0), not dashing):
 				point.x += step.x
-			if can_move(point + Vector2(0.0, step.y), true):
+			if can_move(point + Vector2(0.0, step.y), not dashing):
 				point.y += step.y
 		player.x = point.x
 		player.y = point.y
 		intent.running = running and not world.is_swimmable(Vector2i(point.round()))
 		var recovery := 12.0 * Services.recovery_factor(player)
-		player.stamina = clampf(player.stamina + (-18.0 if running else (-5.0 if blocking else recovery)) * delta, 0.0, 100.0)
+		player.stamina = clampf(player.stamina + (-18.0 * stamina_factor(player) if running else (-5.0 if blocking else recovery)) * delta, 0.0, 100.0)
 		if float(player.health) > 0.0:
 			Sites.visit(self, player, point)
 
@@ -552,6 +692,10 @@ func _player_needs(player: Dictionary, night: bool, include_warnings := false) -
 		if float(player.get("morale", Services.DEFAULT_MORALE)) < LOW_MORALE:
 			needs.low_morale = true
 	return needs
+
+## Share of the usual stamina that running, blows and gathering take from a hero.
+func stamina_factor(actor: Dictionary) -> float:
+	return 1.0 - Heroes.gain(actor, "breath")
 
 func active_block(id: String) -> bool:
 	var intent: Dictionary = intents.get(id, {})
@@ -653,6 +797,15 @@ func command(peer: int, action: String, args: Array) -> String:
 		"hire_fighter":
 			if args.is_empty():
 				return hire_fighter(owner, player)
+		"learn_skill":
+			if args.size() == 1 and args[0] is String and args[0].length() <= 24:
+				return learn_skill(player, args[0])
+		"forget_skills":
+			if args.is_empty():
+				return forget_skills(id, player)
+		"use_skill":
+			if args.size() == 2 and args[0] is String and args[0].length() <= 24 and args[1] is Vector2 and args[1].is_finite():
+				return use_skill(id, player, intent, args[0], args[1])
 		"work_stop":
 			if args.is_empty():
 				intent.erase("work_on")
@@ -671,7 +824,10 @@ func command(peer: int, action: String, args: Array) -> String:
 				return use_building(owner, player, args[0], args[1])
 		"rescue":
 			if args.size() == 1 and args[0] is String and args[0].length() <= 80:
-				return rescue.release(owner, player, args[0])
+				var released: String = rescue.release(owner, player, args[0])
+				if released == "rescued":
+					grant_xp(id, Heroes.XP.rescue)
+				return released
 		"transfer":
 			if args.size() == 2 and args[0] is String and args[1] is bool:
 				return warehouse_transfer(owner, player, args[0], args[1])
@@ -730,10 +886,11 @@ func command(peer: int, action: String, args: Array) -> String:
 				if args[1] is String and args[1].length() <= 24:
 					return StationWork.plant(self, owner, player, args[0], args[1])
 		"harvest_crop":
-			if args.is_empty():
-				return StationWork.harvest_crop(self, owner, player)
-			if args.size() == 1 and args[0] is String and args[0].length() <= 24:
-				return StationWork.harvest_crop(self, owner, player, args[0])
+			if args.is_empty() or (args.size() == 1 and args[0] is String and args[0].length() <= 24):
+				var harvested := StationWork.harvest_crop(self, owner, player, "" if args.is_empty() else args[0])
+				if harvested.begins_with("harvested_crop:"):
+					grant_xp(id, Heroes.XP.crop)
+				return harvested
 		"use_item":
 			if args.size() == 1 and args[0] is String:
 				return StationWork.use_item(player, args[0])
@@ -842,6 +999,8 @@ func gather(id: String, player: Dictionary, cell: Vector2i) -> String:
 		Pack.wear_weapon(player.bag, int(player.get("equipped", 0)))
 		intents[id].gather = clock + 0.50
 		intents[id].swing_until = clock + 0.38
+		if result.begins_with("tree_felled:"):
+			grant_xp(id, Heroes.XP.tree)
 	return result
 
 func mine_stone(id: String, player: Dictionary, cell: Vector2i) -> String:
@@ -857,6 +1016,8 @@ func mine_stone(id: String, player: Dictionary, cell: Vector2i) -> String:
 	var result := harvest_at(player, cell, kind, tool, true)
 	if result.begins_with("rock_hit:") or result.begins_with("rock_broken:"):
 		intents[id].swing_until = clock + 0.38
+		if result.begins_with("rock_broken:"):
+			grant_xp(id, Heroes.XP.rock)
 	return result
 
 func harvest_at(actor: Dictionary, cell: Vector2i, kind: String, tool: String, drop_on_ground := false, maximum := -1) -> String:
@@ -899,7 +1060,7 @@ func strike_deposit(actor: Dictionary, cell: Vector2i, kind: String, rule: Dicti
 	var left := resource_left(cell, kind)
 	if left == 0:
 		return "depleted"
-	var stamina_cost := HARVEST_STRIKE_STAMINA if actor.has("stamina") else 0.0
+	var stamina_cost := HARVEST_STRIKE_STAMINA * stamina_factor(actor) if actor.has("stamina") else 0.0
 	if float(actor.get("stamina", 0.0)) < stamina_cost:
 		return "tired"
 	var key := cell_key(cell)
@@ -924,6 +1085,10 @@ func strike_deposit(actor: Dictionary, cell: Vector2i, kind: String, rule: Dicti
 		var quantity := mini(left, world.resource_amount(cell, kind))
 		if tree:
 			quantity = ceili(quantity * Clans.bonus(clan_of_actor(actor), "logs"))
+		var extra := quantity * Heroes.gain(actor, "bounty")
+		if extra > 0.0:
+			# The part of a piece decides how likely one more piece is, so every rank pays off.
+			quantity += floori(extra) + int(_combat_rng.randf() < fposmod(extra, 1.0))
 		if drop_on_ground:
 			if not drop_deposit_yield(cell, item, quantity):
 				return "ground_full"
@@ -1041,9 +1206,9 @@ func craft_item(owner: String, player: Dictionary, item: String, station_id := "
 func weapon_upgrade_cost(player: Dictionary, item: String) -> int:
 	return ceili(Items.weapon_upgrade_cost(item) * Clans.bonus(clan_of_actor(player), "upgrade_stone"))
 
-## Damage of a weapon in the hands of a player or guard, with the skill of their clan.
+## Damage of a weapon in the hands of a player or guard, with the skill of their clan and their own.
 func strike_damage(actor: Dictionary, base: float) -> float:
-	return base * Clans.bonus(clan_of_actor(actor), "damage")
+	return base * Clans.bonus(clan_of_actor(actor), "damage") * (1.0 + Heroes.gain(actor, "might"))
 
 func upgrade_weapon(player: Dictionary, slot_index: int, expected: String) -> String:
 	var slot: Dictionary = player.bag[slot_index]
@@ -1955,7 +2120,8 @@ func attack(id: String, player: Dictionary, direction: Vector2, target_id := "")
 			return "building_weapon_required"
 		if direction.length_squared() < 0.01:
 			return "miss"
-	if direction.length_squared() < 0.01 or player.stamina < 14.0:
+	var effort := 14.0 * stamina_factor(player)
+	if direction.length_squared() < 0.01 or player.stamina < effort:
 		return "tired"
 	if ranged:
 		if data.players.has(target_id) and (target_id == id or Teams.allied(player, data.players[target_id])):
@@ -1964,7 +2130,7 @@ func attack(id: String, player: Dictionary, direction: Vector2, target_id := "")
 			return "no_arrows"
 		Pack.remove(player.bag, "arrow", 1)
 		Pack.wear_weapon(player.bag, index)
-	player.stamina = maxf(0.0, float(player.stamina) - 14.0)
+	player.stamina = maxf(0.0, float(player.stamina) - effort)
 	intents[id].swing_until = clock + 0.38
 	combat_until[id] = clock + COMBAT_DISPLAY_TIME
 	var morale := float(player.get("morale", Services.DEFAULT_MORALE))
@@ -2271,8 +2437,8 @@ func _bow_hit(id: String, player: Dictionary, direction: Vector2, target_id: Str
 			return "miss"
 		return damage_player(target_id, strike_damage(player, Items.BOW_DAMAGE))
 	if data.bandits.has(target_id):
-		return _damage_bandit(target_id, strike_damage(player, Items.BOW_DAMAGE), origin, true)
-	return _damage_animal(target_id, strike_damage(player, Items.BOW_DAMAGE), origin)
+		return _hit_bandit(player, target_id, strike_damage(player, Items.BOW_DAMAGE), origin, true)
+	return _hit_animal(player, target_id, strike_damage(player, Items.BOW_DAMAGE), origin)
 
 func _bow_target(id: String, player: Dictionary, origin: Vector2, direction: Vector2) -> String:
 	var candidates: Array = sessions.values() + data.bandits.keys() + wildlife.nearby(origin, Items.BOW_REACH)
@@ -2341,7 +2507,7 @@ func _melee_hit(id: String, player: Dictionary, direction: Vector2, target_id: S
 	return damage_player(target, strike_damage(player, Items.melee_damage(tool)))
 
 func damage_player(id: String, damage: float) -> String:
-	if not intents.has(id) or clock < float(intents[id].get("grace_until", 0.0)):
+	if not intents.has(id) or clock < float(intents[id].get("grace_until", 0.0)) or _dash_direction(intents[id]) != Vector2.ZERO:
 		return "miss"
 	var victim: Dictionary = data.players[id]
 	combat_until[id] = clock + COMBAT_DISPLAY_TIME
@@ -2380,12 +2546,14 @@ func attack_wildlife(actor: Dictionary, animal_id: String, direction: Vector2, t
 	var origin := position(actor)
 	if record.is_empty() or not wildlife.visible(record) or not in_melee_range(origin, position(record), direction):
 		return "miss"
-	return _damage_animal(animal_id, strike_damage(actor, Items.melee_damage(tool)), origin)
+	return _hit_animal(actor, animal_id, strike_damage(actor, Items.melee_damage(tool)), origin)
 
-func _damage_animal(animal_id: String, damage: float, origin: Vector2) -> String:
+func _hit_animal(actor: Dictionary, animal_id: String, damage: float, origin: Vector2) -> String:
 	var result: String = wildlife.hit(animal_id, damage, origin)
 	if result == "animal_hit":
 		combat_until[animal_id] = clock + COMBAT_DISPLAY_TIME
+	elif result == "animal_killed":
+		_grant_kill(actor, Heroes.XP.animal)
 	return result
 
 func attack_bandit(actor: Dictionary, bandit_id: String, direction: Vector2, tool: String) -> String:
@@ -2393,13 +2561,17 @@ func attack_bandit(actor: Dictionary, bandit_id: String, direction: Vector2, too
 	var origin := position(actor)
 	if bandit.is_empty() or float(bandit.health) <= 0.0 or not in_melee_range(origin, position(bandit), direction):
 		return "miss"
-	return _damage_bandit(bandit_id, strike_damage(actor, Items.melee_damage(tool)), origin)
+	return _hit_bandit(actor, bandit_id, strike_damage(actor, Items.melee_damage(tool)), origin)
 
-func _damage_bandit(bandit_id: String, damage: float, origin: Vector2, ranged := false) -> String:
+func _hit_bandit(actor: Dictionary, bandit_id: String, damage: float, origin: Vector2, ranged := false) -> String:
+	var variant := str(data.bandits[bandit_id].get("variant", ""))
 	var system: RefCounted = rescue if data.bandits[bandit_id].has("camp_id") else raid
 	var result: String = system.hit(bandit_id, damage, origin, true) if ranged else system.hit(bandit_id, damage, origin)
 	if result == "bandit_hit":
 		combat_until[bandit_id] = clock + COMBAT_DISPLAY_TIME
+	elif result == "bandit_defeated":
+		var kind := "leader" if Raids.Bosses.is_boss(variant) else ("brute" if variant in ["brute", "enforcer"] else "warrior")
+		_grant_kill(actor, Heroes.XP[kind])
 	return result
 
 func respawn(id: String, player: Dictionary) -> void:
@@ -2414,7 +2586,7 @@ func respawn(id: String, player: Dictionary) -> void:
 	var point := _clear_standing_cell(Vector2i(center.round()), Vector2i(int(player.spawn_x), int(player.spawn_y)))
 	player.x = point.x
 	player.y = point.y
-	player.health = 100.0
+	player.health = Heroes.max_health(player)
 	player.stamina = 65.0
 	player.warmth = Services.DEFAULT_WARMTH
 	player.hygiene = Services.DEFAULT_HYGIENE
@@ -2424,6 +2596,7 @@ func respawn(id: String, player: Dictionary) -> void:
 	intents[id].erase("work_on")
 	intents[id].erase("bow_draw")
 	intents[id].erase("snow")
+	intents[id].erase("dash")
 	combat_until.erase(id)
 
 func _drop_death_pack(player: Dictionary) -> bool:
@@ -2458,6 +2631,8 @@ func refresh_spatial() -> void:
 		record.combat_hits = int(intents[id].get("combat_hits", 0))
 		record.swing = clock < float(intents[id].get("swing_until", 0.0))
 		record.block = active_block(id)
+		if intents[id].has("skill"):
+			record.skill = intents[id].skill
 		index_snapshot("players", id, record)
 	for kind in ["buildings", "npcs", "settlements", "deposits", "drops", "animals", "captives"]:
 		for id in data[kind]:
@@ -2567,6 +2742,7 @@ func snapshot(id: String) -> Dictionary:
 		"center_rebuild_required": center_rebuild_required(owner), "center_rebuild_placed": center_rebuild_placed(owner),
 		"resident_book": book, "manual_work": intents[id].get("work_on", ""),
 	}
+	result.skill_ready = intents[id].get("skill_ready", {}).duplicate()
 	var needs := _player_needs(player, Calendar.is_night(result.calendar_time), true)
 	if not needs.is_empty():
 		result.needs = needs

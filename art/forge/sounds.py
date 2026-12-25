@@ -1,4 +1,4 @@
-"""Builds the sounds of the raid leaders in art/audio: a war horn and a burst of fire. Usage: python3 sounds.py"""
+"""Builds the sounds of raid leaders and hero skills in art/audio. Usage: python3 sounds.py"""
 import os, wave
 import numpy as np
 from scipy.signal import butter, sosfilt
@@ -46,6 +46,28 @@ def fire(seconds=1.3):
     return whoosh * 2.4 + thump * 1.1 + band(crackle, 900, 6000) * .5 * np.exp(-t / .9)
 
 
+def level_up(seconds=1.7):
+    t = np.arange(int(RATE * seconds)) / RATE
+    x = np.zeros(len(t))
+    # Four plucked notes climb a fifth and an octave over a soft hum.
+    for at, f, gain in ((0, 293.66, .8), (.11, 440, .8), (.22, 587.33, .9), (.36, 880, 1)):
+        s = np.clip(t - at, 0, None); on = t >= at
+        x += on * gain * sum(np.sin(2 * np.pi * f * k * (1 + .0006 * k * k) * s) * np.exp(-s * (2.6 + 1.7 * k)) / k ** 1.2 for k in range(1, 7)) * np.clip(s / .004, 0, 1)
+    x += .22 * np.sin(2 * np.pi * 146.83 * t) * np.clip(t / .3, 0, 1) * np.exp(-t / .7)
+    for delay, gain in ((.047, .28), (.091, .2), (.163, .12)):
+        d = int(delay * RATE); x[d:] += x[:-d] * gain
+    return x * np.clip((seconds - t) / .2, 0, 1)
+
+
+def gust(seconds=.42):
+    t = np.arange(int(RATE * seconds)) / RATE
+    n = np.random.default_rng(3).normal(size=len(t))
+    swell = np.exp(-((t - .13) / .085) ** 2)
+    return (band(n, 260, 1100) + .7 * band(n, 900, 3600) * np.exp(-((t - .11) / .05) ** 2)) * swell
+
+
 if __name__ == "__main__":
     save("war-horn", horn())
     save("fire-burst", fire())
+    save("level-up", level_up())
+    save("gust", gust())

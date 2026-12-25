@@ -9,6 +9,8 @@ const MIN_WINDOW := 0.25
 const CATCH_UP := 1.5
 const PACE_RATE := 6.0
 const MAX_PACE := 7.0
+const SURGE_PACE := 13.0
+const SURGE_SECONDS := 0.45
 const FINISH_PACE := 1.1
 const QUIET_SECONDS := 0.36
 
@@ -21,6 +23,7 @@ var _length := 0.0
 var _samples: Array[Vector2] = []
 var _clock := 0.0
 var _started := 0.0
+var _surge := 0.0
 
 func reset(at: Vector2) -> void:
 	_points.clear()
@@ -28,6 +31,10 @@ func reset(at: Vector2) -> void:
 	_length = 0.0
 	_end = at
 	pace = 0.0
+
+## A dash has to be seen at its real speed, so the actor catches up at once for a moment.
+func surge() -> void:
+	_surge = SURGE_SECONDS
 
 func push(point: Vector2) -> void:
 	var distance := _end.distance_to(point)
@@ -59,6 +66,9 @@ func advance(from: Vector2, delta: float, delay: float) -> Vector2:
 	if _samples.is_empty() or _clock - _samples[-1].x > QUIET_SECONDS:
 		wanted = maxf(wanted, FINISH_PACE)
 	pace = lerpf(pace, clampf(wanted, 0.0, MAX_PACE), 1.0 - exp(-PACE_RATE * delta))
+	if _surge > 0.0:
+		_surge -= delta
+		pace = SURGE_PACE if _surge > 0.0 else MAX_PACE
 	var left := pace * delta
 	var at := from
 	while left > 0.0 and not _points.is_empty():

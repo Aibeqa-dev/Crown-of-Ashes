@@ -73,11 +73,15 @@ func advance(delta: float) -> void:
 			action.erase("work_on")
 			action.erase("work_line")
 			continue
-		var speed := 1.0
+		var unfinished := float(target.progress) < 100.0
+		var speed: float = 1.0 + sim.Heroes.gain(player, "builder")
 		if not assisted.has(work_id) and not settlement_under_attack(sim, owner):
 			speed += jobs.assistant_bonus(sim, work_id)
 			assisted[work_id] = true
-		if work(sim, target, interval * speed) and (line.is_empty() or sim.next_fence_segment(owner, line).is_empty()):
+		var finished := work(sim, target, interval * speed)
+		if unfinished and float(target.progress) >= 100.0:
+			sim.grant_xp(player_id, sim.Heroes.XP.fence if Placement.is_fence(target.type) else sim.Heroes.XP.building)
+		if finished and (line.is_empty() or sim.next_fence_segment(owner, line).is_empty()):
 			action.erase("work_on")
 			action.erase("work_line")
 
