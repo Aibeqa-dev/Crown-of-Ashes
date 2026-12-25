@@ -17,10 +17,18 @@ const BURST := 60.0
 const SNAPSHOT_PAYLOAD := 1050
 const SNAPSHOT_PARTS_LIMIT := 96
 const SNAPSHOT_DECODE_LIMIT := 2 * 1024 * 1024
+const MAX_GUESTS := 8
+# ENet drops a silent peer after 5 seconds by default. A slow computer can stop for longer while it loads the world.
+const SILENCE_LIMIT_MS := 30000
+# Extra connections let the server explain a refusal and take back a guest whose old connection still counts as alive.
+const SPARE_CONNECTIONS := 4
+const REPLACED_GRACE_MS := 1000
 
 var simulation: RefCounted
 var budgets := {}
 var login_deadlines := {}
+var replaced_peers := {}
+var guest_limit := MAX_GUESTS
 var server_mode := false
 var local_player_id := ""
 var world_layout := Simulation.World.CURRENT_LAYOUT
@@ -73,10 +81,11 @@ func listen(port: int, seed: int, save_path: String, max_players: int) -> String
 	if not error.is_empty():
 		return error
 	var peer := ENetMultiplayerPeer.new()
-	var result := peer.create_server(port, max_players, CHANNEL_COUNT)
+	var result := peer.create_server(port, max_players + SPARE_CONNECTIONS, CHANNEL_COUNT)
 	if result != OK:
 		return "ENet error %s on UDP %s" % [result, port]
 	_activate_host(candidate, peer, "")
+	guest_limit = max_players
 	print("Crown of Ashes ready | UDP %s | seed %s | slots %s" % [port, simulation.data.seed, max_players])
 	return ""
 
@@ -101,7 +110,7 @@ func host_named(server_name: String, bind_ip: String, port: int, display_name: S
 	var peer := ENetMultiplayerPeer.new()
 	if not bind_ip.is_empty():
 		peer.set_bind_ip(bind_ip)
-	if peer.create_server(port, 8, CHANNEL_COUNT) != OK:
+	if peer.create_server(port, MAX_GUESTS + SPARE_CONNECTIONS, CHANNEL_COUNT) != OK:
 		return "local_port_in_use"
 	var reason := _host_with_peer(peer, seed, save_path, display_name, token, appearance, true, server_name)
 	if not reason.is_empty():
@@ -228,6 +237,8 @@ func close(save_host := true) -> void:
 	partial_parts.clear()
 	budgets.clear()
 	login_deadlines.clear()
+	replaced_peers.clear()
+	guest_limit = MAX_GUESTS
 
 func send_move(direction: Vector2, sprint: bool, blocking: bool) -> void:
 	if not local_player_id.is_empty():
@@ -260,6 +271,12 @@ func _physics_process(delta: float) -> void:
 		if now >= int(login_deadlines[peer]):
 			login_deadlines.erase(peer)
 			multiplayer.multiplayer_peer.disconnect_peer(peer)
+	for peer: int in replaced_peers.keys():
+		if now >= int(replaced_peers[peer]):
+			replaced_peers.erase(peer)
+			if is_connected_peer(peer):
+				# A crashed guest never answers, so do not hold the connection open for a reply.
+				multiplayer.multiplayer_peer.get_peer(peer).peer_disconnect_now()
 	if _pending_host_entry or simulation.sessions.is_empty():
 		return
 	simulation.refresh_spatial()
@@ -287,7 +304,13 @@ func send_snapshot(peer: int, frame: Dictionary) -> void:
 		receive_snapshot_part.rpc_id(peer, float(frame.game_time), index, total, bytes.slice(start, start + SNAPSHOT_PAYLOAD))
 
 func _connected() -> void:
+	_tolerate_silence(1)
 	_login_connected_peer(multiplayer.multiplayer_peer)
+
+func _tolerate_silence(peer: int) -> void:
+	var transport := multiplayer.multiplayer_peer
+	if transport is ENetMultiplayerPeer:
+		transport.get_peer(peer).set_timeout(0, SILENCE_LIMIT_MS, SILENCE_LIMIT_MS)
 
 func _login_connected_peer(peer: MultiplayerPeer) -> void:
 	if server_mode or login_sent or _waiting_world or multiplayer.multiplayer_peer != peer or not _is_connected():
@@ -312,6 +335,7 @@ func _server_disconnected() -> void:
 
 func _peer_connected(peer: int) -> void:
 	if server_mode:
+		_tolerate_silence(peer)
 		login_deadlines[peer] = Time.get_ticks_msec() + 8000
 
 func _peer_disconnected(peer: int) -> void:
@@ -321,6 +345,7 @@ func _peer_disconnected(peer: int) -> void:
 		simulation.logout(peer)
 		budgets.erase(peer)
 		login_deadlines.erase(peer)
+		replaced_peers.erase(peer)
 		if had_session and not _pending_host_entry:
 			simulation.save()
 		if was_waiting or had_session:
@@ -389,15 +414,43 @@ func receive_login(version: int, display_name: String, token: String, appearance
 		receive_feedback.rpc_id(peer, "bad_profile")
 		return
 	var saved_id: String = simulation.player_id_for_token(token)
-	if saved_id in simulation.sessions.values() or _waiting_players.values().any(func(entry: Dictionary) -> bool: return entry.get("token") == token):
+	var previous := _peer_of(token, saved_id)
+	if previous == 1:
 		receive_feedback.rpc_id(peer, "already_online")
 		return
+	if previous == 0 and _guest_count() >= guest_limit:
+		receive_feedback.rpc_id(peer, "server_full")
+		return
+	if previous != 0:
+		_replace_peer(previous)
 	var saved: Dictionary = simulation.data.players.get(saved_id, {})
 	_waiting_players[peer] = {
 		"name": saved.get("name", display_name), "token": token, "appearance": appearance,
 	}
 	login_deadlines.erase(peer)
 	_publish_lobby()
+
+func _peer_of(token: String, player_id: String) -> int:
+	for peer: int in _waiting_players:
+		if _waiting_players[peer].token == token:
+			return peer
+	for peer: int in simulation.sessions:
+		if simulation.sessions[peer] == player_id:
+			return peer
+	return 0
+
+func _guest_count() -> int:
+	return (simulation.sessions.keys() + _waiting_players.keys()).filter(func(peer: int) -> bool: return peer != 1).size()
+
+# The same profile came back, usually after a crash that the old connection has not noticed yet.
+func _replace_peer(peer: int) -> void:
+	_waiting_players.erase(peer)
+	if simulation.sessions.has(peer):
+		simulation.logout(peer)
+		simulation.save()
+	if is_connected_peer(peer):
+		receive_feedback.rpc_id(peer, "replaced")
+		replaced_peers[peer] = Time.get_ticks_msec() + REPLACED_GRACE_MS
 
 func enter_running_world() -> void:
 	if not server_mode and lobby_state.get("started", false) and _is_connected():

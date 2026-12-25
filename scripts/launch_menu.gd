@@ -6,6 +6,7 @@ signal character_confirmed(mode: String, profile: Dictionary)
 signal world_requested(mode: String, world_id: String, world_title: String)
 signal world_delete_requested(world_id: String)
 signal continue_requested
+signal rejoin_requested
 signal server_requested(name: String, bind_ip: String, port: int, world_id: String)
 signal network_join_requested(address: String, port: int)
 signal porthole_join_requested(code: String)
@@ -48,6 +49,7 @@ var language_button: Button
 var play_button: Button
 var network_button: Button
 var continue_button: Button
+var rejoin_button: Button
 var edition: Label
 var world_list: ItemList
 var worlds: Array = []
@@ -143,6 +145,8 @@ func _build_title() -> void:
 	nav.custom_minimum_size.x = 318
 	nav.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	margin.add_child(nav)
+	rejoin_button = _navigation_button(nav, "Переподключиться", "Reconnect", "people", func() -> void: rejoin_requested.emit(), true)
+	rejoin_button.hide()
 	play_button = _navigation_button(nav, "Играть", "Play", "play", func() -> void: _start_mode("solo"), true)
 	network_button = _navigation_button(nav, "Сетевая игра", "Multiplayer", "people", func() -> void: _start_mode("network"))
 	continue_button = _navigation_button(nav, "Продолжить", "Continue", "game", func() -> void: continue_requested.emit())
@@ -332,6 +336,9 @@ func show_character_editor(mode: String, initial: Dictionary = {}) -> void:
 func return_from_character() -> void:
 	set_status("", false)
 	_set_page(character_return_page)
+
+func set_rejoin_available(available: bool) -> void:
+	rejoin_button.visible = available
 
 func set_continue_available(available: bool) -> void:
 	continue_button.visible = available
