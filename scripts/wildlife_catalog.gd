@@ -16,7 +16,7 @@ const SPECIES := {
 		"terrain": {"plain": 100, "forest": 65, "hill": 30},
 		"chance": 0.83, "pack": Vector2i(2, 4), "limit": 4, "respawn_days": Vector2i(1, 2),
 		"health": 22.0, "speed": 1.35, "flee_speed": 3.55, "roam": 5,
-		"loot": {"raw_meat": {"chance": 1.0, "amount": Vector2i(1, 2)},
+		"loot": {"raw_chicken": {"chance": 1.0, "amount": Vector2i(1, 2)},
 			"chicken_skin": {"chance": 1.0, "amount": Vector2i.ONE},
 			"feather": {"chance": 1.0, "amount": Vector2i(2, 5)}},
 	},

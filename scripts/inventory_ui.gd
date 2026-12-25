@@ -9,6 +9,7 @@ const Items = preload("res://scripts/inventory_system.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
+const Food = preload("res://scripts/station_work.gd")
 const CharacterPreview = preload("res://scripts/character_preview_3d.gd")
 const SLOT_COUNT := PACK.SLOT_COUNT
 const QUICK_COUNT := PACK.HOTBAR_COUNT
@@ -48,9 +49,11 @@ const ITEM_NAMES := {
 	"iron_sword": ["Железный меч", "Iron sword"],
 	"iron_knife": ["Железный нож", "Iron knife"],
 	"iron_shield": ["Железный щит", "Iron shield"],
-	"raw_meat": ["Сырое мясо", "Raw meat"], "pig_hide": ["Свиная шкура", "Pig hide"],
+	"raw_meat": ["Сырая свинина", "Raw pork"], "pig_hide": ["Свиная шкура", "Pig hide"],
+	"raw_chicken": ["Сырая курица", "Raw chicken"], "roast_chicken": ["Жареная курица", "Roast chicken"],
+	"fried_eggs": ["Яичница", "Fried eggs"],
 	"chicken_skin": ["Куриная кожа", "Chicken skin"], "feather": ["Перья", "Feathers"],
-	"roast_meat": ["Жареное мясо", "Roast meat"], "leather": ["Выделанная кожа", "Cured leather"],
+	"roast_meat": ["Жареная свинина", "Roast pork"], "leather": ["Выделанная кожа", "Cured leather"],
 	"leather_clothing": ["Кожаная одежда", "Leather clothing"], "padded_clothing": ["Стёганая одежда", "Padded clothing"],
 }
 
@@ -388,7 +391,7 @@ func _refresh_selected() -> void:
 	split_button.disabled = not has_item or qty < 2 or not room or amount_box.value >= qty
 	drop_button.disabled = not has_item
 	all_button.disabled = not has_item or amount_box.value == qty
-	use_consumable.visible = has_item and item in ["remedy", "bandage", "camp_meal", "meal", "roast_meat"]
+	use_consumable.visible = has_item and (item in ["remedy", "bandage"] or Food.FOOD_RECOVERY.has(item))
 	match item:
 		"remedy": use_consumable.text = _t("Использовать снадобье", "Use remedy")
 		"bandage": use_consumable.text = _t("Наложить бинт", "Apply bandage")
@@ -815,7 +818,7 @@ func _item_use(item: String) -> String:
 			"Select the bow on the hotbar. Each shot requires one arrow.")
 		"arrow": return _t("Боеприпас для лука.", "Ammunition for the bow.")
 		"iron_pickaxe": return _t("Металлический инструмент для камня и руды", "Metal tool for stone and ore deposits")
-		"camp_meal", "meal", "roast_meat": return _t("Утоляет голод, восстанавливает здоровье и выносливость", "Satisfies hunger and restores health and stamina")
+		"camp_meal", "fried_eggs", "roast_chicken", "roast_meat", "meal": return _t("Утоляет голод, восстанавливает здоровье и выносливость", "Satisfies hunger and restores health and stamina")
 		"cloth": return _t("Ткань из хлопка", "Cotton fabric")
 		"clothing": return _t("Портной шьёт одежду из ткани", "The tailor sews clothing from cloth")
 		"metal_parts": return _t("Металлические детали из слитка", "Metal parts forged from an ingot")
@@ -828,7 +831,9 @@ func _item_use(item: String) -> String:
 		"plank": return _t("Из бревна на верстаке", "Saw a log at the workbench")
 		"iron_ingot": return _t("Из железной руды", "Smelt from iron ore")
 		"nails": return _t("Из железного слитка", "Forge from an iron ingot")
-		"raw_meat": return _t("Добыча с диких животных. Готовится на кухне.", "Wild game. Cook at the kitchen.")
+		"raw_meat": return _t("Добывается с диких свиней. Жарится на костре или на кухне.", "Hunted from wild pigs. Roast over a campfire or at the kitchen.")
+		"raw_chicken": return _t("Добывается с диких кур. Жарится на костре или на кухне.", "Hunted from wild chickens. Roast over a campfire or at the kitchen.")
+		"eggs": return _t("Жарятся на костре или на кухне.", "Fry over a campfire or at the kitchen.")
 		"pig_hide": return _t("Портной выделывает шкуру с водой.", "The tailor cures the hide with water.")
 		"chicken_skin", "feather": return _t("Для стёганой одежды у портного.", "Used for padded clothing at the tailor.")
 		"animal_fat": return _t("Добывается со свиней или меняется на верёвки у торговца.", "Obtain from pigs or barter for rope at the trader.")

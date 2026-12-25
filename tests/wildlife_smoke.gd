@@ -95,7 +95,7 @@ func _loot_spread(sim: RefCounted, exclude: Array) -> bool:
 		if sim.wildlife.hit(id, 99.0, Sim.position(animal)) != "animal_killed" or not _loot_valid(sim, id, animal.species):
 			return false
 		for drop in sim.data.drops.values():
-			if drop.get("group") == id and drop.item == "raw_meat":
+			if drop.get("group") == id and drop.item in ["raw_meat", "raw_chicken"]:
 				meat_quantities[animal.species][int(drop.qty)] = true
 	return meat_quantities.pig.size() > 1 and meat_quantities.chicken.size() > 1
 
