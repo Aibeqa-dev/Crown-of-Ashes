@@ -3,9 +3,9 @@ extends RefCounted
 ## The host still decides where the hero is. Every snapshot says which input the host has applied and for how long,
 ## so the guest starts from the host's position and repeats only the steps that the host has not seen yet.
 
-const Economy = preload("res://scripts/economy_catalog.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const RiverIce = preload("res://scripts/river_ice.gd")
+const Obstacles = preload("res://scripts/obstacles.gd")
 
 const KEEP_SECONDS := 2.0
 # Buildings farther away than this cannot be reached before the next snapshots.
@@ -24,7 +24,9 @@ var _input := {"serial": 0, "direction": Vector2.ZERO, "sprint": false, "block":
 var _sent := {}
 var _steps: Array[Dictionary] = []
 var _pace := {}
-var _walls := {}
+# Cells near the hero with a building, and whether it stops the hero.
+var _built := {}
+var _deposits := {}
 
 func setup(world: RefCounted) -> void:
 	_world = world
@@ -44,7 +46,8 @@ func observe(frame: Dictionary, player: Dictionary) -> void:
 	var origin := Placement.point(player)
 	_pace = applied.pace
 	_ice.adopt(float(frame.get("calendar_time", 0.0)), frame.get("ice", {}))
-	_walls = _nearby_walls(frame.buildings, origin)
+	_built = _nearby_buildings(frame.buildings, origin)
+	_deposits = frame.get("deposits", {})
 	position = origin
 	_heard_at = _clock
 	active = true
@@ -83,26 +86,34 @@ func _walk(input: Dictionary, delta: float) -> void:
 	elif input.sprint:
 		gait = "run"
 	var travel: Vector2 = direction * float(_pace[gait]) * delta
-	var count := maxi(1, ceili(maxf(absf(travel.x), absf(travel.y)) / 0.5))
+	var count := maxi(1, ceili(maxf(absf(travel.x), absf(travel.y)) / Obstacles.STEP))
 	var step := travel / float(count)
 	for _index in count:
-		if _free(position + Vector2(step.x, 0.0)):
+		var before := position
+		if _free(position, position + Vector2(step.x, 0.0)):
 			position.x += step.x
-		if _free(position + Vector2(0.0, step.y)):
+		if _free(position, position + Vector2(0.0, step.y)):
 			position.y += step.y
+		if position != before:
+			var aside := Obstacles.around(_world, before, position, _stands)
+			position = aside if aside == position or _free(before, aside) else before
 
-func _free(point: Vector2) -> bool:
-	var cell := Vector2i(point.round())
-	return not _walls.has(cell) and (_world.is_walkable(cell) or _world.is_swimmable(cell))
+func _stands(cell: Vector2i, _kind: String) -> bool:
+	var deposit: Dictionary = _deposits.get("%d,%d" % [cell.x, cell.y], {})
+	return not _built.has(cell) and int(deposit.get("left", 1)) > 0
 
-static func _nearby_walls(buildings: Dictionary, origin: Vector2) -> Dictionary:
-	var walls := {}
+func _free(from: Vector2, to: Vector2) -> bool:
+	var cell := Vector2i(to.round())
+	if _built.get(cell, false) and cell != Vector2i(from.round()):
+		return false
+	return _world.is_walkable(cell) or _world.is_swimmable(cell)
+
+static func _nearby_buildings(buildings: Dictionary, origin: Vector2) -> Dictionary:
+	var built := {}
 	for building: Dictionary in buildings.values():
-		if float(building.progress) < 100.0 or Placement.point(building).distance_squared_to(origin) > NEAR * NEAR:
+		if Placement.point(building).distance_squared_to(origin) > NEAR * NEAR:
 			continue
-		var design: Resource = Economy.BUILDINGS.get(building.type)
-		if design == null or not design.blocking or Placement.gate_open(building):
-			continue
+		var wall := Obstacles.is_wall(building)
 		for cell in Placement.building_cells(building):
-			walls[cell] = true
-	return walls
+			built[cell] = wall
+	return built

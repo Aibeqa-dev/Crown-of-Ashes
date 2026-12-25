@@ -21,6 +21,7 @@ const Sites = preload("res://scripts/expedition_sites.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Drifts = preload("res://scripts/snow_drifts.gd")
 const RiverIce = preload("res://scripts/river_ice.gd")
+const Obstacles = preload("res://scripts/obstacles.gd")
 const Heroes = preload("res://scripts/heroes.gd")
 const Winter = preload("res://scripts/winter.gd")
 const BUILDINGS := Economy.BUILDINGS
@@ -657,13 +658,17 @@ func advance(delta: float) -> void:
 			speed = float(Heroes.SKILLS.dash.speed)
 		var travel := direction * speed * delta
 		# Keep each axis step shorter than a cell so a long update cannot skip a blocker.
-		var steps := maxi(1, ceili(maxf(absf(travel.x), absf(travel.y)) / 0.5))
+		var steps := maxi(1, ceili(maxf(absf(travel.x), absf(travel.y)) / Obstacles.STEP))
 		var step := travel / float(steps)
 		for _index in steps:
-			if can_cross(point + Vector2(step.x, 0.0), not dashing):
+			var before := point
+			if _hero_passes(point, point + Vector2(step.x, 0.0), not dashing):
 				point.x += step.x
-			if can_cross(point + Vector2(0.0, step.y), not dashing):
+			if _hero_passes(point, point + Vector2(0.0, step.y), not dashing):
 				point.y += step.y
+			if point != before:
+				var aside := Obstacles.around(world, before, point, _resource_stands)
+				point = aside if aside == point or _hero_passes(before, aside, not dashing) else before
 		player.x = point.x
 		player.y = point.y
 		intent.running = running and not afloat(point)
@@ -1931,6 +1936,16 @@ func can_move(point: Vector2, allow_swimming := false) -> bool:
 ## Like can_move, for those who also walk on ice. Residents, guards and animals keep to the banks.
 func can_cross(point: Vector2, allow_swimming := false) -> bool:
 	return ice.is_solid(Vector2i(point.round())) or can_move(point, allow_swimming)
+
+## Like can_cross, but a hero does not step into a rising fence either. Whoever already stands there can leave.
+func _hero_passes(from: Vector2, to: Vector2, allow_swimming: bool) -> bool:
+	var cell := Vector2i(to.round())
+	if footprint.has(cell) and cell != Vector2i(from.round()) and Obstacles.is_wall(data.buildings[footprint[cell]]):
+		return false
+	return can_cross(to, allow_swimming)
+
+func _resource_stands(cell: Vector2i, kind: String) -> bool:
+	return resource_left(cell, kind) > 0
 
 func _clear_standing_cell(cell: Vector2i, fallback: Vector2i) -> Vector2i:
 	if can_move(Vector2(cell)):
