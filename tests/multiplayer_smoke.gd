@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Obstacles = preload("res://scripts/obstacles.gd")
 const Session = preload("res://scripts/network_system.gd")
 const World = preload("res://scripts/world_system.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
@@ -248,7 +249,7 @@ func _populate(first: Client, second: Client) -> void:
 
 	if not await _walk_route(second, _route_to(second, START + Vector2i(1, 5))):
 		return
-	if not await _walk_route(first, _route_to_resource(first, Vector2i(second.position().round()))):
+	if not await _walk_route(first, _route_beside(first, Vector2i(second.position().round()))):
 		return
 	if not await _wait_for(
 		func() -> bool: return absf(float(second.player(first.id).x) - first.position().x) < 0.25,
@@ -343,7 +344,7 @@ func _craft_starter_axes(clients: Array[Client]) -> bool:
 func _fell_nearby_tree(client: Client) -> bool:
 	for tree in _candidates(START, "wood"):
 		var quantity := _resource_left(client, tree, "wood")
-		var route := _route_to_resource(client, tree)
+		var route := _route_beside(client, tree)
 		if route.is_empty() or quantity <= 0:
 			continue
 		return await _walk_route(client, route) and await _fell_and_collect(client, tree, quantity, false)
@@ -403,7 +404,7 @@ func _gather_building_supplies(client: Client, site: Vector2i, check_throttle: b
 	trees.push_front(first_tree)
 	for tree in trees:
 		var quantity := _resource_left(client, tree, "wood")
-		var route := _route_to_resource(client, tree)
+		var route := _route_beside(client, tree)
 		if route.is_empty() or quantity <= 0:
 			continue
 		if not await _walk_route(client, route):
@@ -477,7 +478,7 @@ func _collect_hand(client: Client, site: Vector2i, kind: String, needed: int) ->
 		if collected >= needed:
 			break
 		var quantity := _resource_left(client, cell, kind)
-		var route := _route_to_resource(client, cell)
+		var route := _route_beside(client, cell)
 		if quantity <= 0 or route.is_empty():
 			continue
 		if not await _walk_route(client, route):
@@ -491,7 +492,7 @@ func _collect_hand(client: Client, site: Vector2i, kind: String, needed: int) ->
 
 func _mine_building_stone(client: Client, site: Vector2i, needed: int) -> bool:
 	var first_deposit := site + World.START_STONE[0]
-	if not await _walk_route(client, _route_to_resource(client, first_deposit)):
+	if not await _walk_route(client, _route_beside(client, first_deposit)):
 		return false
 	if not await _action(client, "mine", [first_deposit], "pickaxe_required"):
 		return false
@@ -509,7 +510,7 @@ func _mine_building_stone(client: Client, site: Vector2i, needed: int) -> bool:
 	deposits.push_front(first_deposit)
 	for cell in deposits:
 		var amount := _resource_left(client, cell, "stone")
-		var route := _route_to_resource(client, cell)
+		var route := _route_beside(client, cell)
 		if route.is_empty() or amount <= 0:
 			continue
 		if not await _walk_route(client, route):
@@ -600,7 +601,7 @@ func _rescue_resident(client: Client) -> bool:
 	for id: String in camps:
 		if int(camps[id].get("captives", 0)) == 0:
 			continue
-		var route := _route_to(client, Vector2i(_record_point(camps[id])))
+		var route := _route_beside(client, Vector2i(_record_point(camps[id])))
 		if not route.is_empty() and (best.is_empty() or route.size() < best.size()):
 			camp_id = id
 			best = route
@@ -613,7 +614,7 @@ func _rescue_resident(client: Client) -> bool:
 		var captive: Dictionary = captives[id]
 		if captive.camp_id != camp_id or not str(captive.owner).is_empty():
 			continue
-		if not await _walk_route(client, _route_to(client, Vector2i(_record_point(captive)))):
+		if not await _walk_route(client, _route_beside(client, Vector2i(_record_point(captive)))):
 			return false
 		if not await _action(client, "rescue", [id], "rescued"):
 			return false
@@ -640,7 +641,7 @@ func _defeat_camp_guards(client: Client, camp_id: String) -> bool:
 		if not _check(not guard_id.is_empty(), "see the remaining camp bandit"):
 			return false
 		if nearest > 1.5:
-			if not await _walk_route(client, _route_to_resource(client, Vector2i(_record_point(bandits[guard_id]).round()))):
+			if not await _walk_route(client, _route_beside(client, Vector2i(_record_point(bandits[guard_id]).round()))):
 				return false
 		if not await _wait_for(func() -> bool: return float(client.player().stamina) >= 14.0, "recover stamina for another swing"):
 			return false
@@ -669,10 +670,31 @@ func _route_to(client: Client, goal: Vector2i) -> Array[Vector2i]:
 			for y in range(size.y):
 				for x in range(size.x):
 					blocked[anchor + Vector2i(x, y)] = true
+	blocked.merge(_things_around(client, start))
 	return terrain.find_path(start, goal, blocked)
 
 
-func _route_to_resource(client: Client, cell: Vector2i) -> Array[Vector2i]:
+## Trees, rocks, fires and cages that a hero has to walk around.
+func _things_around(client: Client, center: Vector2i) -> Dictionary:
+	var things := {}
+	for y in range(-30, 31):
+		for x in range(-30, 31):
+			var cell := center + Vector2i(x, y)
+			if Obstacles.RESOURCES.has(terrain.resource_at(cell)) \
+					and int(client.frame.deposits.get("%d,%d" % [cell.x, cell.y], {}).get("left", 1)) > 0:
+				things[cell] = true
+	for building: Dictionary in client.frame.buildings.values():
+		if Obstacles.building_radius(building) > 0.0:
+			things[Vector2i(int(building.x), int(building.y))] = true
+	for camp: Dictionary in client.frame.get("camps", {}).values():
+		things[Vector2i(camp.fire_position.round())] = true
+	for group: String in ["captives", "sites"]:
+		for record: Dictionary in client.frame.get(group, {}).values():
+			things[Vector2i(_record_point(record).round())] = true
+	return things
+
+
+func _route_beside(client: Client, cell: Vector2i) -> Array[Vector2i]:
 	var best: Array[Vector2i] = []
 	for dir: Vector2i in NEIGHBORS:
 		var route := _route_to(client, cell + dir)

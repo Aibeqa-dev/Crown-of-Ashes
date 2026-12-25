@@ -24,9 +24,10 @@ var _input := {"serial": 0, "direction": Vector2.ZERO, "sprint": false, "block":
 var _sent := {}
 var _steps: Array[Dictionary] = []
 var _pace := {}
-# Cells near the hero with a building, and whether it stops the hero.
+# The buildings in the cells near the hero.
 var _built := {}
 var _deposits := {}
+var _others: Array[Vector3] = []
 
 func setup(world: RefCounted) -> void:
 	_world = world
@@ -48,6 +49,7 @@ func observe(frame: Dictionary, player: Dictionary) -> void:
 	_ice.adopt(float(frame.get("calendar_time", 0.0)), frame.get("ice", {}))
 	_built = _nearby_buildings(frame.buildings, origin)
 	_deposits = frame.get("deposits", {})
+	_others = Obstacles.loose(origin, frame.get("sites", {}), frame.get("camps", {}), frame.get("captives", {}))
 	position = origin
 	_heard_at = _clock
 	active = true
@@ -95,16 +97,18 @@ func _walk(input: Dictionary, delta: float) -> void:
 		if _free(position, position + Vector2(0.0, step.y)):
 			position.y += step.y
 		if position != before:
-			var aside := Obstacles.around(_world, before, position, _stands)
+			var aside := Obstacles.around(before, position, _obstacle_radius, _others)
 			position = aside if aside == position or _free(before, aside) else before
 
-func _stands(cell: Vector2i, _kind: String) -> bool:
-	var deposit: Dictionary = _deposits.get("%d,%d" % [cell.x, cell.y], {})
-	return not _built.has(cell) and int(deposit.get("left", 1)) > 0
+func _obstacle_radius(cell: Vector2i) -> float:
+	if _built.has(cell):
+		return Obstacles.building_radius(_built[cell])
+	var radius: float = Obstacles.RESOURCES.get(_world.resource_at(cell), 0.0)
+	return radius if radius > 0.0 and int(_deposits.get("%d,%d" % [cell.x, cell.y], {}).get("left", 1)) > 0 else 0.0
 
 func _free(from: Vector2, to: Vector2) -> bool:
 	var cell := Vector2i(to.round())
-	if _built.get(cell, false) and cell != Vector2i(from.round()):
+	if _built.has(cell) and cell != Vector2i(from.round()) and Obstacles.is_wall(_built[cell]):
 		return false
 	return _world.is_walkable(cell) or _world.is_swimmable(cell)
 
@@ -113,7 +117,6 @@ static func _nearby_buildings(buildings: Dictionary, origin: Vector2) -> Diction
 	for building: Dictionary in buildings.values():
 		if Placement.point(building).distance_squared_to(origin) > NEAR * NEAR:
 			continue
-		var wall := Obstacles.is_wall(building)
 		for cell in Placement.building_cells(building):
-			built[cell] = wall
+			built[cell] = building
 	return built

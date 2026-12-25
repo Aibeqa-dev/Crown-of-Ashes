@@ -660,6 +660,9 @@ func advance(delta: float) -> void:
 		# Keep each axis step shorter than a cell so a long update cannot skip a blocker.
 		var steps := maxi(1, ceili(maxf(absf(travel.x), absf(travel.y)) / Obstacles.STEP))
 		var step := travel / float(steps)
+		var others: Array[Vector3] = []
+		if step != Vector2.ZERO:
+			others = Obstacles.loose(point, _standing_sites(), rescue.overview(point), data.captives)
 		for _index in steps:
 			var before := point
 			if _hero_passes(point, point + Vector2(step.x, 0.0), not dashing):
@@ -667,7 +670,7 @@ func advance(delta: float) -> void:
 			if _hero_passes(point, point + Vector2(0.0, step.y), not dashing):
 				point.y += step.y
 			if point != before:
-				var aside := Obstacles.around(world, before, point, _resource_stands)
+				var aside := Obstacles.around(before, point, _obstacle_radius, others)
 				point = aside if aside == point or _hero_passes(before, aside, not dashing) else before
 		player.x = point.x
 		player.y = point.y
@@ -1944,8 +1947,19 @@ func _hero_passes(from: Vector2, to: Vector2, allow_swimming: bool) -> bool:
 		return false
 	return can_cross(to, allow_swimming)
 
-func _resource_stands(cell: Vector2i, kind: String) -> bool:
-	return resource_left(cell, kind) > 0
+func _obstacle_radius(cell: Vector2i) -> float:
+	if footprint.has(cell):
+		return Obstacles.building_radius(data.buildings[footprint[cell]])
+	var kind: String = world.resource_at(cell)
+	return Obstacles.RESOURCES[kind] if Obstacles.RESOURCES.has(kind) and resource_left(cell, kind) > 0 else 0.0
+
+func _standing_sites() -> Dictionary:
+	var standing := {}
+	var sites: Dictionary = data.get("expedition_sites", {})
+	for id: String in sites:
+		if not footprint.has(Vector2i(position(sites[id]))):
+			standing[id] = sites[id]
+	return standing
 
 func _clear_standing_cell(cell: Vector2i, fallback: Vector2i) -> Vector2i:
 	if can_move(Vector2(cell)):

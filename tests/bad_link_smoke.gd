@@ -206,7 +206,7 @@ func _own_hero() -> bool:
 		for step in range(0, 32):
 			var place: Vector2 = sim.position(record) + way * step * Obstacles.STEP
 			var next := place + way * Obstacles.STEP
-			clear = clear and sim.can_move(next, true) and Obstacles.around(sim.world, place, next, sim._resource_stands) == next
+			clear = clear and sim.can_move(next, true) and Obstacles.around(place, next, sim._obstacle_radius, [] as Array[Vector3]) == next
 		if clear:
 			direction = way
 			break
