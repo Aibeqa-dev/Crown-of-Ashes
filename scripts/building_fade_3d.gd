@@ -30,6 +30,9 @@ func obscures(player_position: Vector3, toward_camera: Vector3) -> bool:
 				return true
 	return false
 
+func is_solid() -> bool:
+	return _opacity == 1.0
+
 func update(fade: bool, delta: float, immediate: bool) -> void:
 	var goal := FADED_OPACITY if fade else 1.0
 	var opacity := goal if immediate else move_toward(_opacity, goal, (1.0 - FADED_OPACITY) * delta / FADE_SECONDS)

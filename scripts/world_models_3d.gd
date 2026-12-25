@@ -7,6 +7,7 @@ const Items = preload("res://scripts/inventory_system.gd")
 const Canopy = preload("res://art/ash/canopy.gdshader")
 const Foliage = preload("res://art/nature/foliage.gdshader")
 const Matter = preload("res://art/nature/matter.gdshader")
+const SnowCap = preload("res://art/ash/snow_cap.gdshader")
 const FIELDS = preload("res://art/valley_fields.png")
 const ASH_BUILDING_PATH := "res://art/ash/buildings/%s.glb"
 const ASH_NATURE_PATH := "res://art/ash/nature/%s.glb"
@@ -99,6 +100,7 @@ var _animal_meshes: Dictionary = {}
 var _animal_clips: Dictionary = {}
 var _nature_materials: Dictionary = {}
 var _crowns: Dictionary[String, ShaderMaterial] = {}
+var _snow_cap := ShaderMaterial.new()
 var _wet := 0.0
 var _snow := 0.0
 var _calm := false
@@ -112,6 +114,8 @@ func _init() -> void:
 	_orb.rings = 3
 	_paint.vertex_color_use_as_albedo = true
 	_paint.roughness = 0.88
+	_snow_cap.shader = SnowCap
+	_snow_cap.set_shader_parameter(&"fields", FIELDS)
 
 func set_low_detail(low: bool) -> void:
 	if _low == low:
@@ -126,8 +130,13 @@ func climate(wet: float, snow: float, calm: bool) -> void:
 	_wet = wet
 	_snow = snow
 	_calm = calm
+	_snow_cap.set_shader_parameter(&"snow", snow)
 	for material: ShaderMaterial in _nature_materials.values():
 		_update_nature(material)
+
+## Overlay for buildings while snow lies, null otherwise.
+func snow_cap() -> Material:
+	return _snow_cap if _snow > 0.01 else null
 
 func _update_nature(material: ShaderMaterial) -> void:
 	material.set_shader_parameter(&"rain", _wet)
