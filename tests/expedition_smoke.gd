@@ -23,7 +23,7 @@ func _verify() -> bool:
 	var legacy := Sim.new()
 	if not _check(legacy.open(1848, save_path).is_empty(), "create world"):
 		return false
-	var owner := legacy.login(1, TOKEN, "Explorer", {}, 1)
+	var owner := legacy.login(1, TOKEN, "Explorer")
 	Sim.Pack.add(legacy.data.players[owner].bag, "branch", 7)
 	legacy.data.players[owner].bag = legacy.data.players[owner].bag.slice(0, Sim.Pack.LEGACY_SLOT_COUNT)
 	legacy.data.version = Sim.Saves.TEAM_SETTLEMENT_VERSION
@@ -64,7 +64,7 @@ func _verify() -> bool:
 			and not sim.snapshot(owner).get("sites", {}).has(cache_id), "unfinished building conceals and protects the site"):
 		return false
 	sim._destroy_building(building, sim.data.buildings[building])
-	var guest := sim.login(2, GUEST_TOKEN, "Visitor", {}, 1)
+	var guest := sim.login(2, GUEST_TOKEN, "Visitor")
 	_stand(sim.data.players[guest], cell)
 
 	for index in range(Sim.MAX_GROUND_PILES):

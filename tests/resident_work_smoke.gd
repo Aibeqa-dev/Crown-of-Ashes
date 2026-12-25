@@ -84,13 +84,13 @@ func _run() -> void:
 	var stock: Dictionary = sim.data.buildings[chest].stock
 	stock.merge({"stone_sword": 1, "water": 1, "herbs": 3, "rope": 1, "leather": 1, "seeds": 2, "wood": 6})
 	stand(altar)
-	if not check(ResidentFixture.arriving(sim, owner, "Мира") == "rescued", "send the first rescued resident to their home"):
+	if not check(ResidentFixture.arriving(sim, sim.settlement_owner(owner), "Мира") == "rescued", "send the first rescued resident to their home"):
 		return
 	var hunter: String = sim.data.npcs.keys()[0]
 	report_frame()
 	if not check(not client.frame.resident_book.residents.has(hunter), "the new resident is still on the way"):
 		return
-	if not check(ResidentFixture.arriving(sim, owner, "Вера") == "rescued", "send the second rescued resident to their home"):
+	if not check(ResidentFixture.arriving(sim, sim.settlement_owner(owner), "Вера") == "rescued", "send the second rescued resident to their home"):
 		return
 	var worker: String = sim.data.npcs.keys()[1]
 	if not until(func() -> bool: return sim.data.npcs[worker].get("arrived", true) and sim.data.npcs[hunter].get("arrived", true), 30, "both residents arrive at the altar"):
@@ -173,7 +173,7 @@ func test_resident_equipment() -> bool:
 	var entrance: Vector2i = game.entrance_of(game.data.buildings[center])
 	game.data.players[actor].merge({"x": entrance.x, "y": entrance.y}, true)
 	var start := Vector2i(2, 6)
-	game.send_rescued_resident(actor, {"name": "Hunter"}, "", start, start)
+	game.send_rescued_resident(game.settlement_owner(actor), {"name": "Hunter"}, "", start, start)
 	var id: String = game.data.npcs.keys()[0]
 	game.advance(0.25)
 	if not check(game.data.npcs[id].get("auto_gear") == true, "new residents have self-equipment enabled by default"):
@@ -316,7 +316,7 @@ func test_guard_durability(game: RefCounted, actor: String, center: String, id: 
 	resident.tool_wear = {"axe": 35}
 	resident.merge({"x": 3, "y": 3}, true)
 	var raid: Dictionary = game.data.first_raid
-	raid.merge({"state": "active", "owner": actor, "target": center, "spawned_at": game.clock}, true)
+	raid.merge({"state": "active", "owner": game.settlement_owner(actor), "target": center, "spawned_at": game.clock}, true)
 	var bandit := {"raid_id": raid.id, "x": 4, "y": 3, "health": 100.0,
 		"max_health": 100.0, "state": "advance", "attack_at": game.clock + 20.0}
 	game.data.bandits["test_equipment_bandit"] = bandit
@@ -348,7 +348,7 @@ func test_resource_orders() -> bool:
 	var resource_world := ResourceOrderWorld.new(1848)
 	game.world = resource_world
 	game.last_save = INF
-	var actor := game.login(1, OWNER_KEY, "Worker owner", {}, 1)
+	var actor := game.login(1, OWNER_KEY, "Worker owner")
 	var village := game.settlement_owner(actor)
 	var center := finish_fixture(game, village, "settlement_center", Vector2i.ZERO)
 	var store := finish_fixture(game, village, "chest", Vector2i(-3, 4))
@@ -446,7 +446,7 @@ func test_resource_orders() -> bool:
 	if not check(int(restored_stock.log) == 3 and int(restored.data.npcs[worker].last_task.done) == 3,
 			"finish only the remaining unit of the saved quota"):
 		return false
-	if not check(restored.login(2, OWNER_KEY, "Worker owner", {}, 1) == actor, "return as the saved resident owner"):
+	if not check(restored.login(2, OWNER_KEY, "Worker owner") == actor, "return as the saved resident owner"):
 		return false
 	restored.data.players[actor].merge({"x": entrance.x, "y": entrance.y}, true)
 	if not test_exact_gather_quota(restored, worker, resource_world, restored_stock):
@@ -555,7 +555,7 @@ func test_pig(cell: Vector2i) -> Dictionary:
 		"hp": 1.0, "max_hp": Animals.SPECIES.pig.health, "state": "idle", "cycle": 0, "respawn_at": 0.0}
 
 func finish_fixture(game: RefCounted, village: String, kind: String, cell: Vector2i) -> String:
-	var id: String = game.place_building(village, kind, cell, {})
+	var id: String = game.place_building(game.settlement_owner(village), kind, cell, {})
 	var building: Dictionary = game.data.buildings[id]
 	building.progress = 100.0
 	game.building_finished(building)
@@ -575,14 +575,13 @@ func test_automatic_construction() -> bool:
 		return false
 	build_sim.world = ConstructionWorld.new(1848)
 	build_sim.last_save = INF
-	var builder := build_sim.login(1, OWNER_KEY, "Builder", {}, 1)
-	var rival := build_sim.login(2, HOST_KEY, "Rival", {}, 2)
+	var builder := build_sim.login(1, OWNER_KEY, "Builder")
+	var helper := build_sim.login(2, HOST_KEY, "Helper")
 	var village := build_sim.settlement_owner(builder)
-	var other_village := build_sim.settlement_owner(rival)
 	var payer: Dictionary = build_sim.data.players[builder]
-	var outsider: Dictionary = build_sim.data.players[rival]
+	var companion: Dictionary = build_sim.data.players[helper]
 	payer.merge({"x": 0, "y": 5}, true)
-	outsider.merge({"x": 2, "y": 5}, true)
+	companion.merge({"x": 2, "y": 5}, true)
 	var center := build_sim.place_building(village, "settlement_center", Vector2i.ZERO, {})
 	build_sim.data.buildings[center].progress = 100.0
 	build_sim.building_finished(build_sim.data.buildings[center])
@@ -605,16 +604,16 @@ func test_automatic_construction() -> bool:
 	if not check(float(first_site.progress) == 0.0 and float(second_site.progress) == 0.0
 			and first_site.paid == Sim.BUILDINGS.house.cost() and second_site.paid == first_site.paid
 			and Pack.material_count(payer.bag) == 0 and first_site.owner == village
-			and build_sim.command(2, "work", [first]) == "denied",
-			"record two zero-percent sites, pay each once and keep player work behind ownership"):
+			and build_sim.command(2, "work", [first]) == "working" and build_sim.command(2, "work_stop", []) == "work_stopped",
+			"record two zero-percent sites, pay each once and let another player help"):
 		return false
 	var cut_off := Vector2i(0, 3)
 	var ordered := Vector2i(-1, 4)
 	var near := Vector2i(0, 6)
 	var far := Vector2i(4, 3)
-	build_sim.send_rescued_resident(other_village, {"name": "Cut off"}, "", cut_off, cut_off)
+	build_sim.send_rescued_resident(village, {"name": "Cut off"}, "", cut_off, cut_off)
 	build_sim.send_rescued_resident(village, {"name": "Ordered"}, "", ordered, ordered)
-	build_sim.send_rescued_resident(other_village, {"name": "Near"}, "", near, near)
+	build_sim.send_rescued_resident(village, {"name": "Near"}, "", near, near)
 	build_sim.send_rescued_resident(village, {"name": "Far"}, "", far, far)
 	var residents: Array = build_sim.data.npcs.keys()
 	var routes: Dictionary = build_sim.worker_system.routes
@@ -642,7 +641,7 @@ func test_automatic_construction() -> bool:
 	for step in 32:
 		build_sim.advance(0.25)
 	if not check(float(first_site.progress) == 100.0 and float(second_site.progress) == 100.0
-			and Pack.material_count(payer.bag) == 0 and Pack.material_count(outsider.bag) == 0
+			and Pack.material_count(payer.bag) == 0 and Pack.material_count(companion.bag) == 0
 			and build_sim.worker_system.construction_sites.is_empty()
 			and not routes.values().any(func(route: Dictionary) -> bool: return route.task == "auto_build")
 			and str(build_sim.data.npcs[residents[2]].get("job_detail", "")).is_empty(),
@@ -810,7 +809,7 @@ func placed(kind: String, complete := true) -> String:
 				var anchor := origin + Vector2i(x, y)
 				if not fixture_fits(anchor, design):
 					continue
-				var id: String = sim.place_building(owner, kind, anchor, design.cost())
+				var id: String = sim.place_building(sim.settlement_owner(owner), kind, anchor, design.cost())
 				if complete:
 					sim.data.buildings[id].progress = 100.0
 					sim.building_finished(sim.data.buildings[id])

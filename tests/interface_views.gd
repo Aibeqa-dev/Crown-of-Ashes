@@ -67,7 +67,7 @@ func _menus() -> void:
 	client._show_network_setup()
 	await _shot("network")
 	client.menu.show_lobby({"title": "Застава", "host": true, "started": false, "self": 1, "rows": [
-		{"peer": 1, "name": "Ярина", "team": 1, "playing": false}, {"peer": 2, "name": "Мирон", "team": 2, "playing": false}]}, "192.168.0.12:24680")
+		{"peer": 1, "name": "Ярина", "playing": false}, {"peer": 2, "name": "Мирон", "playing": false}]}, "192.168.0.12:24680")
 	await _shot("lobby")
 	client.menu.show_character_editor("solo", {"name": "Ярина"})
 	await _shot("character", 20)

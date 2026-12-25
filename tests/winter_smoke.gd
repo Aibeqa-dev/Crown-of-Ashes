@@ -245,7 +245,7 @@ func found(count: int) -> Dictionary:
 	for index in count:
 		var spot: Vector2i = sim._clear_standing_cell(center + Vector2i(index - 2, 4), center)
 		ids.append(sim.next_id("n"))
-		sim.data.npcs[ids[-1]] = {"owner": owner, "name": "Житель", "x": spot.x, "y": spot.y, "health": 100.0, "role": "idle",
+		sim.data.npcs[ids[-1]] = {"owner": sim.settlement_owner(owner), "name": "Житель", "x": spot.x, "y": spot.y, "health": 100.0, "role": "idle",
 			"state": "idle", "carried": 0, "worked": 0, "delivered": 0, "bag": Pack.new_bag()}
 		people.append(sim.data.npcs[ids[-1]])
 	sim.refresh_spatial()

@@ -5,6 +5,7 @@ const Sim = preload("res://scripts/simulation.gd")
 const World = preload("res://scripts/world_system.gd")
 const Items = preload("res://scripts/inventory_system.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
+const Foes = preload("res://tests/foe_fixture.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 
 class SiegeWorld extends World:
@@ -22,10 +23,9 @@ var ids := {}
 var responses := {}
 var host: Node
 var ally: Node
-var rival: Node
+var guard: Node
 var defending_owner: String
-var opposing_owner: String
-var attacker: Dictionary
+var archer: Dictionary
 var defender: Dictionary
 
 func _initialize() -> void:
@@ -37,12 +37,12 @@ func _run() -> void:
 	host.set_physics_process(false)
 	if not _arrows() or not _settlement_loss() or not _loot_after_reload() or not _camp_bow():
 		return
-	rival.close()
+	guard.close()
 	ally.close()
 	host.close(false)
 	for suffix in ["", ".bak"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path + suffix))
-	print("SIEGE_SMOKE_OK ENet damage and repair, arrows and cover, wide gates, construction, legacy outposts, rebuilt altar and saved stock loot")
+	print("SIEGE_SMOKE_OK ENet repair and protected buildings, arrows and cover, wide gates, construction, legacy outposts, rebuilt altar and saved stock loot")
 	quit(0)
 
 func _start_world() -> bool:
@@ -53,10 +53,10 @@ func _start_world() -> bool:
 	socket.close()
 	host = _peer("Host")
 	ally = _peer("Ally")
-	rival = _peer("Rival")
-	if not _check(host.host_named("Siege", "127.0.0.1", port, "Host", "a".repeat(48), {}, save_path, 1848, 2).is_empty()
-			and ally.connect_to("127.0.0.1", port, "Ally", "b".repeat(48), {}, Callable(), 2) == OK
-			and rival.connect_to("127.0.0.1", port, "Rival", "c".repeat(48), {}, Callable(), 3) == OK, "open the three-player lobby"):
+	guard = _peer("Guard")
+	if not _check(host.host_named("Siege", "127.0.0.1", port, "Host", "a".repeat(48), {}, save_path).is_empty()
+			and ally.connect_to("127.0.0.1", port, "Ally", "b".repeat(48), {}) == OK
+			and guard.connect_to("127.0.0.1", port, "Guard", "c".repeat(48), {}) == OK, "open the three-player lobby"):
 		return false
 	if not await _wait_for(func() -> bool: return host.lobby_state.get("rows", []).size() == 3, "receive the lobby roster"):
 		return false
@@ -67,14 +67,12 @@ func _start_world() -> bool:
 	sim.world = SiegeWorld.new(1848)
 	sim.last_save = INF
 	defending_owner = sim.settlement_owner(ids.Host)
-	opposing_owner = sim.settlement_owner(ids.Rival)
-	attacker = sim.data.players[ids.Rival]
+	archer = sim.data.players[ids.Guard]
 	defender = sim.data.players[ids.Ally]
 	return true
 
 func _swords_and_repair() -> bool:
 	var fence := _building(defending_owner, "wood_fence", Vector2i(2, 0))
-	var own_fence := _building(opposing_owner, "wood_fence", Vector2i(0, 2))
 	var unfinished := _building(defending_owner, "wood_fence", Vector2i(3, 0), 45.0)
 	var record: Dictionary = sim.data.buildings[fence]
 	record.fence_line = fence
@@ -82,78 +80,66 @@ func _swords_and_repair() -> bool:
 	sim.data.buildings[unfinished].fence_line = fence
 	sim.data.buildings[unfinished].fence_step = 1
 	var maximum := float(record.hp)
-	_stand(attacker, Vector2.ZERO)
+	_stand(archer, Vector2(2, 1))
 	_stand(defender, Vector2(sim.entrance_of(record)))
-	attacker.bag[0] = {"item": "stone_sword", "qty": 1}
-	if not await _action(rival, "attack", [Vector2.DOWN, own_fence], "building_allied"):
+	archer.bag[0] = {"item": "stone_sword", "qty": 1}
+	if not await _action(guard, "attack", [Vector2.UP, fence], "building_allied"):
 		return false
-	if not _check(float(sim.data.buildings[own_fence].hp) == maximum
-			and Pack.remaining_durability(attacker.bag[0]) == Items.weapon_max_uses("stone_sword"), "protect allied structures and the unused weapon"):
+	if not _check(sim.attack(ids.Ally, defender, Vector2.LEFT, fence) == "building_allied" and float(record.hp) == maximum
+			and Pack.remaining_durability(archer.bag[0]) == Items.weapon_max_uses("stone_sword"),
+			"no player can damage the shared settlement or wear a weapon on it"):
 		return false
-	if not _check(sim.attack(ids.Ally, defender, Vector2.LEFT, fence) == "building_allied"
-			and sim.attack(ids.Rival, attacker, Vector2.RIGHT, fence) == "building_hit"
-			and is_equal_approx(float(record.hp), maximum - Items.melee_damage("stone_sword")),
-			"reject a teammate and deal the normal sword damage to an enemy fence"):
-		return false
-	if not await _wait_for(func() -> bool: return sim.clock >= float(sim.intents[ids.Rival].get("attack", 0.0)),
-			"wait for the server to reopen the attack cooldown"):
-		return false
-	if not await _action(rival, "attack", [Vector2.RIGHT, fence], "building_hit"):
-		return false
-	if not await _action(rival, "work", [fence], "denied"):
+	if not _check(sim.npc_attack_building(Vector2(2, 1), fence, 26.0) == "building_hit"
+			and is_equal_approx(float(record.hp), maximum - 26.0), "raiders still damage the fence"):
 		return false
 	var damaged := float(record.hp)
 	if not await _action(ally, "work", [fence], "working"):
 		return false
-	if not await _wait_for(func() -> bool: return float(record.hp) > damaged, "repair the damaged team fence through ENet"):
+	if not await _wait_for(func() -> bool: return float(record.hp) > damaged, "repair the damaged fence through ENet"):
 		return false
 	if not _check(float(sim.data.buildings[unfinished].progress) == 45.0, "repair the clicked segment before building another section of its line"):
 		return false
-	if not await _action(ally, "work_stop", [], "work_stopped"):
-		return false
-	attacker.equipped = 7
-	if not _check(sim.attack(ids.Rival, attacker, Vector2.RIGHT, fence) == "building_weapon_required", "require a weapon to damage a structure"):
-		return false
-	attacker.equipped = 0
-	return true
+	return await _action(ally, "work_stop", [], "work_stopped")
 
 func _arrows() -> bool:
-	_stand(attacker, Vector2(0, 4))
-	attacker.stamina = 100.0
-	attacker.morale = 100.0
-	attacker.bag[0] = {"item": "bow", "qty": 1, "durabilities": [4]}
+	_stand(archer, Vector2(0, 4))
+	archer.stamina = 100.0
+	archer.morale = 100.0
+	archer.bag[0] = {"item": "bow", "qty": 1, "durabilities": [4]}
 	var blocker := _building(defending_owner, "wood_fence", Vector2i(4, 4))
 	var gate := _building(defending_owner, "wood_fence", Vector2i(8, 4))
 	var cover: Dictionary = sim.data.buildings[blocker]
 	var target: Dictionary = sim.data.buildings[gate]
-	var gate_health := float(target.hp)
+	var raider := Foes.post(sim, Vector2(6, 4))
+	if not _check(not raider.is_empty(), "find a raider to shoot at"):
+		return false
 	cover.gate_axis = "z"
 	target.gate_axis = "x"
 	target.gate_span = Placement.WIDE_GATE_SPAN
 	var cells := Placement.building_cells(target)
 	for cell: Vector2i in cells:
 		sim.footprint[cell] = gate
-	if not _check(sim.attack(ids.Rival, attacker, Vector2.RIGHT, gate) == "no_arrows"
-			and Pack.remaining_durability(attacker.bag[0]) == 4, "an empty quiver leaves the bow untouched"):
+	if not _check(sim.attack(ids.Guard, archer, Vector2.RIGHT, raider) == "no_arrows"
+			and Pack.remaining_durability(archer.bag[0]) == 4, "an empty quiver leaves the bow untouched"):
 		return false
-	Pack.add(attacker.bag, "arrow", 4)
-	if not _check(sim.attack(ids.Rival, attacker, Vector2.RIGHT, gate) == "miss" and float(target.hp) == gate_health,
+	Pack.add(archer.bag, "arrow", 4)
+	if not _check(sim.attack(ids.Guard, archer, Vector2.RIGHT, raider) == "miss" and float(sim.data.bandits[raider].health) == 100.0,
 			"a closed gate blocks the shot"):
 		return false
 	cover.gate_open = true
 	sim._sync_gate_passage(cover)
 	sim.world.mountain = Vector2i(5, 4)
-	if not _check(sim.attack(ids.Rival, attacker, Vector2.RIGHT, gate) == "miss" and float(target.hp) == gate_health,
+	if not _check(sim.attack(ids.Guard, archer, Vector2.RIGHT, raider) == "miss" and float(sim.data.bandits[raider].health) == 100.0,
 			"a mountain blocks a shot through an open gate"):
 		return false
 	sim.world.mountain = Vector2i.MAX
-	if not _check(sim.attack(ids.Rival, attacker, Vector2.LEFT, gate) == "miss"
-			and Pack.remaining_durability(attacker.bag[0]) == 1 and Pack.summary(attacker.bag).arrow == 1,
+	if not _check(sim.attack(ids.Guard, archer, Vector2.LEFT, raider) == "miss"
+			and Pack.remaining_durability(archer.bag[0]) == 1 and Pack.summary(archer.bag).arrow == 1,
 			"shots consume ammo and durability even when the aim misses"):
 		return false
-	if not _check(sim.attack(ids.Rival, attacker, Vector2.RIGHT, gate) == "building_hit"
-			and float(target.hp) == gate_health - Items.BOW_DAMAGE and attacker.bag[0].is_empty()
-			and Pack.summary(attacker.bag).arrow == 0, "the bow's final shot hits at range and uses the last arrow"):
+	if not _check(sim.attack(ids.Guard, archer, Vector2.RIGHT, raider) == "bandit_hit"
+			and float(sim.data.bandits[raider].health) == 100.0 - Items.BOW_DAMAGE and archer.bag[0].is_empty()
+			and Pack.summary(archer.bag).arrow == 0, "the bow's final shot hits at range and uses the last arrow"):
 		return false
 	target.gate_open = true
 	sim._sync_gate_passage(target)
@@ -163,19 +149,20 @@ func _arrows() -> bool:
 				return not sim.footprint.has(cell) and not sim.open_gate_cells.has(cell) and not sim.navigation_blockers().has(cell))
 			and sim.data.buildings.has(blocker), "destroy exactly the wide gate and clear all three indexed cells"):
 		return false
-	Pack.add_to_slot(attacker.bag, "bow", 1, 0)
-	Pack.add(attacker.bag, "arrow", 2)
-	attacker.stamina = 100.0
+	Pack.add_to_slot(archer.bag, "bow", 1, 0)
+	Pack.add(archer.bag, "arrow", 2)
+	archer.stamina = 100.0
 	_stand(defender, Vector2(9, 7))
-	_stand(attacker, Vector2(1, 7))
+	_stand(archer, Vector2(1, 7))
 	defender.health = 100.0
-	return _check(sim.attack(ids.Rival, attacker, Vector2.RIGHT, ids.Ally) == "hit"
-		and float(defender.health) == 100.0 - Items.BOW_DAMAGE, "hit a player beyond melee range")
+	return _check(sim.attack(ids.Guard, archer, Vector2.RIGHT, ids.Ally) == "miss"
+		and sim.attack(ids.Guard, archer, Vector2.RIGHT) == "miss" and float(defender.health) == 100.0,
+		"aimed and loose arrows never wound another player")
 
 func _camp_bow() -> bool:
-	_stand(attacker, Vector2(1, 7))
-	attacker.stamina = 100.0
-	attacker.morale = 100.0
+	_stand(archer, Vector2(1, 7))
+	archer.stamina = 100.0
+	archer.morale = 100.0
 	for id: String in sim.data.bandits:
 		var bandit: Dictionary = sim.data.bandits[id]
 		if not bandit.has("camp_id") or float(bandit.health) <= Items.BOW_DAMAGE:
@@ -183,7 +170,7 @@ func _camp_bow() -> bool:
 		bandit.x = 6.0
 		bandit.y = 7.0
 		var health := float(bandit.health)
-		var result: String = sim.attack(ids.Rival, attacker, Vector2.RIGHT, id)
+		var result: String = sim.attack(ids.Guard, archer, Vector2.RIGHT, id)
 		return _check(result == "bandit_hit" and float(bandit.health) == health - Items.BOW_DAMAGE,
 			"hit a camp guard beyond melee range (received %s)" % result)
 	return _check(false, "find an existing camp guard")

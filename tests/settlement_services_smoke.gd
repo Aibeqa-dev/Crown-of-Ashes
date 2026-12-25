@@ -20,6 +20,9 @@ class ServiceWorld extends RefCounted:
 	func calendar_time() -> float:
 		return clock
 
+	func settlement_owner(_player_id: String) -> String:
+		return OWNER
+
 var world := ServiceWorld.new()
 var player := {"x": 0, "y": 0, "health": 65.0, "stamina": 35.0, "bag": Pack.new_bag()}
 

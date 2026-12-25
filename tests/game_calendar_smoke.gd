@@ -111,7 +111,7 @@ func _check_cold_exposure() -> bool:
 	var player: Dictionary = sim.data.players[owner]
 	var origin := Vector2i(Simulation.position(player).round())
 	var fire: String = sim.place_building("other-owner", "campfire", origin + Vector2i.RIGHT, {})
-	var distant_fire: String = sim.place_building(owner, "campfire", origin + Vector2i(-4, 0), {})
+	var distant_fire: String = sim.place_building(sim.settlement_owner(owner), "campfire", origin + Vector2i(-4, 0), {})
 	sim.data.buildings[distant_fire].progress = 100.0
 	var before_health := float(player.health)
 	sim.calendar_offset = _elapsed_at(20) - float(sim.clock)
@@ -163,11 +163,11 @@ func _check_cold_exposure() -> bool:
 
 func _write_version_six(sim: RefCounted, owner: String) -> bool:
 	var origin := Vector2i(Simulation.position(sim.data.players[owner]))
-	var garden: String = sim.place_building(owner, "garden", origin + Vector2i(4, 0), {})
-	var pen: String = sim.place_building(owner, "pen", origin + Vector2i(8, 0), {})
-	var tower: String = sim.place_building(owner, "watchtower", origin + Vector2i(12, 0), {})
-	var fire: String = sim.place_building(owner, "campfire", origin + Vector2i(16, 0), {})
-	var church: String = sim.place_building(owner, "church", origin + Vector2i(20, 0), {})
+	var garden: String = sim.place_building(sim.settlement_owner(owner), "garden", origin + Vector2i(4, 0), {})
+	var pen: String = sim.place_building(sim.settlement_owner(owner), "pen", origin + Vector2i(8, 0), {})
+	var tower: String = sim.place_building(sim.settlement_owner(owner), "watchtower", origin + Vector2i(12, 0), {})
+	var fire: String = sim.place_building(sim.settlement_owner(owner), "campfire", origin + Vector2i(16, 0), {})
+	var church: String = sim.place_building(sim.settlement_owner(owner), "church", origin + Vector2i(20, 0), {})
 	var buildings: Dictionary = sim.data.buildings
 	buildings[garden].crop = {"item": "herbs", "ready_at": 540.0}
 	buildings[pen].fed_until = 480.0
@@ -176,7 +176,7 @@ func _write_version_six(sim: RefCounted, owner: String) -> bool:
 	buildings[church].service_ready_at = 400.0
 	var wild := {"species": "pig", "x": origin.x, "y": origin.y, "home_x": origin.x, "home_y": origin.y,
 		"hp": 0.0, "state": "dead", "respawn_at": 510.0, "decision_at": 371.0, "flee_until": 370.0}
-	var resident := {"owner": owner, "name": "Надежда", "x": origin.x, "y": origin.y, "delivered": 0, "carried": 0,
+	var resident := {"owner": sim.settlement_owner(owner), "name": "Надежда", "x": origin.x, "y": origin.y, "delivered": 0, "carried": 0,
 		"production": {"item": "rope", "station": "", "started_at": 355.0, "ready_at": 367.0}}
 	var players: Dictionary = sim.data.players.duplicate(true)
 	for player: Dictionary in players.values():

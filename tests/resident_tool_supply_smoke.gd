@@ -220,14 +220,14 @@ func _village() -> Dictionary:
 	var entrance := game.entrance_of(game.data.buildings[center])
 	game.data.players[owner].merge({"x": entrance.x, "y": entrance.y}, true)
 	var start := Vector2i(4, 5)
-	game.send_rescued_resident(owner, {"name": "Supply resident"}, "", start, start)
+	game.send_rescued_resident(game.settlement_owner(owner), {"name": "Supply resident"}, "", start, start)
 	game.advance(0.25)
 	var id: String = game.data.npcs.keys()[0]
 	return {"game": game, "world": world, "owner": owner, "chest": chest, "id": id, "npc": game.data.npcs[id],
 		"stock": game.data.buildings[chest].stock}
 
 func _building(game: RefCounted, owner: String, kind: String, cell: Vector2i) -> String:
-	var id: String = game.place_building(owner, kind, cell, {})
+	var id: String = game.place_building(game.settlement_owner(owner), kind, cell, {})
 	var building: Dictionary = game.data.buildings[id]
 	building.progress = 100.0
 	game.building_finished(building)

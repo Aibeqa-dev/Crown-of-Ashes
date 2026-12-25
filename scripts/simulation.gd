@@ -18,7 +18,6 @@ const Profiles = preload("res://scripts/character_profiles.gd")
 const Appearance = preload("res://art/character_sprites.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
-const Teams = preload("res://scripts/teams.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Drifts = preload("res://scripts/snow_drifts.gd")
 const Heroes = preload("res://scripts/heroes.gd")
@@ -27,6 +26,9 @@ const BUILDINGS := Economy.BUILDINGS
 const REACH := 2.25
 const TERRITORY := Placement.TERRITORY
 const JOIN_SEARCH_RADIUS := 8
+# The names of the first team in earlier versions, so their JSON v15 saves stay valid both ways.
+const SHARED_TEAM := 1
+const SHARED_OWNER := "team_1"
 const SNAPSHOT_RANGE := 50
 const WORLD_SOUND_RADIUS := 14.0
 const WORLD_SOUND_LIFETIME := 1.5
@@ -124,8 +126,7 @@ func open(seed: int, path: String) -> String:
 		"drops": {}, "death_packs": {}, "excavations": {},
 	})
 	var save_version := int(data.version)
-	var saved_winner: Variant = data.get("match_winner_team", 0)
-	data.match_winner_team = Teams.valid_id(int(saved_winner)) if saved_winner is int or saved_winner is float else 0
+	data.erase("match_winner_team")
 	if not data.has("death_packs"):
 		data.death_packs = {}
 	if save_version == Saves.LEGACY_VERSION:
@@ -159,8 +160,7 @@ func open(seed: int, path: String) -> String:
 	calendar_offset = float(data.get("calendar_offset", 0.0))
 	if save_version < Saves.CALENDAR_VERSION:
 		migrate_calendar()
-	if save_version < Saves.TEAM_SETTLEMENT_VERSION:
-		_migrate_team_settlements()
+	_unite_settlements()
 	if not data.get("mild_until") is float:
 		data.mild_until = Winter.grace(calendar_time())
 	data.version = Saves.VERSION
@@ -248,9 +248,9 @@ func player_id_for_token(token: String) -> String:
 			return id
 	return ""
 
-func settlement_owner(player_id: String) -> String:
-	var player: Dictionary = data.players.get(player_id, {})
-	return Teams.settlement_owner(player_id, int(player.get("team", 0)))
+## Every player fights on the same side and shares one settlement.
+func settlement_owner(_player_id: String) -> String:
+	return SHARED_OWNER
 
 func clan_of(owner: String) -> String:
 	var clan: Variant = data.clans.get(owner, "")
@@ -367,9 +367,6 @@ func _whirl(id: String, player: Dictionary, tool: String, record: Dictionary) ->
 		var bandit: Dictionary = data.bandits.get(bandit_id, {})
 		if not bandit.is_empty() and float(bandit.health) > 0.0 and reached.call(position(bandit)):
 			struck = _hit_bandit(player, bandit_id, damage, origin, true) != "miss" or struck
-	for other: String in sessions.values():
-		if other != id and not Teams.allied(player, data.players[other]) and reached.call(position(data.players[other])):
-			struck = damage_player(other, damage) != "miss" or struck
 	if struck:
 		Pack.wear_weapon(player.bag, int(player.equipped))
 		_adjust_morale(player, HIT_MORALE)
@@ -440,47 +437,57 @@ func hire_fighter(owner: String, player: Dictionary) -> String:
 	}
 	return "fighter_hired"
 
-func _migrate_team_settlements() -> void:
-	var owners := {}
-	for player_id: String in data.players:
-		var team_owner := settlement_owner(player_id)
-		if team_owner != player_id:
-			owners[player_id] = team_owner
-	if owners.is_empty():
-		return
+## Older worlds kept a village per team or per lone player. They become one: the
+## oldest standing village leads, the other centers stay in place as its outposts.
+func _unite_settlements() -> void:
+	for player: Dictionary in data.players.values():
+		player.team = SHARED_TEAM
 	var original: Dictionary = data.settlements
 	var ids := original.keys()
 	ids.sort_custom(func(a: String, b: String) -> bool:
+		var ruined := bool(original[a].has("center_rebuild_site"))
+		if ruined != original[b].has("center_rebuild_site"):
+			return not ruined
 		var first := float(original[a].get("founded_at", -1.0))
 		var second := float(original[b].get("founded_at", -1.0))
 		return first < second if first != second else a.naturalnocasecmp_to(b) < 0)
-	var merged := {}
+	var shared := {}
 	for id: String in ids:
 		var site: Dictionary = original[id]
-		var owner: String = owners.get(id, id)
-		site.owner = owner
-		if merged.has(owner):
-			_add_outpost(merged[owner], site)
-		else:
-			merged[owner] = site
-	data.settlements = merged
+		if shared.is_empty():
+			shared = site
+			shared.owner = SHARED_OWNER
+			continue
+		if not site.has("center_rebuild_site"):
+			_add_outpost(shared, site)
+		for outpost: Dictionary in site.get("outposts", []):
+			_add_outpost(shared, outpost)
+	data.settlements = {} if shared.is_empty() else {SHARED_OWNER: shared}
+	var clan := ""
+	var repelled := 0
+	for id: String in ids + data.clans.keys():
+		if clan.is_empty():
+			clan = clan_of(id)
+	for owner: String in data.raids_repelled:
+		repelled = maxi(repelled, int(data.raids_repelled[owner]))
+	data.clans = {} if clan.is_empty() else {SHARED_OWNER: clan}
+	data.raids_repelled = {SHARED_OWNER: repelled} if repelled > 0 else {}
 	for group: String in ["buildings", "npcs", "captives"]:
 		for record: Dictionary in data.get(group, {}).values():
-			var previous: String = record.get("owner", "")
-			if owners.has(previous):
-				if group == "buildings" and record.type == "settlement_center":
-					record.founder = previous
-				record.owner = owners[previous]
-	var first_raid: Dictionary = data.get("first_raid", {})
-	if owners.has(first_raid.get("owner", "")):
-		first_raid.owner = owners[first_raid.owner]
+			var previous := str(record.get("owner", ""))
+			if previous.is_empty() or previous == SHARED_OWNER:
+				continue
+			if group == "buildings" and record.type == "settlement_center" and data.players.has(previous):
+				record.founder = previous
+			record.owner = SHARED_OWNER
+	var raid_state: Dictionary = data.get("first_raid", {})
+	if not str(raid_state.get("owner", "")).is_empty():
+		raid_state.owner = SHARED_OWNER
 
-func login(peer: int, token: String, display_name: String, appearance: Dictionary = {}, team: int = 0,
-		use_selected_team := false) -> String:
+func login(peer: int, token: String, display_name: String, appearance: Dictionary = {}) -> String:
 	var name := Profiles.clean_name(display_name)
 	if name.is_empty():
 		return ""
-	team = Teams.valid_id(team)
 	var id := player_id_for_token(token)
 	if not id.is_empty():
 		if id in sessions.values():
@@ -488,8 +495,6 @@ func login(peer: int, token: String, display_name: String, appearance: Dictionar
 		sessions[peer] = id
 		intents[id] = {}
 		var player: Dictionary = data.players[id]
-		var saved_team := Teams.valid_id(int(player.get("team", 0)))
-		player.team = team if use_selected_team or saved_team == 0 else saved_team
 		var fallback := Vector2i(int(player.spawn_x), int(player.spawn_y))
 		var cell := Vector2i(position(player).round())
 		var building: Dictionary = data.buildings.get(footprint.get(cell, ""), {})
@@ -507,29 +512,24 @@ func login(peer: int, token: String, display_name: String, appearance: Dictionar
 	var home: Vector2i
 	var adventure: Vector2i
 	if int(data.layout) == World.LARGE_LAYOUT:
-		var team_start: Vector2i = world.team_start(team)
-		var start: Vector2i = world.find_spawn(data.players.size()) if team_start == World.NO_START else team_start
+		var start: Vector2i = world.find_spawn(0)
 		home = start
-		if team > 0:
-			var altar := altar_id(Teams.settlement_owner(id, team))
-			if not altar.is_empty():
-				home = entrance_of(data.buildings[altar])
+		var altar := altar_id(SHARED_OWNER)
+		if not altar.is_empty():
+			home = entrance_of(data.buildings[altar])
 		spawn = _free_join_cell(home, start)
 		if spawn == World.NO_START:
 			return ""
-		if team_start == World.NO_START:
-			home = spawn
-		else:
-			var separation := (spawn - home).abs()
-			if maxi(separation.x, separation.y) > JOIN_SEARCH_RADIUS:
-				home = start
-		adventure = spawn if team_start == World.NO_START else team_start
+		var separation := (spawn - home).abs()
+		if maxi(separation.x, separation.y) > JOIN_SEARCH_RADIUS:
+			home = start
+		adventure = start
 	else:
-		spawn = _legacy_join_cell(id, team)
+		spawn = _legacy_join_cell()
 		home = spawn
 		adventure = spawn
 	data.players[id] = {
-		"credential": token.sha256_text(), "name": name, "x": spawn.x, "y": spawn.y, "team": team,
+		"credential": token.sha256_text(), "name": name, "x": spawn.x, "y": spawn.y, "team": SHARED_TEAM,
 		"appearance": Appearance.normalized(appearance), "clothing": "",
 		"spawn_x": home.x, "spawn_y": home.y, "health": 100.0, "stamina": 100.0,
 		"satiety": StationWork.MAX_SATIETY,
@@ -542,17 +542,14 @@ func login(peer: int, token: String, display_name: String, appearance: Dictionar
 	Sites.seed_near(self, adventure)
 	return id
 
-func _legacy_join_cell(id: String, team: int) -> Vector2i:
-	var anchor: Vector2i = world.find_spawn(data.players.size())
-	if team > 0:
-		var altar := altar_id(Teams.settlement_owner(id, team))
-		if not altar.is_empty():
-			anchor = entrance_of(data.buildings[altar])
-		else:
-			for teammate: Dictionary in data.players.values():
-				if int(teammate.get("team", 0)) == team:
-					anchor = Vector2i(int(teammate.spawn_x), int(teammate.spawn_y))
-					break
+func _legacy_join_cell() -> Vector2i:
+	var anchor: Vector2i = world.find_spawn(0)
+	var altar := altar_id(SHARED_OWNER)
+	if not altar.is_empty():
+		anchor = entrance_of(data.buildings[altar])
+	elif not data.players.is_empty():
+		var companion: Dictionary = data.players.values()[0]
+		anchor = Vector2i(int(companion.spawn_x), int(companion.spawn_y))
 	return _clear_standing_cell(anchor, anchor)
 
 func _free_join_cell(arrival: Vector2i, start: Vector2i) -> Vector2i:
@@ -587,7 +584,7 @@ func logout(peer: int) -> void:
 
 func input_for(peer: int, direction: Vector2, sprint: bool, block: bool) -> void:
 	var id: String = sessions.get(peer, "")
-	if id.is_empty() or data.match_winner_team != 0:
+	if id.is_empty():
 		return
 	intents[id].merge({
 		"direction": direction.limit_length(), "sprint": sprint, "block": block,
@@ -598,9 +595,6 @@ func advance(delta: float) -> void:
 	var last_day := floori(calendar_time() / GAME_DAY_SECONDS)
 	clock += delta
 	gale = Calendar.weather(calendar_time(), weather_seed()) == "blizzard"
-	# Snapshot timestamps must keep advancing so clients can receive the finished match.
-	if data.match_winner_team != 0:
-		return
 	for id in intents:
 		var player: Dictionary = data.players[id]
 		var intent: Dictionary = intents[id]
@@ -756,8 +750,6 @@ func _advance_snowbound(delta: float) -> void:
 func command(peer: int, action: String, args: Array) -> String:
 	if not sessions.has(peer):
 		return "denied"
-	if data.match_winner_team != 0:
-		return "match_over"
 	var id: String = sessions[peer]
 	var player: Dictionary = data.players[id]
 	var owner := settlement_owner(id)
@@ -1503,8 +1495,7 @@ func building_finished(building: Dictionary) -> void:
 			worker_system.next_construction_dispatch = 0.0
 		return
 	if not settlement.is_empty():
-		if owner.begins_with("team_"):
-			_add_outpost(settlement, building)
+		_add_outpost(settlement, building)
 		return
 	var founder: String = building.get("founder", owner)
 	data.settlements[owner] = {"owner": owner, "name": data.players.get(founder, {}).get("name", "Village"),
@@ -2121,24 +2112,16 @@ func _active_bow_draw(player: Dictionary, intent: Dictionary) -> Dictionary:
 	return {}
 
 func attack(id: String, player: Dictionary, direction: Vector2, target_id := "") -> String:
-	if data.match_winner_team != 0:
-		return "match_over"
 	var index := int(player.get("equipped", 0))
 	var tool: String = player.bag[index].get("item", "")
 	var ranged := tool == "bow"
-	var building: Dictionary = data.buildings.get(target_id, {})
-	if not building.is_empty():
-		if building.owner == settlement_owner(id):
-			return "building_allied"
-		if not ranged and not Items.WEAPON_DAMAGE.has(Items.base_item(tool)):
-			return "building_weapon_required"
-		if direction.length_squared() < 0.01:
-			return "miss"
+	if data.buildings.has(target_id):
+		return "building_allied"
 	var effort := 14.0 * stamina_factor(player)
 	if direction.length_squared() < 0.01 or player.stamina < effort:
 		return "tired"
 	if ranged:
-		if data.players.has(target_id) and (target_id == id or Teams.allied(player, data.players[target_id])):
+		if data.players.has(target_id):
 			return "miss"
 		if not Pack.has_materials(player.bag, {"arrow": 1}):
 			return "no_arrows"
@@ -2152,46 +2135,20 @@ func attack(id: String, player: Dictionary, direction: Vector2, target_id := "")
 	if miss_chance > 0.0 and _combat_rng.randf() < miss_chance:
 		return "miss"
 	var result: String
-	if not building.is_empty():
-		var reach := Items.BOW_REACH if ranged else MELEE_REACH
-		if not can_attack_building(position(player), building, direction, reach):
-			return "miss"
-		result = _damage_building(target_id, strike_damage(player, Items.BOW_DAMAGE if ranged else Items.melee_damage(tool)))
-	elif ranged:
-		result = _bow_hit(id, player, direction, target_id)
+	if ranged:
+		result = _bow_hit(player, direction, target_id)
 	else:
-		result = _melee_hit(id, player, direction, target_id, tool)
+		result = _melee_hit(player, direction, target_id, tool)
 	match result:
-		"building_hit", "hit", "blocked", "bandit_hit", "animal_hit":
+		"bandit_hit", "animal_hit":
 			if not ranged:
 				Pack.wear_weapon(player.bag, index)
 			_adjust_morale(player, HIT_MORALE)
-		"building_destroyed", "defeated", "bandit_defeated", "animal_killed":
+		"bandit_defeated", "animal_killed":
 			if not ranged:
 				Pack.wear_weapon(player.bag, index)
 			_adjust_morale(player, VICTORY_MORALE)
-	if result == "building_destroyed":
-		_check_team_victory(Teams.valid_id(int(player.get("team", 0))), building)
 	return result
-
-func _check_team_victory(attacking_team: int, destroyed: Dictionary) -> void:
-	if attacking_team == 0 or Placement.is_fence(destroyed.type):
-		return
-	var rival_destroyed := false
-	for team in range(1, Teams.COUNT + 1):
-		if team == attacking_team:
-			continue
-		var owner := Teams.settlement_owner("", team)
-		rival_destroyed = rival_destroyed or destroyed.owner == owner
-		for id: String in by_owner.get(owner, []):
-			if not Placement.is_fence(data.buildings[id].type):
-				return
-	if not rival_destroyed:
-		return
-	data.match_winner_team = attacking_team
-	for intent: Dictionary in intents.values():
-		intent.clear()
-	save()
 
 func _building_attack_bounds(building: Dictionary) -> Rect2:
 	var anchor := position(building)
@@ -2432,10 +2389,10 @@ func _attack_cell_clear(cell: Vector2i, building_id: String, ranged: bool) -> bo
 		return true
 	return can_move(Vector2(cell), ranged)
 
-func _bow_hit(id: String, player: Dictionary, direction: Vector2, target_id: String) -> String:
+func _bow_hit(player: Dictionary, direction: Vector2, target_id: String) -> String:
 	var origin := position(player)
 	if target_id.is_empty():
-		target_id = _bow_target(id, player, origin, direction.normalized())
+		target_id = _bow_target(origin, direction.normalized())
 	var target := _bow_actor(target_id)
 	if target.is_empty():
 		return "miss"
@@ -2446,21 +2403,17 @@ func _bow_hit(id: String, player: Dictionary, direction: Vector2, target_id: Str
 		return "miss"
 	if not _attack_path_clear(origin, position(target), "", true):
 		return "miss"
-	if data.players.has(target_id):
-		if target_id == id or Teams.allied(player, target):
-			return "miss"
-		return damage_player(target_id, strike_damage(player, Items.BOW_DAMAGE))
 	if data.bandits.has(target_id):
 		return _hit_bandit(player, target_id, strike_damage(player, Items.BOW_DAMAGE), origin, true)
 	return _hit_animal(player, target_id, strike_damage(player, Items.BOW_DAMAGE), origin)
 
-func _bow_target(id: String, player: Dictionary, origin: Vector2, direction: Vector2) -> String:
-	var candidates: Array = sessions.values() + data.bandits.keys() + wildlife.nearby(origin, Items.BOW_REACH)
+func _bow_target(origin: Vector2, direction: Vector2) -> String:
+	var candidates: Array = data.bandits.keys() + wildlife.nearby(origin, Items.BOW_REACH)
 	var nearest := Items.BOW_REACH
 	var result := ""
 	for candidate: String in candidates:
 		var target := _bow_actor(candidate)
-		if target.is_empty() or candidate == id or (data.players.has(candidate) and Teams.allied(player, target)):
+		if target.is_empty():
 			continue
 		var offset := position(target) - origin
 		var projection := offset.dot(direction)
@@ -2470,35 +2423,21 @@ func _bow_target(id: String, player: Dictionary, origin: Vector2, direction: Vec
 	return result
 
 func _bow_actor(id: String) -> Dictionary:
-	if data.players.has(id):
-		return data.players[id] if intents.has(id) and clock >= float(intents[id].get("grace_until", 0.0)) else {}
 	if data.bandits.has(id):
 		return data.bandits[id] if float(data.bandits[id].health) > 0.0 else {}
 	var animal: Dictionary = data.animals.get(id, {})
 	return animal if not animal.is_empty() and wildlife.visible(animal) else {}
 
-func _melee_hit(id: String, player: Dictionary, direction: Vector2, target_id: String, tool: String) -> String:
+func _melee_hit(player: Dictionary, direction: Vector2, target_id: String, tool: String) -> String:
 	if not target_id.is_empty():
 		if data.bandits.has(target_id):
 			return attack_bandit(player, target_id, direction, tool)
 		if data.players.has(target_id):
-			var opponent: Dictionary = data.players[target_id]
-			if target_id == id or Teams.allied(player, opponent) or not in_melee_range(position(player), position(opponent), direction):
-				return "miss"
-			return damage_player(target_id, strike_damage(player, Items.melee_damage(tool)))
+			return "miss"
 		return attack_wildlife(player, target_id, direction, tool)
 	var attacker := position(player)
 	var closest := MELEE_REACH
 	var target := ""
-	for other in sessions.values():
-		if other == id or clock < float(intents[other].get("grace_until", 0.0)):
-			continue
-		if Teams.allied(player, data.players[other]):
-			continue
-		var distance := position(data.players[other]).distance_to(attacker)
-		if distance <= closest and in_melee_range(attacker, position(data.players[other]), direction):
-			closest = distance
-			target = other
 	var raider := ""
 	for bandit_id: String in data.bandits:
 		var bandit: Dictionary = data.bandits[bandit_id]
@@ -2510,15 +2449,13 @@ func _melee_hit(id: String, player: Dictionary, direction: Vector2, target_id: S
 			raider = bandit_id
 	if not raider.is_empty():
 		return attack_bandit(player, raider, direction, tool)
-	if target.is_empty():
-		for animal in wildlife.nearby(attacker, MELEE_REACH):
-			var record: Dictionary = data.animals[animal]
-			var distance := position(record).distance_to(attacker)
-			if distance <= closest and in_melee_range(attacker, position(record), direction):
-				closest = distance
-				target = animal
-		return "miss" if target.is_empty() else attack_wildlife(player, target, direction, tool)
-	return damage_player(target, strike_damage(player, Items.melee_damage(tool)))
+	for animal in wildlife.nearby(attacker, MELEE_REACH):
+		var record: Dictionary = data.animals[animal]
+		var distance := position(record).distance_to(attacker)
+		if distance <= closest and in_melee_range(attacker, position(record), direction):
+			closest = distance
+			target = animal
+	return "miss" if target.is_empty() else attack_wildlife(player, target, direction, tool)
 
 func damage_player(id: String, damage: float) -> String:
 	if not intents.has(id) or clock < float(intents[id].get("grace_until", 0.0)) or _dash_direction(intents[id]) != Vector2.ZERO:
@@ -2632,6 +2569,7 @@ func refresh_spatial() -> void:
 		var player: Dictionary = data.players[id]
 		var record := player.duplicate(false)
 		record.erase("credential")
+		record.erase("team")
 		record.erase("bag")
 		record.erase("equipped")
 		record.erase("starter_stone")
@@ -2743,7 +2681,6 @@ func snapshot(id: String) -> Dictionary:
 		book.available = near_ledger(player, entrance)
 	var result := {
 		"game_time": clock, "calendar_time": calendar_time(), "players": {}, "npcs": {}, "buildings": {}, "deposits": {}, "drops": {}, "animals": {},
-		"match_winner_team": data.match_winner_team,
 		"bandits": {}, "raid": raid.summary(), "clans": data.clans, "clan": _clan_summary(owner), "winter": Winter.summary(self, owner),
 		"captives": {}, "camps": rescue.overview(point), "fog": fog,
 		"sound_events": nearby_world_sounds(point),

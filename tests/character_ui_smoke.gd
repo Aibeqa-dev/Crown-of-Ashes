@@ -2,7 +2,6 @@ extends SceneTree
 
 const ClientScene = preload("res://Client.tscn")
 const Network = preload("res://scripts/network_system.gd")
-const Teams = preload("res://scripts/teams.gd")
 const Discovery = preload("res://scripts/lan_discovery.gd")
 const Appearance = preload("res://art/character_sprites.gd")
 const Avatar3D = preload("res://scripts/world_avatar_3d.gd")
@@ -129,13 +128,8 @@ func _run() -> void:
 			and endpoint.get_slice(":", 0).is_valid_ip_address() and endpoint.get_slice(":", 1).to_int() == port,
 			"the lobby shows the server name and copyable endpoint while gameplay waits"):
 		return
-	var team_picker: OptionButton = client.menu.team_picker
-	if not _check(team_picker.item_count == 5 and client.menu.selected_team() == 0, "offer four teams and free-for-all in the lobby"):
-		return
-	team_picker.select(3)
-	team_picker.item_selected.emit(3)
 	client.menu.set_language("en")
-	if not _check(client.menu.selected_team() == 3 and team_picker.get_item_text(3) == "Green team", "keep team selection when changing language"):
+	if not _check(client.menu.lobby_roster.get_item_text(0) == HOST.name + " · you · host", "translate the roster with the lobby"):
 		return
 	client.menu.set_language("ru")
 
@@ -155,12 +149,9 @@ func _run() -> void:
 		return
 	if not _check(guest.own_id.is_empty() and not guest.menu.lobby_enter.visible, "the waiting guest has no early entry button"):
 		return
-	guest.menu.team_picker.select(3)
-	guest.menu.team_picker.item_selected.emit(3)
 	if not await _wait_for(func() -> bool:
-		return (_listed_together(client, "Зелёная команда · 2", HOST.name, GUEST.name)
-			and _listed_together(guest, "Зелёная команда · 2", HOST.name, GUEST.name)),
-		"both players see the two names under the green team"):
+		return _listed_together(client, HOST.name, GUEST.name) and _listed_together(guest, HOST.name, GUEST.name),
+		"both players see the two names in one list"):
 		return
 	if not _press(client.menu.lobby_page, "Запустить мир"):
 		return
@@ -175,10 +166,6 @@ func _run() -> void:
 	if not _check(_nameplate_matches(client, guest_id, GUEST.name)
 			and _nameplate_matches(guest, guest_id, GUEST.name) and _nameplate_matches(guest, client.own_id, HOST.name),
 			"network players see readable names above themselves and other players"):
-		return
-	var ally_nameplate: Label3D = guest.view._entities["players:" + client.own_id].nameplate
-	if not _check(guest.hud.team_badge.visible and guest.hud.team_label.text == Teams.title(3, "ru")
-			and ally_nameplate.modulate == Teams.tint(3), "show the selected team in the HUD and above allies"):
 		return
 	if not await _wear_clothing(client, guest):
 		return
@@ -208,8 +195,8 @@ func _run() -> void:
 			"Continue restores the saved network world's title and port"):
 		return
 	client.menu.host_name.text_submitted.emit(server_name)
-	if not await _wait_for(func() -> bool: return client.menu.page == "lobby" and client.menu.selected_team() == 3,
-			"reopen the saved world with the host's previous team selected"):
+	if not await _wait_for(func() -> bool: return client.menu.page == "lobby",
+			"reopen the saved world in the lobby"):
 		return
 	if not _press(client.menu.lobby_page, "Запустить мир"):
 		return
@@ -219,8 +206,8 @@ func _run() -> void:
 	guest.profiles.has_draft = false
 	guest.menu.address.text = endpoint
 	guest.menu.address.text_submitted.emit(endpoint)
-	if not await _wait_for(func() -> bool: return (guest.menu.page == "lobby" and guest.menu.selected_team() == 3
-			and guest.menu.lobby_enter.visible), "show the saved team and entry button in the running world's lobby"):
+	if not await _wait_for(func() -> bool: return (guest.menu.page == "lobby"
+			and guest.menu.lobby_enter.visible), "show the entry button in the running world's lobby"):
 		return
 	if not _press(guest.menu.lobby_page, "Войти в мир"):
 		return
@@ -235,7 +222,7 @@ func _run() -> void:
 		return
 	guest._ui_action("exit", "")
 	guest.audio.stop_playback()
-	print("CHARACTER_UI_OK solo, shared team lobby, launch, late entry, saved characters, clothing and deletion recovery")
+	print("CHARACTER_UI_OK solo, shared lobby, launch, late entry, saved characters, clothing and deletion recovery")
 	client._quit_client()
 
 func _client(label: String) -> Node:
@@ -360,14 +347,12 @@ func _wear_clothing(host: Node, guest: Node) -> bool:
 		return (_matches(host, id, GUEST, "clothing") and _matches(guest, id, GUEST, "clothing")
 			and guest.inventory_view.garment_slot.kind == "clothing"), "equip from the character slot and show the outfit on both clients")
 
-func _listed_together(client: Node, heading: String, first: String, second: String) -> bool:
+func _listed_together(client: Node, first: String, second: String) -> bool:
 	var roster: ItemList = client.menu.lobby_roster
-	for index in range(roster.item_count - 2):
-		if roster.get_item_text(index) == heading:
-			var next := roster.get_item_text(index + 1)
-			var last := roster.get_item_text(index + 2)
-			return (first in next and second in last) or (second in next and first in last)
-	return false
+	if roster.item_count != 2:
+		return false
+	var names := roster.get_item_text(0) + roster.get_item_text(1)
+	return first in names and second in names
 
 func _press(container: Node, label: String) -> bool:
 	for child: Node in container.find_children("*", "Button", true, false):

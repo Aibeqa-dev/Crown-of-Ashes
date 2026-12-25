@@ -5,6 +5,8 @@ const World = preload("res://scripts/world_system.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
 const BUILD_SITES := {"settlement_center": Vector2i.ZERO, "house": Vector2i(0, -2), "chest": Vector2i(0, 4)}
+const START := Vector2i.ZERO
+const FAR_CLEARING := Vector2i(22, 0)
 const NEIGHBORS := [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.UP, Vector2i.DOWN]
 const MINIMUM_STORED_STONE := 3
 const SEED := 1848
@@ -139,9 +141,8 @@ func _connect_client(branch_name: String, account: int) -> Client:
 
 func _populate(first: Client, second: Client) -> void:
 	var clients: Array[Client] = [first, second]
-	var sites: Array[Vector2i] = [Vector2i(first.position()), Vector2i(second.position())]
-	if not _check(sites == [Vector2i.ZERO, Vector2i(22, 0)] and first.id != second.id,
-			"distinct players and neighboring starting clearings"):
+	if not _check(first.id != second.id and first.position() == Vector2(START) and second.position() != first.position()
+			and second.position().distance_to(Vector2(START)) <= 3.0, "distinct players side by side at one starting clearing"):
 		return
 	for client in clients:
 		if not _check(client.frame.bag.all(func(slot: Dictionary) -> bool: return slot.is_empty()),
@@ -154,115 +155,99 @@ func _populate(first: Client, second: Client) -> void:
 
 	if not await _action(first, "gather", ["wood"], "denied"):
 		return
-	await create_timer(0.35).timeout
-	if not await _action(first, "gather", [sites[1] + World.START_WOOD[0]], "too_far"):
+	await create_timer(0.45).timeout
+	if not await _action(first, "gather", [FAR_CLEARING + World.START_WOOD[0]], "too_far"):
 		return
 	if not _check(first.amount("wood") == 0, "invalid and remote commands leave inventory unchanged"):
 		return
-	await create_timer(0.35).timeout
-	if not await _paired(clients, "gather", [
-		[sites[0] + World.START_WOOD[0]], [sites[1] + World.START_WOOD[0]],
-	], "axe_required"):
+	await create_timer(0.45).timeout
+	if not await _action(first, "gather", [START + World.START_WOOD[0]], "axe_required"):
 		return
-	if not await _paired(clients, "mine", [
-		[sites[0] + World.START_STONE[0]], [sites[1] + World.START_STONE[0]],
-	], "pickaxe_required"):
+	if not await _action(first, "mine", [START + World.START_STONE[0]], "pickaxe_required"):
 		return
 	if not _check(_has_amount(clients, "stone", 0), "bare hands cannot mine stone"):
 		return
-	for index in range(clients.size()):
-		var site := sites[index]
-		var entrance: Vector2i = site + Economy.BUILDINGS.settlement_center.entrance
-		if not await _walk_route(clients[index], _route_to(clients[index], entrance)):
-			return
-		if not await _action(clients[index], "build", ["settlement_center", site], "cost"):
-			return
-		if not await _walk_route(clients[index], _route_to(clients[index], site)):
-			return
+	var entrance: Vector2i = START + Economy.BUILDINGS.settlement_center.entrance
+	if not await _walk_route(first, _route_to(first, entrance)):
+		return
+	if not await _action(first, "build", ["settlement_center", START], "cost"):
+		return
+	if not await _walk_route(first, _route_to(first, START)):
+		return
 	if not await _craft_starter_axes(clients):
 		return
-	var prepared := {}
-	for index in range(clients.size()):
-		_prepare_colony.call_deferred(clients[index], sites[index], index == 0, prepared)
-	if not await _wait_for(func() -> bool: return prepared.size() == clients.size(), "both clients gathered supplies", 170.0):
+	if not await _gather_building_supplies(first, START, true) or not await _walk_route(first, _route_to(first, START)):
 		return
-	if failed:
+	if not await _fell_nearby_tree(second):
 		return
-	print("SMOKE_STEP crafted axes and pickaxes, processed logs, mined stone and crafted both weapons")
-	if not await _build_pair(clients, sites, "settlement_center"):
+	print("SMOKE_STEP crafted axes and a pickaxe, processed logs, mined stone and crafted the weapons")
+	if not await _build_together(first, second, "settlement_center"):
 		return
 	if not await _wait_for(
-		func() -> bool: return first.frame.known_settlements.size() == 2 and second.frame.known_settlements.size() == 2,
-		"two separate settlements synchronized to both clients"
+		func() -> bool: return first.frame.known_settlements.size() == 1 and second.frame.known_settlements.size() == 1,
+		"one shared settlement synchronized to both clients"
 	):
 		return
-	for client in clients:
-		if not _check(client.frame.own_settlement.owner == client.id, "settlement belongs to " + client.id):
-			return
-	if not await _action(first, "build", ["house", sites[1] + BUILD_SITES.house], "too_far"):
+	if not _check(first.frame.own_settlement.owner == second.frame.own_settlement.owner, "both players own the settlement"):
 		return
-	print("SMOKE_STEP validated commands and founded both settlements")
+	if not await _action(second, "found", [], "settled"):
+		return
+	if not await _action(first, "build", ["house", FAR_CLEARING + BUILD_SITES.house], "too_far"):
+		return
+	print("SMOKE_STEP validated commands and founded the shared settlement")
 	await create_timer(0.33).timeout
 
-	if not await _build_pair(clients, sites, "house", true):
+	if not await _build_together(first, second, "house", true):
 		return
-	if not await _build_pair(clients, sites, "chest"):
+	if not await _build_together(first, second, "chest"):
 		return
-	if not await _wait_for(_completed.bind(first, clients), "six completed buildings"):
+	if not await _wait_for(func() -> bool: return _completed(first) and _completed(second), "three completed buildings"):
 		return
-	if not _check(not _owned_building(first, second.id, "chest").has("stock"), "enemy chest stock is private"):
+	var shares := [first.amount("stone"), second.amount("stone")]
+	var stone: int = shares[0] + shares[1]
+	if not _check(shares[0] >= MINIMUM_STORED_STONE and shares[1] > 0, "both players have stone for the chest"):
 		return
-	var first_stone := first.amount("stone")
-	var second_stone := second.amount("stone")
-	if not _check(first_stone in range(MINIMUM_STORED_STONE, 11) and second_stone in range(MINIMUM_STORED_STONE, 11),
-			"mining left enough stone for one chest transfer"):
-		return
-	if not await _action(first, "transfer", ["stone", true], "stored:%d" % first_stone):
-		return
-	if not await _action(second, "transfer", ["stone", true], "stored:%d" % second_stone):
+	if not await _action(first, "transfer", ["stone", true], "stored:%d" % shares[0]) \
+			or not await _action(second, "transfer", ["stone", true], "stored:%d" % shares[1]):
 		return
 	if not await _wait_for(
 		func() -> bool: return (_has_amount(clients, "stone", 0)
-			and int(first.frame.stock.stone) == first_stone and int(second.frame.stock.stone) == second_stone),
-		"chest transfer conserves stone"
+			and int(first.frame.stock.stone) == stone and int(second.frame.stock.stone) == stone),
+		"both players see their stone in one chest"
 	):
 		return
 	await create_timer(0.18).timeout
-	if not await _action(first, "transfer", ["stone", false], "withdrawn:%d" % first_stone):
+	if not await _action(second, "transfer", ["stone", false], "withdrawn:%d" % stone):
 		return
 	if not await _wait_for(
-		func() -> bool: return first.amount("stone") == first_stone and int(first.frame.stock.stone) == 0,
-		"withdrawal exchanges stock for the same amount in inventory"
+		func() -> bool: return second.amount("stone") == stone and first.amount("stone") == 0 and int(first.frame.stock.stone) == 0,
+		"the second player takes the stone stored by both"
 	):
 		return
-	if not _check(second.amount("stone") == 0 and int(second.frame.stock.stone) == second_stone,
-			"withdrawing from the first chest cannot affect the second"):
-		return
 	await create_timer(0.18).timeout
-	if not await _action(first, "transfer", ["stone", true], "stored:%d" % first_stone):
+	if not await _action(second, "transfer", ["stone", true], "stored:%d" % stone):
 		return
-	var visited_camps := {}
-	for client in clients:
-		if not await _rescue_resident(client, visited_camps):
-			return
+	if not await _rescue_resident(first):
+		return
 	if not await _wait_for(func() -> bool: return first.frame.residents.size() == 1 and second.frame.residents.size() == 1,
-			"both rescued residents arrive at their settlements", 24.0):
+			"the rescued resident arrives at the settlement", 24.0):
 		return
-	var first_resident: String = first.frame.residents.keys()[0]
-	var second_resident: String = second.frame.residents.keys()[0]
-	if not await _paired(clients, "job", [[first_resident, "lumberjack"], [second_resident, "lumberjack"]], "job_assigned"):
+	var resident: String = second.frame.residents.keys()[0]
+	if not await _action(second, "job", [resident, "lumberjack"], "job_assigned"):
 		return
 	if not await _wait_for(
 		func() -> bool: return (
 			int(first.frame.population) == 1 and int(second.frame.population) == 1
-			and int(first.frame.delivered) > 0 and int(second.frame.delivered) > 0
-			and int(first.frame.stock.log) > 0 and int(second.frame.stock.log) > 0
+			and int(first.frame.delivered) > 0 and int(first.frame.stock.log) > 0
+			and int(second.frame.delivered) > 0 and int(second.frame.stock.log) > 0
 		),
-		"both lumberjacks harvested, hauled and deposited logs", 28
+		"the lumberjack harvested, hauled and deposited logs", 28
 	):
 		return
-	print("SMOKE_STEP completed six buildings, transferred supplies and verified both workers")
+	print("SMOKE_STEP completed three buildings together, shared supplies and verified the worker")
 
+	if not await _walk_route(second, _route_to(second, START + Vector2i(1, 5))):
+		return
 	if not await _walk_route(first, _route_to_resource(first, Vector2i(second.position().round()))):
 		return
 	if not await _wait_for(
@@ -271,32 +256,20 @@ func _populate(first: Client, second: Client) -> void:
 	):
 		return
 	var heading := first.position().direction_to(second.position())
-	if not await _action(first, "transfer", ["stone", false], "near_warehouse"):
-		return
 	if not await _equip(first, "stone_sword"):
 		return
 	var experience_before := int(first.player().xp)
 	var health_before := float(second.player().health)
-	second.session.send_move(Vector2.ZERO, false, true)
-	if not await _wait_for(func() -> bool: return second.player().block, "defender raised a block"):
+	if not await _action(first, "attack", [heading, second.id], "miss"):
 		return
-	if not await _action(first, "attack", [heading], "blocked"):
-		return
-	if not await _wait_for(
-		func() -> bool: return float(second.player().health) == health_before - 6.0 and int(first.player().xp) == experience_before,
-		"blocking reduced sword damage from 26 to 6"
-	):
-		return
-	second.session.send_move(Vector2.ZERO, false, false)
 	await create_timer(0.67).timeout
-	if not await _action(first, "attack", [heading], "hit"):
+	if not await _action(first, "attack", [heading], "miss"):
 		return
-	if not await _wait_for(
-		func() -> bool: return float(second.player().health) == health_before - 32.0 and int(first.player().xp) == experience_before,
-		"server-authoritative damage without character experience"
-	):
+	await create_timer(0.3).timeout
+	if not _check(float(second.player().health) >= health_before and int(first.player().xp) == experience_before,
+			"sword strikes never wound another player"):
 		return
-	print("SMOKE_STEP moved across the shared world and hit the second player")
+	print("SMOKE_STEP moved across the shared world and struck the second player harmlessly")
 	var first_id := first.id
 	var position_before := first.position()
 	if not await _disconnect_client(first, second):
@@ -311,7 +284,6 @@ func _populate(first: Client, second: Client) -> void:
 	print("SMOKE_STEP reconnected with the original identity and settlement")
 
 	var first_delivered_before := int(resumed.frame.delivered)
-	var second_delivered_before := int(second.frame.delivered)
 	var time_before := float(second.frame.game_time)
 	if not await _disconnect_client(resumed, second):
 		return
@@ -325,11 +297,11 @@ func _populate(first: Client, second: Client) -> void:
 		return
 	if not _check(returned_first.id == first_id and returned_second.id == second.id
 			and int(returned_first.frame.delivered) > first_delivered_before
-			and int(returned_second.frame.delivered) > second_delivered_before
+			and int(returned_second.frame.delivered) == int(returned_first.frame.delivered)
 			and float(returned_first.frame.game_time) - time_before >= 15.0,
-			"both lumberjacks delivered logs while no players were connected"):
+			"the lumberjack delivered logs while no players were connected"):
 		return
-	print("SMOKE_STEP both lumberjacks kept delivering while both players were offline")
+	print("SMOKE_STEP the lumberjack kept delivering while both players were offline")
 	var data := {
 		"seed": SEED, "clock": returned_first.frame.game_time,
 		"first": returned_first.id, "second": returned_second.id,
@@ -337,8 +309,8 @@ func _populate(first: Client, second: Client) -> void:
 		"first_wood": returned_first.amount("wood"), "second_wood": returned_second.amount("wood"),
 		"first_logs": returned_first.amount("log"), "second_logs": returned_second.amount("log"),
 		"first_bag": returned_first.frame.bag.duplicate(true), "second_bag": returned_second.frame.bag.duplicate(true),
-		"first_stored_stone": first_stone, "second_stored_stone": second_stone,
-		"first_delivered": returned_first.frame.delivered, "second_delivered": returned_second.frame.delivered,
+		"stored_stone": stone,
+		"delivered": returned_first.frame.delivered,
 		"second_health": returned_second.player().health, "first_xp": returned_first.player().xp,
 		"buildings": returned_first.frame.buildings.keys(),
 		"wood_deposit": _wood_remaining(returned_first),
@@ -368,58 +340,48 @@ func _craft_starter_axes(clients: Array[Client]) -> bool:
 	return true
 
 
-func _prepare_colony(client: Client, site: Vector2i, check_throttle: bool, prepared: Dictionary) -> void:
-	if not await _gather_building_supplies(client, site, check_throttle):
-		return
-	if not await _walk_route(client, _route_to(client, site)):
-		return
-	prepared[client.id] = true
+func _fell_nearby_tree(client: Client) -> bool:
+	for tree in _candidates(START, "wood"):
+		var quantity := _resource_left(client, tree, "wood")
+		var route := _route_to_resource(client, tree)
+		if route.is_empty() or quantity <= 0:
+			continue
+		return await _walk_route(client, route) and await _fell_and_collect(client, tree, quantity, false)
+	return _check(false, "find a tree for the second player")
 
 
-func _build_pair(clients: Array[Client], sites: Array[Vector2i], kind: String, check_retry := false) -> bool:
-	var requests: Array = []
-	for index in range(clients.size()):
-		var cell: Vector2i = sites[index] + BUILD_SITES[kind]
-		var entrance: Vector2i = cell + Economy.BUILDINGS[kind].entrance
-		if not await _walk_route(clients[index], _route_to(clients[index], entrance)):
+func _build_together(payer: Client, helper: Client, kind: String, check_retry := false) -> bool:
+	var cell: Vector2i = START + BUILD_SITES[kind]
+	var entrance: Vector2i = cell + Economy.BUILDINGS[kind].entrance
+	for client: Client in [payer, helper]:
+		if not await _walk_route(client, _route_to(client, entrance)):
 			return false
-		requests.append([kind, cell])
-	var before: Dictionary = clients[0].frame.inventory.duplicate()
-	if not await _paired(clients, "build", requests, "placed"):
+	var before: Dictionary = payer.frame.inventory.duplicate()
+	var helper_before: Dictionary = helper.frame.inventory.duplicate()
+	if not await _action(payer, "build", [kind, cell], "placed"):
 		return false
 	if not await _wait_for(
-		func() -> bool: return (
-			not _owned_building_id(clients[0], clients[0].id, kind).is_empty()
-			and not _owned_building_id(clients[1], clients[1].id, kind).is_empty()
-		),
-		"both construction sites are visible for " + kind
+		func() -> bool: return not _building_id(payer, kind).is_empty() and not _building_id(helper, kind).is_empty(),
+		"the construction site is visible to both players for " + kind
 	):
 		return false
 	var cost: Dictionary = Economy.BUILDINGS[kind].cost()
-	if not _check(_owned_building(clients[0], clients[0].id, kind).get("paid") == cost,
-			"the construction site records the materials already paid"):
+	if not _check(_building(payer, kind).get("paid") == cost, "the construction site records the materials already paid"):
 		return false
-	for item in cost:
-		if not _check(int(before[item]) - clients[0].amount(item) == int(cost[item]), "%s paid once for %s" % [kind, item]):
-			return false
 	if check_retry:
 		await create_timer(0.45).timeout
-		if not await _action(clients[0], "build", requests[0], "overlap_building"):
+		if not await _action(payer, "build", [kind, cell], "overlap_building"):
 			return false
-		for item in cost:
-			if not _check(int(before[item]) - clients[0].amount(item) == int(cost[item]), "overlap consumes no second payment"):
-				return false
-	var work := [[_owned_building_id(clients[0], clients[0].id, kind)], [_owned_building_id(clients[1], clients[1].id, kind)]]
-	if not await _paired(clients, "work", work, "working"):
+	for item in cost:
+		if not _check(int(before[item]) - payer.amount(item) == int(cost[item]), "%s paid once for %s" % [kind, item]):
+			return false
+	if not await _action(helper, "work", [_building_id(helper, kind)], "working"):
 		return false
 	return await _wait_for(
-		func() -> bool: return (
-			float(_owned_building(clients[0], clients[0].id, kind).get("progress", 0.0)) >= 100.0
-			and float(_owned_building(clients[1], clients[1].id, kind).get("progress", 0.0)) >= 100.0
-		),
-		"manual work completed both " + kind,
-		18.0
-	)
+		func() -> bool: return (float(_building(payer, kind).get("progress", 0.0)) >= 100.0
+			and float(_building(helper, kind).get("progress", 0.0)) >= 100.0),
+		"the second player completes the first player's " + kind, 18.0
+	) and _check(helper.frame.inventory == helper_before, "the helper pays nothing for " + kind)
 
 
 func _gather_building_supplies(client: Client, site: Vector2i, check_throttle: bool) -> bool:
@@ -628,7 +590,7 @@ func _equip(client: Client, item: String) -> bool:
 	return await _wait_for(func() -> bool: return client.player().get("held_item") == item, "equipped " + item)
 
 
-func _rescue_resident(client: Client, visited_camps: Dictionary) -> bool:
+func _rescue_resident(client: Client) -> bool:
 	if not await _equip(client, "stone_sword"):
 		return false
 	var home := Vector2i(client.position().round())
@@ -636,7 +598,7 @@ func _rescue_resident(client: Client, visited_camps: Dictionary) -> bool:
 	var best: Array[Vector2i] = []
 	var camps: Dictionary = client.frame.get("camps", {})
 	for id: String in camps:
-		if visited_camps.has(id) or int(camps[id].get("captives", 0)) == 0:
+		if int(camps[id].get("captives", 0)) == 0:
 			continue
 		var route := _route_to(client, Vector2i(_record_point(camps[id])))
 		if not route.is_empty() and (best.is_empty() or route.size() < best.size()):
@@ -644,7 +606,6 @@ func _rescue_resident(client: Client, visited_camps: Dictionary) -> bool:
 			best = route
 	if not _check(not camp_id.is_empty(), "find a reachable camp for " + client.id):
 		return false
-	visited_camps[camp_id] = true
 	if not await _walk_route(client, best) or not await _defeat_camp_guards(client, camp_id):
 		return false
 	var captives: Dictionary = client.frame.get("captives", {})
@@ -780,18 +741,17 @@ func _restore(first: Client, second: Client) -> void:
 			and _inventory_state(second.frame.bag) == _inventory_state(receipt.second_bag),
 			"all inventory slots and surviving weapon durability match the state before restart"):
 		return
-	if not _check(first.frame.own_settlement.owner == first.id and second.frame.own_settlement.owner == second.id
-			and first.frame.known_settlements.size() == 2 and _completed(first, [first, second]),
-			"both settlements and all completed buildings survived restart"):
+	if not _check(first.frame.own_settlement.owner == second.frame.own_settlement.owner
+			and first.frame.known_settlements.size() == 1 and _completed(first),
+			"the shared settlement and all completed buildings survived restart"):
 		return
 	for building_id in receipt.buildings:
 		if not _check(first.frame.buildings.has(building_id), "preserved building " + str(building_id)):
 			return
 	if not _check(int(first.frame.population) == 1 and int(second.frame.population) == 1
-			and int(first.frame.delivered) >= int(receipt.first_delivered)
-			and int(second.frame.delivered) >= int(receipt.second_delivered)
-			and int(first.frame.stock.stone) == int(receipt.first_stored_stone)
-			and int(second.frame.stock.stone) == int(receipt.second_stored_stone),
+			and int(first.frame.delivered) >= int(receipt.delivered)
+			and int(first.frame.stock.stone) == int(receipt.stored_stone)
+			and int(second.frame.stock.stone) == int(receipt.stored_stone),
 			"workers, deliveries and stored goods survived restart"):
 		return
 	var wood_remaining := _wood_remaining(first)
@@ -841,24 +801,19 @@ func _has_amount(clients: Array[Client], kind: String, amount: int) -> bool:
 	return clients[0].amount(kind) == amount and clients[1].amount(kind) == amount
 
 
-func _completed(observer: Client, owners: Array[Client]) -> bool:
-	for owner in owners:
-		for kind in BUILD_SITES:
-			var building := _owned_building(observer, owner.id, kind)
-			if float(building.get("progress", 0.0)) < 100.0:
-				return false
-	return true
+func _completed(observer: Client) -> bool:
+	return BUILD_SITES.keys().all(func(kind: String) -> bool:
+		return float(_building(observer, kind).get("progress", 0.0)) >= 100.0)
 
 
-func _owned_building(observer: Client, owner: String, kind: String) -> Dictionary:
-	return observer.frame.get("buildings", {}).get(_owned_building_id(observer, owner, kind), {})
+func _building(observer: Client, kind: String) -> Dictionary:
+	return observer.frame.get("buildings", {}).get(_building_id(observer, kind), {})
 
 
-func _owned_building_id(observer: Client, owner: String, kind: String) -> String:
+func _building_id(observer: Client, kind: String) -> String:
 	var buildings: Dictionary = observer.frame.get("buildings", {})
 	for id: String in buildings:
-		var building: Dictionary = buildings[id]
-		if building.owner == owner and building.type == kind:
+		if buildings[id].type == kind:
 			return id
 	return ""
 

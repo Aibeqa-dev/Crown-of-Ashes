@@ -13,7 +13,6 @@ signal porthole_download_requested
 signal discovery_requested
 signal lobby_enter_requested
 signal lobby_left
-signal lobby_team_selected(team: int)
 signal page_changed(page: String)
 signal language_changed(language: String)
 signal exit_requested
@@ -22,7 +21,6 @@ signal settings_requested
 const Landscape = preload("res://scripts/menu_landscape.gd")
 const Editor = preload("res://scripts/character_editor.gd")
 const Royal = preload("res://art/royal/royal.gd")
-const Teams = preload("res://scripts/teams.gd")
 const GOLD := Royal.GOLD
 const IVORY := Royal.BONE
 const DIM := Royal.DIM
@@ -36,7 +34,6 @@ var page := ""
 var title_page: VBoxContainer
 var world_page: CenterContainer
 var network_page: CenterContainer
-var team_picker: OptionButton
 var lobby_page: CenterContainer
 var character_page: CenterContainer
 var editor: PanelContainer
@@ -241,9 +238,6 @@ func _build_network() -> void:
 	porthole_download_button = _action(guest, "Скачать Porthole", "Download Porthole", porthole_download_requested.emit)
 	porthole_download_button.hide()
 
-func selected_team() -> int:
-	return maxi(0, team_picker.get_selected_id())
-
 func _build_lobby() -> void:
 	lobby_page = _center()
 	var form := _card(lobby_page, 600)
@@ -278,11 +272,7 @@ func _build_lobby() -> void:
 	lobby_invite_row.hide()
 	lobby_invite_status.hide()
 	lobby_porthole_download_button.hide()
-	team_picker = OptionButton.new()
-	team_picker.name = "MultiplayerTeam"
-	team_picker.item_selected.connect(func(index: int) -> void: lobby_team_selected.emit(team_picker.get_item_id(index)))
-	_field(form, "Ваша команда", "Your team", team_picker)
-	_caption(form, "Составы команд", "Team rosters", 17, IVORY)
+	_caption(form, "Игроки", "Players", 17, IVORY)
 	lobby_roster = ItemList.new()
 	lobby_roster.name = "LobbyRoster"
 	lobby_roster.custom_minimum_size.y = 242
@@ -425,33 +415,26 @@ func _refresh_lobby() -> void:
 	var local_peer := int(lobby_state.self)
 	var rows: Array = lobby_state.rows
 	lobby_roster.clear()
-	var groups: Array = [1, 2, 3, 4, 0]
-	for team: int in groups:
-		var members := rows.filter(func(row: Dictionary) -> bool: return int(row.team) == team)
-		var heading := lobby_roster.add_item("%s · %d" % [Teams.title(team, language), members.size()])
-		lobby_roster.set_item_custom_fg_color(heading, Teams.tint(team))
-		lobby_roster.set_item_selectable(heading, false)
-		for row: Dictionary in members:
-			var tags: Array[String] = []
-			var peer := int(row.peer)
-			if peer == local_peer:
-				team_picker.select(team)
-				tags.append(_t("вы", "you"))
-			if peer == 1:
-				tags.append(_t("хост", "host"))
-			if bool(row.playing):
-				tags.append(_t("в мире", "in world"))
-			var name := "    " + str(row.name)
-			if not tags.is_empty():
-				name += " · " + " · ".join(tags)
-			var index := lobby_roster.add_item(name)
-			lobby_roster.set_item_selectable(index, false)
+	for row: Dictionary in rows:
+		var tags: Array[String] = []
+		var peer := int(row.peer)
+		if peer == local_peer:
+			tags.append(_t("вы", "you"))
+		if peer == 1:
+			tags.append(_t("хост", "host"))
+		if bool(row.playing):
+			tags.append(_t("в мире", "in world"))
+		var name := str(row.name)
+		if not tags.is_empty():
+			name += " · " + " · ".join(tags)
+		var index := lobby_roster.add_item(name)
+		lobby_roster.set_item_selectable(index, false)
 	lobby_enter.visible = is_host or started
 	lobby_enter.text = _t("Запустить мир", "Launch world") if is_host else _t("Войти в мир", "Enter world")
 	if is_host:
-		lobby_note.text = _t("Запустите мир, когда игроки выберут команды.", "Launch the world once players have chosen their teams.")
+		lobby_note.text = _t("Запустите мир, когда все соберутся. Вы играете одной командой.", "Launch the world once everyone is here. You all play as one team.")
 	elif started:
-		lobby_note.text = _t("Мир запущен. Выберите команду и войдите.", "The world is running. Choose a team and enter.")
+		lobby_note.text = _t("Мир запущен. Вы играете одной командой.", "The world is running. You all play as one team.")
 	else:
 		lobby_note.text = _t("Хост запустит мир для всех игроков в лобби.", "The host will launch the world for everyone in the lobby.")
 
@@ -657,7 +640,6 @@ func _refresh_controls() -> void:
 	delete_world_button.disabled = resume_button.disabled
 	delete_host_button.disabled = busy or host_world.selected <= 0
 	empty_worlds.visible = worlds.is_empty()
-	team_picker.disabled = busy
 	copy_button.disabled = busy
 	for input in [address, host_name, world_title]:
 		input.editable = not busy
@@ -678,9 +660,6 @@ func _translate() -> void:
 		node.text = _t(terms[0], terms[1])
 	if is_instance_valid(editor):
 		editor.set_language(language)
-	team_picker.clear()
-	for id in range(Teams.COUNT + 1):
-		team_picker.add_item(Teams.title(id, language), id)
 	_refresh_lobby()
 	var selected_world := _selected_text(host_world)
 	var selected_ip := _selected_text(host_address)

@@ -66,7 +66,7 @@ static func settle(sim: RefCounted, hero: String) -> String:
 	var entrance: Vector2i = sim.entrance_of(sim.data.buildings[altar])
 	player.x = entrance.x
 	player.y = entrance.y
-	sim.choose_clan(owner, Clans.CLANS.keys()[0])
+	sim.choose_clan(sim.settlement_owner(owner), Clans.CLANS.keys()[0])
 	var due := Calendar.minutes(sim.calendar_time()) + QUIET_DAYS * Calendar.MINUTES_PER_DAY
 	sim.data.first_raid.merge({
 		"due_minute": due, "due_at": (due - Calendar.START_MINUTE) * Calendar.DAY_SECONDS / Calendar.MINUTES_PER_DAY,
@@ -85,7 +85,7 @@ static func raise_wall(sim: RefCounted, owner: String, center: Vector2i) -> bool
 					free = free and sim.can_build_at(first + Vector2i(x, y))
 			if free:
 				for x in WALL.size():
-					var id: String = sim.place_building(owner, WALL[x], first + Vector2i(x, 0), {})
+					var id: String = sim.place_building(sim.settlement_owner(owner), WALL[x], first + Vector2i(x, 0), {})
 					var part: Dictionary = sim.data.buildings[id]
 					part.progress = 100.0
 					sim.building_finished(part)

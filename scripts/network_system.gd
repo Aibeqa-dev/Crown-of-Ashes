@@ -9,8 +9,7 @@ signal lobby_updated(state: Dictionary)
 
 const Simulation = preload("res://scripts/simulation.gd")
 const LanDiscovery = preload("res://scripts/lan_discovery.gd")
-const Teams = preload("res://scripts/teams.gd")
-const WIRE_VERSION := 34
+const WIRE_VERSION := 36
 const DEFAULT_PORT := 24680
 const CHANNEL_COUNT := 3
 const RATE := 42.0
@@ -35,7 +34,6 @@ var _discovery: Node
 var profile_name := ""
 var profile_token := ""
 var profile_appearance := {}
-var _profile_team := 0
 var _profile_resolver: Callable
 var _waiting_world := false
 var login_sent := false
@@ -91,7 +89,7 @@ func host_solo(display_name: String, token: String, appearance: Dictionary, save
 	return _host_with_peer(OfflineMultiplayerPeer.new(), seed, save_path, display_name, token, appearance)
 
 func host_named(server_name: String, bind_ip: String, port: int, display_name: String, token: String,
-		appearance: Dictionary, save_path: String, seed: int = 1848, team: int = 0) -> String:
+		appearance: Dictionary, save_path: String, seed: int = 1848) -> String:
 	server_name = server_name.strip_edges()
 	bind_ip = bind_ip.strip_edges()
 	if not LanDiscovery.valid_title(server_name):
@@ -105,7 +103,7 @@ func host_named(server_name: String, bind_ip: String, port: int, display_name: S
 		peer.set_bind_ip(bind_ip)
 	if peer.create_server(port, 8, CHANNEL_COUNT) != OK:
 		return "local_port_in_use"
-	var reason := _host_with_peer(peer, seed, save_path, display_name, token, appearance, true, team, server_name)
+	var reason := _host_with_peer(peer, seed, save_path, display_name, token, appearance, true, server_name)
 	if not reason.is_empty():
 		peer.close()
 		if reason in ["bad_profile", "already_online"]:
@@ -122,11 +120,9 @@ func confirm_host_start() -> bool:
 		return false
 	var entry: Dictionary = _waiting_players[1]
 	if local_player_id.is_empty():
-		local_player_id = simulation.login(1, entry.token, entry.name, entry.appearance, entry.team, true)
+		local_player_id = simulation.login(1, entry.token, entry.name, entry.appearance)
 		if local_player_id.is_empty():
 			return false
-	else:
-		simulation.data.players[local_player_id].team = entry.team
 	_pending_host_entry = false
 	_waiting_players.erase(1)
 	lobby_state = {}
@@ -137,7 +133,7 @@ func confirm_host_start() -> bool:
 	return true
 
 func _host_with_peer(peer: MultiplayerPeer, seed: int, save_path: String, display_name: String, token: String,
-		appearance: Dictionary = {}, defer_entry: bool = false, team: int = 0,
+		appearance: Dictionary = {}, defer_entry: bool = false,
 		title: String = "Crown of Ashes") -> String:
 	if peer == null or peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED or peer.get_unique_id() != 1:
 		return "unreachable"
@@ -149,18 +145,17 @@ func _host_with_peer(peer: MultiplayerPeer, seed: int, save_path: String, displa
 	var error := candidate.open(seed, save_path)
 	if not error.is_empty():
 		return error
-	var wait_for_team := defer_entry and int(candidate.data.layout) == Simulation.World.LARGE_LAYOUT
-	var id := candidate.player_id_for_token(token) if wait_for_team else candidate.login(1, token, display_name, appearance, team)
-	if not wait_for_team and id.is_empty():
+	var wait_for_start := defer_entry and int(candidate.data.layout) == Simulation.World.LARGE_LAYOUT
+	var id := candidate.player_id_for_token(token) if wait_for_start else candidate.login(1, token, display_name, appearance)
+	if not wait_for_start and id.is_empty():
 		return "already_online"
 	_pending_host_entry = defer_entry
 	_lobby_title = title
-	_activate_host(candidate, peer, "" if wait_for_team else id)
+	_activate_host(candidate, peer, "" if wait_for_start else id)
 	if defer_entry:
 		var player: Dictionary = candidate.data.players.get(id, {})
-		var saved_team := Teams.valid_id(int(player.get("team", 0)))
 		_waiting_players[1] = {
-			"name": player.get("name", display_name), "team": saved_team if saved_team > 0 else Teams.valid_id(team),
+			"name": player.get("name", display_name),
 			"token": token, "appearance": appearance.duplicate(true),
 		}
 		_publish_lobby.call_deferred()
@@ -183,7 +178,7 @@ func _announce_host(peer: MultiplayerPeer, id: String, seed: int) -> void:
 		welcomed.emit(id, seed)
 
 func connect_to(address: String, port: int, display_name: String, token: String,
-		appearance: Dictionary = {}, resolver: Callable = Callable(), team: int = 0) -> Error:
+		appearance: Dictionary = {}, resolver: Callable = Callable()) -> Error:
 	display_name = display_name.strip_edges()
 	if not _valid_profile(display_name, token, appearance):
 		return ERR_INVALID_PARAMETER
@@ -191,15 +186,14 @@ func connect_to(address: String, port: int, display_name: String, token: String,
 	var peer := ENetMultiplayerPeer.new()
 	var result := peer.create_client(address, port, CHANNEL_COUNT)
 	if result == OK:
-		_activate_client(peer, display_name, token, appearance, resolver, team)
+		_activate_client(peer, display_name, token, appearance, resolver)
 	return result
 
-func _activate_client(peer: MultiplayerPeer, display_name: String, token: String, appearance: Dictionary, resolver: Callable, team: int) -> void:
+func _activate_client(peer: MultiplayerPeer, display_name: String, token: String, appearance: Dictionary, resolver: Callable) -> void:
 	profile_name = display_name
 	profile_token = token
 	profile_appearance = appearance.duplicate(true)
 	_profile_resolver = resolver
-	_profile_team = team
 	multiplayer.multiplayer_peer = peer
 	if peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 		_login_connected_peer.call_deferred(peer)
@@ -224,7 +218,6 @@ func close(save_host := true) -> void:
 	profile_name = ""
 	profile_token = ""
 	profile_appearance.clear()
-	_profile_team = 0
 	_profile_resolver = Callable()
 	_waiting_world = false
 	world_id = ""
@@ -307,7 +300,7 @@ func _login_connected_peer(peer: MultiplayerPeer) -> void:
 
 func _send_login() -> void:
 	login_sent = true
-	receive_login.rpc_id(1, WIRE_VERSION, profile_name, profile_token, profile_appearance, _profile_team)
+	receive_login.rpc_id(1, WIRE_VERSION, profile_name, profile_token, profile_appearance)
 
 func _connection_failed() -> void:
 	close()
@@ -380,8 +373,9 @@ func _reject_server_info() -> void:
 	close()
 	disconnected.emit("bad_profile")
 
+# Protocol 35 and older also sent a team. The parameter stays so that those clients still hear about the version.
 @rpc("any_peer", "call_remote", "reliable", 0)
-func receive_login(version: int, display_name: String, token: String, appearance: Dictionary, team: int) -> void:
+func receive_login(version: int, display_name: String, token: String, appearance: Dictionary, _former_team := 0) -> void:
 	if not server_mode:
 		return
 	var peer := multiplayer.get_remote_sender_id()
@@ -401,34 +395,13 @@ func receive_login(version: int, display_name: String, token: String, appearance
 	var saved: Dictionary = simulation.data.players.get(saved_id, {})
 	_waiting_players[peer] = {
 		"name": saved.get("name", display_name), "token": token, "appearance": appearance,
-		"team": Teams.valid_id(int(saved.get("team", team))),
 	}
 	login_deadlines.erase(peer)
 	_publish_lobby()
 
-func select_lobby_team(team: int) -> void:
-	if server_mode:
-		_set_lobby_team(1, team)
-	elif not lobby_state.is_empty() and _is_connected():
-		submit_lobby_team.rpc_id(1, team)
-
 func enter_running_world() -> void:
 	if not server_mode and lobby_state.get("started", false) and _is_connected():
 		submit_lobby_enter.rpc_id(1)
-
-@rpc("any_peer", "call_remote", "reliable", 0)
-func submit_lobby_team(team: int) -> void:
-	if not server_mode:
-		return
-	var peer := multiplayer.get_remote_sender_id()
-	if _waiting_players.has(peer) and allow(peer, 4.0):
-		_set_lobby_team(peer, team)
-
-func _set_lobby_team(peer: int, team: int) -> void:
-	if not _waiting_players.has(peer) or team != Teams.valid_id(team) or int(_waiting_players[peer].team) == team:
-		return
-	_waiting_players[peer].team = team
-	_publish_lobby()
 
 @rpc("any_peer", "call_remote", "reliable", 0)
 func submit_lobby_enter() -> void:
@@ -442,7 +415,7 @@ func submit_lobby_enter() -> void:
 func _admit_guest(peer: int) -> void:
 	var entry: Dictionary = _waiting_players[peer]
 	_waiting_players.erase(peer)
-	var id: String = simulation.login(peer, entry.token, entry.name, entry.appearance, entry.team, true)
+	var id: String = simulation.login(peer, entry.token, entry.name, entry.appearance)
 	if id.is_empty():
 		receive_feedback.rpc_id(peer, "already_online")
 		return
@@ -454,11 +427,11 @@ func _publish_lobby() -> void:
 	var rows: Array = []
 	for peer: int in _waiting_players:
 		var entry: Dictionary = _waiting_players[peer]
-		rows.append({"peer": peer, "name": entry.name, "team": entry.team, "playing": false})
+		rows.append({"peer": peer, "name": entry.name, "playing": false})
 	for peer: int in simulation.sessions:
 		if not _waiting_players.has(peer):
 			var player: Dictionary = simulation.data.players[simulation.sessions[peer]]
-			rows.append({"peer": peer, "name": player.name, "team": player.get("team", 0), "playing": true})
+			rows.append({"peer": peer, "name": player.name, "playing": true})
 	var title := _lobby_title if not _lobby_title.is_empty() else "Crown of Ashes"
 	for peer: int in _waiting_players:
 		if peer == 1:

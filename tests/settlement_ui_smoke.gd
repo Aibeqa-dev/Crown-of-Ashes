@@ -144,7 +144,7 @@ func place_first_center() -> bool:
 		return false
 	if not await site_materials(id):
 		return false
-	if not check(float(sim.data.buildings[id].progress) < 100.0 and not sim.data.settlements.has(owner), "unfinished center stays locked"):
+	if not check(float(sim.data.buildings[id].progress) < 100.0 and not sim.data.settlements.has(sim.settlement_owner(owner)), "unfinished center stays locked"):
 		return false
 	if not check(sim.save() == OK, "save partly completed center"):
 		return false
@@ -226,7 +226,7 @@ func advance_village() -> bool:
 	if not equip("axe") or not collect("wood", 2) or not await craft_until("wood", 8):
 		return false
 	await stand(spawn + Vector2i(0, 2))
-	if not check(ResidentFixture.arriving(sim, owner, "Вера") == "rescued", "accept a rescued resident before the late shared warehouse"):
+	if not check(ResidentFixture.arriving(sim, sim.settlement_owner(owner), "Вера") == "rescued", "accept a rescued resident before the late shared warehouse"):
 		return false
 	var resident_id: String = sim.data.npcs.keys()[0]
 	if not check(action("job", [resident_id, "builder"]) == "job_assigned", "assign a builder after its hut"):
@@ -532,7 +532,7 @@ func amount(item: String) -> int:
 	return total
 
 func owned_building(kind: String) -> Dictionary:
-	for id in sim.by_owner.get(owner, []):
+	for id in sim.by_owner.get(sim.settlement_owner(owner), []):
 		var record: Dictionary = sim.data.buildings[id]
 		if record.type == kind:
 			return record
