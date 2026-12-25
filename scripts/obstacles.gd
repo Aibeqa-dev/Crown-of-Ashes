@@ -1,6 +1,6 @@
 extends RefCounted
-## Things that a hero has to walk around. Everybody else passes them by the old rules,
-## because the ways of residents, raiders and animals lead through the middle of the cells.
+## Things that have to be walked around. For a hero they are round. Residents, raiders and animals
+## keep to the middles of cells and go around the whole cell, see `is_obstacle` in simulation.gd.
 
 const World = preload("res://scripts/world_system.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
@@ -38,6 +38,18 @@ static func loose(point: Vector2, sites: Dictionary, camps: Dictionary, captives
 		if str(captive.get("owner", "")).is_empty():
 			_add(found, point, Placement.point(captive), CAGE)
 	return found
+
+## The cells of all places, camp fires and cages.
+static func landmarks(sites: Dictionary, camps: Dictionary, captives: Dictionary) -> Dictionary:
+	var cells := {}
+	for site: Dictionary in sites.values():
+		cells[Vector2i(Placement.point(site).round())] = true
+	for camp: Dictionary in camps.values():
+		cells[Vector2i(camp.fire_position.round())] = true
+	for captive: Dictionary in captives.values():
+		if str(captive.get("owner", "")).is_empty():
+			cells[Vector2i(Placement.point(captive).round())] = true
+	return cells
 
 static func _add(found: Array[Vector3], point: Vector2, center: Vector2, radius: float) -> void:
 	if center.distance_squared_to(point) < NEAR * NEAR:

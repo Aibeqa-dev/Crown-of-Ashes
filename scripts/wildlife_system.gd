@@ -173,7 +173,7 @@ func _find_habitat(sim: RefCounted, region: Vector2i, rule: Dictionary, salt: in
 		var dx := _roll(region, salt + 101 + 177 * sample, range_side)
 		var dy := _roll(region, salt + 419 + 479 * sample, range_side)
 		var point := (near - Vector2i(extent, extent) if try_near else origin) + Vector2i(dx, dy)
-		if _region(point) != region or not _can_step(sim, point) or not _natural_distance(sim, point):
+		if _region(point) != region or not _can_step(sim, point) or sim.is_obstacle(point) or not _natural_distance(sim, point):
 			continue
 		if not _open_neighbor(sim, point) or _used_home(sim, point) or not _outside_player_space(sim, point):
 			continue
@@ -317,11 +317,14 @@ func _plan(sim: RefCounted, id: String, animal: Dictionary, position: Vector2, r
 		var dx := _roll(home, salt + 123 + 113 * attempt, radius * 2 + 1) - radius
 		var dy := _roll(home, salt + 527 + 827 * attempt, radius * 2 + 1) - radius
 		var goal := home + Vector2i(dx, dy)
-		if goal == from or not _can_step(sim, goal):
+		if goal == from or not _can_step(sim, goal) or sim.is_obstacle(goal):
 			continue
 		if fleeing and not away.is_zero_approx() and (Vector2(goal) - position).dot(away) <= 0.0:
 			continue
-		var path: Array[Vector2i] = sim.world.find_path(from, goal, sim.navigation_blockers(), 80)
+		var path: Array[Vector2i] = sim.find_way(from, goal, sim.navigation_blockers(), 80)
+		# An animal picks another goal rather than squeeze past a trunk, unless it is locked in.
+		if not sim.is_clear(path) and sim.has_room_beside(from):
+			continue
 		if path.is_empty() or path.any(func(cell: Vector2i) -> bool:
 			return absi(home.x - cell.x) > MAX_RANGE_FROM_HOME or absi(home.y - cell.y) > MAX_RANGE_FROM_HOME):
 			continue

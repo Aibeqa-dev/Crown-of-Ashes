@@ -148,7 +148,7 @@ func choose_spawn(sim: RefCounted, center: Dictionary, entrance: Vector2i, count
 	while head < queue.size() and cells.size() < Rules.SPAWN_CANDIDATES:
 		var cell := queue[head]
 		head += 1
-		if Vector2(cell).distance_squared_to(Vector2(anchor)) > territory_squared and not occupied.has(cell) and dry_cell(sim, cell):
+		if Vector2(cell).distance_squared_to(Vector2(anchor)) > territory_squared and not occupied.has(cell) and dry_cell(sim, cell) and not sim.is_obstacle(cell):
 			if not settlements.any(func(where: Vector2) -> bool: return where.distance_squared_to(Vector2(cell)) <= territory_squared):
 				cells.append(cell)
 		for offset: Vector2i in World.DIRECTIONS:
@@ -188,7 +188,7 @@ func advance_bandit(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: Stri
 				else:
 					sim.damage_player(target.id, damage * Clans.bonus(sim.clan_of(sim.settlement_owner(target.id)), "raid_damage"))
 			return
-		if move_actor(sim, id, bandit, Vector2i(where.round()), speed, Rules.SIM_STEP, true):
+		if move_actor(sim, id, bandit, sim.standing_cell(where), speed, Rules.SIM_STEP, true):
 			_siege_plans.erase(id)
 			bandit.state = "chase"
 			return
@@ -346,16 +346,22 @@ func path_to_structure(sim: RefCounted, origin: Vector2i, building: Dictionary, 
 			if not blocked.has(side) and sim.world.is_walkable(side):
 				approaches.append(side)
 	approaches.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		var crowded: bool = sim.is_obstacle(a)
+		if crowded != sim.is_obstacle(b):
+			return not crowded
 		return a.distance_squared_to(origin) < b.distance_squared_to(origin))
+	var squeeze: Array[Vector2i] = []
 	for goal in approaches:
 		if not hypothetical and not can_strike_structure(sim, Vector2(goal), building):
 			continue
 		if origin == goal:
 			return {"path": [goal]}
-		var path: Array[Vector2i] = sim.world.find_path(origin, goal, blocked, 650, Vector2i.ZERO, 0, sim.ice)
-		if not path.is_empty():
+		var path: Array[Vector2i] = sim.find_way(origin, goal, blocked, 650, Vector2i.ZERO, 0, sim.ice)
+		if sim.is_clear(path) and not path.is_empty():
 			return {"path": path}
-	return {}
+		if squeeze.is_empty():
+			squeeze = path
+	return {} if squeeze.is_empty() else {"path": squeeze}
 
 static func can_strike_structure(sim: RefCounted, position: Vector2, building: Dictionary) -> bool:
 	var aim: Vector2 = sim.building_attack_point(position, building)
@@ -447,7 +453,7 @@ func tick_guard(id: String, npc: Dictionary, interval: float) -> bool:
 					jobs.wear_tool(sim, id, npc)
 					npc.state = "guard"
 			return true
-		if move_actor(sim, route_id, npc, Vector2i(where.round()), speed, minf(interval, 0.25), true):
+		if move_actor(sim, route_id, npc, sim.standing_cell(where), speed, minf(interval, 0.25), true):
 			npc.state = "guard"
 			npc.working = false
 			return true
@@ -601,13 +607,16 @@ func route_to(sim: RefCounted, origin: Vector2i, goal: Vector2i, alternate: bool
 	if alternate:
 		for offset: Vector2i in World.DIRECTIONS:
 			choices.append(goal + offset)
+	var squeeze: Array[Vector2i] = []
 	for tile in choices:
 		if tile == origin or not open_cell(sim, tile):
 			continue
-		var path: Array[Vector2i] = sim.world.find_path(origin, tile, sim.navigation_blockers(), 650, Vector2i.ZERO, 0, ice)
-		if not path.is_empty():
+		var path: Array[Vector2i] = sim.find_way(origin, tile, sim.navigation_blockers(), 650, Vector2i.ZERO, 0, ice)
+		if sim.is_clear(path) and not path.is_empty():
 			return path
-	return []
+		if squeeze.is_empty():
+			squeeze = path
+	return squeeze
 
 static func living_ids(sim: RefCounted, raid_id: String) -> Array[String]:
 	var live: Array[String] = []

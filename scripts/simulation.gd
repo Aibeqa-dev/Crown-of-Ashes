@@ -51,6 +51,7 @@ const STARTER_STONE_REFILL_TIME := 30.0
 const HARVEST_STRIKE_STAMINA := 8.0
 const MELEE_DAMAGE := Items.WEAPON_DAMAGE
 const MELEE_REACH := 1.85
+const POCKET_CELLS := 48
 const BOW_DRAW_SECONDS := 0.45
 const MELEE_AIM_DOT := 0.40
 const BOW_TARGET_AIM_DOT := 0.90
@@ -104,6 +105,8 @@ var footprint := {}
 var open_gate_cells := {}
 var _route_footprint := {}
 var _route_footprint_dirty := true
+var _obstacles := {}
+var _obstacles_at := -INF
 var by_owner := {}
 var spatial := {}
 var _last_sight: Dictionary = {}
@@ -863,8 +866,12 @@ func _paddle(bandit: Dictionary, state: Dictionary, delta: float) -> void:
 		if clock < float(state.get("search_at", 0.0)):
 			return
 		state.search_at = clock + 1.0
-		path = ice.way_out(Vector2i(position(bandit).round()), func(cell: Vector2i) -> bool:
-			return not navigation_blockers().has(cell) and can_cross(Vector2(cell)))
+		var shore := func(cell: Vector2i) -> bool:
+			return not navigation_blockers().has(cell) and can_cross(Vector2(cell))
+		var here := Vector2i(position(bandit).round())
+		path = ice.way_out(here, func(cell: Vector2i) -> bool: return shore.call(cell) and not is_obstacle(cell))
+		if path.is_empty():
+			path = ice.way_out(here, shore)
 		state.path = path
 		if path.is_empty():
 			return
@@ -1952,6 +1959,70 @@ func _obstacle_radius(cell: Vector2i) -> float:
 		return Obstacles.building_radius(data.buildings[footprint[cell]])
 	var kind: String = world.resource_at(cell)
 	return Obstacles.RESOURCES[kind] if Obstacles.RESOURCES.has(kind) and resource_left(cell, kind) > 0 else 0.0
+
+## Residents, raiders and animals walk through the middles of cells, so a thing closes its whole cell for them.
+func is_obstacle(cell: Vector2i) -> bool:
+	# Searches ask about the same cells again and again. A felled tree frees the way within a second.
+	if absf(clock - _obstacles_at) >= 1.0:
+		_obstacles_at = clock
+		_obstacles = Obstacles.landmarks(_standing_sites(), rescue.overview(Vector2.ZERO, INF), data.captives)
+	if not _obstacles.has(cell):
+		_obstacles[cell] = _obstacle_radius(cell) > 0.0
+	return _obstacles[cell]
+
+## A way for everybody but heroes. It leads through a tree or a rock only when there is no way around,
+## so that nobody is locked in by a forest that has grown again.
+func find_way(from: Vector2i, goal: Vector2i, blocked: Dictionary, max_nodes := 400,
+		area_center := Vector2i.ZERO, area_radius := 0, over_ice: RefCounted = null) -> Array[Vector2i]:
+	var straight: Array[Vector2i] = world.find_path(from, goal, blocked, max_nodes, area_center, area_radius, over_ice)
+	if is_clear(straight.slice(0, -1)) or _is_walled_in(goal, from, blocked, over_ice):
+		return straight
+	var aside: Array[Vector2i] = world.find_path(from, goal, blocked, max_nodes * 2, area_center, area_radius, over_ice, is_obstacle)
+	return straight if aside.is_empty() else aside
+
+## Whether trees and walls close a small place around the goal. Otherwise a search would look through
+## the whole neighborhood of every raider before it gives up.
+func _is_walled_in(goal: Vector2i, from: Vector2i, blocked: Dictionary, over_ice: RefCounted) -> bool:
+	var seen := {goal: true}
+	var queue: Array[Vector2i] = [goal]
+	var head := 0
+	while head < queue.size():
+		if queue.size() > POCKET_CELLS:
+			return false
+		for side in World.DIRECTIONS:
+			var next := queue[head] + side
+			if next == from:
+				return false
+			if seen.has(next) or blocked.has(next) or is_obstacle(next) \
+					or not (world.is_walkable(next) or (over_ice != null and over_ice.is_trusted(next))):
+				continue
+			seen[next] = true
+			queue.append(next)
+		head += 1
+	return true
+
+func is_clear(way: Array[Vector2i]) -> bool:
+	return not way.any(is_obstacle)
+
+## Whether there is room to stand beside a tree or a rock.
+func has_room_beside(cell: Vector2i) -> bool:
+	return World.DIRECTIONS.any(func(side: Vector2i) -> bool:
+		return not navigation_blockers().has(cell + side) and can_move(Vector2(cell + side)) and not is_obstacle(cell + side))
+
+## The cell to walk to in order to stand by a point: its own one, or the nearest beside a tree or a rock.
+func standing_cell(point: Vector2) -> Vector2i:
+	var cell := Vector2i(point.round())
+	if not is_obstacle(cell):
+		return cell
+	var best := cell
+	for y in range(-1, 2):
+		for x in range(-1, 2):
+			var beside := cell + Vector2i(x, y)
+			if navigation_blockers().has(beside) or not can_move(Vector2(beside)) or is_obstacle(beside):
+				continue
+			if best == cell or point.distance_squared_to(Vector2(beside)) < point.distance_squared_to(Vector2(best)):
+				best = beside
+	return best
 
 func _standing_sites() -> Dictionary:
 	var standing := {}

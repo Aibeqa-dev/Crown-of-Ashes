@@ -394,8 +394,9 @@ func choose_work(sim: RefCounted, id: String, npc: Dictionary) -> void:
 			if sim.world.resource_at(cell) == "wood" and sim.resource_left(cell, "wood") > 0:
 				trees.append(cell)
 	trees.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.distance_squared_to(from) < b.distance_squared_to(from))
-	for index in range(mini(trees.size(), 12)):
-		var cell := trees[index]
+	var reachable := ResidentJobs.roomy_first(sim, trees)
+	for index in range(mini(reachable.size(), 12)):
+		var cell: Vector2i = reachable[index]
 		var reserved := routes.values().any(func(route: Dictionary) -> bool: return route.task == "chop" and route.target == cell)
 		if not reserved and not jobs.claimed(id, ResidentJobs.resource_claim(cell)) and route_to_resource(sim, id, npc, from, cell):
 			return
@@ -416,16 +417,15 @@ func choose_guard_post(sim: RefCounted, id: String, npc: Dictionary, from: Vecto
 		var choices: Array[Vector2i] = []
 		for offset: Vector2i in DEFENSE_OFFSETS:
 			var cell := entry + offset
-			if not occupied.has(cell):
+			if not occupied.has(cell) and not sim.is_obstacle(cell):
 				choices.append(cell)
 		if occupied.has(entry):
 			choices.append(entry)
-		for cell in choices:
-			if set_route(sim, id, npc, from, cell, "guard", bid, 3.0):
-				routes[id].defense_cell = cell
-				npc.job_status = status
-				npc.job_detail = bid
-				return
+		if route_to_any(sim, id, npc, from, choices, "guard", bid, 3.0):
+			routes[id].defense_cell = from if routes[id].path.is_empty() else routes[id].path.back()
+			npc.job_status = status
+			npc.job_detail = bid
+			return
 	if npc.has("fighter"):
 		choose_idle_activity(sim, id, npc, from)
 		return
@@ -447,11 +447,12 @@ func choose_idle_activity(sim: RefCounted, id: String, npc: Dictionary, from: Ve
 	if returning or rng.randi_range(0, 2) != 0:
 		for _attempt in 6:
 			var goal := center + Vector2i(rng.randi_range(-radius, radius), rng.randi_range(-radius, radius))
-			if goal == from or goal.distance_squared_to(center) > radius_squared:
+			if goal == from or goal.distance_squared_to(center) > radius_squared or sim.is_obstacle(goal):
 				continue
 			if set_route(sim, id, npc, from, goal, "wandering", goal, rng.randf_range(1.5, 3.5)):
-				var path: Array = routes[id].path
-				if returning or path.all(func(cell: Vector2i) -> bool: return cell.distance_squared_to(center) <= radius_squared):
+				var path: Array[Vector2i] = routes[id].path
+				if returning or path.all(func(cell: Vector2i) -> bool: return cell.distance_squared_to(center) <= radius_squared) \
+						and (sim.is_clear(path) or not sim.has_room_beside(from)):
 					if npc.get("job_status") not in ["completed", "cancelled"]:
 						npc.job_status = "wandering"
 					return
@@ -485,30 +486,42 @@ func route_to_resource(sim: RefCounted, id: String, npc: Dictionary, from: Vecto
 		var adjacent: Vector2i = cell + offset
 		if sim.can_move(Vector2(adjacent)) and not sim.navigation_blockers().has(adjacent):
 			candidates.append(adjacent)
-	candidates.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.distance_squared_to(from) < b.distance_squared_to(from))
-	for goal in candidates:
-		if set_route(sim, id, npc, from, goal, "chop", cell, 2.2):
-			return true
-	return false
+	candidates.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		var crowded: bool = sim.is_obstacle(a)
+		return a.distance_squared_to(from) < b.distance_squared_to(from) if crowded == sim.is_obstacle(b) else not crowded)
+	return route_to_any(sim, id, npc, from, candidates, "chop", cell, 2.2)
 
 func route_to_building(sim: RefCounted, id: String, npc: Dictionary, from: Vector2i, task: String, target: String, duration: float) -> bool:
 	var building: Dictionary = sim.data.buildings[target]
 	if Placement.is_fence(building.type):
 		var approaches := Placement.fence_approaches(sim.world, building, sim.navigation_blockers())
 		approaches.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-			return a.distance_squared_to(from) < b.distance_squared_to(from))
-		for side in approaches:
-			if set_route(sim, id, npc, from, side, task, target, duration):
-				return true
-		return false
+			var crowded: bool = sim.is_obstacle(a)
+			return a.distance_squared_to(from) < b.distance_squared_to(from) if crowded == sim.is_obstacle(b) else not crowded)
+		return route_to_any(sim, id, npc, from, approaches, task, target, duration)
 	var goal: Vector2i = sim.entrance_of(building)
 	return set_route(sim, id, npc, from, goal, task, target, duration)
+
+## Takes the first goal with a clear way, or else the first one that can be reached at all.
+func route_to_any(sim: RefCounted, id: String, npc: Dictionary, from: Vector2i, goals: Array[Vector2i],
+		task: String, target: Variant, duration: float) -> bool:
+	var squeeze := {}
+	for goal in goals:
+		if set_route(sim, id, npc, from, goal, task, target, duration):
+			if sim.is_clear(routes[id].path):
+				return true
+			if squeeze.is_empty():
+				squeeze = routes[id]
+	if squeeze.is_empty():
+		return false
+	routes[id] = squeeze
+	return true
 
 func set_route(sim: RefCounted, id: String, npc: Dictionary, from: Vector2i, goal: Vector2i,
 		task: String, target: Variant, duration: float) -> bool:
 	if not sim.can_move(Vector2(goal)) or sim.navigation_blockers().has(goal):
 		return false
-	var path: Array[Vector2i] = sim.world.find_path(from, goal, sim.navigation_blockers())
+	var path: Array[Vector2i] = sim.find_way(from, goal, sim.navigation_blockers())
 	if from != goal and path.is_empty():
 		return false
 	npc.state = task
@@ -546,8 +559,9 @@ func order(owner: String, id: String, target: Vector2i) -> String:
 	var centers := Placement.territory_centers(sim.data.settlements.get(owner, {}))
 	if not Placement.within_territory(centers, Vector2(target), 12.0) or not sim.can_move(Vector2(target)):
 		return "territory"
+	target = sim.standing_cell(Vector2(target))
 	var from := Vector2i(point(npc).round())
-	var path: Array[Vector2i] = sim.world.find_path(from, target, sim.navigation_blockers())
+	var path: Array[Vector2i] = sim.find_way(from, target, sim.navigation_blockers())
 	if from != target and path.is_empty():
 		return "no_path"
 	if routes.get(id, {}).get("task") == "auto_build":
