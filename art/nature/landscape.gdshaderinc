@@ -9,6 +9,10 @@ uniform float snow = 0.0;
 uniform float wind = 1.0;
 uniform float autumn = 0.0;
 uniform bool detail = true;
+// Bare ground of the villages, drawn by scripts/village_ground.gd. The size is 0 while there is none.
+uniform sampler2D trodden_mask : filter_linear, repeat_disable;
+uniform vec2 trodden_origin;
+uniform float trodden_size = 0.0;
 
 const mat2 MEDIUM_TURN = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8));
 
@@ -20,6 +24,16 @@ vec2 fog_at(vec2 tile) {
 	vec2 mask_uv = (tile + vec2(0.5) - fog_origin) / fog_size;
 	vec2 inside = step(vec2(0.0), mask_uv) * (vec2(1.0) - step(vec2(1.0), mask_uv));
 	return textureLod(visibility_mask, mask_uv, 0.0).rg * inside.x * inside.y;
+}
+
+// How bare feet have worn the ground, from 0 to 1.
+float trodden_at(vec2 tile) {
+	if (trodden_size <= 0.0) {
+		return 0.0;
+	}
+	vec2 mask_uv = (tile + vec2(0.5) - trodden_origin) / trodden_size;
+	vec2 inside = step(vec2(0.0), mask_uv) * (vec2(1.0) - step(vec2(1.0), mask_uv));
+	return textureLod(trodden_mask, mask_uv, 0.0).r * inside.x * inside.y;
 }
 
 // Drifting cloud shadows. An overcast sky has none.

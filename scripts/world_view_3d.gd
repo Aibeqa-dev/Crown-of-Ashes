@@ -31,6 +31,8 @@ const WorldMotion = preload("res://scripts/world_motion_3d.gd")
 const Trail = preload("res://scripts/actor_trail_3d.gd")
 const ForwardLook = preload("res://scripts/forward_look_3d.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
+const VillageGround = preload("res://scripts/village_ground.gd")
+const Hearths = preload("res://scripts/hearths_3d.gd")
 const CAMERA_OFFSET := Vector3(13.4, 15.6, 18.2)
 const START_ZOOM := 19.2
 const PICKUP_REACH := 2.25
@@ -140,6 +142,8 @@ var _preview_connections: Array[Vector2i] = []
 var _preview_line: Array[Vector2i] = []
 var _sound_serial := 0
 var _calendar := 0.0
+var _village := VillageGround.new()
+var _hearths := Hearths.new()
 
 @onready var camera: Camera3D = $Camera3D
 @onready var _light: DirectionalLight3D = $Sun
@@ -159,6 +163,8 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	_terrain.setup(world)
 	_terrain.set_undergrowth(_models)
 	_terrain.set_quality(_quality)
+	_hearths.setup(_terrain, ForwardLook.active())
+	_hearths.preferences(_quality == "low", _reduced_motion, _entities)
 	weather.name = "Weather"
 	add_child(weather)
 	weather.setup(int(world.get("_world_seed")))
@@ -217,6 +223,7 @@ func set_display_preferences(quality: String, reduce_motion: bool, interact_key:
 	_reduced_motion = reduce_motion
 	weather.preferences(quality == "low", reduce_motion)
 	motion.preferences(quality == "low", reduce_motion, _entities)
+	_hearths.preferences(quality == "low", reduce_motion, _entities)
 	_boss_marks.preferences(quality == "low", reduce_motion)
 	_interact_key = interact_key
 	_light.shadow_enabled = quality != "low"
@@ -314,6 +321,7 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 		_surface_revision += 1
 		motion.tracks.resurface()
 		motion.drifts.resurface(_occupied)
+	_village.survey(_world, buildings)
 	var followed: Dictionary = snapshot.get("players", {}).get(own_id, {})
 	var camera_warp := _follow_player and not followed.is_empty() \
 		and _actor_warps(_entities.get("players:" + own_id, {}), followed, _point(followed))
@@ -705,6 +713,8 @@ func _process(delta: float) -> void:
 	_models.reveal(player.node.position if not player.is_empty() else Vector3.ZERO, not player.is_empty())
 	_terrain.set_climate(weather.wet, weather.snow, _reduced_motion, _quality == "low", weather.autumn)
 	_update_daylight(delta)
+	if _village.follow(_camera_center):
+		_terrain.set_trodden(_village.texture, Vector2(_village.origin), VillageGround.WINDOW)
 	_recenter()
 	_update_building_fades(player, delta)
 	_update_building_snow()
@@ -792,6 +802,7 @@ func _update_daylight(delta := 0.0) -> void:
 	_environment.ambient_light_color = Color("9bb2df").lerp(Color("c2dbeb"), sun).lerp(Color("a4b9cb"), cloud * 0.5)
 	# Snow already brightens the ground, so a snowy night needs less exposure to stay dark.
 	_environment.tonemap_exposure = lerpf(NIGHT_EXPOSURE, DAY_EXPOSURE, sun) * (1.0 - 0.32 * weather.snow * (1.0 - sun))
+	_hearths.update(sun, cloud, _entities, fog)
 	if _look != null:
 		# Noon falls between sunrise and sunset. The night keeps the moon where it is.
 		var hour := fposmod(Calendar.minutes(_calendar), Calendar.MINUTES_PER_DAY) / 60.0
@@ -1187,6 +1198,8 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 		"motion_at": float(_frame.get("game_time", 0.0)), "running": false, "swimming": false, "move_hold": 0.0,
 		"motion_speed": 0.0, "hurry": false, "has_aim": false, "prone": false, "snow_depth": 0.0, "snow_age": 0.0, "delay": FIGHTER_DELAY, "travel_from": holder.position, "travel_length": 0.0, "travel_elapsed": 0.0,
 		"stand_name_height": nameplate.position.y if nameplate != null else PLAYER_NAME_HEIGHT}
+	if group == "camps" or (group == "buildings" and spec != "site" and not fence):
+		_hearths.furnish(entity)
 	if group in ACTORS:
 		motion.install(entity)
 		if group != "players":

@@ -26,6 +26,8 @@ void vertex() {
 	blade = mix(blade, vec3(0.62, 0.67, 0.72), snow * (0.45 + 0.50 * tip));
 
 	VERTEX *= (1.0 - 0.55 * soil) * (1.0 - 0.45 * snow);
+	// Feet leave no grass on a path and only short tufts at its edge.
+	VERTEX *= 1.0 - smoothstep(0.12, 0.62, trodden_at(p) + (COLOR.b - 0.5) * 0.3);
 	if (wind > 0.0) {
 		// Gusts travel across the meadow and strengthen in the rain.
 		vec4 gust = textureLod(fields, p * 0.027 - vec2(0.041, 0.023) * TIME, 2.0);
