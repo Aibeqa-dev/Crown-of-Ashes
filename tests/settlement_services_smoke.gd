@@ -130,7 +130,7 @@ func food_recovery() -> bool:
 			"food persists full satiety for an older player record"):
 		return false
 
-	var expected := {"camp_meal": Vector3(35, 55, 60), "meal": Vector3(65, 65, 85), "roast_meat": Vector3(60, 68, 80)}
+	var expected := {"camp_meal": Vector3(35, 55, 60), "fried_eggs": Vector3(30, 56, 55), "roast_chicken": Vector3(45, 62, 70), "meal": Vector3(65, 65, 85), "roast_meat": Vector3(60, 68, 80)}
 	for item: String in expected:
 		player.satiety = 0.0
 		player.health = 50.0

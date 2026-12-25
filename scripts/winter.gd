@@ -15,7 +15,7 @@ const YEARLY_GROWTH := 0.25
 const LARGEST_GROWTH := 1.0
 const STORES := ["chest", "warehouse", "player_house"]
 ## Portions in one piece, in the order in which residents eat.
-const PORTIONS := {"camp_meal": 1.0, "roast_meat": 2.0, "meal": 2.0, "eggs": 0.5}
+const PORTIONS := {"camp_meal": 1.0, "fried_eggs": 1.5, "roast_chicken": 1.5, "roast_meat": 2.0, "meal": 2.0, "eggs": 0.5}
 const GARDEN_RAIN := 0.5
 ## Wild plants that do not grow back while the ground is frozen.
 const PLANTS := ["fiber", "reed", "cotton", "seeds", "herbs"]

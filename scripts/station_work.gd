@@ -12,6 +12,8 @@ const MAX_HEALTH := 100.0
 const MAX_SATIETY := 100.0
 const FOOD_RECOVERY := {
 	"camp_meal": {"health": 5.0, "stamina": 30.0, "satiety": 35.0},
+	"fried_eggs": {"health": 6.0, "stamina": 25.0, "satiety": 30.0},
+	"roast_chicken": {"health": 12.0, "stamina": 40.0, "satiety": 45.0},
 	"meal": {"health": 15.0, "stamina": 55.0, "satiety": 65.0},
 	"roast_meat": {"health": 18.0, "stamina": 50.0, "satiety": 60.0},
 }

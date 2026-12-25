@@ -6,6 +6,7 @@ const TYPES := [
 	"iron_ingot", "nails", "remedy", "bandage",
 	"water", "eggs", "camp_meal", "meal", "cloth", "clothing", "metal_parts",
 	"raw_meat", "pig_hide", "chicken_skin", "feather", "roast_meat", "leather", "leather_clothing", "padded_clothing",
+	"raw_chicken", "roast_chicken", "fried_eggs",
 	"arrow",
 ]
 const TOOLS := [

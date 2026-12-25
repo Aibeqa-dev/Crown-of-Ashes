@@ -90,7 +90,7 @@ const ITEM_SUBSTITUTES := {
 	"cotton": "wool", "cloth": "fabric", "clothing": "fabric", "padded_clothing": "fabric",
 	"animal_fat": "fat", "seeds": "wheat", "nails": "metal_fasteners", "metal_parts": "metal_fasteners",
 	"remedy": "medicine", "eggs": "eggs", "camp_meal": "bread", "meal": "bread",
-	"raw_meat": "meat", "roast_meat": "meat", "pig_hide": "leather", "chicken_skin": "leather",
+	"raw_meat": "meat", "roast_meat": "meat", "raw_chicken": "meat", "roast_chicken": "meat", "fried_eggs": "eggs", "pig_hide": "leather", "chicken_skin": "leather",
 	"feather": "feather", "leather_clothing": "leather",
 }
 const TEMPORARY_MODELS := [
