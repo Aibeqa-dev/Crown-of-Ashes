@@ -271,8 +271,8 @@ func _build_controls() -> void:
 		_key_row(quick, "hotbar_%d" % index, str(index))
 	form.add_child(_label(_t("Мышь", "Mouse"), 18, BONE, true))
 	var pointer := _label(
-		_t("ЛКМ · атака, выбор, постройка\nПКМ · блок, приказ, отмена\nКолесо · масштаб",
-			"Left click · attack, select, build\nRight click · block, order, cancel\nWheel · zoom"),
+		_t("ЛКМ · атака, выбор, постройка\nПКМ · блок, приказ, отмена\nКолесо · масштаб\nЗажатое колесо · поворот камеры",
+			"Left click · attack, select, build\nRight click · block, order, cancel\nWheel · zoom\nHold the wheel · turn the camera"),
 		14, DIM
 	)
 	form.add_child(pointer)

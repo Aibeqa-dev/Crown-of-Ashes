@@ -105,6 +105,8 @@ class TerrainMap extends Control:
 	}
 	var world: RefCounted
 	var center := Vector2i.ZERO
+	# Where the camera looks, or zero to leave the mark out.
+	var heading := Vector2.ZERO
 	var known: Dictionary = {}
 	var warnings: Dictionary = {}
 	var camps: Dictionary = {}
@@ -242,6 +244,12 @@ class TerrainMap extends Control:
 			draw_line(marker + Vector2(-1.5, -2.0), marker + Vector2(-1.5, 2.0), tint)
 			draw_line(marker + Vector2(1.5, -2.0), marker + Vector2(1.5, 2.0), tint)
 		var avatar := map_zero + Vector2(center) * cell_size
+		if not heading.is_zero_approx():
+			var side := heading.orthogonal()
+			var tip := PackedVector2Array([avatar + heading * 17.0, avatar + heading * 8.0 + side * 6.0, avatar + heading * 8.0 - side * 6.0])
+			draw_colored_polygon(tip, Color("faefc8"))
+			tip.append(tip[0])
+			draw_polyline(tip, Color("282a1d"), 1.4, true)
 		draw_arc(avatar, 7.0, 0.0, TAU, 16, Color("282a1d"), 2.4, true)
 		draw_arc(avatar, 5.6, 0.0, TAU, 16, Color("faefc8"), 1.8, true)
 		_draw_fog(area, board_rect)
@@ -814,6 +822,12 @@ func _build_vitals() -> void:
 		amount.add_theme_constant_override("outline_size", 5)
 		row.add_child(amount)
 		need_values[id] = amount
+
+## Marks on the corner map which way the camera looks.
+func set_heading(direction: Vector2) -> void:
+	if mini_map != null and not mini_map.heading.is_equal_approx(direction):
+		mini_map.heading = direction
+		mini_map.queue_redraw()
 
 func _build_minimap() -> void:
 	minimap_frame = PanelContainer.new()

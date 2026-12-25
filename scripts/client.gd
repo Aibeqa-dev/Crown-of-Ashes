@@ -309,6 +309,8 @@ var match_result := MatchResult.new()
 var fps_label: Label
 var fps_elapsed := 0.0
 var camera_multiplier := 1.0
+# The wheel button is held and the pointer turns the camera.
+var turning := false
 var quitting := false
 var starter_hint_active := true
 var profiles := Profiles.new()
@@ -1303,6 +1305,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		camera_anchor = player_position()
 		view.follow_player()
+	hud.set_heading(view.heading())
 	move_time += delta
 	if move_time >= 0.06:
 		move_time = 0.0
@@ -1371,6 +1374,8 @@ func _input(event: InputEvent) -> void:
 		pointer_position = event.position
 		if bow_started_msec >= 0 and event is InputEventMouseMotion:
 			_update_bow_reticle()
+		if turning:
+			_turn_camera(event)
 		if event is InputEventMouseButton:
 			if event.button_index == MOUSE_BUTTON_RIGHT:
 				if not event.pressed:
@@ -1442,6 +1447,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseButton and panel != "inventory" and (panel != "resident_book" or resident_zone_selecting):
+		if event.button_index == MOUSE_BUTTON_MIDDLE:
+			turning = event.pressed
+			get_viewport().set_input_as_handled()
+			return
 		if event.button_index == MOUSE_BUTTON_LEFT and Placement.is_fence(selected_build):
 			if event.pressed:
 				fence_drag_id += 1
@@ -1452,6 +1461,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif not event.pressed:
 			return
 		elif event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			# A pressed wheel is easy to nudge by accident.
+			if turning:
+				return
 			var factor := 1.0 / 0.88 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 0.88
 			view.zoom_by(factor)
 		elif event.button_index == MOUSE_BUTTON_LEFT:
@@ -1472,8 +1484,17 @@ func _unhandled_input(event: InputEvent) -> void:
 				if not resident.is_empty():
 					session.send_action("order", [resident, cursor_cell()])
 
+# The ground follows the pointer. Dragging across the whole window makes one full turn.
+func _turn_camera(event: InputEventMouse) -> void:
+	# A release over another window or behind a closed menu never arrives.
+	if _modal_open() or not event.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
+		turning = false
+	elif event is InputEventMouseMotion:
+		view.turn_by(-event.relative.x / get_viewport().get_visible_rect().size.x * TAU * camera_multiplier)
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		turning = false
 		_cancel_strategy_drag()
 		_end_bow_draw()
 	elif what == NOTIFICATION_WM_MOUSE_EXIT:
@@ -1614,6 +1635,7 @@ func _play_key(code: int) -> bool:
 	if panel != "inventory" and code == settings.key("reset_camera"):
 		camera_anchor = player_position()
 		view.reset_zoom()
+		view.reset_turn()
 		view.snap_focus(camera_anchor)
 		return true
 	return false
