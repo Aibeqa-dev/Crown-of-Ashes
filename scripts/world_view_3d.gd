@@ -81,6 +81,7 @@ const BOSS_NAME := Color("ffb347")
 const BOSS_NAME_GAP := 0.42
 # The paint of a leader is already in the model, so the skin and hair stay as drawn.
 const BOSS_LOOK := {"skin": 1, "hair_color": 1}
+const SWIMMERS := ["players", "bandits"]
 const SWIM_TILT := 1.28
 const SWIM_MIDDLE := 0.44
 # The share of a drift that stays under a lying body, and half the length of that body.
@@ -335,6 +336,9 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 	_calendar = float(snapshot.get("calendar_time", 0.0))
 	if fog.apply_snapshot(snapshot.get("fog", {})):
 		_terrain.set_visibility(fog)
+	var broken := motion.ice.adopt(_calendar, snapshot.get("ice", {}))
+	if not initial:
+		motion.shatter(broken)
 	_occupied.clear()
 	var buildings: Dictionary = snapshot.get("buildings", {})
 	for id: String in buildings:
@@ -730,6 +734,7 @@ func _process(delta: float) -> void:
 	motion.climate = Vector2(weather.wet, weather.snow)
 	if motion.wake.advance(delta):
 		_terrain.set_wake(motion.wake.rings)
+	_terrain.set_ice(weather.ice, motion.ice.cells, _camera_center)
 	motion.tracks.advance(delta, weather.snow)
 	motion.drifts.advance(_calendar, weather.snow, _camera_center, camera.size * 0.95)
 	_models.climate(weather.wet, weather.snow, _reduced_motion or _quality == "low", weather.autumn, weather.bare)
@@ -1161,7 +1166,7 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 	if fence and spec != "gate":
 		motion_visual = visual.setup(_models, spec, FENCE_HEIGHT, construct)
 	var animation := Motion.player_for(motion_visual)
-	if group == "players" and animation != null:
+	if group in SWIMMERS and animation != null:
 		# Keep both libraries installed before playback and transitions begin.
 		Motion.local_library(animation, &"")
 		SwimMotion.install(visual, animation)
@@ -1610,12 +1615,15 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 	var moving := trail.moving() if trail != null else float(entity.move_hold) > 0.0
 	var animation: AnimationPlayer = entity.animation
 	var swim_pose := false
-	if entity.group == "players":
+	if entity.group in SWIMMERS:
 		# The snapshot's swim flag controls actions. The pose follows the rendered avatar at the waterline.
 		swim_pose = is_equal_approx(node.position.y, World.WATER_SURFACE_Y) \
-			and _world.is_swimmable(Vector2i(point.round()))
+			and motion.ice.is_open_water(Vector2i(point.round()))
+		if swim_pose:
+			entity.bathed = true
 		entity.swim_pose = swim_pose
-		_update_swimming_pose(entity, swim_pose, moving, delta, snap_pose)
+		if entity.group == "players" or entity.has("bathed"):
+			_update_swimming_pose(entity, swim_pose, moving, delta, snap_pose)
 		Avatar.set_held_item(entity.visual, "" if swim_pose or entity.prone else entity.held_item)
 	_move_combat_health(entity)
 	motion.animate(entity, delta, _entities.get("players:" + _own_id, {}), _entities)
@@ -1666,11 +1674,16 @@ func _update_swimming_pose(entity: Dictionary, swimming: bool, moving: bool, del
 	# The body turns around its middle, not around the feet, so it does not jump ahead of its place.
 	visual.position.z = -SWIM_MIDDLE * sin(visual.rotation.x)
 	var name_height := lerpf(float(entity.get("name_height", PLAYER_NAME_HEIGHT)),
-		SWIM_NAME_HEIGHT if swimming else PLAYER_NAME_HEIGHT, weight)
+		SWIM_NAME_HEIGHT if swimming else float(entity.stand_name_height), weight)
 	entity.name_height = name_height
 	var nameplate: Label3D = entity.nameplate
 	if is_instance_valid(nameplate):
 		nameplate.position.y = name_height
+	# Raiders lie in the snow by other rules, so their pose is left alone once they stand again.
+	if entity.group != "players" and not swimming and absf(visual.rotation.x) < 0.01 and absf(visual.position.y) < 0.01:
+		visual.rotation.x = 0.0
+		visual.position.y = 0.0
+		entity.erase("bathed")
 
 # The fall and the rise follow the clock of their stage, so the body lands in step with the clip.
 func _update_snow_pose(entity: Dictionary, delta: float, snap_pose: bool) -> void:

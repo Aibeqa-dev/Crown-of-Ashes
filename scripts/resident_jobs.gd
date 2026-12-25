@@ -374,7 +374,7 @@ func gather(sim: RefCounted, id: String, npc: Dictionary, task: Dictionary) -> v
 			else:
 				candidates[cell] = Vector2(cell)
 	var missing_tool := ""
-	for key: Vector2i in nearest(candidates, point(npc), candidates.size()):
+	for key: Vector2i in roomy_first(sim, nearest(candidates, point(npc), candidates.size())):
 		var kind: String = sim.world.resource_at(key)
 		var required: String = Resources.RULES[kind].tool
 		if not required.is_empty() and not tool_fits(npc.tool, required):
@@ -814,7 +814,7 @@ func gather_tool_material(sim: RefCounted, id: String, npc: Dictionary, item: St
 			if center.distance_squared_to(cell) <= WORK_RADIUS * WORK_RADIUS \
 					and suitable_tool_source(sim, id, npc.task, cell, item, tool):
 				candidates[cell] = Vector2(cell)
-	for cell: Vector2i in nearest(candidates, point(npc), candidates.size()):
+	for cell: Vector2i in roomy_first(sim, nearest(candidates, point(npc), candidates.size())):
 		if work_tool_source(sim, id, npc, cell, tool, needed):
 			return true
 	return false
@@ -1274,13 +1274,24 @@ func at(sim: RefCounted, id: String, npc: Dictionary, goal: Vector2i, action: St
 	if adjacent:
 		for offset: Vector2i in NEIGHBORS.slice(1):
 			candidates.append(goal + offset)
-	candidates.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return from.distance_squared_to(a) < from.distance_squared_to(b))
+	candidates.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		var crowded: bool = sim.is_obstacle(a)
+		return from.distance_squared_to(a) < from.distance_squared_to(b) if crowded == sim.is_obstacle(b) else not crowded)
+	var ways := {}
 	for cell in candidates:
 		if not inside_work_area(task, Vector2(cell)) or sim.navigation_blockers().has(cell) or not sim.can_move(Vector2(cell)):
 			continue
-		var path := work_path(sim, task, from, cell)
-		if from != cell and path.is_empty():
+		var way := work_path(sim, task, from, cell)
+		if from != cell and way.is_empty():
 			continue
+		ways[cell] = way
+		if sim.is_clear(way):
+			break
+	# Without a clear way the nearest cell is still better than none.
+	var chosen: Array = ways.keys()
+	if not chosen.is_empty():
+		var cell: Vector2i = chosen.back() if sim.is_clear(ways[chosen.back()]) else chosen.front()
+		var path: Array[Vector2i] = ways[cell]
 		if not claim.is_empty():
 			release(id)
 			claims[claim] = id
@@ -1413,6 +1424,14 @@ static func nearest(candidates: Dictionary, from: Vector2, limit := 18) -> Array
 	keys.sort_custom(func(a: Variant, b: Variant) -> bool: return from.distance_squared_to(candidates[a]) < from.distance_squared_to(candidates[b]))
 	return keys.slice(0, limit)
 
+## Trees and rocks in the middle of a thicket come last: nobody can stand by them yet.
+static func roomy_first(sim: RefCounted, cells: Array) -> Array:
+	var roomy := []
+	var enclosed := []
+	for cell: Vector2i in cells:
+		(roomy if sim.has_room_beside(cell) else enclosed).append(cell)
+	return roomy + enclosed
+
 static func tool_fits(actual: String, required: String) -> bool:
 	return equipment_fits(actual, tool_options(required))
 
@@ -1474,8 +1493,8 @@ static func resource_target_in_zone(task: Dictionary, position: Vector2) -> bool
 static func work_path(sim: RefCounted, task: Dictionary, from: Vector2i, goal: Vector2i) -> Array[Vector2i]:
 	var blocked: Dictionary = sim.navigation_blockers()
 	if task.has("work_anchor"):
-		return sim.world.find_path(from, goal, blocked, WORK_ROUTE_NODES, work_center(task), WORK_RADIUS)
-	return sim.world.find_path(from, goal, blocked)
+		return sim.find_way(from, goal, blocked, WORK_ROUTE_NODES, work_center(task), WORK_RADIUS)
+	return sim.find_way(from, goal, blocked)
 
 static func in_zone(task: Dictionary, position: Vector2) -> bool:
 	return position.distance_squared_to(Vector2(task.cell[0], task.cell[1])) <= float(task.radius) * float(task.radius)

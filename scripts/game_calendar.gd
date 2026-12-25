@@ -113,6 +113,13 @@ static func snow_cover(elapsed: float, world_seed: int) -> float:
 	cover = lerpf(cover, 1.0, maxf(night, blizzard(elapsed, world_seed)))
 	return lerpf(cover, 0.0 if day == SEASON_DAYS - 1 else SWEPT_SNOW, smoothstep(445.0, 478.0, second))
 
+## Thickness of the ice on rivers and lakes, from 0 to 1. It grows on the first winter morning and melts before spring.
+static func ice(elapsed: float) -> float:
+	if not is_winter(elapsed):
+		return 0.0
+	var second := fposmod(elapsed, SEASON_SECONDS)
+	return smoothstep(10.0, 110.0, second) * (1.0 - smoothstep(SEASON_SECONDS - 75.0, SEASON_SECONDS - 5.0, second))
+
 ## Strength of the blizzard, from 0 to 1. It builds up and dies down slowly.
 static func blizzard(elapsed: float, world_seed: int) -> float:
 	if not is_winter(elapsed):

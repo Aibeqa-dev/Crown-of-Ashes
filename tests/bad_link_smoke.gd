@@ -3,6 +3,7 @@ extends SceneTree
 const Network = preload("res://scripts/network_system.gd")
 const SnapshotStream = preload("res://scripts/snapshot_stream.gd")
 const Prediction = preload("res://scripts/player_prediction.gd")
+const Obstacles = preload("res://scripts/obstacles.gd")
 const Tunnel = preload("res://scripts/porthole_tunnel.gd")
 const ClientScene = preload("res://Client.tscn")
 const Profiles = preload("res://scripts/character_profiles.gd")
@@ -202,8 +203,10 @@ func _own_hero() -> bool:
 	var direction := Vector2.ZERO
 	for way: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN, Vector2.UP]:
 		var clear := true
-		for step in range(0, 8):
-			clear = clear and sim.can_move(sim.position(record) + way * step, true)
+		for step in range(0, 32):
+			var place: Vector2 = sim.position(record) + way * step * Obstacles.STEP
+			var next := place + way * Obstacles.STEP
+			clear = clear and sim.can_move(next, true) and Obstacles.around(place, next, sim._obstacle_radius, [] as Array[Vector3]) == next
 		if clear:
 			direction = way
 			break

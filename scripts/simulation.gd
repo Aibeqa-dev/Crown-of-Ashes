@@ -20,6 +20,8 @@ const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Drifts = preload("res://scripts/snow_drifts.gd")
+const RiverIce = preload("res://scripts/river_ice.gd")
+const Obstacles = preload("res://scripts/obstacles.gd")
 const Heroes = preload("res://scripts/heroes.gd")
 const Winter = preload("res://scripts/winter.gd")
 const BUILDINGS := Economy.BUILDINGS
@@ -49,6 +51,7 @@ const STARTER_STONE_REFILL_TIME := 30.0
 const HARVEST_STRIKE_STAMINA := 8.0
 const MELEE_DAMAGE := Items.WEAPON_DAMAGE
 const MELEE_REACH := 1.85
+const POCKET_CELLS := 48
 const BOW_DRAW_SECONDS := 0.45
 const MELEE_AIM_DOT := 0.40
 const BOW_TARGET_AIM_DOT := 0.90
@@ -84,6 +87,7 @@ const HAND_ACTIONS := ["gather", "mine", "attack", "bow_draw", "bow_release", "f
 
 var world: RefCounted
 var drifts := Drifts.new()
+var ice := RiverIce.new()
 var worker_system: RefCounted
 var wildlife: RefCounted
 var raid: RefCounted
@@ -94,11 +98,15 @@ var sessions := {}
 var intents := {}
 # Residents and enemies in a drift. It is not saved, so a loaded world starts with everyone on their feet.
 var snowbound: Dictionary[String, Dictionary] = {}
+# Enemies in the water, with the time they fell in. Not saved either.
+var sunk: Dictionary[String, Dictionary] = {}
 var combat_until := {}
 var footprint := {}
 var open_gate_cells := {}
 var _route_footprint := {}
 var _route_footprint_dirty := true
+var _obstacles := {}
+var _obstacles_at := -INF
 var by_owner := {}
 var spatial := {}
 var _last_sight: Dictionary = {}
@@ -169,6 +177,9 @@ func open(seed: int, path: String) -> String:
 	last_save = clock
 	world = World.new(int(data.seed), int(data.layout))
 	drifts.setup(world)
+	ice.setup(world)
+	ice.select(calendar_time())
+	sunk.clear()
 	worker_system = Workers.new(self)
 	footprint.clear()
 	open_gate_cells.clear()
@@ -330,7 +341,7 @@ func use_skill(id: String, player: Dictionary, intent: Dictionary, skill: String
 	var ready: Dictionary = intent.get_or_add("skill_ready", {})
 	if clock < float(ready.get(skill, 0.0)):
 		return "skill_resting"
-	if world.is_swimmable(Vector2i(position(player).round())):
+	if afloat(position(player)):
 		return "in_water"
 	if player.stamina < float(record.stamina):
 		return "tired"
@@ -387,7 +398,7 @@ func _rally(id: String, player: Dictionary, record: Dictionary) -> void:
 			npc.morale = minf(100.0, float(npc.get("morale", Services.DEFAULT_MORALE)) + float(record.morale))
 	emit_world_sound("war-horn", origin)
 
-## A dash keeps its direction and passes neither walls nor water.
+## A dash keeps its direction and passes neither walls nor open water.
 func _dash_direction(intent: Dictionary) -> Vector2:
 	var dash: Dictionary = intent.get("dash", {})
 	if dash.is_empty():
@@ -601,11 +612,16 @@ func _input_summary(id: String, player: Dictionary) -> Dictionary:
 	var walk := Drifts.speed(stage, drifts.depth_at(position(player), calendar_time(), footprint))
 	var share := _pace_share(player)
 	var able := stage.is_empty() and float(player.stamina) > 8.0
+	var swim := World.SWIM_SPEED * (RiverIce.PLUNGE_PACE if _floundering(intent) else 1.0)
 	return {
 		"serial": int(intent.get("input_serial", 0)), "age": clock - float(intent.get("input_at", clock)),
 		"pace": {"walk": walk * share, "run": (RUN_SPEED if able else walk) * share,
-			"block": (minf(walk, BLOCK_SPEED) if float(player.stamina) > 1.0 else walk) * share, "swim": World.SWIM_SPEED * share},
+			"block": (minf(walk, BLOCK_SPEED) if float(player.stamina) > 1.0 else walk) * share, "swim": swim * share},
 	}
+
+## The hero has just fallen through the ice and is still coming up.
+func _floundering(intent: Dictionary) -> bool:
+	return clock < float(intent.get("plunged_until", 0.0))
 
 func _pace_share(player: Dictionary) -> float:
 	return (1.0 + Heroes.gain(player, "stride")) * (Winter.HERO_PACE if gale else 1.0)
@@ -614,13 +630,14 @@ func advance(delta: float) -> void:
 	var last_day := floori(calendar_time() / GAME_DAY_SECONDS)
 	clock += delta
 	gale = Calendar.weather(calendar_time(), weather_seed()) == "blizzard"
+	var thawed := ice.select(calendar_time())
 	for id in intents:
 		var player: Dictionary = data.players[id]
 		var intent: Dictionary = intents[id]
 		var current := clock < float(intent.get("input_until", 0.0))
 		var direction: Vector2 = intent.get("direction", Vector2.ZERO) if current else Vector2.ZERO
 		var point := position(player)
-		var swimming: bool = world.is_swimmable(Vector2i(point.round()))
+		var swimming := afloat(point)
 		var snow: Dictionary = intent.get_or_add("snow", {})
 		var depth := 0.0 if swimming else drifts.depth_at(point, calendar_time(), footprint)
 		Drifts.struggle(snow, depth, direction.length_squared() > 0.01, clock, delta)
@@ -635,6 +652,8 @@ func advance(delta: float) -> void:
 		if blocking:
 			speed = minf(speed, BLOCK_SPEED)
 		speed *= _pace_share(player)
+		if swimming and _floundering(intent):
+			speed *= RiverIce.PLUNGE_PACE
 		var dash := _dash_direction(intent) if not prone else Vector2.ZERO
 		var dashing := dash != Vector2.ZERO
 		if dashing:
@@ -642,16 +661,23 @@ func advance(delta: float) -> void:
 			speed = float(Heroes.SKILLS.dash.speed)
 		var travel := direction * speed * delta
 		# Keep each axis step shorter than a cell so a long update cannot skip a blocker.
-		var steps := maxi(1, ceili(maxf(absf(travel.x), absf(travel.y)) / 0.5))
+		var steps := maxi(1, ceili(maxf(absf(travel.x), absf(travel.y)) / Obstacles.STEP))
 		var step := travel / float(steps)
+		var others: Array[Vector3] = []
+		if step != Vector2.ZERO:
+			others = Obstacles.loose(point, _standing_sites(), rescue.overview(point), data.captives)
 		for _index in steps:
-			if can_move(point + Vector2(step.x, 0.0), not dashing):
+			var before := point
+			if _hero_passes(point, point + Vector2(step.x, 0.0), not dashing):
 				point.x += step.x
-			if can_move(point + Vector2(0.0, step.y), not dashing):
+			if _hero_passes(point, point + Vector2(0.0, step.y), not dashing):
 				point.y += step.y
+			if point != before:
+				var aside := Obstacles.around(before, point, _obstacle_radius, others)
+				point = aside if aside == point or _hero_passes(before, aside, not dashing) else before
 		player.x = point.x
 		player.y = point.y
-		intent.running = running and not world.is_swimmable(Vector2i(point.round()))
+		intent.running = running and not afloat(point)
 		var recovery := 12.0 * Services.recovery_factor(player)
 		player.stamina = clampf(player.stamina + (-18.0 * stamina_factor(player) if running else (-5.0 if blocking else recovery)) * delta, 0.0, 100.0)
 		if float(player.health) > 0.0:
@@ -659,6 +685,10 @@ func advance(delta: float) -> void:
 
 	wildlife.advance(delta)
 	_advance_snowbound(delta)
+	_advance_ice(delta)
+	_advance_sunk(delta)
+	if thawed:
+		raid.leave_stranded(self, raid.living_ids(self, data.first_raid.id))
 	raid.advance(delta)
 	rescue.advance(delta)
 	worker_system.advance(delta)
@@ -701,7 +731,7 @@ func _player_needs(player: Dictionary, freezing: bool, include_warnings := false
 	if satiety <= 0.0:
 		needs.hunger_damage = true
 	# A player may enter water between service ticks. Bathing raises hygiene before damage is applied.
-	if hygiene <= 0.0 and (not include_warnings or not world.is_swimmable(Vector2i(position(player).round()))):
+	if hygiene <= 0.0 and (not include_warnings or not afloat(position(player))):
 		needs.hygiene_damage = true
 	if cold and warmth <= Services.COLD_DAMAGE_WARMTH:
 		needs.cold_damage = true
@@ -724,14 +754,14 @@ func active_block(id: String) -> bool:
 	var intent: Dictionary = intents.get(id, {})
 	var player: Dictionary = data.players[id]
 	return intent.get("block", false) and clock < float(intent.get("input_until", 0.0)) \
-		and not is_prone(id) and player.stamina > 8.0 and not world.is_swimmable(Vector2i(position(player).round()))
+		and not is_prone(id) and player.stamina > 8.0 and not afloat(position(player))
 
 func is_prone(id: String) -> bool:
 	return snow_stage(id) in Drifts.PRONE
 
-## Falling and getting up take all of a person's attention.
+## Falling, getting up and keeping above the water take all of a person's attention.
 func is_pinned(id: String) -> bool:
-	return snow_stage(id) in [Drifts.FALL, Drifts.RISE]
+	return sunk.has(id) or snow_stage(id) in [Drifts.FALL, Drifts.RISE]
 
 func snow_stage(id: String) -> String:
 	return intents.get(id, {}).get("snow", snowbound.get(id, {})).get("stage", "")
@@ -763,6 +793,95 @@ func _advance_snowbound(delta: float) -> void:
 			Drifts.trudge(state, depth, position(actor), group == "bandits" and actor.get("state") == "attack", clock, delta)
 			if depth <= 0.0 and str(state.stage).is_empty():
 				snowbound.erase(id)
+
+## Swimming, unless ice covers the water here.
+func afloat(point: Vector2) -> bool:
+	return ice.is_open_water(Vector2i(point.round()))
+
+func _advance_ice(delta: float) -> void:
+	if not ice.firm:
+		return
+	var people: Array[Vector3] = []
+	for id: String in intents:
+		var place := position(data.players[id])
+		people.append(Vector3(place.x, place.y, 1.0))
+	for bandit: Dictionary in data.bandits.values():
+		if float(bandit.health) > 0.0:
+			people.append(Vector3(float(bandit.x), float(bandit.y),
+				RiverIce.LEADER_WEIGHT if Raids.Bosses.is_boss(bandit.get("variant", "")) else 1.0))
+	var events := ice.advance(people, clock, delta)
+	if events.has("creak"):
+		emit_world_sound("ice-crack", events.creak)
+	if not events.has("broken"):
+		return
+	var broken: Array[Vector2i] = events.broken
+	emit_world_sound("ice-break", Vector2(broken[0]))
+	for id: String in intents.keys():
+		if Vector2i(position(data.players[id]).round()) in broken:
+			_plunge(id)
+
+## The ice gave way under a hero.
+func _plunge(id: String) -> void:
+	var player: Dictionary = data.players[id]
+	var intent: Dictionary = intents[id]
+	for busy: String in ["dash", "work_on", "bow_draw"]:
+		intent.erase(busy)
+	intent.plunged_until = clock + RiverIce.PLUNGE_SECONDS
+	player.stamina = maxf(0.0, float(player.stamina) - RiverIce.PLUNGE_STAMINA)
+	player.warmth = maxf(0.0, float(player.get("warmth", Services.DEFAULT_WARMTH)) - RiverIce.PLUNGE_WARMTH)
+	_apply_player_damage(id, player, RiverIce.PLUNGE_DAMAGE)
+
+## Raiders do not swim well. In the water they cannot fight, lose health and look for the nearest edge.
+func _advance_sunk(delta: float) -> void:
+	for id: String in sunk.keys():
+		if not data.bandits.has(id):
+			sunk.erase(id)
+	for id: String in data.bandits.keys():
+		var bandit: Dictionary = data.bandits[id]
+		if bandit.has("leap") or float(bandit.health) <= 0.0:
+			continue
+		if not afloat(position(bandit)):
+			if sunk.erase(id):
+				bandit.state = "waiting"
+				if not ice.firm:
+					raid.leave_stranded(self, [id])
+			continue
+		var damage := RiverIce.DROWNING * delta
+		if not sunk.has(id):
+			sunk[id] = {"since": clock}
+			damage = RiverIce.PLUNGE_DAMAGE
+			bandit.erase("cast")
+			bandit.state = "sunk"
+			bandit.swing_until = 0.0
+			raid.forget_actor_route(id)
+		_paddle(bandit, sunk[id], delta)
+		var system: RefCounted = rescue if bandit.has("camp_id") else raid
+		system.hit(id, damage, position(bandit), true)
+
+func _paddle(bandit: Dictionary, state: Dictionary, delta: float) -> void:
+	if clock - float(state.since) < RiverIce.FLOUNDER_SECONDS:
+		return
+	var path: Array = state.get("path", [])
+	if path.is_empty() or not (ice.is_open_water(path[0]) or can_cross(Vector2(path[0]))):
+		if clock < float(state.get("search_at", 0.0)):
+			return
+		state.search_at = clock + 1.0
+		var shore := func(cell: Vector2i) -> bool:
+			return not navigation_blockers().has(cell) and can_cross(Vector2(cell))
+		var here := Vector2i(position(bandit).round())
+		path = ice.way_out(here, func(cell: Vector2i) -> bool: return shore.call(cell) and not is_obstacle(cell))
+		if path.is_empty():
+			path = ice.way_out(here, shore)
+		state.path = path
+		if path.is_empty():
+			return
+	var before := position(bandit)
+	var place := before.move_toward(Vector2(path[0]), RiverIce.PADDLE_SPEED * delta)
+	Raids.face(bandit, place - before)
+	bandit.x = place.x
+	bandit.y = place.y
+	if place.is_equal_approx(Vector2(path[0])):
+		path.pop_front()
 
 func command(peer: int, action: String, args: Array) -> String:
 	if not sessions.has(peer):
@@ -1063,7 +1182,7 @@ func can_reach_resource(player: Dictionary, cell: Vector2i) -> bool:
 		return false
 	for fraction in [0.25, 0.5, 0.75]:
 		var step := origin.lerp(target, fraction)
-		if Vector2i(step.round()) != cell and not can_move(step):
+		if Vector2i(step.round()) != cell and not can_cross(step):
 			return false
 	return true
 
@@ -1824,6 +1943,95 @@ func can_move(point: Vector2, allow_swimming := false) -> bool:
 		return open_gate_cells.has(cell) or float(building.progress) < 100.0 or not BUILDINGS[building.type].blocking
 	return true
 
+## Like can_move, for those who also walk on ice. Residents, guards and animals keep to the banks.
+func can_cross(point: Vector2, allow_swimming := false) -> bool:
+	return ice.is_solid(Vector2i(point.round())) or can_move(point, allow_swimming)
+
+## Like can_cross, but a hero does not step into a rising fence either. Whoever already stands there can leave.
+func _hero_passes(from: Vector2, to: Vector2, allow_swimming: bool) -> bool:
+	var cell := Vector2i(to.round())
+	if footprint.has(cell) and cell != Vector2i(from.round()) and Obstacles.is_wall(data.buildings[footprint[cell]]):
+		return false
+	return can_cross(to, allow_swimming)
+
+func _obstacle_radius(cell: Vector2i) -> float:
+	if footprint.has(cell):
+		return Obstacles.building_radius(data.buildings[footprint[cell]])
+	var kind: String = world.resource_at(cell)
+	return Obstacles.RESOURCES[kind] if Obstacles.RESOURCES.has(kind) and resource_left(cell, kind) > 0 else 0.0
+
+## Residents, raiders and animals walk through the middles of cells, so a thing closes its whole cell for them.
+func is_obstacle(cell: Vector2i) -> bool:
+	# Searches ask about the same cells again and again. A felled tree frees the way within a second.
+	if absf(clock - _obstacles_at) >= 1.0:
+		_obstacles_at = clock
+		_obstacles = Obstacles.landmarks(_standing_sites(), rescue.overview(Vector2.ZERO, INF), data.captives)
+	if not _obstacles.has(cell):
+		_obstacles[cell] = _obstacle_radius(cell) > 0.0
+	return _obstacles[cell]
+
+## A way for everybody but heroes. It leads through a tree or a rock only when there is no way around,
+## so that nobody is locked in by a forest that has grown again.
+func find_way(from: Vector2i, goal: Vector2i, blocked: Dictionary, max_nodes := 400,
+		area_center := Vector2i.ZERO, area_radius := 0, over_ice: RefCounted = null) -> Array[Vector2i]:
+	var straight: Array[Vector2i] = world.find_path(from, goal, blocked, max_nodes, area_center, area_radius, over_ice)
+	if is_clear(straight.slice(0, -1)) or _is_walled_in(goal, from, blocked, over_ice):
+		return straight
+	var aside: Array[Vector2i] = world.find_path(from, goal, blocked, max_nodes * 2, area_center, area_radius, over_ice, is_obstacle)
+	return straight if aside.is_empty() else aside
+
+## Whether trees and walls close a small place around the goal. Otherwise a search would look through
+## the whole neighborhood of every raider before it gives up.
+func _is_walled_in(goal: Vector2i, from: Vector2i, blocked: Dictionary, over_ice: RefCounted) -> bool:
+	var seen := {goal: true}
+	var queue: Array[Vector2i] = [goal]
+	var head := 0
+	while head < queue.size():
+		if queue.size() > POCKET_CELLS:
+			return false
+		for side in World.DIRECTIONS:
+			var next := queue[head] + side
+			if next == from:
+				return false
+			if seen.has(next) or blocked.has(next) or is_obstacle(next) \
+					or not (world.is_walkable(next) or (over_ice != null and over_ice.is_trusted(next))):
+				continue
+			seen[next] = true
+			queue.append(next)
+		head += 1
+	return true
+
+func is_clear(way: Array[Vector2i]) -> bool:
+	return not way.any(is_obstacle)
+
+## Whether there is room to stand beside a tree or a rock.
+func has_room_beside(cell: Vector2i) -> bool:
+	return World.DIRECTIONS.any(func(side: Vector2i) -> bool:
+		return not navigation_blockers().has(cell + side) and can_move(Vector2(cell + side)) and not is_obstacle(cell + side))
+
+## The cell to walk to in order to stand by a point: its own one, or the nearest beside a tree or a rock.
+func standing_cell(point: Vector2) -> Vector2i:
+	var cell := Vector2i(point.round())
+	if not is_obstacle(cell):
+		return cell
+	var best := cell
+	for y in range(-1, 2):
+		for x in range(-1, 2):
+			var beside := cell + Vector2i(x, y)
+			if navigation_blockers().has(beside) or not can_move(Vector2(beside)) or is_obstacle(beside):
+				continue
+			if best == cell or point.distance_squared_to(Vector2(beside)) < point.distance_squared_to(Vector2(best)):
+				best = beside
+	return best
+
+func _standing_sites() -> Dictionary:
+	var standing := {}
+	var sites: Dictionary = data.get("expedition_sites", {})
+	for id: String in sites:
+		if not footprint.has(Vector2i(position(sites[id]))):
+			standing[id] = sites[id]
+	return standing
+
 func _clear_standing_cell(cell: Vector2i, fallback: Vector2i) -> Vector2i:
 	if can_move(Vector2(cell)):
 		return cell
@@ -2404,7 +2612,7 @@ func can_shoot(origin: Vector2, target: Vector2) -> bool:
 func _attack_cell_clear(cell: Vector2i, building_id: String, ranged: bool) -> bool:
 	if not building_id.is_empty() and footprint.get(cell) == building_id:
 		return true
-	return can_move(Vector2(cell), ranged)
+	return can_move(Vector2(cell), ranged or ice.is_frozen(cell))
 
 func _bow_hit(player: Dictionary, direction: Vector2, target_id: String) -> String:
 	var origin := position(player)
@@ -2507,7 +2715,7 @@ func in_melee_range(origin: Vector2, target: Vector2, direction: Vector2) -> boo
 	var offset := target - origin
 	var distance := offset.length()
 	return distance <= MELEE_REACH and (distance < 0.08 or direction.normalized().dot(offset.normalized()) > 0.40) \
-		and can_move(origin + offset * 0.5)
+		and can_move(origin + offset * 0.5, ice.is_frozen(Vector2i((origin + offset * 0.5).round())))
 
 func attack_wildlife(actor: Dictionary, animal_id: String, direction: Vector2, tool: String) -> String:
 	var record: Dictionary = data.animals.get(animal_id, {})
@@ -2565,6 +2773,7 @@ func respawn(id: String, player: Dictionary) -> void:
 	intents[id].erase("bow_draw")
 	intents[id].erase("snow")
 	intents[id].erase("dash")
+	intents[id].erase("plunged_until")
 	combat_until.erase(id)
 
 func _drop_death_pack(player: Dictionary) -> bool:
@@ -2595,7 +2804,7 @@ func refresh_spatial() -> void:
 		record.held_item = item if item in Items.TOOLS else ""
 		record.working = intents[id].get("work_on", "")
 		record.running = bool(intents[id].get("running", false))
-		record.swimming = world.is_swimmable(Vector2i(position(player).round()))
+		record.swimming = afloat(position(player))
 		record.snow = str(intents[id].get("snow", {}).get("stage", ""))
 		record.combat_hits = int(intents[id].get("combat_hits", 0))
 		record.swing = clock < float(intents[id].get("swing_until", 0.0))
@@ -2712,6 +2921,12 @@ func snapshot(id: String) -> Dictionary:
 	}
 	result.skill_ready = intents[id].get("skill_ready", {}).duplicate()
 	result.input = _input_summary(id, player)
+	var cracks := ice.visible(point, SNAPSHOT_RANGE * 0.5)
+	for cell: Vector2i in cracks.keys():
+		if not Fog.is_in_sight(cell, sight):
+			cracks.erase(cell)
+	if not cracks.is_empty():
+		result.ice = cracks
 	var needs := _player_needs(player, Calendar.is_night(result.calendar_time) or Winter.is_harsh(self), true)
 	if not needs.is_empty():
 		result.needs = needs

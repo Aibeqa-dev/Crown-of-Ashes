@@ -17,6 +17,8 @@ const FLEE_SPEED := 4.0
 const REPLAN_SECONDS := 1.0
 const ARRIVAL_TOLERANCE := 0.06
 const FALLBACK_SEARCH_NODES := 1600
+## A way past a trunk is only taken when every other one is this much longer.
+const SQUEEZE_STEPS := 100
 
 var routes := {}
 var care_retry_at := {}
@@ -221,13 +223,18 @@ func fallback_route(sim: RefCounted, npc: Dictionary) -> Dictionary:
 	var center := Vector2i(point(settlement).round())
 	var territory := float(sim.TERRITORY) * float(sim.TERRITORY)
 	var from := Vector2i(point(npc).round())
+	var route := _search_fallback(sim, from, center, territory, true)
+	return _search_fallback(sim, from, center, territory, false) if route.is_empty() else route
+
+func _search_fallback(sim: RefCounted, from: Vector2i, center: Vector2i, territory: float, around: bool) -> Dictionary:
 	var previous := {from: from}
 	var queue: Array[Vector2i] = [from]
 	var head := 0
 	while head < queue.size() and head < FALLBACK_SEARCH_NODES:
 		var tile := queue[head]
 		head += 1
-		if tile.distance_squared_to(center) <= territory and open_cell(sim, tile) and fallback_safe(sim, tile):
+		if tile.distance_squared_to(center) <= territory and open_cell(sim, tile) and fallback_safe(sim, tile) \
+				and not (around and sim.is_obstacle(tile)):
 			var path: Array[Vector2i] = []
 			var step := tile
 			while step != from:
@@ -237,7 +244,7 @@ func fallback_route(sim: RefCounted, npc: Dictionary) -> Dictionary:
 			return {"goal": tile, "path": path, "id": "", "kind": "fallback"}
 		for direction: Vector2i in World.DIRECTIONS:
 			var next := tile + direction
-			if not previous.has(next) and open_cell(sim, next):
+			if not previous.has(next) and open_cell(sim, next) and not (around and sim.is_obstacle(next)):
 				previous[next] = tile
 				queue.append(next)
 	return {}
@@ -266,9 +273,10 @@ func nearest_route(sim: RefCounted, npc: Dictionary, candidates: Dictionary, kin
 		if not open_cell(sim, goal):
 			continue
 		var path: Array[Vector2i] = Jobs.work_path(sim, task, from, goal) if local and task.has("work_anchor") \
-			else sim.world.find_path(from, goal, sim.navigation_blockers(), 850)
-		if (from == goal or not path.is_empty()) and path.size() < best_steps:
-			best_steps = path.size()
+			else sim.find_way(from, goal, sim.navigation_blockers(), 850)
+		var steps := path.size() if sim.is_clear(path) else path.size() + SQUEEZE_STEPS
+		if (from == goal or not path.is_empty()) and steps < best_steps:
+			best_steps = steps
 			best = {"goal": goal, "path": path, "id": str(key) if key is String else "", "kind": kind}
 	if local and not best.is_empty():
 		best.work_anchor = task.get("work_anchor", [])

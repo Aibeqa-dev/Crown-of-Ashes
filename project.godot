@@ -3,7 +3,7 @@ config_version=5
 
 [application]
 config/name="Crown of Ashes"
-config/version="0.1.16"
+config/version="0.1.16-net2"
 config/icon="res://art/crown-icon.png"
 config/windows_native_icon="res://art/crown.ico"
 run/main_scene="res://Game3D.tscn"

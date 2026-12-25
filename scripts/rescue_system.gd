@@ -216,10 +216,10 @@ func advance_enemy(sim: RefCounted, id: String, enemy: Dictionary, center: Vecto
 				var guard_factor: float = sim.Clans.bonus(sim.clan_of(sim.settlement_owner(target.id)), "raid_damage")
 				sim.damage_player(target.id, float(ENEMIES[enemy.variant].damage) * guard_factor)
 			return
-		if sim.raid.move_actor(sim, id, enemy, Vector2i(where.round()), speed, Rules.SIM_STEP, true):
+		if sim.raid.move_actor(sim, id, enemy, sim.standing_cell(where), speed, Rules.SIM_STEP, true):
 			enemy.state = "chase"
 			return
-	var post := Vector2i(int(enemy.base_x), int(enemy.base_y))
+	var post: Vector2i = sim.standing_cell(Vector2(int(enemy.base_x), int(enemy.base_y)))
 	if origin.distance_squared_to(Vector2(post)) > 0.25 \
 			and sim.raid.move_actor(sim, id, enemy, post, speed, Rules.SIM_STEP):
 		enemy.state = "advance"
@@ -232,12 +232,12 @@ func public_captive(captive: Dictionary) -> Dictionary:
 	return {"x": captive.x, "y": captive.y, "camp_id": captive.camp_id, "name": captive.name,
 		"owner": captive.owner, "remaining": camp.guards.size()}
 
-func overview(origin: Vector2) -> Dictionary:
+func overview(origin: Vector2, mark_range := CAMP_MARK_RANGE) -> Dictionary:
 	var sim: RefCounted = _simulation.get_ref()
 	var camps := {}
 	for id: String in sim.data.rescue_camps:
 		var camp: Dictionary = sim.data.rescue_camps[id]
-		if not camp.captives.is_empty() and point(camp).distance_squared_to(origin) <= CAMP_MARK_RANGE * CAMP_MARK_RANGE:
+		if not camp.captives.is_empty() and point(camp).distance_squared_to(origin) <= mark_range * mark_range:
 			camps[id] = {"x": camp.x, "y": camp.y, "remaining": camp.guards.size(), "captives": camp.captives.size(),
 				"fire_position": _fire_position(sim, camp)}
 	return camps
