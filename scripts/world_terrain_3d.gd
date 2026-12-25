@@ -159,6 +159,13 @@ func set_climate(wet: float, snow: float, reduced: bool, low: bool, autumn := 0.
 func set_wake(rings: PackedVector4Array) -> void:
 	_water_material.set_shader_parameter("wake", rings)
 
+## Shows where people have trodden the grass down. The mask covers a square with its corner in the given cell.
+func set_trodden(mask: Texture2D, origin: Vector2, size: float) -> void:
+	for material: ShaderMaterial in _materials():
+		material.set_shader_parameter("trodden_mask", mask)
+		material.set_shader_parameter("trodden_origin", origin)
+		material.set_shader_parameter("trodden_size", size)
+
 func set_visibility(fog: Fog) -> void:
 	for material: ShaderMaterial in _materials():
 		material.set_shader_parameter("fog_enabled", fog.texture != null)

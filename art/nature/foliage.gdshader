@@ -39,6 +39,7 @@ void vertex() {
 	height_light = COLOR.r;
 	upness = normalize(MODEL_NORMAL_MATRIX * NORMAL).y;
 	if (ground_plant) {
+		VERTEX *= 1.0 - smoothstep(0.25, 0.50, trodden_at(root.xz));
 		vec2 fog = fog_at(root.xz);
 		tint.z = max(fog.r * 0.48, fog.g) * cloud_light(root.xz, TIME);
 	}

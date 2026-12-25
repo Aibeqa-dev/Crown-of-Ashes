@@ -95,6 +95,16 @@ void fragment() {
 		lay(tone, relief, p * 0.24, dx * 0.24, dy * 0.24, LITTER, vec3(0.098, 0.072, 0.036), litter, 1.0);
 		lay(tone, relief, p * 0.19, dx * 0.19, dy * 0.19, SOIL, vec3(0.180, 0.128, 0.068), soil * 0.66 * (1.0 - forest), 0.9);
 
+		// Yards and footpaths. Tufts reach into them, so the edge is ragged.
+		float trodden = trodden_at(p);
+		if (trodden > 0.0) {
+			// The middle of a path is packed hard and pale, a yard is darker and keeps islands of grass.
+			vec3 earth = mix(vec3(0.112, 0.082, 0.048), vec3(0.206, 0.154, 0.094), medium.r * 0.6 + fine.b * 0.4);
+			earth *= 0.88 + 0.36 * smoothstep(0.60, 1.0, trodden);
+			trodden = smoothstep(0.20, 0.72, trodden + (fine.r - 0.5) * 0.52 + (medium.g - 0.5) * 0.72 * (1.15 - trodden));
+			lay(tone, relief, p * 0.27, dx * 0.27, dy * 0.27, PATH, earth, trodden * 0.96, 0.9);
+		}
+
 		float track = 0.0;
 		float rut = 0.0;
 		if (max(UV.x, UV.y) > 0.001) {
@@ -156,7 +166,7 @@ void fragment() {
 		tone = mix(tone * (1.0 - 0.28 * rain), vec3(0.055, 0.062, 0.060), puddle * 0.62);
 		roughness -= 0.19 * rain + 0.40 * puddle + 0.22 * smoothstep(0.24, 0.45, wetness);
 		highlights += 0.25 * puddle + 0.12 * rain;
-		float frost = frost_at(broad, medium, fine.g, slope * 0.59 + 0.3 * rut + 0.36 * verge);
+		float frost = frost_at(broad, medium, fine.g, slope * 0.59 + 0.3 * rut + 0.36 * verge + 0.25 * trodden);
 		tone = mix(tone, SNOW_TONE * (0.86 + 0.20 * fine.g), frost * (0.90 + 0.10 * relief.b));
 		if (detail) {
 			// Texture space follows the world axes, so the bump is turned into view space directly.
