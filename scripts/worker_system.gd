@@ -4,6 +4,7 @@ const Items = preload("res://scripts/inventory_system.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const Services = preload("res://scripts/settlement_services.gd")
 const Clans = preload("res://scripts/clans.gd")
+const Winter = preload("res://scripts/winter.gd")
 const ResidentJobs = preload("res://scripts/resident_jobs.gd")
 const ResidentPriorities = preload("res://scripts/resident_priorities.gd")
 const UPDATE_STEP := 0.25
@@ -226,6 +227,8 @@ func tick_resident(sim: RefCounted, id: String, npc: Dictionary, interval: float
 	if priorities.tick(sim, id, npc, interval):
 		enter_override(sim, id, npc, "needs_or_shelter")
 		return
+	# Cold and hungry residents walk and work slower.
+	interval *= Winter.pace(npc)
 	if overrides.erase(id):
 		routes.erase(id)
 		if npc.get("job_status") in ["defending", "recovering_guard"]:

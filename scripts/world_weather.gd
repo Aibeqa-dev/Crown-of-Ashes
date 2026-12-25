@@ -3,15 +3,24 @@ extends Node3D
 const Calendar = preload("res://scripts/game_calendar.gd")
 const RAIN_AUDIO := "res://art/ash/rain.wav"
 const THUNDER_AUDIO := "res://art/ash/thunder.wav"
+const BLIZZARD_AUDIO := "res://art/audio/blizzard.wav"
 const MAX_CONTINUOUS_STEP := 1.0
 
 var kind := "clear"
 var wet := 0.0
 var snow := 0.0
 var flash := 0.0
+## Strength of the blizzard and how much the sky is overcast, from 0 to 1.
+var gale := 0.0
+var cloud := 0.0
+## The state of the leaves: how yellow they are and how many have fallen.
+var autumn := 0.0
+var bare := 0.0
 var rain: CPUParticles3D
 var flakes: CPUParticles3D
+var blizzard: CPUParticles3D
 var _shower: AudioStreamPlayer
+var _howl: AudioStreamPlayer
 var _thunder: AudioStreamPlayer
 var _last_thunder := -1
 var _strike_serial := -1
@@ -24,16 +33,19 @@ func setup(seed_value: int) -> void:
 	_seed = seed_value
 	rain = _precipitation(false)
 	flakes = _precipitation(true)
+	blizzard = _precipitation(true)
+	_drive_by_wind(blizzard)
 	if DisplayServer.get_name() == "headless":
 		return
 	_shower = _audio_player(RAIN_AUDIO)
 	_thunder = _audio_player(THUNDER_AUDIO)
-	var loop := _shower.stream as AudioStreamWAV
-	if loop != null:
-		_shower.stream = loop.duplicate()
-		loop = _shower.stream as AudioStreamWAV
-		loop.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		loop.loop_end = roundi(loop.get_length() * loop.mix_rate)
+	_howl = _audio_player(BLIZZARD_AUDIO)
+	for player: AudioStreamPlayer in [_shower, _howl]:
+		if player.stream is AudioStreamWAV:
+			var loop := player.stream.duplicate() as AudioStreamWAV
+			loop.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			loop.loop_end = roundi(loop.get_length() * loop.mix_rate)
+			player.stream = loop
 	_thunder.volume_db = -10.0
 
 func preferences(low: bool, reduce_motion: bool) -> void:
@@ -41,10 +53,12 @@ func preferences(low: bool, reduce_motion: bool) -> void:
 		_low = low
 		rain.amount = 580 if low else 1900
 		flakes.amount = 360 if low else 1100
+		blizzard.amount = 700 if low else 2600
 	if _reduced_motion != reduce_motion:
 		_reduced_motion = reduce_motion
 		rain.visible = not reduce_motion
 		flakes.visible = not reduce_motion
+		blizzard.visible = not reduce_motion
 		flash = 0.0
 		_update_precipitation()
 
@@ -71,14 +85,21 @@ func update_weather(clock: float, focus: Vector2) -> void:
 			_thunder.stop()
 	var day := floori(clock / Calendar.DAY_SECONDS)
 	var phase := fposmod(clock, Calendar.DAY_SECONDS) - phase_shift(day)
-	var storm := phase >= 129.0 and phase < 178.0
-	var raining := phase >= 73.0 and phase < 210.0
-	var snowing := phase >= 300.0 and phase < 392.0
-	kind = "snow" if snowing else ("storm" if storm else ("rain" if raining else "clear"))
-	wet = smoothstep(68.0, 96.0, phase) * (1.0 - smoothstep(207.0, 257.0, phase))
+	kind = Calendar.weather(clock, _seed)
+	var storm := kind == "storm"
+	var winter := Calendar.is_winter(clock)
+	var shower := smoothstep(68.0, 96.0, phase) * (1.0 - smoothstep(207.0, 257.0, phase))
+	wet = 0.0 if winter else shower
 	snow = Calendar.snow_cover(clock, _seed)
+	gale = Calendar.blizzard(clock, _seed)
+	autumn = Calendar.autumn_tint(clock)
+	bare = Calendar.bareness(clock)
+	# Winter snow lies under a clear sky too, so there only falling snow darkens it.
+	cloud = maxf(wet, snow)
+	if winter:
+		cloud = maxf(shower * lerpf(0.55, 1.0, gale), smoothstep(300.0, 345.0, phase) * (1.0 - smoothstep(392.0, 443.0, phase)))
 	_update_precipitation()
-	_update_audio(phase, storm)
+	_update_audio(phase, storm, winter)
 	flash = 0.0
 	if not storm:
 		return
@@ -99,17 +120,22 @@ func update_weather(clock: float, focus: Vector2) -> void:
 
 func _update_precipitation() -> void:
 	rain.emitting = not _reduced_motion and kind in ["rain", "storm"]
-	flakes.emitting = not _reduced_motion and kind == "snow"
+	flakes.emitting = not _reduced_motion and kind in ["snow", "blizzard"]
+	blizzard.emitting = not _reduced_motion and gale > 0.35
 
-func _update_audio(phase: float, storm: bool) -> void:
-	if _shower == null or _shower.stream == null:
+func _update_audio(phase: float, storm: bool, winter: bool) -> void:
+	var gain := 0.0 if winter else smoothstep(72.0, 78.0, phase) * (1.0 - smoothstep(209.0, 216.0, phase))
+	_play_loop(_shower, gain * (0.36 if storm else 0.22))
+	_play_loop(_howl, gale * 0.34)
+
+func _play_loop(player: AudioStreamPlayer, gain: float) -> void:
+	if player == null or player.stream == null:
 		return
-	var gain := smoothstep(72.0, 78.0, phase) * (1.0 - smoothstep(209.0, 216.0, phase))
-	_shower.volume_db = linear_to_db(maxf(0.0001, gain * (0.36 if storm else 0.22)))
-	if gain > 0.001 and not _shower.playing:
-		_shower.play()
-	elif gain <= 0.001 and _shower.playing:
-		_shower.stop()
+	player.volume_db = linear_to_db(maxf(0.0001, gain))
+	if gain > 0.001 and not player.playing:
+		player.play()
+	elif gain <= 0.001 and player.playing:
+		player.stop()
 
 func _audio_player(path: String) -> AudioStreamPlayer:
 	var player := AudioStreamPlayer.new()
@@ -117,6 +143,20 @@ func _audio_player(path: String) -> AudioStreamPlayer:
 	player.stream = load(path) as AudioStream
 	add_child(player)
 	return player
+
+## Snow that the wind carries almost level with the ground, stretched along its flight.
+func _drive_by_wind(system: CPUParticles3D) -> void:
+	system.name = "Blizzard"
+	system.amount = 2600
+	system.lifetime = 1.5
+	system.emission_box_extents = Vector3(26.0, 4.5, 24.0)
+	system.position = Vector3(-6.0, -3.0, -2.0)
+	system.direction = Vector3(1.0, -0.34, 0.42)
+	system.spread = 5.0
+	system.initial_velocity_min = 9.0
+	system.initial_velocity_max = 15.0
+	(system.mesh as BoxMesh).size = Vector3(0.022, 0.26, 0.022)
+	((system.mesh as BoxMesh).material as StandardMaterial3D).albedo_color = Color("e8eff8a0")
 
 func _precipitation(winter: bool) -> CPUParticles3D:
 	var system := CPUParticles3D.new()

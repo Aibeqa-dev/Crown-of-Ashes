@@ -5,6 +5,7 @@ uniform sampler2D grain_tex : source_color, filter_linear_mipmap;
 uniform float snow = 0.0;
 uniform float wind = 1.0;
 uniform float rain = 0.0;
+uniform float autumn = 0.0;
 
 varying float upness;
 varying float rise;
@@ -25,6 +26,8 @@ void fragment() {
 	float luminance = dot(foliage, vec3(0.24, 0.61, 0.15));
 	foliage = mix(foliage, luminance * vec3(0.90, 0.95, 0.76), 0.26);
 	foliage *= 1.0 - 0.32 * smoothstep(0.31, 0.77, luminance);
+	// Reeds and herbs wither, but keep a trace of their color so they can still be found.
+	foliage = mix(foliage, dot(foliage, vec3(0.24, 0.61, 0.15)) * vec3(1.62, 1.12, 0.56), autumn * 0.78);
 	float frost = snow * smoothstep(0.25, 0.89, upness) * 0.86;
 	frost = max(frost, snow * 0.55 * smoothstep(0.10, 0.45, rise));
 	ALBEDO = mix(foliage * (1.0 - 0.18 * rain), vec3(0.71, 0.79, 0.86), frost);

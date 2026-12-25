@@ -45,7 +45,7 @@ var _surfaces: Array[ShaderMaterial] = []
 var _plants: Dictionary[String, Array] = {}
 var _grass_share := 1.0
 var _grass_queue: Array[Vector2i] = []
-var _weather_amount := Vector2.ZERO
+var _weather_amount := Vector3.ZERO
 var _reduced_motion := false
 var _low_detail := false
 var _chunks: Dictionary[Vector2i, MeshInstance3D] = {}
@@ -99,7 +99,7 @@ func setup(world: RefCounted) -> void:
 	_grass_mesh = null
 	_cover_material = _material(0.9)
 	_cover_material.set_shader_parameter("ground_cover", true)
-	_weather_amount = Vector2.ZERO
+	_weather_amount = Vector3.ZERO
 	_reduced_motion = false
 	_low_detail = false
 
@@ -142,8 +142,8 @@ func _process(_delta: float) -> void:
 			_plant_grass(coordinate)
 			return
 
-func set_climate(wet: float, snow: float, reduced: bool, low: bool) -> void:
-	var amount := Vector2(wet, snow)
+func set_climate(wet: float, snow: float, reduced: bool, low: bool, autumn := 0.0) -> void:
+	var amount := Vector3(wet, snow, autumn)
 	if amount.is_equal_approx(_weather_amount) and reduced == _reduced_motion and low == _low_detail:
 		return
 	_weather_amount = amount
@@ -152,6 +152,7 @@ func set_climate(wet: float, snow: float, reduced: bool, low: bool) -> void:
 	for material: ShaderMaterial in _materials():
 		material.set_shader_parameter("rain", wet)
 		material.set_shader_parameter("snow", snow)
+		material.set_shader_parameter("autumn", autumn)
 		material.set_shader_parameter("wind", 0.0 if reduced else 1.0)
 		material.set_shader_parameter("detail", not low)
 

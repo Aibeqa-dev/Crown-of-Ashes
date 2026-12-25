@@ -22,6 +22,7 @@ const Teams = preload("res://scripts/teams.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Drifts = preload("res://scripts/snow_drifts.gd")
 const Heroes = preload("res://scripts/heroes.gd")
+const Winter = preload("res://scripts/winter.gd")
 const BUILDINGS := Economy.BUILDINGS
 const REACH := 2.25
 const TERRITORY := Placement.TERRITORY
@@ -104,6 +105,8 @@ var calendar_offset := 0.0
 var last_save := 0.0
 var recovered := false
 var services_elapsed := 0.0
+# A blizzard is blowing now.
+var gale := false
 var _combat_rng := RandomNumberGenerator.new()
 
 func open(seed: int, path: String) -> String:
@@ -158,6 +161,8 @@ func open(seed: int, path: String) -> String:
 		migrate_calendar()
 	if save_version < Saves.TEAM_SETTLEMENT_VERSION:
 		_migrate_team_settlements()
+	if not data.get("mild_until") is float:
+		data.mild_until = Winter.grace(calendar_time())
 	data.version = Saves.VERSION
 	last_save = clock
 	world = World.new(int(data.seed), int(data.layout))
@@ -214,6 +219,9 @@ func extend_day_deadline(record: Dictionary, key: String, scale: float) -> void:
 	var value: Variant = record.get(key)
 	if (value is int or value is float) and float(value) > clock:
 		record[key] = clock + (float(value) - clock) * scale
+
+func weather_seed() -> int:
+	return int(world.get("_world_seed"))
 
 func calendar_time() -> float:
 	return clock + calendar_offset
@@ -589,6 +597,7 @@ func input_for(peer: int, direction: Vector2, sprint: bool, block: bool) -> void
 func advance(delta: float) -> void:
 	var last_day := floori(calendar_time() / GAME_DAY_SECONDS)
 	clock += delta
+	gale = Calendar.weather(calendar_time(), weather_seed()) == "blizzard"
 	# Snapshot timestamps must keep advancing so clients can receive the finished match.
 	if data.match_winner_team != 0:
 		return
@@ -613,6 +622,8 @@ func advance(delta: float) -> void:
 		if blocking:
 			speed = minf(speed, 1.45)
 		speed *= 1.0 + Heroes.gain(player, "stride")
+		if gale:
+			speed *= Winter.HERO_PACE
 		var dash := _dash_direction(intent) if not prone else Vector2.ZERO
 		var dashing := dash != Vector2.ZERO
 		if dashing:
@@ -644,6 +655,7 @@ func advance(delta: float) -> void:
 	services_elapsed += delta
 	if services_elapsed >= 0.5:
 		Services.advance(self, services_elapsed)
+		Winter.advance(self, services_elapsed)
 		_advance_player_needs(services_elapsed)
 		services_elapsed = 0.0
 	var days := floori(calendar_time() / GAME_DAY_SECONDS) - last_day
@@ -658,22 +670,22 @@ func advance(delta: float) -> void:
 		save()
 
 func _advance_player_needs(delta: float) -> void:
-	var night := Calendar.is_night(calendar_time())
+	var freezing := Calendar.is_night(calendar_time()) or Winter.is_harsh(self)
 	for id: String in intents:
 		var player: Dictionary = data.players[id]
 		player.satiety = maxf(0.0, float(player.satiety) - SATIETY_DECAY * Clans.bonus(clan_of(settlement_owner(id)), "hunger") * delta)
-		var needs := _player_needs(player, night)
+		var needs := _player_needs(player, freezing)
 		var depleted := int(needs.has("hunger_damage")) + int(needs.has("hygiene_damage")) + int(needs.has("cold_damage"))
 		var damage := DEPLETED_NEED_DAMAGE * depleted * delta
 		if damage > 0.0:
 			_apply_player_damage(id, player, damage)
 
-func _player_needs(player: Dictionary, night: bool, include_warnings := false) -> Dictionary:
+func _player_needs(player: Dictionary, freezing: bool, include_warnings := false) -> Dictionary:
 	var satiety := float(player.get("satiety", StationWork.MAX_SATIETY))
 	var hygiene := float(player.get("hygiene", Services.DEFAULT_HYGIENE))
 	var warmth := float(player.get("warmth", Services.DEFAULT_WARMTH))
 	var warmth_limit := LOW_WARMTH if include_warnings else Services.COLD_DAMAGE_WARMTH
-	var cold := warmth <= warmth_limit and night and not Services.has_nearby_heat(self, position(player))
+	var cold := warmth <= warmth_limit and freezing and not Services.has_nearby_heat(self, position(player))
 	var needs := {}
 	if satiety <= 0.0:
 		needs.hunger_damage = true
@@ -715,6 +727,8 @@ func snow_stage(id: String) -> String:
 
 ## Speed of a resident or an enemy who would walk this fast on clear ground.
 func snow_speed(id: String, speed: float) -> float:
+	if gale:
+		speed *= Winter.WALKER_PACE
 	var state: Dictionary = snowbound.get(id, {})
 	return speed if state.is_empty() else minf(speed, Drifts.speed(state.stage, state.depth))
 
@@ -2730,7 +2744,7 @@ func snapshot(id: String) -> Dictionary:
 	var result := {
 		"game_time": clock, "calendar_time": calendar_time(), "players": {}, "npcs": {}, "buildings": {}, "deposits": {}, "drops": {}, "animals": {},
 		"match_winner_team": data.match_winner_team,
-		"bandits": {}, "raid": raid.summary(), "clans": data.clans, "clan": _clan_summary(owner),
+		"bandits": {}, "raid": raid.summary(), "clans": data.clans, "clan": _clan_summary(owner), "winter": Winter.summary(self, owner),
 		"captives": {}, "camps": rescue.overview(point), "fog": fog,
 		"sound_events": nearby_world_sounds(point),
 		"settlements": {}, "known_settlements": settlements,
@@ -2743,7 +2757,7 @@ func snapshot(id: String) -> Dictionary:
 		"resident_book": book, "manual_work": intents[id].get("work_on", ""),
 	}
 	result.skill_ready = intents[id].get("skill_ready", {}).duplicate()
-	var needs := _player_needs(player, Calendar.is_night(result.calendar_time), true)
+	var needs := _player_needs(player, Calendar.is_night(result.calendar_time) or Winter.is_harsh(self), true)
 	if not needs.is_empty():
 		result.needs = needs
 	var sites := Sites.known(self, explored, sight)

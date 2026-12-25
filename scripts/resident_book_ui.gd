@@ -9,6 +9,7 @@ const Inventory = preload("res://scripts/inventory_ui.gd")
 const Jobs = preload("res://scripts/resident_jobs.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
 const Items = preload("res://scripts/inventory_system.gd")
+const Winter = preload("res://scripts/winter.gd")
 const Resources = preload("res://scripts/resource_rules.gd")
 const Wildlife = preload("res://scripts/wildlife_catalog.gd")
 const Royal = preload("res://art/royal/royal.gd")
@@ -391,6 +392,12 @@ func _render_resident() -> void:
 	var max_health := roundi(float(npc.get("max_health", 100.0)))
 	if health < max_health:
 		lines.append(_t("Здоровье · %d / %d", "Health · %d / %d") % [health, max_health])
+	if npc.has("satiety"):
+		var warmth := roundi(float(npc.get("warmth", 70.0)))
+		var satiety := roundi(float(npc.satiety))
+		lines.append(_t("Тепло · %d · Сытость · %d", "Warmth · %d · Satiety · %d") % [warmth, satiety])
+		if Winter.pace(npc) < 1.0:
+			lines.append(_t("Ослаб и работает медленнее", "Weak and works slower"))
 	var bag := Pack.summary(npc.get("bag", []))
 	var supplies := _amounts(bag)
 	if not supplies.is_empty():

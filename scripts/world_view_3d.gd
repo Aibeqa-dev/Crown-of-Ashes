@@ -701,9 +701,9 @@ func _process(delta: float) -> void:
 		_terrain.set_wake(motion.wake.rings)
 	motion.tracks.advance(delta, weather.snow)
 	motion.drifts.advance(_calendar, weather.snow, _camera_center, camera.size * 0.95)
-	_models.climate(weather.wet, weather.snow, _reduced_motion or _quality == "low")
+	_models.climate(weather.wet, weather.snow, _reduced_motion or _quality == "low", weather.autumn, weather.bare)
 	_models.reveal(player.node.position if not player.is_empty() else Vector3.ZERO, not player.is_empty())
-	_terrain.set_climate(weather.wet, weather.snow, _reduced_motion, _quality == "low")
+	_terrain.set_climate(weather.wet, weather.snow, _reduced_motion, _quality == "low", weather.autumn)
 	_update_daylight(delta)
 	_recenter()
 	_update_building_fades(player, delta)
@@ -783,7 +783,7 @@ func _update_camera() -> void:
 
 func _update_daylight(delta := 0.0) -> void:
 	var sun := clampf((Calendar.daylight(_calendar) + 0.35) / 1.1, 0.0, 1.0)
-	var cloud := maxf(weather.wet, weather.snow)
+	var cloud := weather.cloud
 	_light.light_energy = lerpf(0.12, 0.87, sun) * (1.0 - 0.49 * cloud) + weather.flash
 	_light.light_color = Color("acbded").lerp(Color("fff0d1"), sun).lerp(Color("c2d6ee"), cloud * 0.79)
 	_fill.light_energy = lerpf(0.03, 0.19, sun)
@@ -796,7 +796,7 @@ func _update_daylight(delta := 0.0) -> void:
 		# Noon falls between sunrise and sunset. The night keeps the moon where it is.
 		var hour := fposmod(Calendar.minutes(_calendar), Calendar.MINUTES_PER_DAY) / 60.0
 		_look.daylight(sun, clampf((hour - 12.0) / 6.0, -1.0, 1.0), cloud, weather.snow, weather.flash,
-			Vector3(_camera_center.x, 0.0, _camera_center.y), delta)
+			Vector3(_camera_center.x, 0.0, _camera_center.y), delta, weather.gale)
 		for entity: Dictionary in _entities.values():
 			var fire: OmniLight3D = entity.get("fire")
 			if is_instance_valid(fire) and fire.visible:

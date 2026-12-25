@@ -20,6 +20,7 @@ const Teams = preload("res://scripts/teams.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Heroes = preload("res://scripts/heroes.gd")
 const SkillBar = preload("res://scripts/skill_bar.gd")
+const SeasonUI = preload("res://scripts/season_ui.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const World = preload("res://scripts/world_system.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
@@ -237,6 +238,8 @@ var needs_alerts_plate: PanelContainer
 var timber: Label
 var stone: Label
 var world_time: Label
+var season_plate: SeasonUI
+var settlement_winter: Label
 var team_badge: PanelContainer
 var team_label: Label
 var raid_badge: PanelContainer
@@ -386,6 +389,8 @@ func refresh(frame: Dictionary, own_id: String, strategy: bool) -> void:
 	var day_minutes := posmod(game_minutes, Calendar.MINUTES_PER_DAY)
 	var clock_label := "%02d:%02d" % [floori(day_minutes / 60.0), day_minutes % 60]
 	world_time.text = _t("День %d  ·  %s", "Day %d  ·  %s") % [floori(float(game_minutes) / Calendar.MINUTES_PER_DAY) + 1, clock_label]
+	season_plate.refresh(frame)
+	_refresh_winter_stores(frame, calendar_time)
 	var raid: Dictionary = frame.get("raid", {})
 	raid_badge.visible = raid.get("state") == "active"
 	var clan := str(frame.get("clan", {}).get("id", ""))
@@ -428,6 +433,15 @@ func refresh(frame: Dictionary, own_id: String, strategy: bool) -> void:
 	if open_storage_button.visible:
 		open_storage_button.text = _t("Открыть склад", "Open warehouse") if frame.storages[nearby_storage_id].type == "warehouse" else _t("Открыть сундук", "Open chest")
 	map_summary.text = _t("Позиция  %s  ·  Поселения  %d", "Position  %s  ·  Settlements  %d") % [coords.text, frame.get("known_settlements", {}).size()]
+
+func _refresh_winter_stores(frame: Dictionary, elapsed: float) -> void:
+	var winter: Dictionary = frame.get("winter", {})
+	settlement_winter.visible = int(winter.get("firewood_need", 0)) > 0
+	if settlement_winter.visible:
+		var lasting: bool = Calendar.is_winter(elapsed) and not winter.get("mild", false)
+		var lead := _t("До весны жителям нужно", "Until spring the residents need") if lasting else _t("На зиму жителям нужно", "For winter the residents need")
+		settlement_winter.text = lead + _t("\nДрова %d / %d · Еда %d / %d\nОни берут их из сундуков и складов.", "\nFirewood %d / %d · Food %d / %d\nThey take them from chests and warehouses.") % [
+			int(winter.firewood), int(winter.firewood_need), int(winter.food), int(winter.food_need)]
 
 func _refresh_hero(player: Dictionary, frame: Dictionary) -> void:
 	var points := Heroes.points(player)
@@ -721,6 +735,9 @@ func _build_header() -> void:
 	time_row.add_child(Royal.image("clock", Vector2(18, 18)))
 	time_row.add_child(world_time)
 	clock.add_child(time_row)
+	season_plate = SeasonUI.new()
+	season_plate.setup(language)
+	_pin(season_plate, 1, 0, Rect2(-299, 82, 279, 42))
 	var pause := _button(_t("Меню  Esc", "Menu  Esc"), "pause_menu", "")
 	_pin(pause, 1, 0, Rect2(-127, 20, 107, 54))
 
@@ -909,6 +926,9 @@ func _build_panels() -> void:
 	settlement_controls.add_child(HSeparator.new())
 	settlement_stock = _label("", 15, BONE)
 	settlement_controls.add_child(settlement_stock)
+	settlement_winter = _label("", 15, BONE)
+	settlement_winter.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	settlement_controls.add_child(settlement_winter)
 	open_storage_button = _button(_t("Открыть хранилище", "Open storage"), "open_storage", "")
 	settlement_controls.add_child(open_storage_button)
 	settlement_controls.add_child(_label(_t("Подойдите ко входу склада или сундука.", "Approach the entrance of a warehouse or chest."), 14, DIM))

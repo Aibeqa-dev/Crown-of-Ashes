@@ -31,6 +31,16 @@ const LEAF_PAINT := {
 	"flowers": [Vector3(0.020, 0.038, 0.010), Vector3(0.120, 0.165, 0.040), Vector3(0.180, 0.180, 0.050)],
 	"tall_grass": [Vector3(0.026, 0.038, 0.010), Vector3(0.205, 0.215, 0.060), Vector3(0.330, 0.265, 0.090)],
 }
+# What the leaves turn into in autumn: the shade, the sun and the brightest crowns. Needles stay green.
+const FALL_PAINT := {
+	"tree": [Vector3(0.050, 0.018, 0.006), Vector3(0.300, 0.105, 0.022), Vector3(0.420, 0.215, 0.030)],
+	"birch": [Vector3(0.070, 0.044, 0.006), Vector3(0.440, 0.270, 0.034), Vector3(0.520, 0.360, 0.050)],
+	"bush": [Vector3(0.046, 0.016, 0.008), Vector3(0.260, 0.080, 0.026), Vector3(0.340, 0.160, 0.032)],
+	"fern": [Vector3(0.036, 0.022, 0.008), Vector3(0.210, 0.130, 0.040), Vector3(0.270, 0.170, 0.050)],
+	"tall_grass": [Vector3(0.040, 0.030, 0.012), Vector3(0.270, 0.205, 0.090), Vector3(0.340, 0.250, 0.110)],
+}
+# These lose their leaves for the winter.
+const LEAFLESS := ["tree", "birch", "bush"]
 # Paint, desaturation, moss and gloss for the solid parts of nature models.
 const MATTER := {
 	"clay": [Color(0.88, 0.80, 0.70), 0.52, 0.0, 0.25],
@@ -103,6 +113,8 @@ var _crowns: Dictionary[String, ShaderMaterial] = {}
 var _snow_cap := ShaderMaterial.new()
 var _wet := 0.0
 var _snow := 0.0
+var _autumn := 0.0
+var _bare := 0.0
 var _calm := false
 var _low := false
 var _cube := BoxMesh.new()
@@ -124,9 +136,11 @@ func set_low_detail(low: bool) -> void:
 	for material: ShaderMaterial in _nature_materials.values():
 		_update_nature(material)
 
-func climate(wet: float, snow: float, calm: bool) -> void:
-	if _wet == wet and _snow == snow and _calm == calm:
+func climate(wet: float, snow: float, calm: bool, autumn := 0.0, bare := 0.0) -> void:
+	if _wet == wet and _snow == snow and _calm == calm and _autumn == autumn and _bare == bare:
 		return
+	_autumn = autumn
+	_bare = bare
 	_wet = wet
 	_snow = snow
 	_calm = calm
@@ -142,6 +156,8 @@ func _update_nature(material: ShaderMaterial) -> void:
 	material.set_shader_parameter(&"rain", _wet)
 	material.set_shader_parameter(&"snow", _snow)
 	if material.shader != Matter:
+		material.set_shader_parameter(&"autumn", _autumn)
+		material.set_shader_parameter(&"bare", _bare)
 		material.set_shader_parameter(&"wind", 0.0 if _calm else 1.0)
 		material.set_shader_parameter(&"detail", not _low)
 
@@ -202,6 +218,11 @@ func _foliage(id: String) -> ShaderMaterial:
 	material.set_shader_parameter(&"deep", paint[0])
 	material.set_shader_parameter(&"bright", paint[1])
 	material.set_shader_parameter(&"warm", paint[2])
+	var fall: Array = FALL_PAINT.get(family, paint)
+	material.set_shader_parameter(&"fall_deep", fall[0])
+	material.set_shader_parameter(&"fall_bright", fall[1])
+	material.set_shader_parameter(&"fall_warm", fall[2])
+	material.set_shader_parameter(&"sheds", family in LEAFLESS)
 	if id in UNDERGROWTH:
 		material.set_shader_parameter(&"ground_plant", true)
 	else:

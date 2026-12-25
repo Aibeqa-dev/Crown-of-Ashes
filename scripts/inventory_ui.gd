@@ -6,6 +6,7 @@ signal inventory_closed
 const ICONS = preload("res://art/item_icons.gd")
 const PACK = preload("res://scripts/pack_inventory.gd")
 const Items = preload("res://scripts/inventory_system.gd")
+const Calendar = preload("res://scripts/game_calendar.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
 const CharacterPreview = preload("res://scripts/character_preview_3d.gd")
@@ -305,7 +306,8 @@ func refresh(frame: Dictionary, own_id := "") -> void:
 				unavailable = _t("После списания материалов не хватит места в ячейках для результата.", "There won't be enough room in the slots after the ingredients are spent.")
 		button.disabled = not unavailable.is_empty()
 		button.tooltip_text = unavailable
-	_refresh_garden(station, float(frame.get("game_time", 0.0)))
+	var elapsed := float(frame.get("calendar_time", 0.0))
+	_refresh_garden(station, float(frame.get("game_time", 0.0)), Calendar.is_winter(elapsed) and not frame.get("winter", {}).get("mild", false))
 	_refresh_selected()
 
 func _slot_description(entry: Dictionary) -> String:
@@ -327,7 +329,7 @@ func _refresh_quick_hint() -> void:
 	var held_name := _item_name(str(_entry(equipped).get("item", "")))
 	quick_hint.text = "%s  ·  %s" % [_slot_key(equipped), held_name if not held_name.is_empty() else _t("Пустые руки", "Empty hands")]
 
-func _refresh_garden(station: Dictionary, clock: float) -> void:
+func _refresh_garden(station: Dictionary, clock: float, frozen: bool) -> void:
 	garden_panel.visible = station.get("type") == "garden"
 	if not garden_panel.visible:
 		return
@@ -343,8 +345,10 @@ func _refresh_garden(station: Dictionary, clock: float) -> void:
 	gather_crop.disabled = not ready
 	if open:
 		garden_status.text = _t("Грядка свободна", "Garden plot is empty")
+		if frozen:
+			garden_status.text += _t(" · зимой ничего не растёт", " · nothing grows in winter")
 	else:
-		var condition := _t("готово к сбору", "ready to harvest") if ready else _t("растёт", "growing")
+		var condition := _t("готово к сбору", "ready to harvest") if ready else (_t("ждёт весны", "waiting for spring") if frozen else _t("растёт", "growing"))
 		garden_status.text = "%s · %s" % [_item_name(str(crop.get("item", ""))), condition]
 
 func select_slot(index: int) -> void:

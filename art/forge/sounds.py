@@ -46,6 +46,21 @@ def fire(seconds=1.3):
     return whoosh * 2.4 + thump * 1.1 + band(crackle, 900, 6000) * .5 * np.exp(-t / .9)
 
 
+def blizzard(seconds=9.0, fade=1.5):
+    # Loops without a seam: the tail is faded into the beginning.
+    n = int(RATE * (seconds + fade)); t = np.arange(n) / RATE
+    r = np.random.default_rng(5)
+    slow = lambda k, f: np.interp(t, np.arange(0, t[-1] + 2 / f, 1 / f), np.convolve(np.random.default_rng(k).normal(size=int(t[-1] * f) + 3), [.25, .5, .25], "same"))
+    x = band(r.normal(size=n), 60, 420) * (1 + .45 * slow(6, .9)) + .35 * band(r.normal(size=n), 700, 3200) * (1 + .6 * slow(7, 1.3))
+    # The wind whistles between the houses, its pitch follows the gusts.
+    for k, base, gain in ((8, 430, .05), (9, 660, .03)):
+        phase = 2 * np.pi * np.cumsum(base * (1 + .16 * slow(k, .7))) / RATE
+        x += gain * np.sin(phase + .8 * band(r.normal(size=n), 20, 90)) * np.clip(.5 + slow(k + 10, .8), 0, 2)
+    m = int(RATE * fade); w = np.sqrt(np.linspace(0, 1, m))
+    x[:m] = x[:m] * w + x[-m:] * w[::-1]
+    return x[:-m]
+
+
 def level_up(seconds=1.7):
     t = np.arange(int(RATE * seconds)) / RATE
     x = np.zeros(len(t))
@@ -71,3 +86,4 @@ if __name__ == "__main__":
     save("fire-burst", fire())
     save("level-up", level_up())
     save("gust", gust())
+    save("blizzard", blizzard())
