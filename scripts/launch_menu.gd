@@ -312,6 +312,7 @@ func _build_corner_controls() -> void:
 	status.hide()
 	language_button = button("", 36)
 	language_button.custom_minimum_size.x = 104
+	Royal.faces(language_button, "plain", Vector4(13, 4, 13, 4), 18.0)
 	language_button.pressed.connect(_switch_language)
 	add_child(language_button)
 	language_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
@@ -724,7 +725,7 @@ func _center() -> CenterContainer:
 func _card(parent: Control, width: float) -> VBoxContainer:
 	var card := PanelContainer.new()
 	card.custom_minimum_size.x = width
-	card.add_theme_stylebox_override("panel", Royal.card(Vector4(25,22,25,22)))
+	card.add_theme_stylebox_override("panel", Royal.card(Vector4(28,24,28,26)))
 	parent.add_child(card)
 	var form := _column(12)
 	card.add_child(form)
@@ -821,15 +822,3 @@ static func primary_button(height: float) -> Button:
 	var result := button("", height)
 	Royal.button(result,true)
 	return result
-
-static func box(fill: Color, border: Color, radius: int, margin: int = 0) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = fill
-	style.border_color = border
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(radius)
-	style.content_margin_left = margin
-	style.content_margin_top = margin
-	style.content_margin_right = margin
-	style.content_margin_bottom = margin
-	return style

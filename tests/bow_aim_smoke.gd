@@ -147,12 +147,12 @@ func _verify_input() -> bool:
 		return false
 	if not await _begin_ready():
 		return false
-	var inventory_button: BaseButton = client.hud.panel_buttons.inventory
-	var inventory_point := inventory_button.get_global_rect().get_center()
-	_move_pointer(inventory_point, MOUSE_BUTTON_MASK_LEFT)
+	var menu_button: BaseButton = client.hud.find_child("Menu", true, false)
+	var menu_point := menu_button.get_global_rect().get_center()
+	_move_pointer(menu_point, MOUSE_BUTTON_MASK_LEFT)
 	await process_frame
-	_mouse(inventory_point, MOUSE_BUTTON_LEFT, false)
-	if not await _cancelled("release over the Inventory button that never received the press"):
+	_mouse(menu_point, MOUSE_BUTTON_LEFT, false)
+	if not await _cancelled("release over the Menu button that never received the press"):
 		return false
 	if not await _begin_ready():
 		return false

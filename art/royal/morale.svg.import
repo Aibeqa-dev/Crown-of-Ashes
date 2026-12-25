@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c3pceky7gk6h1"
-path="res://.godot/imported/mode.svg-140355bb6eafe8acb93ea8643460f87c.ctex"
+uid="uid://cyyvxxuodu3v5"
+path="res://.godot/imported/morale.svg-673b6ef91aaa39a62e344d5cce65f60b.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/royal/mode.svg"
-dest_files=["res://.godot/imported/mode.svg-140355bb6eafe8acb93ea8643460f87c.ctex"]
+source_file="res://art/royal/morale.svg"
+dest_files=["res://.godot/imported/morale.svg-673b6ef91aaa39a62e344d5cce65f60b.ctex"]
 
 [params]
 

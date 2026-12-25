@@ -263,13 +263,12 @@ func check_window(language: String) -> void:
 		hud.set_bindings(keys)
 		var hero := {"name": "Алёна", "xp": 700, "skills": {"vigor": 2, "whirl": 1}, "max_health": 130.0, "health": 120.0, "stamina": 100.0}
 		var frame := {"players": {"me": hero}, "game_time": 10.0, "skill_ready": {"whirl": 15.0}}
-		hud.refresh(frame, "me", false)
-		check(hud.health_bar.max_value == 130.0 and hud.health_value.text == "120", "the bar knows the health limit")
-		check("5" in hud.level_label.text and "1" in hud.hero_option.text, "level and free points are shown")
+		hud.refresh(frame, "me")
+		check(hud.health_bar.max_value == 130.0 and hud.health_bar.value == 120.0 and hud.xp_bar.modulate.a == 0.0, "the bar knows the health limit")
 		check(hud.skill_bar.slots.whirl.visible and not hud.skill_bar.slots.dash.visible and hud.skill_bar.slots.whirl.left == 5.0, "learned skills show their rest")
 		hero.xp = 715
-		hud.refresh(frame, "me", false)
-		check("+15" in hud.gain_label.text, "gained experience is shown")
+		hud.refresh(frame, "me")
+		check(hud.xp_bar.modulate.a == 1.0, "the experience bar appears with a gain")
 		var window := HeroUI.new()
 		hud.add_child(window)
 		window.setup(language)

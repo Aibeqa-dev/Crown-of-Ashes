@@ -88,7 +88,7 @@ func _add_controls() -> void:
 		button.text = " %d  %s " % [i + 1, LABELS[i]]
 		button.custom_minimum_size.y = 38.0
 		Royal.button(button)
-		button.add_theme_stylebox_override("pressed", Royal.frame("oath", Vector4(10, 5, 10, 5)))
+		button.add_theme_stylebox_override("pressed", Royal.tone("ember", Vector4(10, 5, 10, 5)))
 		button.toggle_mode = i < TIMES.size()
 		button.focus_mode = Control.FOCUS_NONE
 		button.pressed.connect(select.bind(i))

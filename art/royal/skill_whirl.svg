@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 48 48">
 <defs><radialGradient id="a" cx=".5" cy=".35" r=".75"><stop stop-color="#a8452f"/><stop offset="1" stop-color="#3f150e"/></radialGradient></defs>
-<rect x="2" y="2" width="44" height="44" rx="3" fill="url(#a)" stroke="#b58c52" stroke-width="1.4"/>
-<rect x="4.6" y="4.6" width="38.8" height="38.8" rx="1.6" fill="none" stroke="#ceaa6b" stroke-width=".7" opacity=".7"/>
+<rect x="2" y="2" width="44" height="44" rx="10" fill="url(#a)" stroke="#b58c52" stroke-width="1.4"/>
+<rect x="4.6" y="4.6" width="38.8" height="38.8" rx="7.6" fill="none" stroke="#ceaa6b" stroke-width=".7" opacity=".7"/>
 <path fill="none" stroke="#e6cf9c" stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M37.500 20A14 14 0 0 0 12 17"/><path fill="none" stroke="#e6cf9c" stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M10.500 28A14 14 0 0 0 36 31"/><path fill="#e6cf9c" d="M9.200 11 11.400 20.600 19 14.800Z"/><path fill="#e6cf9c" d="M38.800 37 36.600 27.400 29 33.200Z"/><path fill="#e6cf9c" d="M28.800 16.600 31.400 19.200 22.400 28.200 19.800 25.600Z"/><path fill="none" stroke="#e6cf9c" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.600 23.800 24.200 30.400M20 28 16.800 31.200"/>
 </svg>

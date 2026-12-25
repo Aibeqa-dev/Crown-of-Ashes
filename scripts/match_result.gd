@@ -53,7 +53,7 @@ func _ready() -> void:
 	menu_button = Button.new()
 	menu_button.custom_minimum_size.y = 42
 	menu_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	Royal.button(menu_button, true)
+	Royal.button(menu_button, true, true)
 	menu_button.pressed.connect(menu_requested.emit)
 	contents.add_child(menu_button)
 	hide()

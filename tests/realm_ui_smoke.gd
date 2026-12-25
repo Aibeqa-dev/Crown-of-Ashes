@@ -71,7 +71,7 @@ func _check_language(language: String, viewport_size: Vector2) -> void:
 		"bag": bag, "equipped": 7, "inventory": {"wood": 1, "stone": 1, "log": 1},
 		"needs": {"hunger": true, "cold_damage": true},
 	}
-	hud.refresh(frame, "a", false)
+	hud.refresh(frame, "a")
 	inv.refresh(frame, "a")
 	check(inv.capacity_label.text.contains("6 / 24"), "occupied slots count only the backpack " + language)
 	check(hud.build_buttons.settlement_center.icon != null, "town hall thumbnail " + language)
@@ -79,11 +79,9 @@ func _check_language(language: String, viewport_size: Vector2) -> void:
 	check(price.text == "1 / 8", "material ratio " + language)
 	var short_color := price.get_theme_color("font_color")
 	frame.available_materials = {"wood": 8, "stone": 1, "log": 1}
-	hud.refresh(frame, "a", true)
+	hud.refresh(frame, "a")
 	check(price.text == "8 / 8" and short_color != price.get_theme_color("font_color"),
 		"construction uses available supplies and distinguishes affordable material " + language)
-	hud.set_bindings({"build": "J"})
-	check(hud.panel_buttons.build.get_node("Shortcut").text == "J", "rebound key " + language)
 	hud.set_starter_hint("Approach the branches and stones.")
 	hud.notify("Исследуйте окрестности. Разведанные лагеря с пленными отмечаются на карте (M).")
 	for key in ["inventory", "map", "build", "settlement", ""]:
@@ -106,7 +104,6 @@ func _check_language(language: String, viewport_size: Vector2) -> void:
 				_check_player_slots(inv, language, viewport_size)
 			else:
 				check(not bounds.intersects(inv.quick_slots[0].get_global_rect()), "quick slots over " + context)
-			check(not bounds.intersects(hud.panel_buttons.inventory.get_parent().get_global_rect()), "navigation over " + context)
 		var alerts_visible := hud.needs_alerts_plate.is_visible_in_tree()
 		check(alerts_visible == (key not in ["inventory", "map"]), "needs visibility " + key + " " + language)
 		if alerts_visible:
@@ -141,7 +138,7 @@ func _check_center_rebuilding(hud: Control, initial_frame: Dictionary, language:
 	frame.completed = {"settlement_center": 1}
 	frame.center_rebuild_required = true
 	frame.center_rebuild_placed = false
-	hud.refresh(frame, "a", false)
+	hud.refresh(frame, "a")
 	hud.show_panel("build")
 	check(hud.placement_hint.is_visible_in_tree() and hud.placement_hint.text.contains(paused)
 		and hud.build_rows.settlement_center.is_visible_in_tree() and not hud.build_buttons.settlement_center.disabled,
@@ -162,7 +159,7 @@ func _check_center_rebuilding(hud: Control, initial_frame: Dictionary, language:
 	hud.ui_action.disconnect(record)
 	frame.center_rebuild_placed = true
 	hud.set_bindings({"interact": "F"})
-	hud.refresh(frame, "a", false)
+	hud.refresh(frame, "a")
 	var finish := "Достройте центр" if language == "ru" else "Finish rebuilding the center"
 	var shortcut := "нажмите F" if language == "ru" else "press F"
 	check(hud.placement_hint.text.contains(paused) and hud.placement_hint.text.contains(finish)
@@ -172,10 +169,10 @@ func _check_center_rebuilding(hud: Control, initial_frame: Dictionary, language:
 		"an existing foundation prevents a second replacement " + language)
 	frame.center_rebuild_required = false
 	frame.center_rebuild_placed = false
-	hud.refresh(frame, "a", false)
+	hud.refresh(frame, "a")
 	check(not hud.placement_hint.text.contains(paused) and not hud.founding_hint.visible and hud.build_rows.campfire.visible,
 		"completed rebuilding clears the notice and restores the catalog " + language)
-	hud.refresh(initial_frame, "a", false)
+	hud.refresh(initial_frame, "a")
 	hud.show_panel("")
 
 func _check_player_slots(inv: Control, language: String, viewport_size: Vector2) -> void:
@@ -258,7 +255,7 @@ func _check_team_badge_and_notice(hud: Control, language: String, viewport_size:
 		"team badge follows after a panel closes and hint changes " + context)
 	hud.set_starter_hint("")
 	hud.set_interaction_hint("")
-	check(not hud.starter_tip.visible and is_equal_approx(hud.team_badge.offset_top, 34.0),
+	check(not hud.starter_tip.visible and hud.team_badge.offset_top >= hud.weather_plate.offset_bottom + 8.0 and hud.team_badge.offset_top < 100.0,
 		"team badge returns when the hint clears " + context)
 	hud.show_placement("settlement_center", {}, "Choose a free cell.", false)
 	await process_frame

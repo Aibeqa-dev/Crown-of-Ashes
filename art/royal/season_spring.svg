@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 48 48">
 <defs><radialGradient id="a" cx=".5" cy=".35" r=".75"><stop stop-color="#6b9a4a"/><stop offset="1" stop-color="#1c3012"/></radialGradient></defs>
-<rect x="2" y="2" width="44" height="44" rx="3" fill="url(#a)" stroke="#b58c52" stroke-width="1.4"/>
+<rect x="2" y="2" width="44" height="44" rx="10" fill="url(#a)" stroke="#b58c52" stroke-width="1.4"/>
 <path d="M24 39V23" fill="none" stroke="#e6cf9c" stroke-width="2.6" stroke-linecap="round"/><path fill="#e6cf9c" d="M24 26C24 17 17 13 9 13 9 22 15 27 24 26Z"/><path fill="#e6cf9c" d="M24 22C24 14 30 9 39 9 39 18 33 23 24 22Z"/>
 </svg>

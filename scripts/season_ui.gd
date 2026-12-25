@@ -24,7 +24,7 @@ func setup(selected_language: String) -> void:
 	language = selected_language
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	custom_minimum_size.x = WIDTH
-	add_theme_stylebox_override("panel", Royal.flat(Royal.INK, Royal.EDGE, 1, Vector4(11, 7, 11, 7)))
+	add_theme_stylebox_override("panel", Royal.card(Vector4(13, 8, 13, 9), 16.0))
 	var stack := VBoxContainer.new()
 	stack.add_theme_constant_override("separation", 5)
 	add_child(stack)

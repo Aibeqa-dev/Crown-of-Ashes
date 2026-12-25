@@ -47,7 +47,7 @@ var current_error := ""
 func setup(initial_language: String, defaults: Dictionary = {}) -> void:
 	language = initial_language
 	initial = CharacterSprites.normalized(defaults)
-	add_theme_stylebox_override("panel", Royal.card(Vector4(24,22,24,22)))
+	add_theme_stylebox_override("panel", Royal.card(Vector4(28,24,28,26)))
 	var stack := VBoxContainer.new()
 	stack.add_theme_constant_override("separation", 12)
 	add_child(stack)
@@ -81,12 +81,6 @@ func setup(initial_language: String, defaults: Dictionary = {}) -> void:
 	build_slider.step = 1
 	build_slider.value = int(initial.build)
 	build_slider.custom_minimum_size.y = 26
-	var track := _box(Color("#141810"), Color("#847251"), 5)
-	track.content_margin_top = 4
-	track.content_margin_bottom = 4
-	build_slider.add_theme_stylebox_override("slider", track)
-	build_slider.add_theme_stylebox_override("grabber_area", _box(Color("#b8925e"), Color.TRANSPARENT, 4))
-	build_slider.add_theme_stylebox_override("grabber_area_highlight", _box(GOLD, Color.TRANSPARENT, 4))
 	build_slider.value_changed.connect(func(_amount: float) -> void: _refresh_preview())
 	slider_box.add_child(build_slider)
 	var ends := HBoxContainer.new()
@@ -103,7 +97,7 @@ func setup(initial_language: String, defaults: Dictionary = {}) -> void:
 
 	var preview_stage := PanelContainer.new()
 	preview_stage.custom_minimum_size = Vector2(215, 263)
-	preview_stage.add_theme_stylebox_override("panel", Royal.flat(Color("101211"),Royal.EDGE,1,Vector4(8,8,8,8)))
+	preview_stage.add_theme_stylebox_override("panel", Royal.flat(Royal.WELL, Color("8c734f66"), 1, Vector4(8, 8, 8, 8), 16))
 	columns.add_child(preview_stage)
 	if DisplayServer.get_name() != "headless":
 		preview_3d = Preview3D.new()
@@ -229,17 +223,11 @@ static func _label(size: int, color: Color) -> Label:
 	return result
 
 static func _swatch(color: Color) -> Texture2D:
-	var fill := Image.create(14, 14, false, Image.FORMAT_RGBA8)
-	fill.fill(Color("#e2d1a9"))
-	fill.fill_rect(Rect2i(1, 1, 12, 12), color)
+	var fill := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+	for y in 16:
+		for x in 16:
+			var reach := Vector2(x - 7.5, y - 7.5).length()
+			var tint := color.lerp(Color("#e2d1a9"), clampf(reach - 5.5, 0.0, 1.0))
+			tint.a = clampf(8.0 - reach, 0.0, 1.0)
+			fill.set_pixel(x, y, tint)
 	return ImageTexture.create_from_image(fill)
-
-static func _box(fill: Color, border: Color, radius: int, margin := 0) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = fill
-	style.border_color = border
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(radius)
-	for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
-		style.set_content_margin(side, margin)
-	return style

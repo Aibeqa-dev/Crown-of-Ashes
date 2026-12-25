@@ -32,7 +32,7 @@ func _run() -> void:
 	root.add_child(hud)
 	hud.setup("ru")
 	var initial := sim.snapshot(owner)
-	hud.refresh(initial, owner, false)
+	hud.refresh(initial, owner)
 	if not _check(initial.game_time == 0.0 and initial.calendar_time == 0.0 and hud.world_time.text.contains("08:29"), "publish both clocks and show the morning start in the HUD"):
 		return
 	if not _write_version_six(sim, owner):
@@ -43,16 +43,16 @@ func _run() -> void:
 	if not _check(migrated.login(1, PROFILE, "Алёна") == owner, "keep the existing player when migrating the save"):
 		return
 	var frame := migrated.snapshot(owner)
-	hud.refresh(frame, owner, false)
+	hud.refresh(frame, owner)
 	if not _check(migrated.clock == 360.0 and migrated.calendar_time() == 720.0 and frame.game_time == 360.0 and frame.calendar_time == 720.0,
 			"the simulation clock is untouched and the displayed calendar keeps the old phase"):
 		return
 	if not _check(hud.world_time.text.contains("День 2") and hud.world_time.text.contains("20:29"), "the migrated world's HUD still shows day two at 20:29"):
 		return
-	if not _check(hud.needs.text.contains("На улице +17 °C"), "the HUD shows outdoor temperature using the migrated calendar"):
+	if not _check(hud.weather_value.text.contains("+17 °C"), "the HUD shows outdoor temperature using the migrated calendar"):
 		return
-	hud.refresh({"calendar_time": _elapsed_at(6)}, owner, false)
-	if not _check(hud.needs.text.contains("На улице -8 °C"), "the HUD shows negative temperatures at dawn"):
+	hud.refresh({"calendar_time": _elapsed_at(6)}, owner)
+	if not _check(hud.weather_value.text.contains("-8 °C"), "the HUD shows negative temperatures at dawn"):
 		return
 	if not _check_deadlines(migrated):
 		return

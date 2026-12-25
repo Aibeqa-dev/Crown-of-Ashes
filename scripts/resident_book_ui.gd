@@ -119,7 +119,7 @@ func setup(selected_language: String) -> void:
 	add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var paper := PanelContainer.new()
-	paper.add_theme_stylebox_override("panel", Royal.card(Vector4(21,16,21,16)))
+	paper.add_theme_stylebox_override("panel", Royal.card(Vector4(24,18,24,20)))
 	paper.custom_minimum_size = Vector2(880, 570)
 	center.add_child(paper)
 	var page := _column(9)
@@ -130,7 +130,9 @@ func setup(selected_language: String) -> void:
 	title.add_theme_font_override("font",Royal.FACE)
 	heading.add_child(Royal.image("settlement",Vector2(27,27)))
 	heading.add_child(title)
-	_button(heading, _t("Закрыть", "Close"), func() -> void: close_requested.emit())
+	var close := _button(heading, "", func() -> void: close_requested.emit())
+	Royal.close(close)
+	close.tooltip_text = _t("Закрыть", "Close")
 	page.add_child(HSeparator.new())
 	var columns := _row(page, 22)
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -201,6 +203,7 @@ func setup(selected_language: String) -> void:
 	cancel = _button(footer, _t("Отменить поручение", "Cancel assignment"), func() -> void:
 		action_requested.emit("resident_cancel", [_selected(resident_picker)]))
 	submit = _button(footer, _t("Назначить", "Assign"), _submit)
+	Royal.button(submit, true)
 	_update_form()
 	hide()
 

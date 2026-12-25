@@ -16,6 +16,7 @@ const InventoryUI = preload("res://scripts/inventory_ui.gd")
 const Items = preload("res://scripts/inventory_system.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
+const Simulation = preload("res://scripts/simulation.gd")
 const Teams = preload("res://scripts/teams.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Heroes = preload("res://scripts/heroes.gd")
@@ -39,12 +40,64 @@ const NEED_ALERTS := [
 		["Гигиена на нуле, здоровье падает · Помойтесь или искупайтесь", "Zero hygiene is draining health · Wash or bathe"]],
 	["low_morale", "", ["Низкая мораль · Вы чаще промахиваетесь", "Low morale · You are more likely to miss"], []],
 ]
+const WEATHER_NAMES := {
+	"clear": ["Ясно", "Clear"], "rain": ["Дождь", "Rain"], "storm": ["Гроза", "Storm"],
+	"snow": ["Снег", "Snow"], "blizzard": ["Метель", "Blizzard"],
+}
+const NEED_LOW_COLOR := Color("ff9a80")
 const NEED_DAMAGE_COLOR := Color("ffd0b5")
-const PANEL_HOTBAR_CLEARANCE := 186.0
+const PANEL_HOTBAR_CLEARANCE := 120.0
 const STARTER_TIP_HEIGHT := 77.0
+## How long the experience bar stays after a gain, in seconds.
+const XP_SHOWN := 3.0
 const TEAM_BADGE_GAP := 14.0
+const BUTTON_MARGINS := Vector4(13, 4, 13, 4)
+
+## Cuts the map to a circle on the screen corner or to rounded corners in the map window, and draws the rim over it.
+class MapLens extends Control:
+	const RIM := Color("c39f69")
+	var round := false
+	var map: TerrainMap
+	var rim := Control.new()
+
+	func setup(chart: TerrainMap, is_round: bool) -> void:
+		map = chart
+		round = is_round
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var glass := Control.new()
+		glass.name = "Glass"
+		glass.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
+		glass.draw.connect(func() -> void: glass.draw_colored_polygon(_shape(1.0), Color.WHITE))
+		for layer: Control in [glass, rim]:
+			layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			add_child(layer)
+			layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		rim.draw.connect(_draw_rim)
+		map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		glass.add_child(map)
+		map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		map.board_changed.connect(func() -> void:
+			glass.queue_redraw()
+			rim.queue_redraw())
+
+	func _shape(inset: float) -> PackedVector2Array:
+		var area := map.board_rect if map.board_rect.has_area() else Rect2(Vector2.ZERO, size)
+		area = area.grow(-inset)
+		return Royal.SoftBox.outline(area, area.size.x * 0.5 if round else 14.0)
+
+	func _draw_rim() -> void:
+		var edge := _shape(1.5)
+		edge.append(edge[0])
+		if not round:
+			rim.draw_polyline(edge, Color(RIM, 0.75), 1.5, true)
+			return
+		rim.draw_polyline(edge, Color("1b1715"), 7.0, true)
+		rim.draw_polyline(edge, RIM, 2.5, true)
+		var top := Vector2(size.x * 0.5, map.board_rect.position.y + 1.0)
+		rim.draw_colored_polygon(PackedVector2Array([top + Vector2(-8, 3), top + Vector2(0, -9), top + Vector2(8, 3), top + Vector2(0, 0)]), Color("ecc88c"))
 
 class TerrainMap extends Control:
+	signal board_changed
 	const LAND := {
 		"plain": Color("93905f"), "forest": Color("435a3c"), "hill": Color("9c8359"),
 		"mountain": Color("777970"), "river": Color("436c70"), "water": Color("355762"),
@@ -62,13 +115,14 @@ class TerrainMap extends Control:
 	var show_world := false
 	var overview_texture: ImageTexture
 	var overview_area := Rect2i()
+	var board_rect := Rect2()
 	var fog: Fog
 	var fog_revision := -1
 	var fog_overlay: TextureRect
 	var fog_material: ShaderMaterial
 
 	func _ready() -> void:
-		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 		fog_overlay = TextureRect.new()
 		fog_overlay.name = "FogOfWar"
 		fog_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -131,7 +185,9 @@ class TerrainMap extends Control:
 		var cell_size := minf(size.x / area.size.x, size.y / area.size.y)
 		var board := Vector2(area.size) * cell_size
 		var origin := (size - board) * 0.5
-		var board_rect := Rect2(origin, board)
+		if board_rect != Rect2(origin, board):
+			board_rect = Rect2(origin, board)
+			board_changed.emit()
 		var map_zero := origin + (Vector2.ONE * 0.5 - Vector2(area.position)) * cell_size
 		if overview_texture == null or overview_area != area:
 			var terrain_image := Image.create_empty(area.size.x, area.size.y, false, Image.FORMAT_RGB8)
@@ -145,12 +201,6 @@ class TerrainMap extends Control:
 				overview_texture = ImageTexture.create_from_image(terrain_image)
 			overview_area = area
 		draw_texture_rect(overview_texture, board_rect, false)
-		if not finite:
-			for offset in range(0, count + 1, 8):
-				var line := float(offset) * cell_size
-				var grid := Color(0.07, 0.08, 0.06, 0.20)
-				draw_line(origin + Vector2(line, 0), origin + Vector2(line, board.y), grid)
-				draw_line(origin + Vector2(0, line), origin + Vector2(board.x, line), grid)
 		for id in known:
 			var settlement: Dictionary = known[id]
 			var marker := map_zero + Placement.point(settlement) * cell_size
@@ -194,19 +244,14 @@ class TerrainMap extends Control:
 		var avatar := map_zero + Vector2(center) * cell_size
 		draw_arc(avatar, 7.0, 0.0, TAU, 16, Color("282a1d"), 2.4, true)
 		draw_arc(avatar, 5.6, 0.0, TAU, 16, Color("faefc8"), 1.8, true)
-		draw_rect(board_rect, Color("af8e55"), false, 1.0)
-		if not show_world:
-			var north := Vector2(board_rect.get_center().x, board_rect.position.y)
-			draw_colored_polygon(PackedVector2Array([north + Vector2(-10,0), north + Vector2(0,15),north + Vector2(10,0)]), Color("c4a168"))
-			draw_line(north,north+Vector2(0,9), Color("272721"),2.)
 		_draw_fog(area, board_rect)
 
-	func _draw_fog(area: Rect2i, board_rect: Rect2) -> void:
+	func _draw_fog(area: Rect2i, board: Rect2) -> void:
 		fog_overlay.visible = fog != null and fog.texture != null
 		if not fog_overlay.visible:
 			return
-		fog_overlay.position = board_rect.position
-		fog_overlay.size = board_rect.size
+		fog_overlay.position = board.position
+		fog_overlay.size = board.size
 		fog_overlay.texture = fog.texture
 		fog_material.set_shader_parameter("board_origin", Vector2(area.position))
 		fog_material.set_shader_parameter("board_size", Vector2(area.size))
@@ -221,17 +266,18 @@ class TerrainMap extends Control:
 var language := "ru"
 var display_font := Royal.FACE
 var resource_plate: PanelContainer
-var vitals: PanelContainer
+var vitals: VBoxContainer
+var need_values: Dictionary[String, Label] = {}
+var weather_plate: PanelContainer
+var weather_icon: TextureRect
+var weather_value: Label
+var warmth_value: Label
+var weather_kind := "clear"
 var minimap_frame: PanelContainer
-var panel_buttons: Dictionary = {}
 var panel_views: Dictionary = {}
 var active_panel := ""
 var health_bar: ProgressBar
 var stamina_bar: ProgressBar
-var health_value: Label
-var stamina_value: Label
-var survivor: Label
-var needs: Label
 var needs_alerts_dock: VBoxContainer
 var needs_alerts: VBoxContainer
 var needs_alerts_plate: PanelContainer
@@ -249,7 +295,6 @@ var coords: Label
 var settled_name: Label
 var settlement_stock: Label
 var settlement_status: Label
-var settlement_bottom := 442.0
 var construction_bottom := 566.0
 var settlement_controls: VBoxContainer
 var founding_hint: Label
@@ -266,11 +311,8 @@ var preview_status: Label
 var found_option: Button
 var rescue_option: Button
 var clan_option: Button
-var level_label: Label
-var gain_label: Label
 var gain_fade: Tween
 var xp_bar: ProgressBar
-var hero_option: Button
 var skill_bar: SkillBar
 var seen_xp := -1
 var ledger_option: Button
@@ -285,9 +327,7 @@ var interaction_status: Label
 var interaction_actions: VBoxContainer
 var interaction_stock: VBoxContainer
 var interaction_keys: Array = []
-var strategy_button: Button
 var bindings := {}
-var strategy_active := false
 var map_summary: Label
 var mini_map: TerrainMap
 var main_map: TerrainMap
@@ -312,13 +352,13 @@ func setup(selected_language: String) -> void:
 	set_process(false)
 	_build_header()
 	_build_vitals()
+	_build_weather()
 	_build_minimap()
 	_build_needs_alerts()
-	_build_navigation()
 	_build_panels()
 	_build_preview_info()
 	starter_tip = _plate(INK, EDGE, Vector4(16, 11, 16, 12))
-	_pin(starter_tip, 0, 0, Rect2(20, 20, 360, STARTER_TIP_HEIGHT))
+	_pin(starter_tip, 0, 0, Rect2(20, 86, 360, STARTER_TIP_HEIGHT))
 	var quest := _row(13)
 	starter_tip.add_child(quest)
 	quest.add_child(Royal.image("standard",Vector2(42,57)))
@@ -333,7 +373,7 @@ func setup(selected_language: String) -> void:
 	starter_tip.hide()
 	toast = _plate(INK, EDGE, Vector4(18, 9, 18, 9))
 	toast.z_index = 10
-	_pin(toast, 0.5, 1.0, Rect2(-254, -250, 508, 49))
+	_pin(toast, 0.5, 1.0, Rect2(-254, -184, 508, 49))
 	toast_label = _label("", 15, BONE)
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -345,7 +385,7 @@ func setup(selected_language: String) -> void:
 	_layout_team_badge()
 	_layout_panels()
 
-func refresh(frame: Dictionary, own_id: String, strategy: bool) -> void:
+func refresh(frame: Dictionary, own_id: String) -> void:
 	var player: Dictionary = frame.get("players", {}).get(own_id, {})
 	var team := Teams.valid_id(int(player.get("team", 0)))
 	team_badge.visible = team > 0
@@ -371,19 +411,12 @@ func refresh(frame: Dictionary, own_id: String, strategy: bool) -> void:
 	if logs > 0:
 		timber.text += " · %s %d" % [_t("Брёвна", "Logs"), logs]
 	stone.text = "%s  %d" % [_t("Камень", "Stone"), stone_count]
-	survivor.text = str(player.get("name", _t("Выживший", "Survivor")))
 	health_bar.max_value = float(player.get("max_health", 100))
 	health_bar.value = float(player.get("health", 100))
 	stamina_bar.value = float(player.get("stamina", 100))
-	health_value.text = str(roundi(health_bar.value))
-	stamina_value.text = str(roundi(stamina_bar.value))
 	_refresh_hero(player, frame)
 	var calendar_time := float(frame.get("calendar_time", frame.get("game_time", 0.0)))
-	var air := "%+d °C" % roundi(Calendar.air_temperature(calendar_time))
-	needs.text = _t("Тепло %d · На улице %s\nГигиена %d · Сытость %d · Мораль %d",
-		"Warmth %d · Outside %s\nHygiene %d · Satiety %d · Morale %d") % [
-		roundi(float(player.get("warmth", 70))), air, ceili(float(player.get("hygiene", 90))),
-		ceili(float(player.get("satiety", 100.0))), roundi(float(player.get("morale", 50)))]
+	_refresh_condition(player, calendar_time)
 	_refresh_needs_alerts(frame.get("needs", {}))
 	var game_minutes := Calendar.minutes(calendar_time)
 	var day_minutes := posmod(game_minutes, Calendar.MINUTES_PER_DAY)
@@ -400,9 +433,6 @@ func refresh(frame: Dictionary, own_id: String, strategy: bool) -> void:
 	if raid_badge.visible:
 		raid_count.text = _t("Варваров осталось %d из %d", "Barbarians remaining %d of %d") % [int(raid.get("remaining", 0)), int(raid.get("size", 0))]
 	coords.text = "%d, %d" % [roundi(float(player.get("x", 0))), roundi(float(player.get("y", 0)))]
-	if strategy != strategy_active:
-		strategy_active = strategy
-		_update_strategy_label()
 	var default_name := _t("Восстановление центра", "Rebuilding the center") if rebuild_required else _t("Поселение не основано", "No settlement founded")
 	settled_name.text = str(settlement.get("name", default_name))
 	settlement_status.text = _t("Жители %d · Доставлено %d\nСанитария %d%%", "Residents %d · Delivered %d\nSanitation %d%%") % [population, int(frame.get("delivered", 0)), roundi(float(settlement.get("sanitation", 75.0)))]
@@ -422,9 +452,6 @@ func refresh(frame: Dictionary, own_id: String, strategy: bool) -> void:
 		founding_cost.text = _t("Центр деревни · есть / нужно", "Village center · have / need") + "\n" + center_cost
 		found_option.tooltip_text = center_cost
 	settlement_controls.visible = center_ready
-	settlement_bottom = 662.0 if center_ready else (342.0 if center_placed else 442.0)
-	var settlement_panel: Control = panel_views["settlement"]
-	settlement_panel.offset_bottom = minf(settlement_bottom, size.y - PANEL_HOTBAR_CLEARANCE)
 	ledger_option.disabled = not bool(frame.get("resident_book", {}).get("available", false))
 	found_option.disabled = center_placed or not Placement.progression_code(frame, Economy.BUILDINGS.settlement_center).is_empty()
 	_refresh_buildings(frame, available_materials, center_ready, center_placed, rebuild_hint)
@@ -444,22 +471,17 @@ func _refresh_winter_stores(frame: Dictionary, elapsed: float) -> void:
 			int(winter.firewood), int(winter.firewood_need), int(winter.food), int(winter.food_need)]
 
 func _refresh_hero(player: Dictionary, frame: Dictionary) -> void:
-	var points := Heroes.points(player)
 	var progress := Heroes.progress(player)
-	level_label.text = _t("ур. %d", "lv. %d") % Heroes.level(player)
 	xp_bar.max_value = maxi(1, progress.y)
 	xp_bar.value = progress.x if progress.y > 0 else 1
-	hero_option.text = _t("Умения", "Skills") if points == 0 else _t("Умения · очков: %d", "Skills · points: %d") % points
-	hero_option.add_theme_stylebox_override("normal", _button_face(Color("6b4a1e") if points > 0 else SURFACE, GOLD if points > 0 else EDGE))
 	skill_bar.refresh(player, frame.get("skill_ready", {}), float(frame.get("game_time", 0.0)), bindings)
 	var experience := int(player.get("xp", 0))
 	if seen_xp >= 0 and experience > seen_xp:
-		gain_label.text = _t("+%d опыта", "+%d xp") % (experience - seen_xp)
-		gain_label.modulate.a = 1.0
+		xp_bar.modulate.a = 1.0
 		if gain_fade != null:
 			gain_fade.kill()
 		gain_fade = create_tween()
-		gain_fade.tween_property(gain_label, "modulate:a", 0.0, 0.6).set_delay(1.8)
+		gain_fade.tween_property(xp_bar, "modulate:a", 0.0, 0.6).set_delay(XP_SHOWN)
 	seen_xp = experience
 
 func _refresh_needs_alerts(state: Dictionary) -> void:
@@ -563,16 +585,13 @@ func show_panel(which: String) -> void:
 	vitals.visible = which not in ["build","settlement","building_use","inventory","storage","resident_book","resident_inventory","clan","hero"]
 	skill_bar.visible = vitals.visible
 	minimap_frame.visible = which not in ["map","inventory","storage","resident_book","resident_inventory"]
+	weather_plate.visible = which not in ["build", "settlement", "building_use"]
 	team_badge.modulate.a = 0.0 if which in ["build","settlement","building_use"] else 1.0
 	needs_alerts_dock.visible = which not in ["map", "inventory", "storage", "resident_book", "resident_inventory"]
 	starter_tip.visible = active_panel.is_empty() and not starter_label.text.is_empty()
 	for key in panel_views:
 		var view: Control = panel_views[key]
 		view.visible = key == active_panel
-	for key in panel_buttons:
-		var button: Button = panel_buttons[key]
-		button.add_theme_color_override("font_color", BONE if key == active_panel else DIM)
-		button.add_theme_stylebox_override("normal", _button_face(Color("682e24") if key == active_panel else SURFACE, GOLD if key == active_panel else EDGE))
 	_layout_team_badge()
 	_layout_panels()
 	if active_panel == "map" and map_source != null:
@@ -596,23 +615,13 @@ func _refresh_hint() -> void:
 	_layout_team_badge()
 
 func _layout_team_badge() -> void:
-	var top := starter_tip.get_rect().end.y + TEAM_BADGE_GAP if starter_tip.visible else 34.0
+	var top := starter_tip.get_rect().end.y + TEAM_BADGE_GAP if starter_tip.visible else 86.0
 	var height := maxf(32.0, team_badge.size.y)
 	team_badge.offset_top = top
 	team_badge.offset_bottom = top + height
 
 func set_bindings(labels: Dictionary) -> void:
 	bindings = labels
-	_set_shortcut(panel_buttons.inventory, _t("Инвентарь", "Inventory"), "inventory", "I")
-	_set_shortcut(panel_buttons.build, _t("Строить", "Build"), "build", "B")
-	_set_shortcut(panel_buttons.settlement, _t("Поселение", "Settlement"), "settlement", "O")
-	_set_shortcut(panel_buttons.map, _t("Карта", "Map"), "map", "M")
-	_set_shortcut(hero_option, hero_option.text, "hero", "H")
-	_update_strategy_label()
-
-func _update_strategy_label() -> void:
-	var caption := _t("Стратегия", "Strategy") if strategy_active else _t("Персонаж", "Character")
-	_set_shortcut(strategy_button, caption, "mode", "Tab")
 
 func _set_shortcut(button: Button, caption: String, action: String, fallback: String) -> void:
 	var key: String = bindings.get(action, fallback)
@@ -625,11 +634,11 @@ func _set_shortcut(button: Button, caption: String, action: String, fallback: St
 		badge.name = "Shortcut"
 		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		badge.add_theme_stylebox_override("normal",Royal.flat(INK,EDGE,1,Vector4(3,1,3,1)))
+		badge.add_theme_stylebox_override("normal",Royal.flat(Color("120f0ec0"),Color("8c734f66"),1,Vector4(3,1,3,1),Royal.CHIP_RADIUS))
 		button.add_child(badge)
 		badge.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
-		badge.offset_left = -39 if action=="mode" else -31
-		badge.offset_right = -6
+		badge.offset_left = -41
+		badge.offset_right = -10
 		badge.offset_top = -11
 		badge.offset_bottom = 11
 	badge.text = key if key.length() <= 3 else key.left(2) + "…"
@@ -671,13 +680,14 @@ func _layout_notice() -> void:
 	else:
 		toast.offset_left = -310 if above else -254
 		toast.offset_right = -toast.offset_left
-	var bottom := preview_info.offset_top - 12.0 if preview_info.visible else -190.0
+	var bottom := preview_info.offset_top - 12.0 if preview_info.visible else -124.0
 	toast.offset_top = 10.0 if above else bottom - 66.0
 	toast.offset_bottom = 63.0 if above else bottom
 
 func _layout_panels() -> void:
 	var bottom := size.y - PANEL_HOTBAR_CLEARANCE
-	var panel_bottoms := {"build": construction_bottom, "settlement": settlement_bottom, "building_use": 594.0, "map": 661.0}
+	# The panels of the settlement and of a building are as tall as their content.
+	var panel_bottoms := {"build": construction_bottom, "map": 661.0}
 	for key: String in panel_bottoms:
 		var pane: Control = panel_views[key]
 		pane.offset_bottom = minf(panel_bottoms[key], bottom)
@@ -690,8 +700,8 @@ func _build_header() -> void:
 	team_badge.add_child(team_label)
 	team_badge.hide()
 
-	resource_plate = _plate(INK, EDGE, Vector4(17, 8, 17, 8))
-	_pin(resource_plate, 0.5, 0, Rect2(-234, 18, 468, 55))
+	resource_plate = _plate(INK, EDGE, Vector4(22, 7, 22, 7))
+	_pin(resource_plate, 0.5, 0, Rect2(-234, 20, 468, 54))
 	var resources := _row(10)
 	resource_plate.add_child(resources)
 	resources.add_child(Royal.image("wood", Vector2(34, 34)))
@@ -705,14 +715,14 @@ func _build_header() -> void:
 	stone = _label("", 15, BONE,true)
 	stone.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	resources.add_child(stone)
-	raid_badge = _plate(Color("342019"), Color("966350"), Vector4(14, 5, 14, 5))
+	raid_badge = _plate(Color("4a2119f0"), Color("d4795c99"), Vector4(14, 5, 14, 5))
 	_pin(raid_badge, 0.5, 0, Rect2(-174, 82, 348, 32))
 	raid_count = _label("", 16, Color("ffd0b5"))
 	raid_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	raid_badge.add_child(raid_count)
 	raid_badge.hide()
 	for index in 2:
-		var holder := _plate(Color("1d1210e6"), Color("b0752f"), Vector4(16, 6, 16, 9))
+		var holder := _plate(Color("2a1613eb"), Color("d4925499"), Vector4(18, 6, 18, 11))
 		_pin(holder, 0.5, 0, Rect2(-230, 120 + index * 62, 460, 56))
 		var lines := VBoxContainer.new()
 		lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -722,7 +732,7 @@ func _build_header() -> void:
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lines.add_child(title)
 		var health := _bar(Color("c23a24"))
-		health.custom_minimum_size.y = 11
+		health.custom_minimum_size.y = 12
 		lines.add_child(health)
 		holder.hide()
 		boss_plates.append({"plate": holder, "title": title, "health": health})
@@ -738,73 +748,89 @@ func _build_header() -> void:
 	season_plate = SeasonUI.new()
 	season_plate.setup(language)
 	_pin(season_plate, 1, 0, Rect2(-299, 82, 279, 42))
-	var pause := _button(_t("Меню  Esc", "Menu  Esc"), "pause_menu", "")
+	var pause := _button(_t("Меню", "Menu"), "pause_menu", "")
+	pause.name = "Menu"
+	Royal.faces(pause, "plain", Vector4(13, 4, 13, 4), 16.0)
+	_set_shortcut(pause, pause.text, "pause", "Esc")
 	_pin(pause, 1, 0, Rect2(-127, 20, 107, 54))
 
+## Warmth of the hero and the sky above, in the upper left corner.
+func _build_weather() -> void:
+	weather_plate = _plate(INK, EDGE, Vector4(16, 8, 16, 8))
+	_pin(weather_plate, 0, 0, Rect2(20, 20, 236, 54))
+	var row := _row(7)
+	weather_plate.add_child(row)
+	row.add_child(Royal.image("warmth", Vector2(22, 22)))
+	warmth_value = _label("", 16, BONE)
+	row.add_child(warmth_value)
+	var gap := Control.new()
+	gap.custom_minimum_size.x = 8
+	row.add_child(gap)
+	weather_icon = Royal.image("weather_clear", Vector2(24, 24))
+	row.add_child(weather_icon)
+	weather_value = _label("", 16, BONE)
+	row.add_child(weather_value)
+
+func set_weather(kind: String, night: bool) -> void:
+	weather_kind = kind
+	weather_icon.texture = Royal.icon("weather_night" if night and kind == "clear" else "weather_" + kind)
+
+func _refresh_condition(player: Dictionary, elapsed: float) -> void:
+	_show_need(warmth_value, roundi(float(player.get("warmth", 70))), Simulation.LOW_WARMTH)
+	_show_need(need_values.hygiene, ceili(float(player.get("hygiene", 90))), Simulation.LOW_HYGIENE)
+	_show_need(need_values.food, ceili(float(player.get("satiety", 100.0))), Simulation.LOW_SATIETY)
+	_show_need(need_values.morale, roundi(float(player.get("morale", 50))), Simulation.LOW_MORALE)
+	var sky: Array = WEATHER_NAMES[weather_kind]
+	weather_value.text = "%+d °C  %s" % [roundi(Calendar.air_temperature(elapsed)), _t(sky[0], sky[1])]
+
+func _show_need(label: Label, amount: int, limit: float) -> void:
+	label.text = str(amount)
+	label.add_theme_color_override("font_color", NEED_LOW_COLOR if amount <= limit else BONE)
+
+## Only bars: health, stamina and, for a moment after a gain, experience above them.
+## The needs of the hero stand below as icons with numbers.
 func _build_vitals() -> void:
-	var plate := _plate(INK, EDGE, Vector4(16, 12, 16, 13))
-	vitals = plate
-	_pin(plate, 0, 1, Rect2(20, -253, 297, 229))
+	vitals = _column(7)
+	_pin(vitals, 0, 1, Rect2(20, -103, 270, 79))
 	skill_bar = SkillBar.new()
 	skill_bar.setup()
-	_pin(skill_bar, 0, 1, Rect2(20, -319, 184, 56))
-	var stack := _column(5)
-	plate.add_child(stack)
-	survivor = _label(_t("Выживший", "Survivor"), 18, BONE, true)
-	survivor.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	var name_row := _row(8)
-	stack.add_child(name_row)
-	name_row.add_child(Royal.image("mode",Vector2(20,21)))
-	survivor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	name_row.add_child(survivor)
-	gain_label = _label("", 13, GOLD)
-	gain_label.modulate.a = 0.0
-	name_row.add_child(gain_label)
-	level_label = _label("", 15, GOLD, true)
-	name_row.add_child(level_label)
+	_pin(skill_bar, 0, 1, Rect2(20, -177, 184, 56))
 	xp_bar = _bar(Color("cf9d43"))
-	xp_bar.custom_minimum_size.y = 5
-	stack.add_child(xp_bar)
-	var row := _row(8)
-	stack.add_child(row)
-	row.add_child(Royal.image("heart", Vector2(14, 14)))
-	row.add_child(_label(_t("Здоровье", "Health"), 13, DIM))
-	health_value = _small_amount(row)
-	health_bar = _bar(Color("bd5541"))
-	stack.add_child(health_bar)
-	row = _row(8)
-	stack.add_child(row)
-	row.add_child(Royal.image("bolt", Vector2(14, 14)))
-	row.add_child(_label(_t("Выносливость", "Stamina"), 13, DIM))
-	stamina_value = _small_amount(row)
-	stamina_bar = _bar(Color("90aa78"))
-	stack.add_child(stamina_bar)
-	stack.add_child(HSeparator.new())
-	needs = _label("", 13, DIM)
-	stack.add_child(needs)
-	hero_option = _button(_t("Умения", "Skills"), "panel", "hero")
-	hero_option.custom_minimum_size.y = 34
-	stack.add_child(hero_option)
+	xp_bar.custom_minimum_size.y = 6
+	xp_bar.modulate.a = 0.0
+	health_bar = _bar(Color("c9452f"))
+	stamina_bar = _bar(Color("7ea35a"))
+	for bar: ProgressBar in [xp_bar, health_bar, stamina_bar]:
+		vitals.add_child(bar)
+	for bar: ProgressBar in [health_bar, stamina_bar]:
+		bar.custom_minimum_size.y = 14
+	var row := _row(6)
+	vitals.add_child(row)
+	for id: String in ["hygiene", "food", "morale"]:
+		row.add_child(Royal.image(id, Vector2(20, 20)))
+		var amount := _label("", 15, BONE)
+		amount.custom_minimum_size.x = 44
+		amount.add_theme_color_override("font_outline_color", Color("120f0ee0"))
+		amount.add_theme_constant_override("outline_size", 5)
+		row.add_child(amount)
+		need_values[id] = amount
 
 func _build_minimap() -> void:
-	var plate := _plate(INK, EDGE, Vector4(13, 12, 13, 12))
-	minimap_frame = plate
-	_pin(plate, 1, 1, Rect2(-230, -258, 210, 234))
+	minimap_frame = PanelContainer.new()
+	minimap_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	minimap_frame.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	_pin(minimap_frame, 1, 1, Rect2(-228, -260, 208, 236))
 	var stack := _column(6)
-	plate.add_child(stack)
-	var row := _row(5)
-	stack.add_child(row)
-	row.add_child(Royal.image("compass", Vector2(16, 16)))
-	var title := _label(_t("Окрестности", "Vicinity"), 16, BONE, true)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(title)
-	coords = _label("", 13, DIM)
-	row.add_child(coords)
+	minimap_frame.add_child(stack)
 	mini_map = TerrainMap.new()
-	mini_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mini_map.custom_minimum_size = Vector2(180, 180)
-	mini_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	stack.add_child(mini_map)
+	var lens := MapLens.new()
+	lens.custom_minimum_size = Vector2(208, 208)
+	lens.setup(mini_map, true)
+	stack.add_child(lens)
+	coords = _label("", 13, BONE)
+	coords.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	coords.add_theme_stylebox_override("normal", Royal.flat(Color("1b1715e6"), Color("c39f6966"), 1, Vector4(11, 1, 11, 1), 11))
+	stack.add_child(coords)
 
 func _build_needs_alerts() -> void:
 	needs_alerts_dock = _column(0)
@@ -820,23 +846,6 @@ func _build_needs_alerts() -> void:
 		needs_alerts.add_child(row)
 		row.hide()
 	needs_alerts_plate.hide()
-
-func _build_navigation() -> void:
-	var plate := _plate(INK, EDGE, Vector4(12, 9, 12, 9))
-	_pin(plate, 0.5, 1, Rect2(-390, -80, 780, 56))
-	var bar := _row(6)
-	plate.add_child(bar)
-	_nav(bar, _t("Инвентарь  I", "Inventory  I"), "inventory")
-	_nav(bar, _t("Строить  B", "Build  B"), "build")
-	_nav(bar, _t("Поселение  O", "Settlement  O"), "settlement")
-	_nav(bar, _t("Карта  M", "Map  M"), "map")
-	strategy_button = _button(_t("Персонаж  TAB", "Character  TAB"), "mode", "")
-	strategy_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	strategy_button.size_flags_stretch_ratio = 1.16
-	strategy_button.add_theme_font_size_override("font_size", 14)
-	Royal.symbol(strategy_button, "mode", 14)
-	bar.add_child(strategy_button)
-	set_bindings(bindings)
 
 func _build_panels() -> void:
 	var building := _menu("build", _t("Строительство", "Construction"), Rect2(20, 40, 413, 668))
@@ -898,7 +907,7 @@ func _build_panels() -> void:
 				pair.add_child(cost)
 				price.add_child(pair)
 				build_costs[kind][item] = cost
-	var village := _menu("settlement", _t("Поселение", "Settlement"), Rect2(20, 40, 413, 402))
+	var village := _menu("settlement", _t("Поселение", "Settlement"), Rect2(20, 40, 413, 0))
 	settled_name = _label(_t("Поселение не основано", "No settlement founded"), 20, GOLD, true)
 	settled_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	village.add_child(settled_name)
@@ -911,7 +920,7 @@ func _build_panels() -> void:
 	founding_cost = _label("", 15, BONE)
 	village.add_child(founding_cost)
 	found_option = _button(_t("Разместить центр деревни", "Place the village center"), "select_build", "settlement_center")
-	Royal.button(found_option,true)
+	Royal.button(found_option, true)
 	village.add_child(found_option)
 	settlement_controls = _column(10)
 	village.add_child(settlement_controls)
@@ -933,7 +942,7 @@ func _build_panels() -> void:
 	settlement_controls.add_child(open_storage_button)
 	settlement_controls.add_child(_label(_t("Подойдите ко входу склада или сундука.", "Approach the entrance of a warehouse or chest."), 14, DIM))
 
-	interaction_panel = _menu("building_use", _t("Постройка", "Building"), Rect2(20, 40, 413, 554))
+	interaction_panel = _menu("building_use", _t("Постройка", "Building"), Rect2(20, 40, 413, 0))
 	interaction_title = _label("", 21, GOLD, true)
 	interaction_panel.add_child(interaction_title)
 	interaction_status = _label("", 14, BONE)
@@ -952,11 +961,11 @@ func _build_panels() -> void:
 	main_map = TerrainMap.new()
 	main_map.radius = 35
 	main_map.show_world = true
-	main_map.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	main_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	main_map.custom_minimum_size = Vector2(450, 100)
-	main_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	chart.add_child(main_map)
+	var lens := MapLens.new()
+	lens.setup(main_map, false)
+	lens.custom_minimum_size = Vector2(450, 100)
+	lens.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	chart.add_child(lens)
 	chart.add_child(_label(_t("R — руины · M — рудник · C — старый лагерь · Серый — тайник открыт",
 		"R — ruins · M — mine · C — old camp · Grey — cache opened"), 14, GOLD))
 	chart.add_child(_label(_t("Круг — вы · Квадрат — житель · Ромб — пленные · Треугольник — опасность",
@@ -965,7 +974,7 @@ func _build_panels() -> void:
 func _build_preview_info() -> void:
 	preview_info = _plate(INK, EDGE, Vector4(14, 10, 14, 10))
 	preview_info.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_pin(preview_info, 0.5, 1.0, Rect2(-278, -311, 556, 110))
+	_pin(preview_info, 0.5, 1.0, Rect2(-278, -245, 556, 110))
 	var stack := _column(4)
 	preview_info.add_child(stack)
 	preview_title = _label("", 20, GOLD, true)
@@ -1030,7 +1039,7 @@ func close_interaction() -> void:
 	interaction_stock.hide()
 
 func _menu(key: String, title: String, box: Rect2, centered := false) -> VBoxContainer:
-	var pane := _plate(INK, EDGE, Vector4(17, 14, 17, 14))
+	var pane := _plate(INK, EDGE, Vector4(20, 16, 20, 18))
 	pane.mouse_filter = Control.MOUSE_FILTER_STOP
 	_pin(pane, 0.5 if centered else 0.0, 0.0, box)
 	var contents := _column(10)
@@ -1041,8 +1050,8 @@ func _menu(key: String, title: String, box: Rect2, centered := false) -> VBoxCon
 	var caption := _label(title, 24, BONE, true)
 	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.add_child(caption)
-	var close := _button("×", "panel", "")
-	close.custom_minimum_size = Vector2(37, 33)
+	var close := _button("", "panel", "")
+	Royal.close(close)
 	heading.add_child(close)
 	var divider := HSeparator.new()
 	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1078,15 +1087,6 @@ func _update_stock_selection() -> void:
 	var kind := _selected_stock_kind()
 	stock_amount.text = _t("На складе  %d", "Stored  %d") % int(stock_values.get(kind, 0))
 
-func _nav(parent: HBoxContainer, title: String, key: String) -> void:
-	var control := _button(title, "panel", key)
-	control.add_theme_font_size_override("font_size", 14)
-	if key=="map": control.size_flags_stretch_ratio = .82
-	Royal.symbol(control, key, 14)
-	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	parent.add_child(control)
-	panel_buttons[key] = control
-
 func _pin(control: Control, horizontal: float, vertical: float, box: Rect2) -> void:
 	add_child(control)
 	control.anchor_left = horizontal
@@ -1120,13 +1120,6 @@ func _label(value: String, font_size: int, tint: Color, display := false) -> Lab
 		label.add_theme_font_override("font", display_font)
 	return label
 
-func _small_amount(parent: HBoxContainer) -> Label:
-	var text := _label("100", 13, BONE)
-	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	text.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	parent.add_child(text)
-	return text
-
 ## Health of the leaders who came with the raid.
 func _refresh_bosses(raid: Dictionary) -> void:
 	var bosses: Array = raid.get("bosses", []) if raid.get("state") == "active" else []
@@ -1143,12 +1136,10 @@ func _refresh_bosses(raid: Dictionary) -> void:
 func _bar(tint: Color) -> ProgressBar:
 	var bar := ProgressBar.new()
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar.show_percentage = false
 	bar.max_value = 100
 	bar.value = 100
-	bar.custom_minimum_size = Vector2(0, 8)
-	bar.add_theme_stylebox_override("background", _style(Color("0e100e"), Color.TRANSPARENT, 0, Vector4.ZERO))
-	bar.add_theme_stylebox_override("fill", _style(tint, Color.TRANSPARENT, 0, Vector4.ZERO))
+	bar.custom_minimum_size = Vector2(0, 9)
+	Royal.bar(bar, tint)
 	return bar
 
 func _plate(fill: Color, line: Color, padding: Vector4) -> PanelContainer:
@@ -1162,35 +1153,12 @@ func _button(title: String, action: String, value: String) -> Button:
 	var button := Button.new()
 	button.text = title
 	button.focus_mode = Control.FOCUS_NONE
-	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.custom_minimum_size = Vector2(0, 37)
 	button.add_theme_font_size_override("font_size", DEFAULT_SIZE)
-	button.add_theme_color_override("font_color", BONE)
-	button.add_theme_color_override("font_hover_color", Color("fff6df"))
-	button.add_theme_color_override("font_pressed_color", Color("fff6df"))
-	button.add_theme_color_override("font_disabled_color", Color("a8a399"))
-	button.add_theme_stylebox_override("normal", _button_face(SURFACE, EDGE))
-	button.add_theme_stylebox_override("hover", _button_face(Royal.ACTIVE, GOLD))
-	button.add_theme_stylebox_override("pressed", _button_face(Royal.INK, GOLD))
-	button.add_theme_stylebox_override("disabled", _button_face(Color("21251e"), Color("444636")))
+	Royal.faces(button, "plain", BUTTON_MARGINS)
 	if not action.is_empty():
 		button.pressed.connect(func() -> void: ui_action.emit(action, value))
 	return button
-
-func _button_face(fill: Color, line: Color) -> StyleBoxFlat:
-	return _style(fill, line, 1, Vector4(10, 4, 10, 4))
-
-func _style(fill: Color, line: Color, border: int, padding: Vector4) -> StyleBoxFlat:
-	var appearance := StyleBoxFlat.new()
-	appearance.bg_color = fill
-	appearance.border_color = line
-	appearance.set_border_width_all(border)
-	appearance.set_corner_radius_all(1)
-	appearance.content_margin_left = padding.x
-	appearance.content_margin_top = padding.y
-	appearance.content_margin_right = padding.z
-	appearance.content_margin_bottom = padding.w
-	return appearance
 
 func _t(russian: String, english: String) -> String:
 	return russian if language == "ru" else english
