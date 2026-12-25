@@ -11,6 +11,7 @@ const Motion = preload("res://scripts/asset_motion_3d.gd")
 const WaterWake = preload("res://scripts/water_wake_3d.gd")
 const SnowTracks = preload("res://scripts/snow_tracks_3d.gd")
 const SnowDrifts = preload("res://scripts/snow_drifts_3d.gd")
+const RiverIce = preload("res://scripts/river_ice.gd")
 const Items = preload("res://scripts/inventory_system.gd")
 const Avatar = preload("res://scripts/world_avatar_3d.gd")
 
@@ -45,6 +46,7 @@ var ground_fx := GroundFx.new()
 var wake := WaterWake.new()
 var tracks := SnowTracks.new()
 var drifts := SnowDrifts.new()
+var ice := RiverIce.new()
 
 var _world: RefCounted
 var _ground: Callable
@@ -59,6 +61,7 @@ func setup(world: RefCounted, ground: Callable) -> void:
 	name = "WorldMotion"
 	_world = world
 	_ground = ground
+	ice.setup(world)
 	add_child(ground_fx)
 
 func preferences(low: bool, reduced: bool, entities: Dictionary) -> void:
@@ -409,7 +412,7 @@ func _leave_steps(entity: Dictionary, velocity: Vector2) -> void:
 	var at := node.position + side - Vector3(velocity.x, 0.0, velocity.y).normalized() * 0.08
 	var cell := Vector2i(Vector2(at.x, at.z).round())
 	var back := -Vector3(velocity.x, 0.0, velocity.y) * 0.10
-	if _world.is_swimmable(cell):
+	if ice.is_open_water(cell):
 		ground_fx.puff(GroundFx.WATER, at, 4, Color("cfe4e8c8"), 0.12, back)
 	elif float(entity.snow_depth) > 0.1:
 		ground_fx.puff(GroundFx.SNOW, at + Vector3.UP * float(entity.snow_depth), 5, Color("eef3f7d8"), 0.12, back * 0.5)
@@ -449,6 +452,16 @@ func _leave_wake(entity: Dictionary, velocity: Vector2, delta: float) -> void:
 	var back := velocity.normalized() * 0.42 if moving else Vector2.ZERO
 	wake.ring(Vector2(node.position.x, node.position.z) - back, 1.0 if moving else 0.6)
 
+## Water and splinters fly up where the ice has broken.
+func shatter(cells: Array[Vector2i]) -> void:
+	for cell in cells:
+		var at: Vector3 = _ground.call(Vector2(cell))
+		if not _reduced:
+			wake.ring(Vector2(cell), 0.9)
+		if _detailed():
+			ground_fx.puff(GroundFx.WATER, at, 7, Color("cfe4e8c8"), 0.45, Vector3.UP * 0.9)
+			ground_fx.puff(GroundFx.SNOW, at, 5, Color("e6f1f6e8"), 0.45, Vector3.UP * 1.3)
+
 ## Snow flies up around a person who drops into a drift.
 func plop(at: Vector3, ahead: Vector3) -> void:
 	for step in [-0.25, 0.1, 0.45]:
@@ -458,7 +471,7 @@ func _dust(at: Vector3, count: int, spread := 0.08, push := Vector3.ZERO) -> voi
 	if not _detailed():
 		return
 	var cell := Vector2i(Vector2(at.x, at.z).round())
-	if _world.is_swimmable(cell):
+	if ice.is_open_water(cell):
 		ground_fx.puff(GroundFx.WATER, at, count, Color("cfe4e8c8"), spread, push)
 	elif climate.y > 0.3:
 		ground_fx.puff(GroundFx.SNOW, at, count, Color("eef3f7d8"), spread, push)
