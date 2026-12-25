@@ -115,12 +115,12 @@ func daylight(day: float, turn: float, cloud: float, snow: float, flash: float, 
 	_environment.adjustment_contrast = lerpf(1.06, 1.08, day) + 0.05 * low_sun
 	_environment.adjustment_saturation = lerpf(1.08, 1.06, day)
 	# Mist gathers at night and burns off by noon.
-	var mist := (1.0 - smoothstep(0.45, 0.85, day)) * risen * 0.13 + (1.0 - risen) * 0.16 + 0.006 + 0.10 * cloud + 0.16 * gale
+	var mist := (1.0 - smoothstep(0.45, 0.85, day)) * risen * 0.13 + (1.0 - risen) * 0.16 + 0.006 + 0.10 * cloud + 0.42 * gale
 	var material := _mist.material as ShaderMaterial
 	material.set_shader_parameter(&"amount", mist)
 	material.set_shader_parameter(&"drift", 0.0 if _calm else 1.0)
 	_mist.position = Vector3(center.x, MIST_SIZE.y * 0.5 - 0.6, center.z)
-	_environment.volumetric_fog_density = 0.0004 + 0.005 * cloud + 0.012 * gale
+	_environment.volumetric_fog_density = 0.0004 + 0.005 * cloud + 0.026 * gale
 
 # Fires light the ground, cast moving shadows and glow in the mist.
 func kindle(fire: OmniLight3D, visual: Node3D) -> void:

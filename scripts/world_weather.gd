@@ -53,7 +53,7 @@ func preferences(low: bool, reduce_motion: bool) -> void:
 		_low = low
 		rain.amount = 580 if low else 1900
 		flakes.amount = 360 if low else 1100
-		blizzard.amount = 700 if low else 2600
+		blizzard.amount = 900 if low else 3600
 	if _reduced_motion != reduce_motion:
 		_reduced_motion = reduce_motion
 		rain.visible = not reduce_motion
@@ -147,7 +147,7 @@ func _audio_player(path: String) -> AudioStreamPlayer:
 ## Snow that the wind carries almost level with the ground, stretched along its flight.
 func _drive_by_wind(system: CPUParticles3D) -> void:
 	system.name = "Blizzard"
-	system.amount = 2600
+	system.amount = 3600
 	system.lifetime = 1.5
 	system.emission_box_extents = Vector3(26.0, 4.5, 24.0)
 	system.position = Vector3(-6.0, -3.0, -2.0)
@@ -155,8 +155,8 @@ func _drive_by_wind(system: CPUParticles3D) -> void:
 	system.spread = 5.0
 	system.initial_velocity_min = 9.0
 	system.initial_velocity_max = 15.0
-	(system.mesh as BoxMesh).size = Vector3(0.022, 0.26, 0.022)
-	((system.mesh as BoxMesh).material as StandardMaterial3D).albedo_color = Color("e8eff8a0")
+	(system.mesh as BoxMesh).size = Vector3(0.036, 0.46, 0.036)
+	((system.mesh as BoxMesh).material as StandardMaterial3D).albedo_color = Color("eef4fbc8")
 
 func _precipitation(winter: bool) -> CPUParticles3D:
 	var system := CPUParticles3D.new()

@@ -49,6 +49,8 @@ void fragment() {
 	// Snow falls at night, when the light is flat. A bright and a shaded side keep the shape readable.
 	float side = dot(facing, vec2(-0.80, -0.60)) + (ripple.r - 0.5) * 0.45 * body;
 	tone *= clamp(1.0 + 0.85 * side, 0.50, 1.35);
+	// Winter snow also lies under a clear sky, where a full tone burns out to flat white.
+	tone *= mix(0.62, 1.0, smoothstep(0.62, 1.0, snow));
 	// Packed snow in a furrow lies in shade.
 	tone *= mix(vec3(1.0), vec3(0.66, 0.73, 0.84), pressed);
 	if (detail) {
