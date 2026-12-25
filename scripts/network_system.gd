@@ -9,14 +9,15 @@ signal lobby_updated(state: Dictionary)
 
 const Simulation = preload("res://scripts/simulation.gd")
 const LanDiscovery = preload("res://scripts/lan_discovery.gd")
-const WIRE_VERSION := 36
+const SnapshotStream = preload("res://scripts/snapshot_stream.gd")
+const WIRE_VERSION := 37
 const DEFAULT_PORT := 24680
 const CHANNEL_COUNT := 3
 const RATE := 42.0
 const BURST := 60.0
-const SNAPSHOT_PAYLOAD := 1050
-const SNAPSHOT_PARTS_LIMIT := 96
-const SNAPSHOT_DECODE_LIMIT := 2 * 1024 * 1024
+const SNAPSHOT_SECONDS := 0.16
+# Every update goes out twice. Packets are often lost in a row, so the copy waits for a moment.
+const REPEAT_MS := 45
 const MAX_GUESTS := 8
 # ENet drops a silent peer after 5 seconds by default. A slow computer can stop for longer while it loads the world.
 const SILENCE_LIMIT_MS := 30000
@@ -46,10 +47,10 @@ var _profile_resolver: Callable
 var _waiting_world := false
 var login_sent := false
 var snapshot_elapsed := 0.0
-var last_frame_time := -1.0
-var partial_time := -1.0
-var partial_total := 0
-var partial_parts := {}
+var senders := {}
+var repeats: Array[Dictionary] = []
+var receiver := SnapshotStream.Receiver.new()
+var move_serial := 0
 
 func _ready() -> void:
 	multiplayer.connected_to_server.connect(_connected)
@@ -232,19 +233,23 @@ func close(save_host := true) -> void:
 	world_id = ""
 	login_sent = false
 	snapshot_elapsed = 0.0
-	last_frame_time = -1.0
-	partial_time = -1.0
-	partial_parts.clear()
+	senders.clear()
+	repeats.clear()
+	receiver = SnapshotStream.Receiver.new()
+	move_serial = 0
 	budgets.clear()
 	login_deadlines.clear()
 	replaced_peers.clear()
 	guest_limit = MAX_GUESTS
 
-func send_move(direction: Vector2, sprint: bool, blocking: bool) -> void:
+## Returns the number of this input, which comes back in the snapshots once the host has applied it.
+func send_move(direction: Vector2, sprint: bool, blocking: bool) -> int:
+	move_serial += 1
 	if not local_player_id.is_empty():
-		_apply_move(1, direction, sprint, blocking)
+		_apply_move(1, direction, sprint, blocking, move_serial)
 	elif not server_mode and _is_connected():
-		receive_move.rpc_id(1, direction, sprint, blocking)
+		receive_move.rpc_id(1, direction, sprint, blocking, move_serial)
+	return move_serial
 
 func send_action(action: String, args: Array = []) -> void:
 	if not local_player_id.is_empty():
@@ -262,8 +267,9 @@ func _physics_process(delta: float) -> void:
 		return
 	if not _pending_host_entry:
 		simulation.advance(delta)
+	_send_repeats()
 	snapshot_elapsed += delta
-	if snapshot_elapsed < 0.16:
+	if snapshot_elapsed < SNAPSHOT_SECONDS:
 		return
 	snapshot_elapsed = 0.0
 	var now := Time.get_ticks_msec()
@@ -287,6 +293,18 @@ func _physics_process(delta: float) -> void:
 		var frame: Dictionary = simulation.snapshot(local_player_id)
 		snapshot_received.emit(frame.duplicate(true))
 
+## The guest's ping to the host, or the worst ping among the guests on the host. Without a network it is -1.
+func ping_ms() -> int:
+	var transport := multiplayer.multiplayer_peer
+	if not transport is ENetMultiplayerPeer:
+		return -1
+	var worst := -1
+	for id in multiplayer.get_peers():
+		if is_connected_peer(id):
+			var link: ENetPacketPeer = transport.get_peer(id)
+			worst = maxi(worst, int(link.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME)))
+	return worst
+
 func is_connected_peer(id: int) -> bool:
 	var transport := multiplayer.multiplayer_peer
 	if transport is ENetMultiplayerPeer:
@@ -295,22 +313,41 @@ func is_connected_peer(id: int) -> bool:
 	return transport != null and multiplayer.get_peers().has(id)
 
 func send_snapshot(peer: int, frame: Dictionary) -> void:
-	var bytes := var_to_bytes(frame).compress(FileAccess.COMPRESSION_DEFLATE)
-	var total := ceili(float(bytes.size()) / SNAPSHOT_PAYLOAD)
-	if total > SNAPSHOT_PARTS_LIMIT:
+	var sender: SnapshotStream.Sender = senders.get_or_add(peer, SnapshotStream.Sender.new())
+	var update := sender.pack(frame)
+	if update.reliable:
+		receive_snapshot_whole.rpc_id(peer, update.serial, update.bytes)
 		return
-	for index in range(total):
-		var start := index * SNAPSHOT_PAYLOAD
-		receive_snapshot_part.rpc_id(peer, float(frame.game_time), index, total, bytes.slice(start, start + SNAPSHOT_PAYLOAD))
+	_send_parts(peer, update)
+	repeats.append({"peer": peer, "at": Time.get_ticks_msec() + REPEAT_MS, "update": update})
+
+func _send_repeats() -> void:
+	var now := Time.get_ticks_msec()
+	while not repeats.is_empty() and now >= int(repeats[0].at):
+		var entry: Dictionary = repeats.pop_front()
+		# A guest who has left also leaves the senders.
+		if senders.has(entry.peer) and is_connected_peer(entry.peer):
+			_send_parts(entry.peer, entry.update)
+
+func _send_parts(peer: int, update: Dictionary) -> void:
+	var bytes: PackedByteArray = update.bytes
+	var total := ceili(float(bytes.size()) / SnapshotStream.PAYLOAD)
+	for index in total:
+		var start := index * SnapshotStream.PAYLOAD
+		receive_snapshot_part.rpc_id(peer, update.serial, index, total, bytes.slice(start, start + SnapshotStream.PAYLOAD))
 
 func _connected() -> void:
-	_tolerate_silence(1)
+	_tune_link(1)
 	_login_connected_peer(multiplayer.multiplayer_peer)
 
-func _tolerate_silence(peer: int) -> void:
+func _tune_link(peer: int) -> void:
 	var transport := multiplayer.multiplayer_peer
 	if transport is ENetMultiplayerPeer:
-		transport.get_peer(peer).set_timeout(0, SILENCE_LIMIT_MS, SILENCE_LIMIT_MS)
+		var link: ENetPacketPeer = transport.get_peer(peer)
+		link.set_timeout(0, SILENCE_LIMIT_MS, SILENCE_LIMIT_MS)
+		# When the ping rises, ENet starts to throw away unreliable packets itself. Through a relay the ping
+		# always wavers, so that only added losses. Zero deceleration keeps the sending share at its maximum.
+		link.throttle_configure(5000, ENetPacketPeer.PACKET_THROTTLE_SCALE, 0)
 
 func _login_connected_peer(peer: MultiplayerPeer) -> void:
 	if server_mode or login_sent or _waiting_world or multiplayer.multiplayer_peer != peer or not _is_connected():
@@ -335,7 +372,7 @@ func _server_disconnected() -> void:
 
 func _peer_connected(peer: int) -> void:
 	if server_mode:
-		_tolerate_silence(peer)
+		_tune_link(peer)
 		login_deadlines[peer] = Time.get_ticks_msec() + 8000
 
 func _peer_disconnected(peer: int) -> void:
@@ -344,6 +381,7 @@ func _peer_disconnected(peer: int) -> void:
 		var was_waiting := _waiting_players.erase(peer)
 		simulation.logout(peer)
 		budgets.erase(peer)
+		senders.erase(peer)
 		login_deadlines.erase(peer)
 		replaced_peers.erase(peer)
 		if had_session and not _pending_host_entry:
@@ -519,13 +557,13 @@ func _valid_profile(display_name: String, token: String, appearance: Dictionary)
 	return true
 
 @rpc("any_peer", "call_remote", "unreliable_ordered", 1)
-func receive_move(direction: Vector2, sprint: bool, blocking: bool) -> void:
+func receive_move(direction: Vector2, sprint: bool, blocking: bool, serial: int) -> void:
 	if server_mode:
-		_apply_move(multiplayer.get_remote_sender_id(), direction, sprint, blocking)
+		_apply_move(multiplayer.get_remote_sender_id(), direction, sprint, blocking, serial)
 
-func _apply_move(peer: int, direction: Vector2, sprint: bool, blocking: bool) -> void:
+func _apply_move(peer: int, direction: Vector2, sprint: bool, blocking: bool, serial: int) -> void:
 	if not _pending_host_entry and direction.is_finite() and simulation.sessions.has(peer) and allow(peer, 1.0):
-		simulation.input_for(peer, direction.clamp(Vector2(-1, -1), Vector2.ONE), sprint, blocking)
+		simulation.input_for(peer, direction.clamp(Vector2(-1, -1), Vector2.ONE), sprint, blocking, serial)
 
 @rpc("any_peer", "call_remote", "reliable", 0)
 func receive_action(action: String, args: Array) -> void:
@@ -553,33 +591,27 @@ func receive_welcome(id: String, seed: int, layout: int, remote_world_id: String
 	welcomed.emit(id, seed)
 
 @rpc("authority", "call_remote", "unreliable", 2)
-func receive_snapshot_part(time: float, index: int, total: int, bytes: PackedByteArray) -> void:
-	if not is_finite(time) or time <= last_frame_time or time < partial_time:
+func receive_snapshot_part(serial: int, index: int, total: int, bytes: PackedByteArray) -> void:
+	_accept_update(serial, receiver.gather(serial, index, total, bytes))
+
+@rpc("authority", "call_remote", "reliable", 2)
+func receive_snapshot_whole(serial: int, bytes: PackedByteArray) -> void:
+	_accept_update(serial, bytes)
+
+func _accept_update(serial: int, bytes: PackedByteArray) -> void:
+	if bytes.is_empty():
 		return
-	if total < 1 or total > SNAPSHOT_PARTS_LIMIT or index < 0 or index >= total:
+	var frame := receiver.restore(serial, bytes)
+	if frame.is_empty():
 		return
-	if bytes.is_empty() or bytes.size() > SNAPSHOT_PAYLOAD:
-		return
-	if time > partial_time:
-		partial_time = time
-		partial_total = total
-		partial_parts.clear()
-	if partial_total != total:
-		return
-	partial_parts[index] = bytes
-	if partial_parts.size() != total:
-		return
-	var compressed := PackedByteArray()
-	for part in range(total):
-		compressed.append_array(partial_parts[part])
-	partial_parts.clear()
-	var decoded := compressed.decompress_dynamic(SNAPSHOT_DECODE_LIMIT, FileAccess.COMPRESSION_DEFLATE)
-	if decoded.is_empty():
-		return
-	var frame: Variant = bytes_to_var(decoded)
-	if frame is Dictionary and frame.get("game_time") == time:
-		last_frame_time = time
-		snapshot_received.emit(frame)
+	confirm_snapshot.rpc_id(1, serial)
+	snapshot_received.emit(frame)
+
+@rpc("any_peer", "call_remote", "unreliable", 1)
+func confirm_snapshot(serial: int) -> void:
+	var sender: SnapshotStream.Sender = senders.get(multiplayer.get_remote_sender_id())
+	if sender != null:
+		sender.confirm(serial)
 
 @rpc("authority", "call_remote", "reliable", 0)
 func receive_feedback(message: String) -> void:

@@ -303,6 +303,16 @@ func set_focus(point: Vector2) -> void:
 	_follow_player = false
 	_focus = point
 
+## Shows the own hero at this point at once, ahead of the snapshots.
+func lead_player(point: Vector2) -> void:
+	var player: Dictionary = _entities.get("players:" + _own_id, {})
+	if player.is_empty():
+		return
+	if not player.has("trail"):
+		player.trail = Trail.new()
+		player.trail.reset(Vector2(player.node.position.x, player.node.position.z))
+	player.trail.lead(point)
+
 func follow_player() -> void:
 	if _follow_player:
 		return
@@ -1590,7 +1600,7 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 		entity.motion_speed = trail.pace
 		# A gap between the thresholds keeps the gait from switching back and forth.
 		entity.running = bool(entity.hurry) or (not entity.carry and trail.pace > (RUN_PACE - 0.5 if entity.running else RUN_PACE))
-		if trail.moving() and not (entity.has_aim and entity.swing):
+		if trail.moving() and not (entity.has_aim and (entity.swing or (entity.group == "players" and entity.block))):
 			motion.aim(entity, trail.direction)
 	elif float(entity.travel_length) > 0.0:
 		entity.travel_elapsed = minf(float(entity.travel_elapsed) + delta, float(entity.travel_length))
