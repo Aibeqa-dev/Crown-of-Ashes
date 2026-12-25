@@ -1,4 +1,4 @@
-"""Builds the sounds of raid leaders and hero skills in art/audio. Usage: python3 sounds.py"""
+"""Builds the sounds of raid leaders, hero skills, the blizzard and the ice in art/audio. Usage: python3 sounds.py"""
 import os, wave
 import numpy as np
 from scipy.signal import butter, sosfilt
@@ -61,6 +61,33 @@ def blizzard(seconds=9.0, fade=1.5):
     return x[:-m]
 
 
+def snap(x, at, f, decay, gain, r):
+    # A crack in a plate: a short falling note under a burst of noise.
+    i = int(at * RATE); n = min(int(decay * 7 * RATE), len(x) - i); t = np.arange(n) / RATE
+    body = np.sin(2 * np.pi * f * (t + .0108 * (1 - np.exp(-t / .012)))) * np.exp(-t / decay)
+    x[i:i + n] += gain * (body + np.diff(r.normal(size=n + 1)) * np.exp(-t / (decay * .22)) * .55)
+
+
+def ice_crack(seconds=.9):
+    x = np.zeros(int(RATE * seconds)); r = np.random.default_rng(7)
+    for at, f, decay, gain in ((0, 620, .03, 1), (.035, 900, .018, .5), (.09, 430, .05, .7), (.17, 1250, .012, .35), (.24, 780, .02, .4), (.33, 300, .08, .35)):
+        snap(x, at, f, decay, gain, r)
+    return x
+
+
+def ice_break(seconds=1.7):
+    t = np.arange(int(RATE * seconds)) / RATE; x = np.zeros(len(t)); r = np.random.default_rng(8)
+    for at, f, decay, gain in ((0, 240, .07, 1.2), (.02, 520, .03, .8), (.07, 360, .05, .8), (.13, 820, .02, .5), (.2, 300, .06, .6), (.3, 1000, .015, .35)):
+        snap(x, at, f, decay, gain, r)
+    splash = band(r.normal(size=len(t)), 250, 1500)
+    x += splash / np.abs(splash).max() * 1.1 * np.where(t < .16, 0, np.exp(-(t - .16) / .3)) * np.clip((t - .16) / .05, 0, 1)
+    x += .6 * np.sin(2 * np.pi * 70 * t) * np.exp(-t / .12)
+    for at in r.uniform(.4, 1.3, 16):      # bubbles
+        i = int(at * RATE); f = r.uniform(350, 950); u = np.arange(min(int(.06 * RATE), len(t) - i)) / RATE
+        x[i:i + len(u)] += .13 * np.sin(2 * np.pi * f * (u + 5 * u * u)) * np.exp(-u / .02)
+    return x * np.clip((seconds - t) / .03, 0, 1)
+
+
 def level_up(seconds=1.7):
     t = np.arange(int(RATE * seconds)) / RATE
     x = np.zeros(len(t))
@@ -87,3 +114,5 @@ if __name__ == "__main__":
     save("level-up", level_up())
     save("gust", gust())
     save("blizzard", blizzard())
+    save("ice-crack", ice_crack())
+    save("ice-break", ice_break())

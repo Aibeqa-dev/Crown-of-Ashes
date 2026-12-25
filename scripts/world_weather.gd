@@ -9,6 +9,8 @@ const MAX_CONTINUOUS_STEP := 1.0
 var kind := "clear"
 var wet := 0.0
 var snow := 0.0
+## Thickness of the ice on the water, from 0 to 1.
+var ice := 0.0
 var flash := 0.0
 ## Strength of the blizzard and how much the sky is overcast, from 0 to 1.
 var gale := 0.0
@@ -91,6 +93,7 @@ func update_weather(clock: float, focus: Vector2) -> void:
 	var shower := smoothstep(68.0, 96.0, phase) * (1.0 - smoothstep(207.0, 257.0, phase))
 	wet = 0.0 if winter else shower
 	snow = Calendar.snow_cover(clock, _seed)
+	ice = Calendar.ice(clock)
 	gale = Calendar.blizzard(clock, _seed)
 	autumn = Calendar.autumn_tint(clock)
 	bare = Calendar.bareness(clock)

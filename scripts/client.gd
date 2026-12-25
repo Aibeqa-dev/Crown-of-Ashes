@@ -256,6 +256,9 @@ var hero_view: Control
 var clan_offered := false
 var raid_warned := ""
 var observed_season := ""
+# What the client last told about the ice: that it bears people or that it melts.
+var observed_ice := ""
+var ice_warned_at := -INF
 var observed_winter := {}
 var winter_warned := -1
 var blizzard_seen := -1
@@ -536,6 +539,8 @@ func show_menu(reason := "") -> void:
 	observed_bosses.clear()
 	raid_warned = ""
 	observed_season = ""
+	observed_ice = ""
+	ice_warned_at = -INF
 	observed_winter = {}
 	winter_warned = -1
 	blizzard_seen = -1
@@ -1093,6 +1098,7 @@ func _snapshot(next: Dictionary) -> void:
 	audio.observe_attack(raid_on_our_settlement, took_hit, float(frame.get("game_time", 0.0)))
 	_observe_raid(raid)
 	_observe_season()
+	_observe_ice(current)
 	hud.set_map(world, frame, own_id, view.fog)
 	inventory_view.refresh(frame, own_id)
 	clan_view.refresh(frame)
@@ -1171,6 +1177,34 @@ func _observe_raid(raid: Dictionary) -> void:
 			else loc("Варвары разорили поселение и ушли.", "The barbarians ravaged the settlement and left."))
 	observed_raid_id = id
 	observed_raid_state = state
+
+## Tells when the ice bears people, when it melts, and that it cracks under the hero.
+func _observe_ice(hero: Dictionary) -> void:
+	var elapsed := float(frame.get("calendar_time", 0.0))
+	var ice: RefCounted = view.motion.ice
+	var state := "" if Calendar.ice(elapsed) <= 0.0 else observed_ice
+	if ice.firm:
+		state = "melts" if Calendar.season_left(elapsed) < 60.0 else "bears"
+	if state != observed_ice:
+		observed_ice = state
+		if state == "bears":
+			hud.notify(loc("Река замёрзла, по льду можно перейти. Четверых рядом он не выдержит.", "The river has frozen and you can cross it. The ice will not bear four people side by side."))
+		elif state == "melts":
+			hud.notify(loc("Лёд тает! Уходите на берег.", "The ice is melting! Get to the bank."))
+	if hero.is_empty():
+		return
+	var cell := Vector2i(roundi(float(hero.x)), roundi(float(hero.y)))
+	var now := float(frame.get("game_time", 0.0))
+	var damage := float(ice.cells.get(cell, 0.0))
+	if damage >= 1.0 and ice.is_open_water(cell):
+		if ice_warned_at != INF:
+			ice_warned_at = INF
+			hud.notify(loc("Лёд проломился! Плывите к краю и выбирайтесь к огню.", "The ice broke! Swim to the edge and get to a fire."))
+	elif ice_warned_at == INF:
+		ice_warned_at = now
+	elif damage >= 0.25 and now - ice_warned_at > 12.0:
+		ice_warned_at = now
+		hud.notify(loc("Лёд трещит! Разойдитесь.", "The ice is cracking! Spread out."))
 
 ## Tells about the turn of the seasons, the first blizzard of the day and the moment when stores run out.
 func _observe_season() -> void:

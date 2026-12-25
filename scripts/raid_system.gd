@@ -148,14 +148,14 @@ func choose_spawn(sim: RefCounted, center: Dictionary, entrance: Vector2i, count
 	while head < queue.size() and cells.size() < Rules.SPAWN_CANDIDATES:
 		var cell := queue[head]
 		head += 1
-		if Vector2(cell).distance_squared_to(Vector2(anchor)) > territory_squared and not occupied.has(cell) and open_cell(sim, cell):
+		if Vector2(cell).distance_squared_to(Vector2(anchor)) > territory_squared and not occupied.has(cell) and dry_cell(sim, cell):
 			if not settlements.any(func(where: Vector2) -> bool: return where.distance_squared_to(Vector2(cell)) <= territory_squared):
 				cells.append(cell)
 		for offset: Vector2i in World.DIRECTIONS:
 			var next := cell + offset
 			if absi(next.x - anchor.x) > Rules.SPAWN_RADIUS or absi(next.y - anchor.y) > Rules.SPAWN_RADIUS:
 				continue
-			if not visited.has(next) and (open_cell(sim, next) or breaches.has(next)):
+			if not visited.has(next) and (dry_cell(sim, next) or breaches.has(next)):
 				visited[next] = true
 				queue.append(next)
 	if cells.size() < count:
@@ -352,7 +352,7 @@ func path_to_structure(sim: RefCounted, origin: Vector2i, building: Dictionary, 
 			continue
 		if origin == goal:
 			return {"path": [goal]}
-		var path: Array[Vector2i] = sim.world.find_path(origin, goal, blocked, 650)
+		var path: Array[Vector2i] = sim.world.find_path(origin, goal, blocked, 650, Vector2i.ZERO, 0, sim.ice)
 		if not path.is_empty():
 			return {"path": path}
 	return {}
@@ -544,6 +544,22 @@ func finish_raid(sim: RefCounted, raid: Dictionary, repelled: bool) -> void:
 		sim.grant_settlement_xp(raid.owner, sim.Heroes.XP.raid + sim.Heroes.XP.raid_wave * int(raid.get("wave", 1)))
 	raid.completed_at = sim.clock
 
+## After the thaw raiders who can no longer reach the village go home.
+func leave_stranded(sim: RefCounted, ids: Array) -> void:
+	var raid: Dictionary = sim.data.first_raid
+	if raid.state != "active":
+		return
+	var anchor := siege_origin(sim, raid)
+	for id: String in ids:
+		var bandit: Dictionary = sim.data.bandits.get(id, {})
+		# Those in the water are judged when they climb out.
+		if bandit.get("raid_id") != raid.id or sim.afloat(point(bandit)) \
+				or not local_structure(sim, raid.owner, anchor, sim.data.buildings.get(raid.target, {})):
+			continue
+		if plan_attack(sim, raid.owner, anchor, raid.target, point(bandit)).is_empty():
+			sim.data.bandits.erase(id)
+			forget_actor_route(id)
+
 func forget_actor_route(id: String) -> void:
 	_routes.erase(id)
 	_siege_plans.erase(id)
@@ -556,7 +572,8 @@ func move_actor(sim: RefCounted, id: String, actor: Dictionary, goal: Vector2i, 
 	if route.is_empty() or previous.distance_squared_to(goal) > 2 or path.is_empty():
 		if previous == goal and sim.clock < float(route.get("retry_at", 0.0)):
 			return false
-		path = route_to(sim, origin, goal, alternate)
+		# Defenders stay on their bank, so that the thaw does not part them from the village.
+		path = route_to(sim, origin, goal, alternate, null if actor.has("owner") else sim.ice)
 		if path.is_empty():
 			_routes[id] = {"goal": goal, "retry_at": sim.clock + 0.3}
 			return false
@@ -579,7 +596,7 @@ func follow_path(sim: RefCounted, actor: Dictionary, path: Array, speed: float, 
 		path.pop_front()
 	return true
 
-func route_to(sim: RefCounted, origin: Vector2i, goal: Vector2i, alternate: bool) -> Array[Vector2i]:
+func route_to(sim: RefCounted, origin: Vector2i, goal: Vector2i, alternate: bool, ice: RefCounted) -> Array[Vector2i]:
 	var choices: Array[Vector2i] = [goal]
 	if alternate:
 		for offset: Vector2i in World.DIRECTIONS:
@@ -587,7 +604,7 @@ func route_to(sim: RefCounted, origin: Vector2i, goal: Vector2i, alternate: bool
 	for tile in choices:
 		if tile == origin or not open_cell(sim, tile):
 			continue
-		var path: Array[Vector2i] = sim.world.find_path(origin, tile, sim.navigation_blockers(), 650)
+		var path: Array[Vector2i] = sim.world.find_path(origin, tile, sim.navigation_blockers(), 650, Vector2i.ZERO, 0, ice)
 		if not path.is_empty():
 			return path
 	return []
@@ -607,6 +624,9 @@ static func is_guard(npc: Dictionary) -> bool:
 	return npc.get("role") == "guard" or npc.get("task", {}).get("kind") == "guard"
 
 static func open_cell(sim: RefCounted, tile: Vector2i) -> bool:
+	return not sim.navigation_blockers().has(tile) and sim.can_cross(Vector2(tile))
+
+static func dry_cell(sim: RefCounted, tile: Vector2i) -> bool:
 	return not sim.navigation_blockers().has(tile) and sim.can_move(Vector2(tile))
 
 static func face(actor: Dictionary, direction: Vector2) -> void:

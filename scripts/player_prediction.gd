@@ -5,6 +5,7 @@ extends RefCounted
 
 const Economy = preload("res://scripts/economy_catalog.gd")
 const Placement = preload("res://scripts/building_placement.gd")
+const RiverIce = preload("res://scripts/river_ice.gd")
 
 const KEEP_SECONDS := 2.0
 # Buildings farther away than this cannot be reached before the next snapshots.
@@ -16,6 +17,7 @@ var position := Vector2.ZERO
 var active := false
 
 var _world: RefCounted
+var _ice := RiverIce.new()
 var _clock := 0.0
 var _heard_at := 0.0
 var _input := {"serial": 0, "direction": Vector2.ZERO, "sprint": false, "block": false}
@@ -26,6 +28,7 @@ var _walls := {}
 
 func setup(world: RefCounted) -> void:
 	_world = world
+	_ice.setup(world)
 	active = false
 	_sent.clear()
 	_steps.clear()
@@ -40,6 +43,7 @@ func observe(frame: Dictionary, player: Dictionary) -> void:
 		return
 	var origin := Placement.point(player)
 	_pace = applied.pace
+	_ice.adopt(float(frame.get("calendar_time", 0.0)), frame.get("ice", {}))
 	_walls = _nearby_walls(frame.buildings, origin)
 	position = origin
 	_heard_at = _clock
@@ -72,7 +76,7 @@ func _walk(input: Dictionary, delta: float) -> void:
 	if direction == Vector2.ZERO:
 		return
 	var gait := "walk"
-	if _world.is_swimmable(Vector2i(position.round())):
+	if _ice.is_open_water(Vector2i(position.round())):
 		gait = "swim"
 	elif input.block:
 		gait = "block"

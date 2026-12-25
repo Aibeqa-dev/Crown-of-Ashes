@@ -610,12 +610,13 @@ func start_resources(spawn: Vector2i, survey_distance: int = 100) -> Dictionary:
 
 func find_path(
 	start: Vector2i, goal: Vector2i, blocked: Dictionary = {}, max_nodes: int = 400,
-	area_center := Vector2i.ZERO, area_radius := 0
+	area_center := Vector2i.ZERO, area_radius := 0, ice: RefCounted = null
 ) -> Array[Vector2i]:
 	var distance := _manhattan(start, goal)
-	if start == goal or distance > max_nodes or not is_walkable(start):
+	# Who may cross the ice may also have to leave the water.
+	if start == goal or distance > max_nodes or not (is_walkable(start) or (ice != null and is_swimmable(start))):
 		return []
-	if blocked.has(goal) or not is_walkable(goal):
+	if blocked.has(goal) or not (is_walkable(goal) or (ice != null and ice.is_trusted(goal))):
 		return []
 	var area_limit := area_radius * area_radius
 	if area_radius > 0 and goal.distance_squared_to(area_center) > area_limit:
@@ -649,7 +650,7 @@ func find_path(
 			var cost := entry.z + 1
 			if cost >= int(reached.get(neighbor, max_nodes + 1)):
 				continue
-			if blocked.has(neighbor) or not is_walkable(neighbor):
+			if blocked.has(neighbor) or not (is_walkable(neighbor) or (ice != null and ice.is_trusted(neighbor))):
 				continue
 			reached[neighbor] = cost
 			previous[neighbor] = cell
