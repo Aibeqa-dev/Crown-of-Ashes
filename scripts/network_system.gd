@@ -325,7 +325,8 @@ func _send_repeats() -> void:
 	var now := Time.get_ticks_msec()
 	while not repeats.is_empty() and now >= int(repeats[0].at):
 		var entry: Dictionary = repeats.pop_front()
-		if is_connected_peer(entry.peer):
+		# A guest who has left also leaves the senders.
+		if senders.has(entry.peer) and is_connected_peer(entry.peer):
 			_send_parts(entry.peer, entry.update)
 
 func _send_parts(peer: int, update: Dictionary) -> void:
