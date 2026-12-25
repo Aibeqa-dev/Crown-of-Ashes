@@ -212,7 +212,7 @@ func setup(selected_language: String) -> void:
 func _layout_inventory() -> void:
 	var middle := size.y * 0.5
 	pane.offset_top = maxf(76.0 - middle, -364.0)
-	pane.offset_bottom = minf(middle - 90.0, 300.0)
+	pane.offset_bottom = minf(middle - 24.0, 300.0)
 
 func show_inventory(open: bool) -> void:
 	if not is_instance_valid(pane):
@@ -431,7 +431,7 @@ func _weapon_durability(entry: Dictionary) -> String:
 
 func _build_hotbar() -> void:
 	world_hotbar = _plate(INK, EDGE, Vector4(14, 10, 14, 7))
-	_pin(world_hotbar, Vector2(0.5, 1), Rect2(-262, -178, 524, 88))
+	_pin(world_hotbar, Vector2(0.5, 1), Rect2(-262, -112, 524, 88))
 	var stack := _column(2)
 	world_hotbar.add_child(stack)
 	var row := _row(6)

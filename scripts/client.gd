@@ -990,7 +990,7 @@ func _build_hud() -> void:
 		clan_view.visible = panel == "clan"
 		hero_view.refresh(player_record())
 		hero_view.visible = panel == "hero"
-		hud.refresh(frame, own_id, strategy)
+		hud.refresh(frame, own_id)
 		hud.set_map(world, frame, own_id, view.fog)
 		inventory_view.refresh(frame, own_id)
 		hud.show_panel(panel)
@@ -1037,8 +1037,9 @@ func _snapshot(next: Dictionary) -> void:
 		if not initial and match_winner == 0:
 			_show_death(current)
 	view.set_snapshot(frame, own_id)
+	hud.set_weather(view.weather.kind, Calendar.is_night(float(frame.get("calendar_time", 0.0))))
 	audio.observe_world_sounds(frame.get("sound_events", []), player_position(), initial)
-	hud.refresh(frame, own_id, strategy)
+	hud.refresh(frame, own_id)
 	var raid: Dictionary = frame.get("raid", {})
 	var raid_on_our_settlement: bool = raid.get("state") == "active" and raid.get("owner") == settlement_owner()
 	audio.observe_attack(raid_on_our_settlement, took_hit, float(frame.get("game_time", 0.0)))
@@ -1510,7 +1511,9 @@ func _cancel_bow_release_over_ui(gesture: int) -> void:
 		_end_bow_draw()
 
 func _bow_over_ui(screen: Vector2) -> bool:
-	# Solid HUD panels such as health and the minimap ignore mouse events.
+	if _ui_contains(hud.vitals, screen):
+		return true
+	# Solid HUD panels such as the minimap ignore mouse events.
 	for plate: PanelContainer in hud.find_children("*", "PanelContainer", true, false):
 		if _ui_contains(plate, screen):
 			return true
@@ -2264,7 +2267,9 @@ func toggle_mode() -> void:
 	strategy = not strategy
 	camera_anchor = player_position()
 	get_viewport().gui_release_focus()
-	hud.refresh(frame, own_id, strategy)
+	hud.refresh(frame, own_id)
+	if strategy:
+		hud.notify(loc("Режим стратегии: камера движется отдельно. %s — вернуться к персонажу.", "Strategy mode: the camera moves on its own. %s — back to the character.") % OS.get_keycode_string(settings.key("mode")))
 
 func toggle_panel(which: String) -> void:
 	_cancel_strategy_drag()
@@ -2376,7 +2381,6 @@ func _inventory_action(action: String, args: Array) -> void:
 
 func _ui_action(action: String, value: String) -> void:
 	match action:
-		"mode": toggle_mode()
 		"panel": toggle_panel(value)
 		"resident_book": _open_resident_book()
 		"open_storage": _open_storage(hud.nearby_storage_id)

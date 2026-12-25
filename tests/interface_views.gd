@@ -131,6 +131,8 @@ func _windows() -> void:
 	client.hud.needs_alerts_plate.show()
 	client.hud.needs_alerts.get_child(0).show()
 	client.hud.needs_alerts.get_child(0).text = "Вы голодны · Поешьте"
+	client.hud.xp_bar.value = client.hud.xp_bar.max_value * 0.6
+	client.hud.xp_bar.modulate.a = 1.0
 	await _shot("raid", 1)
 	client.hud.toast.hide()
 	for id in ["build", "settlement", "map", "inventory", "hero", "clan"]:

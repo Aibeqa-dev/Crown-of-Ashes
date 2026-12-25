@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c3pceky7gk6h1"
-path="res://.godot/imported/mode.svg-140355bb6eafe8acb93ea8643460f87c.ctex"
+uid="uid://b8tlxiis183sq"
+path="res://.godot/imported/hygiene.svg-681ec415174a48879ffad1bc4a275db7.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/royal/mode.svg"
-dest_files=["res://.godot/imported/mode.svg-140355bb6eafe8acb93ea8643460f87c.ctex"]
+source_file="res://art/royal/hygiene.svg"
+dest_files=["res://.godot/imported/hygiene.svg-681ec415174a48879ffad1bc4a275db7.ctex"]
 
 [params]
 
