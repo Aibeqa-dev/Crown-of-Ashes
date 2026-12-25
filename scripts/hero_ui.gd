@@ -48,16 +48,14 @@ func setup(selected_language: String) -> void:
 	header.add_child(heading)
 	points_line = _label("", 17, Royal.GOLD)
 	header.add_child(points_line)
-	var close := _button("×")
+	var close := _button("")
+	Royal.close(close)
 	close.name = "Close"
-	close.custom_minimum_size = Vector2(40, 34)
 	close.pressed.connect(close_requested.emit)
 	header.add_child(close)
 	progress_bar = ProgressBar.new()
-	progress_bar.show_percentage = false
 	progress_bar.custom_minimum_size = Vector2(0, 9)
-	progress_bar.add_theme_stylebox_override("background", Royal.flat(Color("0e100e"), Royal.EDGE, 1))
-	progress_bar.add_theme_stylebox_override("fill", Royal.flat(Color("cf9d43"), Color.TRANSPARENT, 0))
+	Royal.bar(progress_bar, Color("cf9d43"))
 	contents.add_child(progress_bar)
 	progress_line = _label("", 14, Royal.DIM)
 	contents.add_child(progress_line)
@@ -71,6 +69,7 @@ func setup(selected_language: String) -> void:
 	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(note)
 	forget_button = _button(_t("Забыть умения", "Forget skills"))
+	Royal.button(forget_button)
 	forget_button.custom_minimum_size = Vector2(160, 34)
 	forget_button.pressed.connect(forgotten.emit)
 	footer.add_child(forget_button)
@@ -103,10 +102,10 @@ func _refresh_card(skill: String, card: Dictionary) -> void:
 	var problem := Heroes.learn_problem(hero, skill)
 	var active := Heroes.ACTIVE.has(skill)
 	card.icon.modulate = Color.WHITE if rank > 0 or problem.is_empty() else Color(0.55, 0.55, 0.55)
-	card.rank.text = "◆".repeat(rank) + "◇".repeat(int(record.ranks) - rank)
+	card.rank.text = "●".repeat(rank) + "○".repeat(int(record.ranks) - rank)
 	var about := Heroes.about(skill, rank, language)
 	if active:
-		about += _t(". Клавиша %s, отдых %d с", ". Key %s, rest %d s") % [bindings.get(Heroes.ACTIVE[skill], "?"), int(record.cooldown)]
+		about += _t(". Клавиша %s, отдых %d с", ". Key %s, rest %d s") % [bindings.get(Heroes.ACTIVE[skill], "?"), int(record.cooldown)]
 	elif rank > 0 and rank < int(record.ranks):
 		about += _t(". Дальше: %s", ". Next: %s") % _amount(record, rank + 1)
 	card.about.text = about
@@ -138,8 +137,8 @@ func _branch(branch: String) -> Control:
 
 func _card(skill: String, tint: Color) -> Control:
 	var plate := PanelContainer.new()
-	plate.custom_minimum_size.y = 152
-	plate.add_theme_stylebox_override("panel", Royal.flat(Royal.SURFACE, tint if Heroes.ACTIVE.has(skill) else Royal.EDGE, 1, Vector4(12, 10, 12, 10)))
+	plate.custom_minimum_size.y = 172 if Heroes.ACTIVE.has(skill) else 152
+	plate.add_theme_stylebox_override("panel", Royal.inset(Vector4(13, 11, 13, 11), Color(tint.lightened(0.2), 0.85) if Heroes.ACTIVE.has(skill) else Color("8c734f5c"), 15.0))
 	var stack := _column(6)
 	plate.add_child(stack)
 	var top := _row(12)

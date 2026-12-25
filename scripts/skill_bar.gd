@@ -3,7 +3,7 @@ extends HBoxContainer
 
 const Royal = preload("res://art/royal/royal.gd")
 const Heroes = preload("res://scripts/heroes.gd")
-const EDGE_READY := Color("e4c087")
+const RADIUS := 12
 
 class Slot extends Control:
 	var skill := ""
@@ -17,13 +17,19 @@ class Slot extends Control:
 		draw_texture_rect(Royal.icon("skill_" + skill), box, false, Color(0.62, 0.62, 0.62) if tired else Color.WHITE)
 		if left > 0.0:
 			var share := clampf(left / float(Heroes.SKILLS[skill].cooldown), 0.0, 1.0)
-			draw_rect(Rect2(0.0, size.y * (1.0 - share), size.x, size.y * share), Color("0b0d0bc4"))
+			var shade := Royal.flat(Color("0d0a09c4"), Color.TRANSPARENT, 0, Vector4.ZERO, RADIUS)
+			var upper := maxi(0, roundi(RADIUS - size.y * (1.0 - share)))
+			shade.corner_radius_top_left = upper
+			shade.corner_radius_top_right = upper
+			draw_style_box(shade, Rect2(0.0, size.y * (1.0 - share), size.x, size.y * share))
 			_caption(str(ceili(left)), Vector2(0.0, size.y * 0.5 + 8.0), 22, Royal.BONE)
 		elif flash > 0.0:
-			draw_rect(box, Color(1.0, 0.93, 0.72, flash * 0.6))
-		draw_rect(box, EDGE_READY if left <= 0.0 and not tired else Royal.EDGE, false, 2.0)
-		draw_rect(Rect2(0.0, size.y - 17.0, size.x, 17.0), Color("181a19dd"))
-		_caption(shortcut, Vector2(0.0, size.y - 4.0), 12, Royal.GOLD)
+			draw_style_box(Royal.flat(Color(1.0, 0.93, 0.72, flash * 0.6), Color.TRANSPARENT, 0, Vector4.ZERO, RADIUS), box)
+		draw_style_box(Royal.flat(Color.TRANSPARENT, Royal.GOLD if left <= 0.0 and not tired else Royal.EDGE, 2, Vector4.ZERO, RADIUS), box)
+		var key := get_theme_default_font().get_string_size(shortcut, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		var chip := maxf(18.0, key + 10.0)
+		draw_style_box(Royal.flat(Color("1b1715f0"), Color("c39f6985"), 1, Vector4.ZERO, Royal.CHIP_RADIUS), Rect2((size.x - chip) * 0.5, size.y - 12.0, chip, 18.0))
+		_caption(shortcut, Vector2(0.0, size.y + 1.5), 12, Royal.GOLD)
 
 	func _caption(text: String, at: Vector2, font_size: int, tint: Color) -> void:
 		draw_string(get_theme_default_font(), at, text, HORIZONTAL_ALIGNMENT_CENTER, size.x, font_size, tint)

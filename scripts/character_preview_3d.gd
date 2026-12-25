@@ -21,6 +21,7 @@ func _ready() -> void:
 	viewport.name = "CharacterViewport"
 	viewport.size = Vector2i(162, 225)
 	viewport.own_world_3d = true
+	viewport.transparent_bg = true
 	viewport.gui_disable_input = true
 	viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	add_child(viewport)
@@ -29,13 +30,11 @@ func _ready() -> void:
 	viewport.add_child(studio)
 	var backdrop := WorldEnvironment.new()
 	var lighting := Environment.new()
-	lighting.background_mode = Environment.BG_COLOR
-	lighting.background_color = Color("161817")
+	lighting.background_mode = Environment.BG_CLEAR_COLOR
 	lighting.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	lighting.ambient_light_color = Color("f0e9da")
 	lighting.ambient_light_energy = 0.50
 	if ForwardLook.active():
-		lighting.background_color = Color("2b2d2c")
 		lighting.ambient_light_energy = 0.22
 		lighting.tonemap_mode = Environment.TONE_MAPPER_ACES
 		lighting.tonemap_white = 6.0

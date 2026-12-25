@@ -43,8 +43,54 @@ const NEED_DAMAGE_COLOR := Color("ffd0b5")
 const PANEL_HOTBAR_CLEARANCE := 186.0
 const STARTER_TIP_HEIGHT := 77.0
 const TEAM_BADGE_GAP := 14.0
+const BUTTON_MARGINS := Vector4(13, 4, 13, 4)
+const NAV_MARGINS := Vector4(11, 4, 11, 4)
+
+## Cuts the map to a circle on the screen corner or to rounded corners in the map window, and draws the rim over it.
+class MapLens extends Control:
+	const RIM := Color("c39f69")
+	var round := false
+	var map: TerrainMap
+	var rim := Control.new()
+
+	func setup(chart: TerrainMap, is_round: bool) -> void:
+		map = chart
+		round = is_round
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var glass := Control.new()
+		glass.name = "Glass"
+		glass.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
+		glass.draw.connect(func() -> void: glass.draw_colored_polygon(_shape(1.0), Color.WHITE))
+		for layer: Control in [glass, rim]:
+			layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			add_child(layer)
+			layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		rim.draw.connect(_draw_rim)
+		map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		glass.add_child(map)
+		map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		map.board_changed.connect(func() -> void:
+			glass.queue_redraw()
+			rim.queue_redraw())
+
+	func _shape(inset: float) -> PackedVector2Array:
+		var area := map.board_rect if map.board_rect.has_area() else Rect2(Vector2.ZERO, size)
+		area = area.grow(-inset)
+		return Royal.SoftBox.outline(area, area.size.x * 0.5 if round else 14.0)
+
+	func _draw_rim() -> void:
+		var edge := _shape(1.5)
+		edge.append(edge[0])
+		if not round:
+			rim.draw_polyline(edge, Color(RIM, 0.75), 1.5, true)
+			return
+		rim.draw_polyline(edge, Color("1b1715"), 7.0, true)
+		rim.draw_polyline(edge, RIM, 2.5, true)
+		var top := Vector2(size.x * 0.5, map.board_rect.position.y + 1.0)
+		rim.draw_colored_polygon(PackedVector2Array([top + Vector2(-8, 3), top + Vector2(0, -9), top + Vector2(8, 3), top + Vector2(0, 0)]), Color("ecc88c"))
 
 class TerrainMap extends Control:
+	signal board_changed
 	const LAND := {
 		"plain": Color("93905f"), "forest": Color("435a3c"), "hill": Color("9c8359"),
 		"mountain": Color("777970"), "river": Color("436c70"), "water": Color("355762"),
@@ -62,13 +108,14 @@ class TerrainMap extends Control:
 	var show_world := false
 	var overview_texture: ImageTexture
 	var overview_area := Rect2i()
+	var board_rect := Rect2()
 	var fog: Fog
 	var fog_revision := -1
 	var fog_overlay: TextureRect
 	var fog_material: ShaderMaterial
 
 	func _ready() -> void:
-		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 		fog_overlay = TextureRect.new()
 		fog_overlay.name = "FogOfWar"
 		fog_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -131,7 +178,9 @@ class TerrainMap extends Control:
 		var cell_size := minf(size.x / area.size.x, size.y / area.size.y)
 		var board := Vector2(area.size) * cell_size
 		var origin := (size - board) * 0.5
-		var board_rect := Rect2(origin, board)
+		if board_rect != Rect2(origin, board):
+			board_rect = Rect2(origin, board)
+			board_changed.emit()
 		var map_zero := origin + (Vector2.ONE * 0.5 - Vector2(area.position)) * cell_size
 		if overview_texture == null or overview_area != area:
 			var terrain_image := Image.create_empty(area.size.x, area.size.y, false, Image.FORMAT_RGB8)
@@ -145,12 +194,6 @@ class TerrainMap extends Control:
 				overview_texture = ImageTexture.create_from_image(terrain_image)
 			overview_area = area
 		draw_texture_rect(overview_texture, board_rect, false)
-		if not finite:
-			for offset in range(0, count + 1, 8):
-				var line := float(offset) * cell_size
-				var grid := Color(0.07, 0.08, 0.06, 0.20)
-				draw_line(origin + Vector2(line, 0), origin + Vector2(line, board.y), grid)
-				draw_line(origin + Vector2(0, line), origin + Vector2(board.x, line), grid)
 		for id in known:
 			var settlement: Dictionary = known[id]
 			var marker := map_zero + Placement.point(settlement) * cell_size
@@ -194,19 +237,14 @@ class TerrainMap extends Control:
 		var avatar := map_zero + Vector2(center) * cell_size
 		draw_arc(avatar, 7.0, 0.0, TAU, 16, Color("282a1d"), 2.4, true)
 		draw_arc(avatar, 5.6, 0.0, TAU, 16, Color("faefc8"), 1.8, true)
-		draw_rect(board_rect, Color("af8e55"), false, 1.0)
-		if not show_world:
-			var north := Vector2(board_rect.get_center().x, board_rect.position.y)
-			draw_colored_polygon(PackedVector2Array([north + Vector2(-10,0), north + Vector2(0,15),north + Vector2(10,0)]), Color("c4a168"))
-			draw_line(north,north+Vector2(0,9), Color("272721"),2.)
 		_draw_fog(area, board_rect)
 
-	func _draw_fog(area: Rect2i, board_rect: Rect2) -> void:
+	func _draw_fog(area: Rect2i, board: Rect2) -> void:
 		fog_overlay.visible = fog != null and fog.texture != null
 		if not fog_overlay.visible:
 			return
-		fog_overlay.position = board_rect.position
-		fog_overlay.size = board_rect.size
+		fog_overlay.position = board.position
+		fog_overlay.size = board.size
 		fog_overlay.texture = fog.texture
 		fog_material.set_shader_parameter("board_origin", Vector2(area.position))
 		fog_material.set_shader_parameter("board_size", Vector2(area.size))
@@ -249,7 +287,6 @@ var coords: Label
 var settled_name: Label
 var settlement_stock: Label
 var settlement_status: Label
-var settlement_bottom := 442.0
 var construction_bottom := 566.0
 var settlement_controls: VBoxContainer
 var founding_hint: Label
@@ -422,9 +459,6 @@ func refresh(frame: Dictionary, own_id: String, strategy: bool) -> void:
 		founding_cost.text = _t("Центр деревни · есть / нужно", "Village center · have / need") + "\n" + center_cost
 		found_option.tooltip_text = center_cost
 	settlement_controls.visible = center_ready
-	settlement_bottom = 662.0 if center_ready else (342.0 if center_placed else 442.0)
-	var settlement_panel: Control = panel_views["settlement"]
-	settlement_panel.offset_bottom = minf(settlement_bottom, size.y - PANEL_HOTBAR_CLEARANCE)
 	ledger_option.disabled = not bool(frame.get("resident_book", {}).get("available", false))
 	found_option.disabled = center_placed or not Placement.progression_code(frame, Economy.BUILDINGS.settlement_center).is_empty()
 	_refresh_buildings(frame, available_materials, center_ready, center_placed, rebuild_hint)
@@ -450,7 +484,7 @@ func _refresh_hero(player: Dictionary, frame: Dictionary) -> void:
 	xp_bar.max_value = maxi(1, progress.y)
 	xp_bar.value = progress.x if progress.y > 0 else 1
 	hero_option.text = _t("Умения", "Skills") if points == 0 else _t("Умения · очков: %d", "Skills · points: %d") % points
-	hero_option.add_theme_stylebox_override("normal", _button_face(Color("6b4a1e") if points > 0 else SURFACE, GOLD if points > 0 else EDGE))
+	hero_option.add_theme_stylebox_override("normal", Royal.tone("gold" if points > 0 else "plain", BUTTON_MARGINS))
 	skill_bar.refresh(player, frame.get("skill_ready", {}), float(frame.get("game_time", 0.0)), bindings)
 	var experience := int(player.get("xp", 0))
 	if seen_xp >= 0 and experience > seen_xp:
@@ -572,7 +606,7 @@ func show_panel(which: String) -> void:
 	for key in panel_buttons:
 		var button: Button = panel_buttons[key]
 		button.add_theme_color_override("font_color", BONE if key == active_panel else DIM)
-		button.add_theme_stylebox_override("normal", _button_face(Color("682e24") if key == active_panel else SURFACE, GOLD if key == active_panel else EDGE))
+		button.add_theme_stylebox_override("normal", Royal.tone("ember" if key == active_panel else "quiet", NAV_MARGINS, 13.0))
 	_layout_team_badge()
 	_layout_panels()
 	if active_panel == "map" and map_source != null:
@@ -625,11 +659,11 @@ func _set_shortcut(button: Button, caption: String, action: String, fallback: St
 		badge.name = "Shortcut"
 		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		badge.add_theme_stylebox_override("normal",Royal.flat(INK,EDGE,1,Vector4(3,1,3,1)))
+		badge.add_theme_stylebox_override("normal",Royal.flat(Color("120f0ec0"),Color("8c734f66"),1,Vector4(3,1,3,1),Royal.CHIP_RADIUS))
 		button.add_child(badge)
 		badge.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
-		badge.offset_left = -39 if action=="mode" else -31
-		badge.offset_right = -6
+		badge.offset_left = -41 if action in ["mode", "pause"] else -31
+		badge.offset_right = -10 if action == "pause" else -6
 		badge.offset_top = -11
 		badge.offset_bottom = 11
 	badge.text = key if key.length() <= 3 else key.left(2) + "…"
@@ -677,7 +711,8 @@ func _layout_notice() -> void:
 
 func _layout_panels() -> void:
 	var bottom := size.y - PANEL_HOTBAR_CLEARANCE
-	var panel_bottoms := {"build": construction_bottom, "settlement": settlement_bottom, "building_use": 594.0, "map": 661.0}
+	# The panels of the settlement and of a building are as tall as their content.
+	var panel_bottoms := {"build": construction_bottom, "map": 661.0}
 	for key: String in panel_bottoms:
 		var pane: Control = panel_views[key]
 		pane.offset_bottom = minf(panel_bottoms[key], bottom)
@@ -690,8 +725,8 @@ func _build_header() -> void:
 	team_badge.add_child(team_label)
 	team_badge.hide()
 
-	resource_plate = _plate(INK, EDGE, Vector4(17, 8, 17, 8))
-	_pin(resource_plate, 0.5, 0, Rect2(-234, 18, 468, 55))
+	resource_plate = _plate(INK, EDGE, Vector4(22, 7, 22, 7))
+	_pin(resource_plate, 0.5, 0, Rect2(-234, 20, 468, 54))
 	var resources := _row(10)
 	resource_plate.add_child(resources)
 	resources.add_child(Royal.image("wood", Vector2(34, 34)))
@@ -705,14 +740,14 @@ func _build_header() -> void:
 	stone = _label("", 15, BONE,true)
 	stone.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	resources.add_child(stone)
-	raid_badge = _plate(Color("342019"), Color("966350"), Vector4(14, 5, 14, 5))
+	raid_badge = _plate(Color("4a2119f0"), Color("d4795c99"), Vector4(14, 5, 14, 5))
 	_pin(raid_badge, 0.5, 0, Rect2(-174, 82, 348, 32))
 	raid_count = _label("", 16, Color("ffd0b5"))
 	raid_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	raid_badge.add_child(raid_count)
 	raid_badge.hide()
 	for index in 2:
-		var holder := _plate(Color("1d1210e6"), Color("b0752f"), Vector4(16, 6, 16, 9))
+		var holder := _plate(Color("2a1613eb"), Color("d4925499"), Vector4(18, 6, 18, 11))
 		_pin(holder, 0.5, 0, Rect2(-230, 120 + index * 62, 460, 56))
 		var lines := VBoxContainer.new()
 		lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -722,7 +757,7 @@ func _build_header() -> void:
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lines.add_child(title)
 		var health := _bar(Color("c23a24"))
-		health.custom_minimum_size.y = 11
+		health.custom_minimum_size.y = 12
 		lines.add_child(health)
 		holder.hide()
 		boss_plates.append({"plate": holder, "title": title, "health": health})
@@ -738,7 +773,9 @@ func _build_header() -> void:
 	season_plate = SeasonUI.new()
 	season_plate.setup(language)
 	_pin(season_plate, 1, 0, Rect2(-299, 82, 279, 42))
-	var pause := _button(_t("Меню  Esc", "Menu  Esc"), "pause_menu", "")
+	var pause := _button(_t("Меню", "Menu"), "pause_menu", "")
+	Royal.faces(pause, "plain", Vector4(13, 4, 13, 4), 16.0)
+	_set_shortcut(pause, pause.text, "pause", "Esc")
 	_pin(pause, 1, 0, Rect2(-127, 20, 107, 54))
 
 func _build_vitals() -> void:
@@ -763,21 +800,21 @@ func _build_vitals() -> void:
 	level_label = _label("", 15, GOLD, true)
 	name_row.add_child(level_label)
 	xp_bar = _bar(Color("cf9d43"))
-	xp_bar.custom_minimum_size.y = 5
+	xp_bar.custom_minimum_size.y = 6
 	stack.add_child(xp_bar)
 	var row := _row(8)
 	stack.add_child(row)
 	row.add_child(Royal.image("heart", Vector2(14, 14)))
 	row.add_child(_label(_t("Здоровье", "Health"), 13, DIM))
 	health_value = _small_amount(row)
-	health_bar = _bar(Color("bd5541"))
+	health_bar = _bar(Color("c9452f"))
 	stack.add_child(health_bar)
 	row = _row(8)
 	stack.add_child(row)
 	row.add_child(Royal.image("bolt", Vector2(14, 14)))
 	row.add_child(_label(_t("Выносливость", "Stamina"), 13, DIM))
 	stamina_value = _small_amount(row)
-	stamina_bar = _bar(Color("90aa78"))
+	stamina_bar = _bar(Color("7ea35a"))
 	stack.add_child(stamina_bar)
 	stack.add_child(HSeparator.new())
 	needs = _label("", 13, DIM)
@@ -787,24 +824,21 @@ func _build_vitals() -> void:
 	stack.add_child(hero_option)
 
 func _build_minimap() -> void:
-	var plate := _plate(INK, EDGE, Vector4(13, 12, 13, 12))
-	minimap_frame = plate
-	_pin(plate, 1, 1, Rect2(-230, -258, 210, 234))
+	minimap_frame = PanelContainer.new()
+	minimap_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	minimap_frame.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	_pin(minimap_frame, 1, 1, Rect2(-228, -260, 208, 236))
 	var stack := _column(6)
-	plate.add_child(stack)
-	var row := _row(5)
-	stack.add_child(row)
-	row.add_child(Royal.image("compass", Vector2(16, 16)))
-	var title := _label(_t("Окрестности", "Vicinity"), 16, BONE, true)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(title)
-	coords = _label("", 13, DIM)
-	row.add_child(coords)
+	minimap_frame.add_child(stack)
 	mini_map = TerrainMap.new()
-	mini_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mini_map.custom_minimum_size = Vector2(180, 180)
-	mini_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	stack.add_child(mini_map)
+	var lens := MapLens.new()
+	lens.custom_minimum_size = Vector2(208, 208)
+	lens.setup(mini_map, true)
+	stack.add_child(lens)
+	coords = _label("", 13, BONE)
+	coords.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	coords.add_theme_stylebox_override("normal", Royal.flat(Color("1b1715e6"), Color("c39f6966"), 1, Vector4(11, 1, 11, 1), 11))
+	stack.add_child(coords)
 
 func _build_needs_alerts() -> void:
 	needs_alerts_dock = _column(0)
@@ -822,7 +856,7 @@ func _build_needs_alerts() -> void:
 	needs_alerts_plate.hide()
 
 func _build_navigation() -> void:
-	var plate := _plate(INK, EDGE, Vector4(12, 9, 12, 9))
+	var plate := _plate(INK, EDGE, Vector4(8, 8, 8, 8))
 	_pin(plate, 0.5, 1, Rect2(-390, -80, 780, 56))
 	var bar := _row(6)
 	plate.add_child(bar)
@@ -834,6 +868,7 @@ func _build_navigation() -> void:
 	strategy_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	strategy_button.size_flags_stretch_ratio = 1.16
 	strategy_button.add_theme_font_size_override("font_size", 14)
+	Royal.faces(strategy_button, "quiet", NAV_MARGINS, 13.0)
 	Royal.symbol(strategy_button, "mode", 14)
 	bar.add_child(strategy_button)
 	set_bindings(bindings)
@@ -898,7 +933,7 @@ func _build_panels() -> void:
 				pair.add_child(cost)
 				price.add_child(pair)
 				build_costs[kind][item] = cost
-	var village := _menu("settlement", _t("Поселение", "Settlement"), Rect2(20, 40, 413, 402))
+	var village := _menu("settlement", _t("Поселение", "Settlement"), Rect2(20, 40, 413, 0))
 	settled_name = _label(_t("Поселение не основано", "No settlement founded"), 20, GOLD, true)
 	settled_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	village.add_child(settled_name)
@@ -911,7 +946,7 @@ func _build_panels() -> void:
 	founding_cost = _label("", 15, BONE)
 	village.add_child(founding_cost)
 	found_option = _button(_t("Разместить центр деревни", "Place the village center"), "select_build", "settlement_center")
-	Royal.button(found_option,true)
+	Royal.button(found_option, true)
 	village.add_child(found_option)
 	settlement_controls = _column(10)
 	village.add_child(settlement_controls)
@@ -933,7 +968,7 @@ func _build_panels() -> void:
 	settlement_controls.add_child(open_storage_button)
 	settlement_controls.add_child(_label(_t("Подойдите ко входу склада или сундука.", "Approach the entrance of a warehouse or chest."), 14, DIM))
 
-	interaction_panel = _menu("building_use", _t("Постройка", "Building"), Rect2(20, 40, 413, 554))
+	interaction_panel = _menu("building_use", _t("Постройка", "Building"), Rect2(20, 40, 413, 0))
 	interaction_title = _label("", 21, GOLD, true)
 	interaction_panel.add_child(interaction_title)
 	interaction_status = _label("", 14, BONE)
@@ -952,11 +987,11 @@ func _build_panels() -> void:
 	main_map = TerrainMap.new()
 	main_map.radius = 35
 	main_map.show_world = true
-	main_map.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	main_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	main_map.custom_minimum_size = Vector2(450, 100)
-	main_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	chart.add_child(main_map)
+	var lens := MapLens.new()
+	lens.setup(main_map, false)
+	lens.custom_minimum_size = Vector2(450, 100)
+	lens.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	chart.add_child(lens)
 	chart.add_child(_label(_t("R — руины · M — рудник · C — старый лагерь · Серый — тайник открыт",
 		"R — ruins · M — mine · C — old camp · Grey — cache opened"), 14, GOLD))
 	chart.add_child(_label(_t("Круг — вы · Квадрат — житель · Ромб — пленные · Треугольник — опасность",
@@ -1030,7 +1065,7 @@ func close_interaction() -> void:
 	interaction_stock.hide()
 
 func _menu(key: String, title: String, box: Rect2, centered := false) -> VBoxContainer:
-	var pane := _plate(INK, EDGE, Vector4(17, 14, 17, 14))
+	var pane := _plate(INK, EDGE, Vector4(20, 16, 20, 18))
 	pane.mouse_filter = Control.MOUSE_FILTER_STOP
 	_pin(pane, 0.5 if centered else 0.0, 0.0, box)
 	var contents := _column(10)
@@ -1041,8 +1076,8 @@ func _menu(key: String, title: String, box: Rect2, centered := false) -> VBoxCon
 	var caption := _label(title, 24, BONE, true)
 	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.add_child(caption)
-	var close := _button("×", "panel", "")
-	close.custom_minimum_size = Vector2(37, 33)
+	var close := _button("", "panel", "")
+	Royal.close(close)
 	heading.add_child(close)
 	var divider := HSeparator.new()
 	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1081,6 +1116,7 @@ func _update_stock_selection() -> void:
 func _nav(parent: HBoxContainer, title: String, key: String) -> void:
 	var control := _button(title, "panel", key)
 	control.add_theme_font_size_override("font_size", 14)
+	Royal.faces(control, "quiet", NAV_MARGINS, 13.0)
 	if key=="map": control.size_flags_stretch_ratio = .82
 	Royal.symbol(control, key, 14)
 	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1143,12 +1179,10 @@ func _refresh_bosses(raid: Dictionary) -> void:
 func _bar(tint: Color) -> ProgressBar:
 	var bar := ProgressBar.new()
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar.show_percentage = false
 	bar.max_value = 100
 	bar.value = 100
-	bar.custom_minimum_size = Vector2(0, 8)
-	bar.add_theme_stylebox_override("background", _style(Color("0e100e"), Color.TRANSPARENT, 0, Vector4.ZERO))
-	bar.add_theme_stylebox_override("fill", _style(tint, Color.TRANSPARENT, 0, Vector4.ZERO))
+	bar.custom_minimum_size = Vector2(0, 9)
+	Royal.bar(bar, tint)
 	return bar
 
 func _plate(fill: Color, line: Color, padding: Vector4) -> PanelContainer:
@@ -1162,35 +1196,12 @@ func _button(title: String, action: String, value: String) -> Button:
 	var button := Button.new()
 	button.text = title
 	button.focus_mode = Control.FOCUS_NONE
-	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.custom_minimum_size = Vector2(0, 37)
 	button.add_theme_font_size_override("font_size", DEFAULT_SIZE)
-	button.add_theme_color_override("font_color", BONE)
-	button.add_theme_color_override("font_hover_color", Color("fff6df"))
-	button.add_theme_color_override("font_pressed_color", Color("fff6df"))
-	button.add_theme_color_override("font_disabled_color", Color("a8a399"))
-	button.add_theme_stylebox_override("normal", _button_face(SURFACE, EDGE))
-	button.add_theme_stylebox_override("hover", _button_face(Royal.ACTIVE, GOLD))
-	button.add_theme_stylebox_override("pressed", _button_face(Royal.INK, GOLD))
-	button.add_theme_stylebox_override("disabled", _button_face(Color("21251e"), Color("444636")))
+	Royal.faces(button, "plain", BUTTON_MARGINS)
 	if not action.is_empty():
 		button.pressed.connect(func() -> void: ui_action.emit(action, value))
 	return button
-
-func _button_face(fill: Color, line: Color) -> StyleBoxFlat:
-	return _style(fill, line, 1, Vector4(10, 4, 10, 4))
-
-func _style(fill: Color, line: Color, border: int, padding: Vector4) -> StyleBoxFlat:
-	var appearance := StyleBoxFlat.new()
-	appearance.bg_color = fill
-	appearance.border_color = line
-	appearance.set_border_width_all(border)
-	appearance.set_corner_radius_all(1)
-	appearance.content_margin_left = padding.x
-	appearance.content_margin_top = padding.y
-	appearance.content_margin_right = padding.z
-	appearance.content_margin_bottom = padding.w
-	return appearance
 
 func _t(russian: String, english: String) -> String:
 	return russian if language == "ru" else english

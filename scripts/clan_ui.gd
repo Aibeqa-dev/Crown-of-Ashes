@@ -105,9 +105,12 @@ func _rebuild() -> void:
 	var close := Button.new()
 	close.name = "Close"
 	close.text = _t("Позже", "Later") if clan.is_empty() else "×"
-	close.custom_minimum_size = Vector2(40, 34)
+	close.custom_minimum_size = Vector2(40, 36)
+	Royal.button(close)
 	close.focus_mode = Control.FOCUS_NONE
 	close.pressed.connect(close_requested.emit)
+	if not clan.is_empty():
+		Royal.close(close)
 	header.add_child(close)
 	if clan.is_empty():
 		contents.add_child(_label(_t("Клан один на всё поселение, сменить его потом нельзя. Враг у всех кланов общий: варвары.",
@@ -147,7 +150,7 @@ func _clan_card(id: String, joinable: bool) -> Control:
 	var fighter: Dictionary = Clans.FIGHTERS[id]
 	var plate := PanelContainer.new()
 	plate.custom_minimum_size = Vector2(276, 0)
-	plate.add_theme_stylebox_override("panel", Royal.flat(Royal.SURFACE, record.color, 1, Vector4(15, 14, 15, 14)))
+	plate.add_theme_stylebox_override("panel", Royal.inset(Vector4(17, 16, 17, 16), Color(record.color.lightened(0.2), 0.8), 16.0))
 	var stack := _column(8)
 	plate.add_child(stack)
 	stack.add_child(Royal.image("clan_" + str(record.crest), Vector2(84, 112)))

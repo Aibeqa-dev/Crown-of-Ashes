@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 48 48">
 <defs><radialGradient id="a" cx=".5" cy=".35" r=".75"><stop stop-color="#a97a2b"/><stop offset="1" stop-color="#3d280c"/></radialGradient></defs>
-<rect x="2" y="2" width="44" height="44" rx="3" fill="url(#a)" stroke="#b58c52" stroke-width="1.4"/>
-<rect x="4.6" y="4.6" width="38.8" height="38.8" rx="1.6" fill="none" stroke="#ceaa6b" stroke-width=".7" opacity=".7"/>
+<rect x="2" y="2" width="44" height="44" rx="10" fill="url(#a)" stroke="#b58c52" stroke-width="1.4"/>
+<rect x="4.6" y="4.6" width="38.8" height="38.8" rx="7.6" fill="none" stroke="#ceaa6b" stroke-width=".7" opacity=".7"/>
 <path fill="#e6cf9c" d="M9 20C18 20 26 17 33 10V34C26 27 18 26 9 26Z"/><path fill="#e6cf9c" d="M12.500 28 19 28.800 21 38H15.500Z"/><path fill="none" stroke="#e6cf9c" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.200" d="M37 17C39 20 39 24 37 27M40 12.500"/>
 </svg>

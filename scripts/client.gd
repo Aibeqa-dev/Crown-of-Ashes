@@ -383,6 +383,7 @@ func _build_overlays() -> void:
 	selection_style.bg_color = Color("eac87928")
 	selection_style.border_color = Color("eac879")
 	selection_style.set_border_width_all(1)
+	selection_style.set_corner_radius_all(6)
 	selection_box.add_theme_stylebox_override("panel", selection_style)
 	selection_box.hide()
 	overlay.add_child(selection_box)

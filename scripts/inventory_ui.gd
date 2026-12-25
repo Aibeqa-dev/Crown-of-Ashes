@@ -17,6 +17,7 @@ const Royal = preload("res://art/royal/royal.gd")
 const INK := Royal.INK
 const CELL := Royal.SURFACE
 const EDGE := Royal.EDGE
+const SHADE := Color("120f0ee0")
 const GOLD := Royal.GOLD
 const BONE := Royal.BONE
 const DIM := Royal.DIM
@@ -99,11 +100,10 @@ class ItemSlot extends Button:
 		moved.emit(int(data.crown_bag_slot), index)
 
 	func _draw() -> void:
-		var area := Rect2(Vector2(3, 3), size - Vector2(6, 6))
-		if held:
-			draw_rect(area, Color("563024"))
 		if highlighted or held:
-			draw_rect(area, GOLD if highlighted else Color("bf874b"), false, 2.0)
+			draw_style_box(Royal.cell("held" if held else "picked"), Rect2(Vector2.ZERO, size))
+		if highlighted and held:
+			draw_style_box(Royal.flat(Color.TRANSPARENT, GOLD, 2, Vector4.ZERO, Royal.SLOT_RADIUS), Rect2(Vector2.ZERO, size))
 		if not kind.is_empty():
 			var icon := ICONS.texture(kind)
 			if icon:
@@ -113,16 +113,16 @@ class ItemSlot extends Button:
 				draw_texture_rect(icon, Rect2(position, Vector2.ONE * icon_size), false,Color(1.12,1.12,1.12))
 		var font := get_theme_default_font()
 		if not key_label.is_empty():
-			var num := font.get_string_size(key_label,HORIZONTAL_ALIGNMENT_LEFT,-1,12).x
-			draw_rect(Rect2(2,2,num+8,16),Color("191916dd"))
-			draw_string(font,Vector2(6,15),key_label,HORIZONTAL_ALIGNMENT_LEFT,-1,12,GOLD if held else DIM)
+			draw_string_outline(font, Vector2(7, 16), key_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 5, SHADE)
+			draw_string(font, Vector2(7, 16), key_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, GOLD if held else DIM)
 		var level := Items.weapon_level(kind)
 		if level > 1:
+			draw_string_outline(font, Vector2(8, size.y - 7), "II" if level == 2 else "III", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 5, SHADE)
 			draw_string(font, Vector2(8, size.y - 7), "II" if level == 2 else "III", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, GOLD)
 		if quantity > 1:
 			var count := str(quantity)
 			var width := font.get_string_size(count, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-			draw_rect(Rect2(size.x - width - 10, size.y - 20, width + 5, 16), INK)
+			draw_string_outline(font, Vector2(size.x - width - 7, size.y - 7), count, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 6, SHADE)
 			draw_string(font, Vector2(size.x - width - 7, size.y - 7), count, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, BONE)
 
 class GarmentSlot extends ItemSlot:
@@ -430,7 +430,7 @@ func _weapon_durability(entry: Dictionary) -> String:
 	return _t("Прочность %d / %d", "Durability %d / %d") % [PACK.remaining_durability(entry), maximum]
 
 func _build_hotbar() -> void:
-	world_hotbar = _plate(INK, EDGE, Vector4(15, 9, 15, 9))
+	world_hotbar = _plate(INK, EDGE, Vector4(14, 10, 14, 7))
 	_pin(world_hotbar, Vector2(0.5, 1), Rect2(-262, -178, 524, 88))
 	var stack := _column(2)
 	world_hotbar.add_child(stack)
@@ -474,8 +474,8 @@ func _build_inventory() -> void:
 	heading.add_child(Royal.image("inventory", Vector2(25, 25)))
 	heading.add_child(title)
 	heading.add_child(_label(_t("До %d в стопке", "Up to %d per stack") % PACK.STACK_LIMIT, 15, GOLD))
-	close_button = _button("×", false)
-	close_button.custom_minimum_size = Vector2(36, 35)
+	close_button = _button("", false)
+	Royal.close(close_button)
 	close_button.tooltip_text = _t("Закрыть инвентарь (I)", "Close inventory (I)")
 	close_button.pressed.connect(func() -> void: inventory_closed.emit())
 	heading.add_child(close_button)
@@ -525,7 +525,6 @@ func _build_inventory() -> void:
 	amount_box.step = 1
 	amount_box.tooltip_text = _t("Количество", "Quantity")
 	amount_box.get_line_edit().add_theme_color_override("font_color", BONE)
-	amount_box.get_line_edit().add_theme_stylebox_override("normal", _style(CELL, EDGE, 1, Vector4(8, 2, 8, 2)))
 	amount_box.value_changed.connect(func(_value: float) -> void: _refresh_selected())
 	actions.add_child(amount_box)
 	all_button = _button(_t("Всё", "All"), false)
@@ -564,7 +563,7 @@ func _build_inventory() -> void:
 	for tab: Button in [equipment_tab, crafting_tab]:
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tab.toggle_mode = true
-		tab.add_theme_stylebox_override("pressed",Royal.frame("oath",Vector4(10,4,10,4)))
+		tab.add_theme_stylebox_override("pressed",Royal.tone("ember", Vector4(13, 4, 13, 4)))
 		tab.button_group = pages
 		mode_tabs.add_child(tab)
 	equipment_tab.pressed.connect(_show_recipes.bind(false))
@@ -612,6 +611,7 @@ func _build_equipment(parent: VBoxContainer) -> void:
 	garment_slot = GarmentSlot.new()
 	garment_slot.custom_minimum_size = Vector2(78, 72)
 	garment_slot.focus_mode = Control.FOCUS_NONE
+	skin_slot(garment_slot)
 	garment_slot.pressed.connect(_change_clothing)
 	garment_slot.dress_requested.connect(func(source: int) -> void: action_requested.emit("wear", [source]))
 	left.add_child(garment_slot)
@@ -680,7 +680,7 @@ func _show_recipes(show: bool) -> void:
 	recipe_scroll.scroll_vertical = 0
 
 func _build_garden(parent: Control) -> void:
-	garden_panel = _plate(CELL, EDGE, Vector4(10, 8, 10, 8))
+	garden_panel = _plate(CELL, EDGE, Vector4(12, 9, 12, 9))
 	parent.add_child(garden_panel)
 	var contents := _column(6)
 	garden_panel.add_child(contents)
@@ -698,7 +698,7 @@ func _build_garden(parent: Control) -> void:
 	garden_panel.hide()
 
 func _build_recipe(parent: Control, item: String, cost: Dictionary) -> void:
-	var card := _plate(CELL, EDGE, Vector4(10, 8, 10, 8))
+	var card := _plate(CELL, EDGE, Vector4(12, 9, 12, 9))
 	recipe_cards[item] = card
 	parent.add_child(card)
 	var column := _column(6)
@@ -770,14 +770,19 @@ func _slot(index: int, minimum: Vector2, key: String) -> ItemSlot:
 	slot.focus_mode = Control.FOCUS_NONE
 	slot.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	slot.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	slot.add_theme_stylebox_override("normal", _style(Color("111312"),Color("514939"), 1))
-	slot.add_theme_stylebox_override("hover", _style(Color("3b3c2e"), GOLD, 1))
-	slot.add_theme_stylebox_override("pressed", _style(Color("4c4331"), GOLD, 1))
+	skin_slot(slot)
 	slot.pressed.connect(func() -> void: slot.chosen.emit(slot.index))
 	slot.moved.connect(func(source: int, target: int) -> void:
 		select_slot(target)
 		action_requested.emit("slot_move", [source, target]))
 	return slot
+
+static func skin_slot(slot: Button) -> void:
+	for state in ["normal", "disabled"]:
+		slot.add_theme_stylebox_override(state, Royal.cell())
+	for state in ["hover", "pressed", "hover_pressed"]:
+		slot.add_theme_stylebox_override(state, Royal.cell("hover"))
+	slot.add_theme_stylebox_override("focus", Royal.flat(Color.TRANSPARENT, GOLD, 1, Vector4.ZERO, Royal.SLOT_RADIUS))
 
 func _entry(index: int) -> Dictionary:
 	if index < 0 or index >= bag.size() or not bag[index] is Dictionary:
@@ -857,30 +862,15 @@ func _pin(control: Control, anchor: Vector2, box: Rect2) -> void:
 
 func _plate(fill: Color, line: Color, padding: Vector4) -> PanelContainer:
 	var plate := PanelContainer.new()
-	var style: StyleBox = Royal.card(padding) if fill == INK else Royal.flat(fill, line, 1, padding)
+	var style: StyleBox = Royal.card(padding) if fill == INK else Royal.inset(padding)
 	plate.add_theme_stylebox_override("panel", style)
 	return plate
-
-func _style(fill: Color, line: Color, thickness: int, padding := Vector4.ZERO) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = fill
-	style.border_color = line
-	style.set_border_width_all(thickness)
-	style.set_corner_radius_all(1)
-	style.content_margin_left = padding.x
-	style.content_margin_top = padding.y
-	style.content_margin_right = padding.z
-	style.content_margin_bottom = padding.w
-	return style
 
 func _button(title: String, accented: bool) -> Button:
 	var button := Button.new()
 	button.text = title
 	button.focus_mode = Control.FOCUS_NONE
-	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.custom_minimum_size.y = 35
-	button.add_theme_color_override("font_color", BONE)
-	button.add_theme_color_override("font_disabled_color", Color("aaa699"))
 	button.add_theme_font_size_override("font_size", 14)
 	Royal.button(button, accented)
 	return button

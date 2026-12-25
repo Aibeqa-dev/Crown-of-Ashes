@@ -1,20 +1,47 @@
 extends RefCounted
-## Common palette, glyphs and frames for Crown of Ashes.
-const INK := Color("181a19")
-const SURFACE := Color("2c2d29")
-const EDGE := Color("71634c")
-const GOLD := Color("e4c087")
-const BONE := Color("f4ebd9")
-const DIM := Color("c6c4b8")
-const ACTIVE := Color("514333")
+## Common palette, glyphs and frames for Crown of Ashes. Every window takes its look from here.
+
+const SoftBox = preload("res://art/royal/soft_box.gd")
+const FadeLine = preload("res://art/royal/fade_line.gd")
+const INK := Color("1b1715")
+const SURFACE := Color("352d27")
+const EDGE := Color("7d6748")
+const GOLD := Color("ecc88c")
+const BONE := Color("f7efdf")
+const DIM := Color("cdc4b4")
+const ACTIVE := Color("5a4530")
+const EMBER := Color("b14b34")
+const WELL := Color("120f0ed9")
+const FADED := Color("a59c8f")
 const FACE = preload("res://art/royal/Merriweather_700Bold.ttf")
 
-static func flat(fill: Color, edge: Color, width: int, margins := Vector4.ZERO, radius := 5) -> StyleBoxFlat:
+const PANEL_RADIUS := 20.0
+const CARD_RADIUS := 13
+const BUTTON_RADIUS := 11.0
+const SLOT_RADIUS := 11
+const CHIP_RADIUS := 7
+
+## Upper colour, lower colour, rim and light on the upper edge of a button in each state.
+const TONES := {
+	"plain": [Color("453a31"), Color("2f2721"), Color("8c734f8c"), 0.16],
+	"plain_hover": [Color("5e4d3b"), Color("41342a"), Color("ecc88ccc"), 0.26],
+	"plain_down": [Color("2b2420"), Color("382e26"), Color("ecc88c99"), 0.0],
+	"ember": [Color("bf5a3d"), Color("85301f"), Color("f0b98199"), 0.38],
+	"ember_hover": [Color("d66d4b"), Color("9d3b27"), Color("ffd9a5e0"), 0.5],
+	"ember_down": [Color("7c2c1d"), Color("973a27"), Color("f0b98199"), 0.0],
+	"gold": [Color("8a6531"), Color("5e4220"), Color("f3cf92cc"), 0.4],
+	"quiet": [Color.TRANSPARENT, Color.TRANSPARENT, Color("ecc88c01"), 0.0],
+	"quiet_hover": [Color("ecc88c2e"), Color("ecc88c14"), Color("ecc88c40"), 0.0],
+	"off": [Color("2b2622b8"), Color("241f1cb8"), Color("6b5d4a4d"), 0.0],
+}
+
+static func flat(fill: Color, edge: Color, width: int, margins := Vector4.ZERO, radius := CARD_RADIUS) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = fill
 	s.border_color = edge
 	s.set_border_width_all(width)
-	s.set_corner_radius_all(mini(radius, 2))
+	s.set_corner_radius_all(radius)
+	s.corner_detail = 10
 	pad(s, margins)
 	return s
 
@@ -24,11 +51,70 @@ static func pad(s: StyleBox, margins: Vector4) -> void:
 	s.content_margin_right = margins.z
 	s.content_margin_bottom = margins.w
 
-static func card(margins: Vector4) -> StyleBoxTexture:
-	var box := frame("iron", margins)
-	box.set_texture_margin_all(25)
-	box.set_expand_margin_all(5)
+## The body of a window or of a plate on the screen.
+static func card(margins: Vector4, radius := PANEL_RADIUS) -> StyleBox:
+	var box := SoftBox.new()
+	box.radius = radius
+	box.top = Color("342b25f5")
+	box.bottom = Color("1a1614f7")
+	box.rim = Color("c39f6985")
+	box.shine = 0.2
+	box.shadow = 14
+	pad(box, margins)
 	return box
+
+## A row or a card inside a window.
+static func inset(margins: Vector4, edge := Color("8c734f5c"), radius := CARD_RADIUS) -> StyleBox:
+	var box := SoftBox.new()
+	box.radius = radius
+	box.top = Color("4539308c")
+	box.bottom = Color("382e2780")
+	box.rim = edge
+	pad(box, margins)
+	return box
+
+static func tone(id: String, margins: Vector4, radius := BUTTON_RADIUS) -> StyleBox:
+	var look: Array = TONES[id]
+	var box := SoftBox.new()
+	box.radius = radius
+	box.top = look[0]
+	box.bottom = look[1]
+	box.rim = look[2]
+	box.shine = look[3]
+	pad(box, margins)
+	return box
+
+## A cell for an item: "" at rest, "hover" under the pointer, "held" in the hands, "picked" in a list.
+static func cell(state := "") -> StyleBoxFlat:
+	match state:
+		"hover": return flat(Color("4a3c2ee0"), GOLD, 1, Vector4.ZERO, SLOT_RADIUS)
+		"held": return flat(Color("7a3a28e6"), Color("f0b981"), 2, Vector4.ZERO, SLOT_RADIUS)
+		"picked": return flat(Color("6a5130d9"), GOLD, 2, Vector4.ZERO, SLOT_RADIUS)
+	return flat(WELL, Color("8c734f59"), 1, Vector4.ZERO, SLOT_RADIUS)
+
+static func list_row(fill: Color, edge: Color) -> StyleBoxFlat:
+	var row := flat(fill, edge, 1, Vector4.ZERO, 9)
+	row.expand_margin_left = 9
+	row.expand_margin_right = 9
+	return row
+
+## A thin scroll bar that keeps a gap to the content beside it.
+static func scroll_part(fill: Color, vertical: bool) -> StyleBoxFlat:
+	var part := flat(fill, Color.TRANSPARENT, 0, Vector4(9, 3, 3, 3) if vertical else Vector4(3, 9, 3, 3), 3)
+	if vertical:
+		part.expand_margin_left = -6
+	else:
+		part.expand_margin_top = -6
+	return part
+
+static func bar(progress: ProgressBar, tint: Color) -> void:
+	var fill := SoftBox.new()
+	fill.radius = 99.0
+	fill.top = tint.lightened(0.22)
+	fill.bottom = tint.darkened(0.14)
+	progress.show_percentage = false
+	progress.add_theme_stylebox_override("background", flat(WELL, Color("8c734f40"), 1, Vector4.ZERO, 99))
+	progress.add_theme_stylebox_override("fill", fill)
 
 static func relief(id: String) -> Texture2D:
 	var path := "res://art/royal/relief/" + id + ".png"
@@ -53,70 +139,115 @@ static func symbol(b: Button, id: String, extent := 21) -> void:
 	b.add_theme_constant_override("icon_max_width", extent)
 	b.add_theme_constant_override("h_separation", 8)
 
-static func frame(id: String, margins: Vector4) -> StyleBoxTexture:
-	var f := StyleBoxTexture.new()
-	f.texture = icon(id)
-	f.set_texture_margin_all(18)
-	pad(f, margins)
-	return f
-
 static func button(b: Button, primary := false, large := false) -> void:
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	var p := Vector4(23,7,23,7) if large else Vector4(11,4,11,4)
-	var states := ["normal", "hover", "pressed", "hover_pressed"]
-	for i in 4:
-		var box := frame("oath" if primary else "steel",p)
-		box.modulate_color = [Color.WHITE,Color(1.34,1.29,1.19),Color(.82,.76,.71),Color(1.12,1.05,.93)][i]
-		b.add_theme_stylebox_override(states[i], box)
-		b.add_theme_color_override("font_color" if i==0 else "font_"+states[i]+"_color", BONE if i==0 or primary else GOLD)
-	b.add_theme_color_override("font_focus_color",BONE)
-	b.add_theme_color_override("font_disabled_color",Color("a7a499"))
-	b.add_theme_stylebox_override("focus",flat(Color.TRANSPARENT,GOLD,1))
-	b.add_theme_stylebox_override("disabled",flat(Color("202120"),Color("47443c"),1,p))
+	var margins := Vector4(23,7,23,7) if large else Vector4(13,4,13,4)
+	faces(b, "ember" if primary else "plain", margins, 16.0 if large else BUTTON_RADIUS)
 	if large:
 		b.add_theme_font_override("font",FACE)
 		b.add_theme_font_size_override("font_size",20)
 		b.add_theme_constant_override("h_separation",18)
+
+static func faces(b: Button, family: String, margins: Vector4, radius := BUTTON_RADIUS) -> void:
+	var bright := Color("fff6df")
+	var hover := tone(family + "_hover", margins, radius)
+	var down := tone("ember_down" if family == "ember" else "plain_down", margins, radius)
+	b.add_theme_stylebox_override("normal", tone(family, margins, radius))
+	b.add_theme_stylebox_override("hover", hover)
+	b.add_theme_stylebox_override("pressed", down)
+	b.add_theme_stylebox_override("hover_pressed", hover)
+	b.add_theme_stylebox_override("disabled", tone("off", margins, radius))
+	b.add_theme_stylebox_override("focus", flat(Color.TRANSPARENT, GOLD, 1, Vector4.ZERO, roundi(radius)))
+	b.add_theme_color_override("font_color", BONE)
+	for state in ["hover", "pressed", "hover_pressed", "focus"]:
+		b.add_theme_color_override("font_%s_color" % state, bright)
+	b.add_theme_color_override("font_disabled_color", FADED)
+
+## The round button that closes a window.
+static func close(b: Button) -> void:
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.text = ""
+	b.icon = icon("close")
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.expand_icon = false
+	b.add_theme_constant_override("icon_max_width", 16)
+	b.custom_minimum_size = Vector2(36, 36)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	faces(b, "plain", Vector4(9, 9, 9, 9), 18.0)
 
 static func theme() -> Theme:
 	var t := Theme.new()
 	t.default_font_size = 15
 	for kind in ["Button","Label","LineEdit","OptionButton","CheckButton","PopupMenu","TooltipLabel"]:
 		t.set_color("font_color",kind,BONE)
-	for kind in ["Button","LineEdit","OptionButton"]:
-		t.set_stylebox("normal",kind,flat(SURFACE,EDGE,1,Vector4(10,6,10,6)))
-		t.set_stylebox("focus",kind,flat(Color.TRANSPARENT,GOLD,1))
-		t.set_stylebox("hover",kind,flat(ACTIVE,GOLD,1,Vector4(10,6,10,6)))
-		t.set_stylebox("pressed",kind,flat(ACTIVE,GOLD,1,Vector4(10,6,10,6)))
-	t.set_stylebox("focus","LineEdit",flat(INK,GOLD,1,Vector4(10,6,10,6)))
+	var room := Vector4(12,6,12,6)
+	for kind in ["Button","OptionButton"]:
+		t.set_stylebox("normal",kind,tone("plain",room))
+		t.set_stylebox("hover",kind,tone("plain_hover",room))
+		t.set_stylebox("pressed",kind,tone("plain_down",room))
+		t.set_stylebox("hover_pressed",kind,tone("plain_hover",room))
+		t.set_stylebox("disabled",kind,tone("off",room))
+		t.set_stylebox("focus",kind,flat(Color.TRANSPARENT,GOLD,1,Vector4.ZERO,roundi(BUTTON_RADIUS)))
+	t.set_icon("arrow","OptionButton",icon("chevron"))
+	t.set_constant("arrow_margin","OptionButton",10)
+	for state in ["normal","hover","pressed","hover_pressed","disabled"]:
+		t.set_stylebox(state,"CheckButton",inset(room))
+	t.set_stylebox("focus","CheckButton",flat(Color.TRANSPARENT,GOLD,1))
+	for state in ["","_disabled"]:
+		t.set_icon("checked"+state,"CheckButton",icon("switch_on"))
+		t.set_icon("unchecked"+state,"CheckButton",icon("switch_off"))
 	t.set_color("caret_color","LineEdit",GOLD)
 	for kind in ["TooltipPanel","PopupMenu","PanelContainer"]:
-		t.set_stylebox("panel",kind,card(Vector4(10,7,10,7)))
-	t.set_stylebox("hover","PopupMenu",flat(ACTIVE,GOLD,1))
+		var plate := card(Vector4(12,8,12,8),CARD_RADIUS)
+		plate.shadow = 0
+		t.set_stylebox("panel",kind,plate)
+	t.set_stylebox("hover","PopupMenu",flat(ACTIVE,Color("ecc88c80"),1,Vector4.ZERO,8))
+	t.set_constant("v_separation","PopupMenu",9)
 	for kind in ["HSeparator","VSeparator"]:
-		var line := StyleBoxLine.new()
-		line.color = EDGE
+		var line := FadeLine.new()
+		line.tint = Color("a58a6099")
 		line.vertical = kind == "VSeparator"
 		t.set_stylebox("separator", kind, line)
 	for kind in ["Button","OptionButton","CheckButton","CheckBox","LineEdit","ItemList","PopupMenu","SpinBox"]:
-		t.set_color("font_disabled_color",kind,Color("aaa69a"))
+		t.set_color("font_disabled_color",kind,FADED)
 		t.set_color("font_hover_color",kind,GOLD)
 		t.set_color("font_pressed_color",kind,BONE)
 		t.set_color("font_focus_color",kind,BONE)
 		t.set_color("font_selected_color",kind,BONE)
 		t.set_color("font_hover_pressed_color",kind,GOLD)
-		t.set_color("selection_color",kind,Color("775333"))
-	t.set_stylebox("normal","LineEdit",flat(Color("111312"),EDGE,1,Vector4(9,5,9,5)))
-	t.set_color("font_placeholder_color","LineEdit",DIM)
-	t.set_stylebox("disabled","Button", flat(Color("212321"),Color("49463d"),1,Vector4(8,4,8,4)))
-	t.set_stylebox("panel","ItemList",flat(Color("101312"),EDGE,1,Vector4(6,6,6,6)))
-	for state in ["selected","selected_focus","hovered","hovered_selected","hovered_selected_focus"]:
-		t.set_stylebox(state,"ItemList",flat(ACTIVE,GOLD,1))
+		t.set_color("selection_color",kind,Color("8a5a38"))
+	t.set_stylebox("normal","LineEdit",flat(WELL,Color("8c734f80"),1,room,roundi(BUTTON_RADIUS)))
+	t.set_stylebox("focus","LineEdit",flat(Color.TRANSPARENT,GOLD,1,room,roundi(BUTTON_RADIUS)))
+	t.set_stylebox("read_only","LineEdit",flat(Color("120f0e80"),Color("8c734f40"),1,room,roundi(BUTTON_RADIUS)))
+	t.set_color("font_placeholder_color","LineEdit",FADED)
+	t.set_stylebox("panel","ItemList",flat(WELL,Color("8c734f66"),1,Vector4(16,9,16,9)))
+	t.set_stylebox("focus","ItemList",flat(Color.TRANSPARENT,Color.TRANSPARENT,0))
+	t.set_color("font_color","ItemList",DIM)
+	t.set_color("guide_color","ItemList",Color.TRANSPARENT)
+	t.set_constant("v_separation","ItemList",10)
+	for state in ["selected","selected_focus","hovered_selected","hovered_selected_focus"]:
+		t.set_stylebox(state,"ItemList",list_row(ACTIVE,Color("ecc88c99")))
+	t.set_stylebox("hovered","ItemList",list_row(Color("ecc88c1f"),Color.TRANSPARENT))
 	for kind in ["HScrollBar","VScrollBar"]:
-		t.set_stylebox("scroll",kind,flat(Color("111312"),EDGE,0,Vector4(4,4,4,4)))
-		for state in ["grabber","grabber_highlight","grabber_pressed"]:
-			t.set_stylebox(state,kind,flat(EDGE if state=="grabber" else GOLD,EDGE,0,Vector4(4,4,4,4)))
-	t.set_stylebox("background","ProgressBar",flat(INK,EDGE,1))
-	t.set_stylebox("fill","ProgressBar",flat(Color("9c7641"),GOLD,1))
+		t.set_stylebox("scroll",kind,scroll_part(Color("120f0e80"),kind=="VScrollBar"))
+		t.set_stylebox("grabber",kind,scroll_part(Color("8c734fcc"),kind=="VScrollBar"))
+		for state in ["grabber_highlight","grabber_pressed"]:
+			t.set_stylebox(state,kind,scroll_part(GOLD,kind=="VScrollBar"))
+	# Godot uses the track style's minimum height to draw both parts of the slider.
+	t.set_stylebox("slider","HSlider",flat(WELL,Color("8c734f66"),1,Vector4(0,4,0,4),4))
+	t.set_stylebox("grabber_area","HSlider",flat(Color("c89a58"),Color.TRANSPARENT,0,Vector4.ZERO,4))
+	t.set_stylebox("grabber_area_highlight","HSlider",flat(GOLD,Color.TRANSPARENT,0,Vector4.ZERO,4))
+	for state in ["grabber","grabber_highlight","grabber_disabled"]:
+		t.set_icon(state,"HSlider",icon("knob"))
+	t.set_stylebox("background","ProgressBar",flat(WELL,Color("8c734f40"),1,Vector4.ZERO,99))
+	t.set_stylebox("fill","ProgressBar",flat(Color("c08a43"),Color.TRANSPARENT,0,Vector4.ZERO,99))
 	t.set_color("font_color","ProgressBar",BONE)
+	var dialog := card(Vector4(20,16,20,16),16.0)
+	dialog.shadow = 0
+	t.set_stylebox("panel","AcceptDialog",dialog)
+	var border := flat(INK,Color("c39f6985"),1,Vector4.ZERO,16)
+	border.expand_margin_top = 34
+	t.set_stylebox("embedded_border","Window",border)
+	t.set_stylebox("embedded_unfocused_border","Window",border)
+	t.set_color("title_color","Window",BONE)
 	return t

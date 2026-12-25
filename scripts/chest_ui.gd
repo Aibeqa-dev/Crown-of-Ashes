@@ -52,8 +52,7 @@ class Slot extends Button:
 	func _draw() -> void:
 		var area := Rect2(Vector2(2, 2), size - Vector2(4, 4))
 		if selected or equipped:
-			draw_rect(area, Color("4c402d"))
-			draw_rect(area, GOLD if selected else Color("987a4e"), false, 2.0)
+			draw_style_box(Royal.cell("picked" if selected else "held"), area)
 		var count := int(entry.get("qty", 0))
 		if count <= 0:
 			return
@@ -65,7 +64,7 @@ class Slot extends Button:
 		var text_value := str(count)
 		var width := ceilf(font.get_string_size(text_value, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x)
 		var badge := Vector2(size.x - width - 8, size.y - 17)
-		draw_rect(Rect2(badge, Vector2(width + 5, 14)), Color("171b17"))
+		draw_string_outline(font, badge + Vector2(2, 11), text_value, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 6, Color("120f0ee0"))
 		draw_string(font, badge + Vector2(2, 11), text_value, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, BONE)
 
 
@@ -121,7 +120,7 @@ func setup(language: String) -> void:
 	add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_frame = PanelContainer.new()
-	_frame.add_theme_stylebox_override("panel", Royal.card(Vector4(18,16,18,16)))
+	_frame.add_theme_stylebox_override("panel", Royal.card(Vector4(24,18,24,20)))
 	center.add_child(_frame)
 	var page := VBoxContainer.new()
 	page.add_theme_constant_override("separation", 8)
@@ -133,8 +132,8 @@ func setup(language: String) -> void:
 	_title.add_theme_font_override("font", Royal.FACE)
 	heading.add_child(Royal.image("inventory", Vector2(25,25)))
 	heading.add_child(_title)
-	var close := _button(heading, "×", func() -> void: closed.emit())
-	close.custom_minimum_size.x = 36
+	var close := _button(heading, "", func() -> void: closed.emit())
+	Royal.close(close)
 	close.tooltip_text = _t("Закрыть", "Close")
 	page.add_child(HSeparator.new())
 	_build_grids(page)
@@ -439,7 +438,7 @@ func _new_slot(parent: GridContainer, is_bag: bool) -> Slot:
 	slot.panel = self
 	slot.is_bag = is_bag
 	slot.custom_minimum_size = Vector2(SLOT_SIZE, SLOT_SIZE)
-	slot.add_theme_stylebox_override("normal", Royal.flat(Color("111312"),Royal.EDGE,1))
+	Inventory.skin_slot(slot)
 	slot.pressed.connect(_pick.bind(slot))
 	parent.add_child(slot)
 	return slot

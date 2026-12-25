@@ -70,8 +70,8 @@ func setup(language: String) -> void:
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.add_child(_title)
 	close_button = Button.new()
-	close_button.text = _t("Закрыть", "Close")
-	Royal.button(close_button)
+	Royal.close(close_button)
+	close_button.tooltip_text = _t("Закрыть", "Close")
 	close_button.pressed.connect(func() -> void: close_requested.emit())
 	heading.add_child(close_button)
 	status_label = _label("", 15, Royal.DIM)
@@ -170,8 +170,8 @@ func _new_slot(index: int, give: bool) -> Inventory.ItemSlot:
 	slot.index = index
 	slot.custom_minimum_size = SLOT_EXTENT
 	slot.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	Royal.button(slot)
-	slot.add_theme_stylebox_override("normal",Royal.flat(Color("111312"),Royal.EDGE,1))
+	slot.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	Inventory.skin_slot(slot)
 	slot.pressed.connect(func() -> void: slot.chosen.emit(index))
 	slot.chosen.connect(func(selected: int) -> void: _select(selected, give))
 	return slot

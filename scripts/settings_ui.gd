@@ -147,8 +147,8 @@ func _build() -> void:
 	var title := _label(_t("Настройки", "Settings"), 35, BONE, true)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
-	var close := _button("×", false)
-	close.custom_minimum_size = Vector2(42, 38)
+	var close := _button("", false)
+	Royal.close(close)
 	close.tooltip_text = _t("Закрыть (Esc)", "Close (Esc)")
 	close.pressed.connect(dismiss)
 	header.add_child(close)
@@ -176,7 +176,7 @@ func _build() -> void:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.add_theme_stylebox_override("panel", _style(Color.TRANSPARENT, Color.TRANSPARENT, 0, Vector4(0, 0, 9, 0)))
+	scroll.add_theme_stylebox_override("panel", Royal.flat(Color.TRANSPARENT, Color.TRANSPARENT, 0, Vector4(0, 0, 9, 0)))
 	body.add_child(scroll)
 	form = _column(10)
 	form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -212,8 +212,7 @@ func _fill_tab() -> void:
 	for id in TABS:
 		var selected: bool = id == tab
 		var button: Button = tab_buttons[id]
-		button.add_theme_color_override("font_color", GOLD if selected else BONE)
-		button.add_theme_stylebox_override("normal", _style(Royal.ACTIVE if selected else SURFACE, GOLD if selected else RIM, 1, Vector4(13, 5, 13, 5)))
+		Royal.faces(button, "ember" if selected else "quiet", Vector4(15, 5, 13, 5), 14.0)
 	form.add_child(_label(_pair(TABS[tab]), 27, GOLD, true))
 	match tab:
 		"screen": _build_display()
@@ -287,7 +286,7 @@ func _key_group(parent: Control, caption: String, actions: Array) -> void:
 		_key_row(group, action, _action_name(action))
 
 func _key_row(parent: Control, action: String, label: String) -> void:
-	var plate := _plate(SURFACE, RIM, Vector4(9, 2, 4, 2))
+	var plate := _plate(SURFACE, RIM, Vector4(13, 3, 4, 3))
 	plate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(plate)
 	var row := _row(7)
@@ -343,7 +342,7 @@ func _update_key(action: String) -> void:
 	var active := capturing == action
 	button.text = _t("Нажмите…", "Press…") if active else _key_name(int(binding.get(action, 0)))
 	button.add_theme_color_override("font_color", GOLD if active else BONE)
-	button.add_theme_stylebox_override("normal", _style(Color("4a3e28") if active else INK, GOLD if active else RIM, 1, Vector4(8, 3, 8, 3)))
+	button.add_theme_stylebox_override("normal", Royal.tone("gold" if active else "plain_down", Vector4(8, 3, 8, 3), 9.0))
 	button.tooltip_text = _t("Нажмите, чтобы назначить клавишу", "Click to change the binding")
 
 func _action_name(action: String) -> String:
@@ -362,6 +361,7 @@ func _select(key: String, caption: String, choices: Array, hint := "") -> void:
 	var row := _field(caption, hint)
 	var chooser := OptionButton.new()
 	chooser.custom_minimum_size = Vector2(202, 37)
+	chooser.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_skin_button(chooser, false)
 	for choice in choices:
 		chooser.add_item(choice[1])
@@ -369,18 +369,16 @@ func _select(key: String, caption: String, choices: Array, hint := "") -> void:
 		if draft.get(key) == choice[0]:
 			chooser.select(chooser.item_count - 1)
 	chooser.item_selected.connect(func(index: int) -> void: _edit(key, chooser.get_item_metadata(index)))
-	var popup := chooser.get_popup()
-	popup.add_theme_stylebox_override("panel", _style(INK, RIM, 1, Vector4(5, 5, 5, 5)))
-	popup.add_theme_stylebox_override("hover", _style(Color("4a3e28"), GOLD, 1))
-	popup.add_theme_color_override("font_color", BONE)
-	popup.add_theme_color_override("font_hover_color", GOLD)
 	row.add_child(chooser)
 
 func _toggle(key: String, caption: String, hint := "") -> void:
 	var row := _field(caption, hint)
-	var toggle := _button("", false)
-	toggle.toggle_mode = true
-	toggle.custom_minimum_size = Vector2(103, 35)
+	var toggle := CheckButton.new()
+	toggle.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	toggle.custom_minimum_size = Vector2(112, 35)
+	toggle.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	for state in ["normal", "hover", "pressed", "hover_pressed"]:
+		toggle.add_theme_stylebox_override(state, StyleBoxEmpty.new())
 	toggle.button_pressed = bool(draft.get(key, false))
 	_set_switch_text(toggle)
 	toggle.toggled.connect(func(on: bool) -> void:
@@ -403,11 +401,6 @@ func _slider(key: String, caption: String, low: int, high: int) -> void:
 	slider.max_value = high
 	slider.step = 1
 	slider.value = int(draft.get(key, high))
-	# Godot uses the track style's minimum height to draw both parts of the slider.
-	var track_padding := Vector4(0, 4, 0, 4)
-	slider.add_theme_stylebox_override("slider", _style(Color("101510"), Color("8a7958"), 1, track_padding))
-	slider.add_theme_stylebox_override("grabber_area", _style(Color("b8925e"), Color.TRANSPARENT, 0))
-	slider.add_theme_stylebox_override("grabber_area_highlight", _style(GOLD, Color.TRANSPARENT, 0))
 	controls.add_child(slider)
 	var amount := _label("%d%%" % int(slider.value), 15, GOLD)
 	amount.custom_minimum_size.x = 49
@@ -419,7 +412,7 @@ func _slider(key: String, caption: String, low: int, high: int) -> void:
 		_edit(key, int(value)))
 
 func _field(caption: String, hint := "") -> HBoxContainer:
-	var plate := _plate(SURFACE, RIM, Vector4(13, 9, 10, 9))
+	var plate := _plate(SURFACE, RIM, Vector4(16, 10, 13, 10))
 	form.add_child(plate)
 	var row := _row(12)
 	plate.add_child(row)
@@ -552,26 +545,13 @@ func _center(control: Control, area: Vector2) -> void:
 func _line() -> HSeparator:
 	var line := HSeparator.new()
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	line.add_theme_stylebox_override("separator", _style(RIM, RIM, 0))
 	return line
 
 func _plate(fill: Color, stroke: Color, margins: Vector4, shadow_size := 0) -> PanelContainer:
 	var plate := PanelContainer.new()
-	var box: StyleBox = Royal.card(margins) if shadow_size > 0 else Royal.flat(fill, stroke, 1, margins)
+	var box: StyleBox = Royal.card(margins) if shadow_size > 0 else Royal.inset(margins)
 	plate.add_theme_stylebox_override("panel", box)
 	return plate
-
-func _style(fill: Color, stroke: Color, border: int, margins := Vector4.ZERO) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = fill
-	style.border_color = stroke
-	style.set_border_width_all(border)
-	style.set_corner_radius_all(1)
-	style.content_margin_left = margins.x
-	style.content_margin_top = margins.y
-	style.content_margin_right = margins.z
-	style.content_margin_bottom = margins.w
-	return style
 
 func _button(label: String, accented: bool) -> Button:
 	var button := Button.new()
@@ -582,7 +562,6 @@ func _button(label: String, accented: bool) -> Button:
 
 func _skin_button(button: Button, accented: bool) -> void:
 	Royal.button(button, accented)
-	button.add_theme_color_override("font_disabled_color", Color("a7a399"))
 	button.add_theme_font_size_override("font_size", 15)
 
 func _row(gap: int) -> HBoxContainer:

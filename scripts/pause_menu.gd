@@ -28,7 +28,7 @@ func setup(language: String) -> void:
 	center.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	var card := PanelContainer.new()
 	card.custom_minimum_size.x = 416.0
-	card.add_theme_stylebox_override("panel", Royal.card(Vector4(30,25,30,28)))
+	card.add_theme_stylebox_override("panel", Royal.card(Vector4(34,26,34,32)))
 	center.add_child(card)
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", 10)
