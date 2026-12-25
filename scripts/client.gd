@@ -5,6 +5,8 @@ const WorldScene = preload("res://World3D.tscn")
 const LaunchMenu = preload("res://scripts/launch_menu.gd")
 const PortholeTunnel = preload("res://scripts/porthole_tunnel.gd")
 const PortholeSetup = preload("res://scripts/porthole_setup.gd")
+const LastServer = preload("res://scripts/last_server.gd")
+const QUIET_LINK_SECONDS := 3.0
 const Settings = preload("res://scripts/settings_system.gd")
 const SettingsMenu = preload("res://scripts/settings_ui.gd")
 const PauseMenu = preload("res://scripts/pause_menu.gd")
@@ -60,6 +62,8 @@ const RESULTS := {
 	"clothing_off": ["Одежда возвращена в сумку.", "Clothing returned to the bag."],
 	"already_clothed": ["Одежда уже надета.", "Clothing is already equipped."],
 	"nothing_worn": ["Снимать нечего.", "No clothing is equipped."],
+	"server_full": ["На сервере нет свободных мест. Попросите хоста освободить место или зайдите позже.", "The server is full. Ask the host to free a slot or try again later."],
+	"replaced": ["Этот персонаж вошёл в мир из другого окна или с другого компьютера.", "This character joined the world from another window or computer."],
 	"already_online": ["Этот профиль уже в игре. Выберите другой профиль.", "This profile is already in use. Choose another profile."],
 	"denied": ["Команда отклонена.", "Command rejected."],
 	"too_far": ["Подойдите ближе.", "Move closer."],
@@ -308,6 +312,10 @@ var starter_hint_active := true
 var profiles := Profiles.new()
 var after_character: Callable
 var retry_guest: Callable
+var guest_target := {}
+var rejoining := false
+var quiet_link := 0.0
+var quiet_notice_at := QUIET_LINK_SECONDS
 var guest_needs_character := false
 var pending_host := {}
 var discovery_active := false
@@ -487,6 +495,7 @@ func show_menu(reason := "") -> void:
 		menu.world_requested.connect(_world_requested)
 		menu.world_delete_requested.connect(_delete_world)
 		menu.continue_requested.connect(_show_saved_worlds)
+		menu.rejoin_requested.connect(_rejoin)
 		menu.server_requested.connect(_reserve_server)
 		menu.lobby_enter_requested.connect(_enter_lobby_world)
 		menu.lobby_left.connect(_leave_lobby)
@@ -499,6 +508,7 @@ func show_menu(reason := "") -> void:
 		menu.settings_requested.connect(_open_settings)
 		menu.exit_requested.connect(_quit_client)
 	menu.set_continue_available(not profiles.list_worlds("continue").is_empty())
+	menu.set_rejoin_available(not LastServer.recall().is_empty())
 	menu.show_title_screen()
 	menu.set_status(reason, false)
 	frame = {}
@@ -732,9 +742,8 @@ func _connect_porthole_invite() -> void:
 func _porthole_guest_ready(port: int) -> void:
 	if porthole_role != "guest" or porthole_join_invite.is_empty():
 		return
-	var retry := _join_porthole.bind(porthole_join_invite)
 	joining = false
-	_join_from_creator("127.0.0.1", port, retry)
+	_join_from_creator("127.0.0.1", port, porthole_join_invite)
 
 func _porthole_failed(reason: String) -> void:
 	var role := porthole_role
@@ -770,6 +779,10 @@ func _lobby_updated(state: Dictionary) -> void:
 		endpoint = "%s:%d" % [server.address, server.port]
 	menu.show_lobby(state, endpoint)
 	_update_porthole_menu()
+	if rejoining:
+		rejoining = false
+		if bool(state.started):
+			_enter_lobby_world()
 
 func _enter_lobby_world() -> void:
 	if joining or session.lobby_state.is_empty():
@@ -795,6 +808,8 @@ func _leave_lobby() -> void:
 	join_timeout.stop()
 	pending_host = {}
 	retry_guest = Callable()
+	guest_target = {}
+	rejoining = false
 	joining = false
 	_refresh_discovery()
 
@@ -807,7 +822,7 @@ func save_new_world(record: Dictionary) -> bool:
 		return false
 	return true
 
-func _join_from_creator(address: String, port: int, relay_retry := Callable()) -> void:
+func _join_from_creator(address: String, port: int, invite := "") -> void:
 	if joining:
 		return
 	address = address.strip_edges()
@@ -815,7 +830,12 @@ func _join_from_creator(address: String, port: int, relay_retry := Callable()) -
 		menu.set_status(message("unreachable"), false)
 		return
 	porthole_join_invite = ""
-	retry_guest = relay_retry if relay_retry.is_valid() else _join_from_creator.bind(address, port)
+	if invite.is_empty():
+		retry_guest = _join_from_creator.bind(address, port)
+		guest_target = {"address": address, "port": port}
+	else:
+		retry_guest = _join_porthole.bind(invite)
+		guest_target = {"invite": invite}
 	guest_needs_character = false
 	joining = true
 	stop_discovery()
@@ -826,6 +846,19 @@ func _join_from_creator(address: String, port: int, relay_retry := Callable()) -
 		return
 	menu.set_status(loc("Подключение к миру…", "Connecting to the world…"), true)
 	join_timeout.start(10.0)
+
+func _rejoin() -> void:
+	var target := LastServer.recall()
+	if joining:
+		return
+	if target.is_empty():
+		menu.set_rejoin_available(false)
+		return
+	rejoining = true
+	if target.has("invite"):
+		_join_porthole(target.invite)
+	else:
+		_join_from_creator(target.address, target.port)
 
 func _guest_profile(id: String, title: String) -> Dictionary:
 	var saved := profiles.saved_guest(id)
@@ -906,6 +939,13 @@ func _welcomed(id: String, seed: int) -> void:
 	stop_discovery()
 	joining = false
 	retry_guest = Callable()
+	rejoining = false
+	quiet_link = 0.0
+	quiet_notice_at = QUIET_LINK_SECONDS
+	if session.server_mode:
+		LastServer.forget()
+	elif not guest_target.is_empty():
+		LastServer.remember(guest_target)
 	guest_needs_character = false
 	connecting_after_bind_failure = false
 	own_id = id
@@ -1004,6 +1044,10 @@ func _snapshot(next: Dictionary) -> void:
 	var was_rebuilding := bool(frame.get("center_rebuild_required", false))
 	frame = next
 	frame_serial += 1
+	if quiet_notice_at > QUIET_LINK_SECONDS:
+		hud.notify(loc("Связь восстановлена.", "The connection is back."))
+	quiet_link = 0.0
+	quiet_notice_at = QUIET_LINK_SECONDS
 	var rebuilding := bool(frame.get("center_rebuild_required", false))
 	var same_settlement := previous_owner == settlement_owner()
 	if rebuilding and not selected_build.is_empty():
@@ -1220,6 +1264,8 @@ func _disconnected(reason: String) -> void:
 	guest_needs_character = false
 	var reconnect := retry_guest
 	retry_guest = Callable()
+	guest_target = {}
+	rejoining = false
 	if is_instance_valid(menu):
 		if create_guest and reconnect.is_valid():
 			_edit_character("network", reconnect)
@@ -1233,7 +1279,11 @@ func _disconnected(reason: String) -> void:
 		show_menu(message(reason))
 
 func _feedback(code: String) -> void:
-	if joining and code in ["version", "bad_profile", "already_online"]:
+	if code == "replaced":
+		LastServer.forget()
+		session.close()
+		_disconnected(code)
+	elif joining and code in ["version", "bad_profile", "already_online", "server_full"]:
 		session.close()
 		_disconnected(code)
 	elif is_instance_valid(hud):
@@ -1266,9 +1316,18 @@ func _feedback(code: String) -> void:
 		if not cue.is_empty():
 			audio.play_cue(cue)
 
+func _watch_link(delta: float) -> void:
+	# Physics steps are capped after a freeze, so a stop of this computer alone does not count as silence.
+	quiet_link += delta
+	if quiet_link >= quiet_notice_at:
+		quiet_notice_at = quiet_link + QUIET_LINK_SECONDS
+		hud.notify(loc("Хост не отвечает. Ждём, игра продолжится сама.", "The host is not responding. Waiting for it to come back."))
+
 func _physics_process(delta: float) -> void:
 	if frame.is_empty():
 		return
+	if not session.server_mode:
+		_watch_link(delta)
 	if bow_started_msec >= 0:
 		if _can_draw_bow():
 			_update_bow_reticle()
@@ -1331,6 +1390,7 @@ func _pause_action(action: String) -> void:
 	if action == "desktop":
 		_quit_client()
 	elif action == "menu":
+		LastServer.forget()
 		session.close()
 		show_menu()
 
@@ -1338,6 +1398,8 @@ func _quit_client() -> void:
 	if quitting:
 		return
 	quitting = true
+	if is_instance_valid(view):
+		LastServer.forget()
 	_end_bow_draw()
 	_stop_porthole()
 	session.close()
@@ -2403,6 +2465,7 @@ func _ui_action(action: String, value: String) -> void:
 			pause_view.show()
 			audio.play_cue("ui")
 		"exit":
+			LastServer.forget()
 			session.close()
 			show_menu()
 
