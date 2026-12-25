@@ -33,6 +33,9 @@ def materials():
 def ambient(parts, rays=28, reach=.28, trim=True):
     """Baked soft shadow for every vertex."""
     t = merge([_plain(p) for p in parts]).bvh()
+    # Distant models lose locks of fur, so the hide under them stays free of their shadow.
+    bare = [p for p in parts if not getattr(p, "fur", False)]
+    hide = merge([_plain(p) for p in bare]).bvh() if len(bare) < len(parts) else t
     # Cloth moves, so it can bare whatever it covers in the drafted pose.
     fixed = [p for p in parts if not getattr(p, "hang", None)]
     still = merge([_plain(p) for p in fixed]).bvh() if trim and fixed else None
@@ -47,7 +50,7 @@ def ambient(parts, rays=28, reach=.28, trim=True):
             o = Vector(p.pos[i] + nn * .0035)
             s = hits = 0
             for d in unit(d0 + nn * 1.02):
-                h = t.ray_cast(o, Vector(d), reach)
+                h = (t if getattr(p, "fur", False) else hide).ray_cast(o, Vector(d), reach)
                 if h[0] is not None:
                     hits += 1
                     s += 1 - (h[3] / reach) ** .8 * .8
