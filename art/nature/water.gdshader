@@ -57,7 +57,57 @@ vec4 mirror(vec3 from, vec3 heading, float jitter, mat4 projection, mat4 inv_pro
 // Rings left by swimmers. x, y: place, z: age in seconds, w: strength.
 uniform vec4 wake[24];
 
+// Thickness of the ice and the damage of its cells. r: cracks, g: hole.
+uniform float ice = 0.0;
+uniform sampler2D ice_marks : filter_linear, repeat_disable, hint_default_black;
+uniform vec2 ice_origin;
+const float ICE_SIDE = 64.0;
+const float PLATES = 1.55;
+
 varying vec2 world_tile;
+
+vec2 ice_damage(vec2 tile) {
+	vec2 uv = (tile + 0.5 - ice_origin) / ICE_SIDE;
+	return any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) ? vec2(0.0) : textureLod(ice_marks, uv, 0.0).rg;
+}
+
+vec2 scatter(vec2 cell) {
+	vec3 mixed = fract(vec3(cell.xyx) * vec3(0.1031, 0.1030, 0.0973));
+	mixed += dot(mixed, mixed.yzx + 33.33);
+	return fract((mixed.xx + mixed.yz) * mixed.zy);
+}
+
+// Splits the plane into plates. xy: middle of the plate, z: distance to its edge, w: a random number of the plate.
+vec4 plate_at(vec2 at) {
+	vec2 cell = floor(at);
+	vec2 middle = vec2(0.0);
+	vec2 home = cell;
+	float nearest = 9.0;
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			vec2 other = cell + vec2(float(x), float(y));
+			vec2 seed = other + 0.12 + 0.76 * scatter(other);
+			float away = dot(seed - at, seed - at);
+			if (away < nearest) {
+				nearest = away;
+				middle = seed;
+				home = other;
+			}
+		}
+	}
+	float edge = 9.0;
+	for (int y = -2; y <= 2; y++) {
+		for (int x = -2; x <= 2; x++) {
+			vec2 other = home + vec2(float(x), float(y));
+			vec2 seed = other + 0.12 + 0.76 * scatter(other);
+			vec2 across = seed - middle;
+			if (dot(across, across) > 0.0001) {
+				edge = min(edge, dot(0.5 * (middle + seed) - at, normalize(across)));
+			}
+		}
+	}
+	return vec4(middle, edge, scatter(home + 17.0).x);
+}
 
 void vertex() {
 	world_tile = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
@@ -121,6 +171,50 @@ void fragment() {
 		rings = rain * (1.0 - smoothstep(0.0, 0.055, ring)) * (1.0 - age);
 	}
 
+	// Ice grows from the banks. Where it is broken, single floes drift between the edges.
+	float sheet = 0.0;
+	vec3 ice_tone = vec3(0.0);
+	float ice_rough = 0.0;
+	float pit = 0.0;
+	vec2 ice_tilt = vec2(0.0);
+	if (ice > 0.0) {
+		vec4 grain = texture(fields, p * 0.093);
+		sheet = smoothstep(0.0, 0.08, ice * 1.35 - 0.22 * open_water - 0.34 * grain.r);
+		vec2 bend = (grain.rg - 0.5) * 0.35 + (texture(fields, p * 0.41).rg - 0.5) * 0.10;
+		vec4 plate = plate_at((p + bend) * PLATES);
+		vec2 damage = ice_damage(p);
+		float hole = ice_damage(plate.xy / PLATES - bend).g;
+		float gap = plate.z / PLATES;
+		float solid = 1.0;
+		float rim = 0.0;
+		if (hole > 0.34 + 0.22 * plate.w) {
+			float floe = step(0.46, fract(plate.w * 7.31));
+			pit = 1.0;
+			solid = floe * smoothstep(0.075, 0.090, gap - 0.10 * fract(plate.w * 3.7));
+			rim = solid * (1.0 - smoothstep(0.09, 0.15, gap - 0.10 * fract(plate.w * 3.7)));
+		} else {
+			// The edge along a hole is wet and white.
+			rim = smoothstep(0.02, 0.30, damage.g) * (1.0 - smoothstep(0.02, 0.10, gap));
+		}
+		sheet *= solid;
+		// The wind sweeps the snow into patches, so bare ice shows between them.
+		float dusting = snow * smoothstep(0.42, 0.62, 0.5 * grain.r + 0.3 * broad.g + 0.2 * swell.a + 0.12 * (snow - 0.6));
+		dusting = max(dusting * 0.9, (1.0 - smoothstep(0.0, 0.07, depth)) * snow);
+		vec3 bare_ice = mix(vec3(0.165, 0.265, 0.305), vec3(0.330, 0.435, 0.475), smoothstep(0.30, 0.72, 0.6 * grain.g + 0.4 * broad.b));
+		ice_tone = mix(bare_ice, SNOW_TONE * (0.92 + 0.12 * grain.b), dusting);
+		// Old seams run through whole ice. Fresh cracks open under a crowd.
+		vec4 old = plate_at((p + bend * 2.4) * 0.31 + 40.0);
+		float seam = (1.0 - smoothstep(0.004, 0.022, old.z / 0.31)) * 0.55 * (1.0 - 0.8 * dusting);
+		float strain = smoothstep(0.03, 0.30, damage.r) * (1.0 - step(0.999, hole));
+		float crack = strain * (1.0 - smoothstep(0.006, 0.016 + 0.022 * damage.r, gap));
+		float bruise = strain * (1.0 - smoothstep(0.0, 0.16, gap)) * 0.45;
+		ice_tone = mix(ice_tone, vec3(0.60, 0.70, 0.74), max(seam, bruise));
+		ice_tone = mix(ice_tone, vec3(0.045, 0.095, 0.115), crack * smoothstep(0.15, 0.55, damage.r));
+		ice_tone = mix(ice_tone, vec3(0.70, 0.78, 0.82), rim * 0.8);
+		ice_rough = mix(0.20, 0.92, max(dusting, 0.6 * max(crack, rim)));
+		ice_tilt = (swell.rg - 0.5) * 0.10 + (grain.ba - 0.5) * 0.10;
+	}
+
 	vec3 world_normal = normalize(vec3(-tilt.x * 0.30, 1.0, -tilt.y * 0.30));
 	vec3 view_normal = normalize((VIEW_MATRIX * vec4(world_normal, 0.0)).xyz);
 	// The camera is orthographic, so every point is seen from the same direction.
@@ -174,7 +268,7 @@ void fragment() {
 	vec3 calm_normal = normalize(vec3(-tilt.x * 0.075, 1.0, -tilt.y * 0.075));
 	vec3 heading = normalize((VIEW_MATRIX * vec4(reflect(-water_view, calm_normal), 0.0)).xyz);
 	float jitter = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
-	vec4 image = mirror(VERTEX, heading, jitter, PROJECTION_MATRIX, INV_PROJECTION_MATRIX);
+	vec4 image = sheet > 0.99 ? vec4(0.0) : mirror(VERTEX, heading, jitter, PROJECTION_MATRIX, INV_PROJECTION_MATRIX);
 	float mirroring = clamp(0.26 + 2.0 * reflection, 0.0, 0.8) * smoothstep(0.0, 0.05, depth);
 
 	// The sky takes the light of the scene, so ambient light paints it instead of a fixed color.
@@ -191,4 +285,16 @@ void fragment() {
 	ROUGHNESS = 0.13 + 0.16 * rain;
 	ALPHA = mix(1.0, smoothstep(0.0, 0.010, depth), fog.r);
 #endif
+
+	// Under the ice the water is black.
+	ALBEDO *= 1.0 - 0.55 * pit;
+	EMISSION *= 1.0 - 0.55 * pit * fog.r;
+	if (sheet > 0.0) {
+		ALBEDO = mix(ALBEDO, ice_tone * light_level * cloud_light(p, TIME), sheet);
+		EMISSION = mix(EMISSION, vec3(0.018, 0.023, 0.034) * (1.0 - fog.r), sheet);
+		NORMAL = normalize(mix(NORMAL, normalize((VIEW_MATRIX * vec4(-ice_tilt.x, 1.0, -ice_tilt.y, 0.0)).xyz), sheet));
+		ROUGHNESS = mix(ROUGHNESS, ice_rough, sheet);
+		SPECULAR = mix(SPECULAR, 0.5 * light_level, sheet);
+		ALPHA = mix(ALPHA, mix(1.0, smoothstep(0.0, 0.006, depth), fog.r), sheet);
+	}
 }

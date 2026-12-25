@@ -1,5 +1,5 @@
 extends SceneTree
-## Writes ready worlds for trying the winter: the last days of autumn, a blizzard and a village without firewood.
+## Writes ready worlds for trying the winter: the last days of autumn, a blizzard, a village without firewood and ice on the water.
 ## godot --headless --path . -s tests/winter_worlds.gd -- --out=/some/folder
 ## Copy the content of the folder into the user folder of the game and pick a world under "Continue".
 
@@ -19,6 +19,7 @@ const VIEWS := [
 	["Зима 1: осень, готовимся", WINTER - DAY * 0.96, {"log": 24, "firewood": 6, "camp_meal": 2}],
 	["Зима 2: метель", WINTER + 100.0, {"firewood": 90, "camp_meal": 8, "roast_meat": 6}],
 	["Зима 3: дрова кончились", WINTER + 60.0, {"log": 6, "firewood": 2, "camp_meal": 1}],
+	["Зима 4: лёд на воде", WINTER + DAY + 20.0, {"firewood": 90, "camp_meal": 8, "roast_meat": 6}],
 ]
 const QUIET_DAYS := 4
 

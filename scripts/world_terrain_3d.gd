@@ -21,6 +21,8 @@ const HALF := Vector2(0.5, 0.5)
 const MAX_RELIEF_HEIGHT := 4.0
 const GRASS_PER_CELL := 14
 const GRASS_BLADES := 7
+# Keep in step with ICE_SIDE in art/nature/water.gdshader.
+const ICE_SIDE := 64
 const UNDERGROWTH := ["fern", "bush", "flowers", "tall_grass", "pebbles"]
 const GRASS_SHARE := {"high": 1.0, "medium": 0.5, "low": 0.0}
 
@@ -47,6 +49,9 @@ var _grass_share := 1.0
 var _grass_queue: Array[Vector2i] = []
 var _weather_amount := Vector3.ZERO
 var _reduced_motion := false
+var _ice_amount := 0.0
+var _ice_damage := {}
+var _ice_marks: ImageTexture
 var _low_detail := false
 var _chunks: Dictionary[Vector2i, MeshInstance3D] = {}
 var _visible_chunks := Rect2i()
@@ -100,6 +105,8 @@ func setup(world: RefCounted) -> void:
 	_cover_material = _material(0.9)
 	_cover_material.set_shader_parameter("ground_cover", true)
 	_weather_amount = Vector3.ZERO
+	_ice_amount = 0.0
+	_ice_damage = {}
 	_reduced_motion = false
 	_low_detail = false
 
@@ -158,6 +165,27 @@ func set_climate(wet: float, snow: float, reduced: bool, low: bool, autumn := 0.
 
 func set_wake(rings: PackedVector4Array) -> void:
 	_water_material.set_shader_parameter("wake", rings)
+
+## Thickness of the ice and the damage of its cells, both from 0 to 1.
+func set_ice(amount: float, damage: Dictionary, center: Vector2) -> void:
+	if amount != _ice_amount:
+		_ice_amount = amount
+		_water_material.set_shader_parameter("ice", amount)
+	if damage == _ice_damage:
+		return
+	_ice_damage = damage.duplicate()
+	var origin := Vector2i(center.round()) - Vector2i.ONE * (ICE_SIDE >> 1)
+	var marks := Image.create_empty(ICE_SIDE, ICE_SIDE, false, Image.FORMAT_RG8)
+	for cell: Vector2i in damage:
+		var at := cell - origin
+		if at.x >= 0 and at.y >= 0 and at.x < ICE_SIDE and at.y < ICE_SIDE:
+			marks.set_pixelv(at, Color(minf(1.0, damage[cell]), float(damage[cell] >= 1.0), 0.0))
+	if _ice_marks == null:
+		_ice_marks = ImageTexture.create_from_image(marks)
+	else:
+		_ice_marks.update(marks)
+	_water_material.set_shader_parameter("ice_marks", _ice_marks)
+	_water_material.set_shader_parameter("ice_origin", Vector2(origin))
 
 func set_visibility(fog: Fog) -> void:
 	for material: ShaderMaterial in _materials():
