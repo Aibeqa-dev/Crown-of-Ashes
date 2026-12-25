@@ -115,6 +115,8 @@ func _run() -> void:
 	if not check(mesh.get_surface_override_material(0) == original_override
 			and mesh.get_active_material(0) == original, "the house restores its original material"):
 		return
+	if not verify_snow(house, side):
+		return
 	if not await verify_fence_visibility(graphical):
 		return
 	print("HOUSE_VISIBILITY_OK house and center collision, respawn, saved positions, local player only, smooth fade and recovery, action continues, shared materials unchanged")
@@ -228,6 +230,23 @@ func verify_house_barriers() -> bool:
 		return false
 	restored.respawn(owner, restored_player)
 	return check(restored.can_move(Sim.position(restored_player)), "respawn outside the village center")
+
+## Snow lies on every building in winter, slides off a see-through one and melts by day.
+func verify_snow(house: Dictionary, side: Dictionary) -> bool:
+	var lies := func(entity: Dictionary) -> bool: return view._meshes(entity.visual)[0].material_overlay != null
+	frame.calendar_time = 360.0
+	move_player(HIDDEN)
+	view._process(0.30)
+	if not check(not lies.call(house) and lies.call(side), "snow covers the roofs but never hides the player"):
+		return false
+	move_player(CLEAR)
+	view._process(0.30)
+	if not check(lies.call(house), "snow returns when the house is solid again"):
+		return false
+	frame.calendar_time = 510.0
+	move_player(CLEAR)
+	view._process(0.30)
+	return check(not lies.call(house) and not lies.call(side), "roofs are bare after the snow melts")
 
 func move_player(point: Vector2) -> void:
 	frame.game_time += 0.16

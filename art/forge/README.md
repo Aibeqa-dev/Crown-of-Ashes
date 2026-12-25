@@ -7,7 +7,9 @@
 | `textures.py` | Общие карты ткани, кожи, металла, кольчуги, волос, дерева, камня, штукатурки и окон в `art/ash/fabric` |
 | `people.py` | Герои, жители, противники и тело без одежды в `art/ash/people` |
 | `animals.py` | Свинья и курица в `art/ash/animals` |
-| `buildings.py` | Фаски, фактуры и мягкие тени построек в `art/ash/buildings` |
+| `village.py` | Все постройки, стены и ворота в `art/ash/buildings`, кроме костров и грядки |
+| `masonry.py` | Набор для построек: стены, фахверк, крыши, окна, двери, бочки, фонари, плющ |
+| `buildings.py` | Износ кромок, запечённая тень и чистка невидимых граней. Им же доработаны костры и грядка |
 | `leaves.py` | Рисунок листьев, хвои, папоротника и травы `art/ash/nature/foliage.png` |
 | `plants.py` | Деревья, кусты, папоротник, цветы и высокая трава в `art/ash/nature` |
 | `scans.py` | Земля в `art/nature`, кора, камни, руда, пень и ветка в `art/ash/nature`, дерево, камень и штукатурка построек в `art/ash/fabric` |
@@ -42,11 +44,20 @@ curl -O https://storage.googleapis.com/dm_control/cmu_2020_dfe3e9e0.h5
 CMU_MOCAP=$PWD/cmu_2020_dfe3e9e0.h5 python3 moves.py && python3 people.py
 ```
 
-Постройки дорабатываются из прежних моделей, поэтому сначала достаньте их из истории. Повторно запускать скрипт на готовых файлах нельзя.
+Постройки собираются целиком из кода, исходные модели им не нужны:
+
+```
+python3 village.py              # все, меньше минуты
+python3 village.py house gate   # только названные
+```
+
+`village.py` берёт из готовых `gate.glb`, `gate_wide.glb` и `torch.glb` прежние клипы и пламя, поэтому не удаляйте эти файлы перед сборкой. Модель должна уместиться в свою клетку: игра сожмёт по ширине всё, что шире. Полная высота дома с трубой около 1.8, рост героя 0.9. Перед смотрит в +Z.
+
+Костры и грядка доработаны из прежних моделей. Чтобы пересобрать их, достаньте исходные из истории. Скрипт без имён перезапишет и новые постройки, поэтому имена указывайте всегда:
 
 ```
 mkdir /tmp/old && git -C ../.. archive 73cb815 art/ash/buildings | tar -x -C /tmp/old --strip-components=3
-python3 buildings.py /tmp/old
+python3 buildings.py /tmp/old campfire bonfire field
 ```
 
 Природа собирается отдельно. `scans.py` читает папку со сканами Poly Haven в разрешении 1k. Запускайте его после `textures.py`: он заменяет карты `timber`, `stone` и `plaster` более чёткими.
@@ -55,9 +66,10 @@ python3 buildings.py /tmp/old
 python3 leaves.py
 python3 plants.py
 python3 scans.py /папка/со/сканами
+python3 scans.py /папка/со/сканами courses   # только кладка и солома построек
 ```
 
-Нужны текстуры forest_leaves_02, forest_ground_04, ganges_river_pebbles, rock_boulder_dry, park_dirt, bark_brown_02, rough_wood, rough_plaster_broken и модели rock_moss_set_01, tree_stump_01, dry_branches_medium_01.
+Нужны текстуры forest_leaves_02, forest_ground_04, ganges_river_pebbles, rock_boulder_dry, park_dirt, bark_brown_02, rough_wood, rough_plaster_broken, castle_wall_slates, thatch_roof_angled и модели rock_moss_set_01, tree_stump_01, dry_branches_medium_01.
 
 ## Источник и лицензия
 

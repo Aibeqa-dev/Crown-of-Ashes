@@ -1,6 +1,6 @@
 """Turns Poly Haven scans (CC0) into light game assets: ground layers, bark, rocks, stump and branch.
 
-Usage: python3 scans.py <folder with the downloaded scans>. See README.md for the list.
+Usage: python3 scans.py <folder with the downloaded scans> [courses]. See README.md for the list.
 """
 import os, sys
 import bpy, bmesh
@@ -225,6 +225,23 @@ def fabric():
         Image.fromarray((load(scan, "nor_gl", 512) * 255).astype("uint8")).save(f"{out}/{name}_normal.png", optimize=True)
 
 
+def courses():
+    out = os.path.join(HERE, "../ash/fabric")
+    # Masonry and straw keep a hint of their own colour. The slow stains are taken out, so the tiling does not show.
+    for scan, name, mean, spread in (("castle_wall_slates", "masonry", 0.74, 0.20), ("thatch_roof_angled", "thatch", 0.72, 0.20)):
+        c = load(scan, "Diffuse", 512)
+        grey = c.mean(-1)
+        hue = c.mean((0, 1)) / grey.mean()
+        own = np.clip(c / np.maximum(grey, 0.02)[..., None] / hue, 0.75, 1.3) * (1.0, 0.985, 0.95)
+        grey = grey - 0.8 * gaussian_filter(grey, 50, mode="wrap")
+        grey = np.clip((grey - grey.mean()) / grey.std(), -2.8, 1.4) * spread + mean
+        Image.fromarray((np.clip(grey[..., None] * own, 0, 1) * 255).astype("uint8")).save(f"{out}/{name}_grain.png", optimize=True)
+        Image.fromarray((load(scan, "nor_gl", 512) * 255).astype("uint8")).save(f"{out}/{name}_normal.png", optimize=True)
+
+
 if __name__ == "__main__":
     sys.path.insert(0, HERE)
-    ground(), bark(), rocks(), deadwood(), fabric()
+    if sys.argv[2:] == ["courses"]:
+        courses()
+    else:
+        ground(), bark(), rocks(), deadwood(), fabric(), courses()

@@ -17,6 +17,8 @@ TEX = ("timber", "stone", "plaster", "cloth", "metal")
 ROUGH = {"timber": .86, "stone": .90, "plaster": .95, "cloth": .92, "metal": .45}
 TILE = {"timber": .42, "stone": .38, "plaster": .75, "cloth": .22, "metal": .3}
 NAMES = TEX + ("light",)
+SHARP = ("light", "masonry")                        # built walls must meet without a groove
+STEP = {"plaster": .11, "timber": .20}
 TYPES = {5126: "<f4", 5123: "<u2", 5125: "<u4"}
 WIDTHS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 
@@ -93,7 +95,7 @@ def refine(mat, q, tri, col, rng):
         e = max(bm.edges, key=lambda e: e.calc_length())
         axis = e.verts[1].co - e.verts[0].co
     axis = np.array(axis.normalized() if axis.length else (0, 1, 0))
-    if mat != "light" and span.max() > .035:
+    if mat not in SHARP and span.max() > .035:
         bm.verts.ensure_lookup_table()
         thin = min((length[length > 1e-4]).min(initial=1), 1)
         size = min({"timber": .0075, "stone": .0065, "plaster": .004}.get(mat, .003), thin * (.13 if mat == "stone" and thin < .04 else .24))
@@ -110,7 +112,7 @@ def refine(mat, q, tri, col, rng):
                     v.co += sum((d * (.0012 if (v.co - mid).dot(d) > 0 else -.0012) for d in sides), Vector())
         if edges and size > .0009:
             bmesh.ops.bevel(bm, geom=edges, offset=size, offset_type="OFFSET", segments=1, profile=.5, affect="EDGES", clamp_overlap=True)
-    step = {"plaster": .11, "timber": .20}.get(mat, .30)
+    step = STEP.get(mat, .30)
     if mat != "light":
         for _ in range(4):
             long = [e for e in bm.edges if e.calc_length() > step * 1.5]
@@ -202,7 +204,7 @@ def shade(parts, offsets, cull=True, rays=30, reach=.42):
         p["col"] = p["col"] * tone * (dirt * spot)[..., None]
         if len(p["pos"]):
             calm(p)
-        if cull:
+        if cull and not p.get("keep"):
             # Backs of tiles and bricks, buried in the wall, are never seen.
             seen = ~blind[inv.ravel()].reshape(-1, 3).all(1)
             for i in np.flatnonzero(~seen):

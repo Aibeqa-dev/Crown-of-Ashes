@@ -707,6 +707,7 @@ func _process(delta: float) -> void:
 	_update_daylight(delta)
 	_recenter()
 	_update_building_fades(player, delta)
+	_update_building_snow()
 	_update_strategy_markers()
 	var selected: Dictionary = _entities.get("players:" + _own_id, {})
 	_selection.visible = _strategy_markers.is_empty() and not selected.is_empty()
@@ -753,6 +754,20 @@ func _update_building_fades(player: Dictionary, delta: float) -> void:
 			fade_out = fade.obscures(position, toward_camera)
 		entity.showing_occluded_actor = fade_out
 		fade.update(fade_out, delta, _reduced_motion)
+
+func _update_building_snow() -> void:
+	var cap := _models.snow_cap()
+	for entity: Dictionary in _entities.values():
+		if entity.group != "buildings" or entity.spec in ["campfire", "bonfire", "torch"]:
+			continue
+		# A see-through building sheds its snow, or the hero behind it would stay hidden.
+		var fade: BuildingFade = entity.get("fade")
+		var wanted: Material = cap if fade == null or fade.is_solid() else null
+		if entity.get("snow_cap") == wanted:
+			continue
+		entity.snow_cap = wanted
+		for visual in _meshes(entity.visual):
+			visual.material_overlay = wanted
 
 func _update_camera() -> void:
 	var center := _ground(_camera_center) + Vector3.UP * 0.45
@@ -973,6 +988,7 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {})) -> void:
 						var fade: BuildingFade = entity.fade
 						fade.update(false, 0.0, true)
 						entity.fade = BuildingFade.new(_meshes(entity.visual))
+						entity.erase("snow_cap")
 	for key: String in _entities.keys():
 		if not seen.has(key):
 			if _entities[key].has("dying"):
