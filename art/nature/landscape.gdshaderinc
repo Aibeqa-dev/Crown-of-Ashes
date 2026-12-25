@@ -7,6 +7,7 @@ uniform vec2 fog_size = vec2(1.0);
 uniform float rain = 0.0;
 uniform float snow = 0.0;
 uniform float wind = 1.0;
+uniform float autumn = 0.0;
 uniform bool detail = true;
 
 const mat2 MEDIUM_TURN = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8));
@@ -41,7 +42,10 @@ float soil_at(vec4 broad, vec4 medium, float fine, float upland) {
 
 vec3 turf_color(float straw, float forest) {
 	vec3 turf = mix(vec3(0.074, 0.104, 0.036), vec3(0.196, 0.166, 0.078), straw);
-	return mix(turf, vec3(0.048, 0.066, 0.030), clamp(forest * 1.2, 0.0, 1.0));
+	turf = mix(turf, vec3(0.048, 0.066, 0.030), clamp(forest * 1.2, 0.0, 1.0));
+	// Grass fades to straw in autumn, and fallen leaves redden it under the trees.
+	vec3 faded = mix(vec3(0.150, 0.116, 0.048), vec3(0.236, 0.180, 0.084), straw);
+	return mix(turf, mix(faded, vec3(0.128, 0.070, 0.024), clamp(forest * 1.2, 0.0, 1.0)), autumn * 0.72);
 }
 
 const vec3 SNOW_TONE = vec3(0.60, 0.66, 0.72);

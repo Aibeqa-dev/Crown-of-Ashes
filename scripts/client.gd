@@ -19,6 +19,7 @@ const ClanUI = preload("res://scripts/clan_ui.gd")
 const Clans = preload("res://scripts/clans.gd")
 const HeroUI = preload("res://scripts/hero_ui.gd")
 const Heroes = preload("res://scripts/heroes.gd")
+const Calendar = preload("res://scripts/game_calendar.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 # Seconds of calendar time before a raid when the lookouts speak up. Six hours of a game day.
 const RAID_WARNING := 120.0
@@ -256,6 +257,10 @@ var clan_view: Control
 var hero_view: Control
 var clan_offered := false
 var raid_warned := ""
+var observed_season := ""
+var observed_winter := {}
+var winter_warned := -1
+var blizzard_seen := -1
 var resident_zone_selecting := false
 var strategy_before_zone := false
 var layer: CanvasLayer
@@ -517,6 +522,10 @@ func show_menu(reason := "") -> void:
 	observed_raid_state = ""
 	observed_bosses.clear()
 	raid_warned = ""
+	observed_season = ""
+	observed_winter = {}
+	winter_warned = -1
+	blizzard_seen = -1
 	clan_offered = false
 	preview_kind = ""
 	fence_drag_start = Vector2i.MAX
@@ -1033,6 +1042,7 @@ func _snapshot(next: Dictionary) -> void:
 	var raid_on_our_settlement: bool = raid.get("state") == "active" and raid.get("owner") == settlement_owner()
 	audio.observe_attack(raid_on_our_settlement, took_hit, float(frame.get("game_time", 0.0)))
 	_observe_raid(raid)
+	_observe_season()
 	hud.set_map(world, frame, own_id, view.fog)
 	inventory_view.refresh(frame, own_id)
 	clan_view.refresh(frame)
@@ -1116,6 +1126,49 @@ func _observe_raid(raid: Dictionary) -> void:
 			else loc("Варвары разорили поселение и ушли.", "The barbarians ravaged the settlement and left."))
 	observed_raid_id = id
 	observed_raid_state = state
+
+## Tells about the turn of the seasons, the first blizzard of the day and the moment when stores run out.
+func _observe_season() -> void:
+	var elapsed := float(frame.get("calendar_time", 0.0))
+	var season := Calendar.season(elapsed)
+	var winter: Dictionary = frame.get("winter", {})
+	var previous := observed_winter
+	observed_winter = winter
+	var mild: bool = winter.get("mild", false)
+	var feeds := int(winter.get("firewood_need", 0)) > 0
+	var stores := ""
+	if feeds:
+		stores = loc("\nДрова %d из %d, еда %d из %d.", "\nFirewood %d of %d, food %d of %d.") % [
+			int(winter.firewood), int(winter.firewood_need), int(winter.food), int(winter.food_need)]
+	if season != observed_season:
+		var opening := observed_season.is_empty()
+		observed_season = season
+		match season:
+			"spring":
+				if not opening:
+					hud.notify(loc("Весна! Зима позади, земля оттаяла: пора сеять.", "Spring! Winter is over and the ground has thawed: time to sow."))
+			"summer":
+				if not opening:
+					hud.notify(loc("Лето. Ночи тёплые и без снега.", "Summer. The nights are warm and free of snow."))
+			"autumn":
+				hud.notify(loc("Осень. Скоро зима: сложите в сундук или склад дрова и готовую еду.", "Autumn. Winter is near: put firewood and cooked food into a chest or a warehouse.") + stores)
+			"winter":
+				if mild:
+					hud.notify(loc("Зима в этом году мягкая. Следующая потребует дров и еды.", "This winter is mild. The next one will ask for firewood and food."))
+				else:
+					hud.notify(loc("Зима! Мороз не отпускает и днём, грядки замёрзли. Держитесь ближе к огню и носите одежду.", "Winter! The frost holds even by day and the gardens are frozen. Stay near a fire and wear clothes.") + stores)
+		return
+	var day := floori(elapsed / Calendar.DAY_SECONDS)
+	if season == "autumn" and feeds and not mild and winter_warned != Calendar.year(elapsed) and Calendar.until_winter(elapsed) <= Calendar.DAY_SECONDS:
+		winter_warned = Calendar.year(elapsed)
+		hud.notify(loc("Завтра зима!", "Winter comes tomorrow!") + stores)
+	elif season == "winter" and blizzard_seen != day and view.weather.kind == "blizzard":
+		blizzard_seen = day
+		hud.notify(loc("Метель! Идти труднее, холод сильнее, а дров уходит вдвое больше.", "A blizzard! Walking is harder, the cold bites and fires burn twice the wood."))
+	elif winter.get("cold", false) and not previous.get("cold", false):
+		hud.notify(loc("Дрова кончились! Жители мёрзнут, слабеют и болеют.", "The firewood has run out! Residents are freezing, weakening and falling ill."))
+	elif winter.get("hungry", false) and not previous.get("hungry", false):
+		hud.notify(loc("Еда кончилась! Жители голодают, слабеют и болеют.", "The food has run out! Residents are starving, weakening and falling ill."))
 
 func _update_starter_hint() -> void:
 	if resident_zone_selecting:

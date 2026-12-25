@@ -10,6 +10,12 @@ uniform vec3 deep = vec3(0.010, 0.028, 0.012);
 uniform vec3 bright = vec3(0.150, 0.215, 0.040);
 // The color a crown drifts to where the hue shift is high.
 uniform vec3 warm = vec3(0.260, 0.225, 0.040);
+// The same three colors in autumn. Plants that shed also lose most of their leaves.
+uniform vec3 fall_deep = vec3(0.050, 0.018, 0.006);
+uniform vec3 fall_bright = vec3(0.300, 0.105, 0.022);
+uniform vec3 fall_warm = vec3(0.420, 0.215, 0.030);
+uniform bool sheds = false;
+uniform float bare = 0.0;
 uniform vec3 petal = vec3(0.62, 0.56, 0.40);
 // Undergrowth is part of the ground and hides in the fog of war with it.
 uniform bool ground_plant = false;
@@ -52,6 +58,14 @@ void fragment() {
 	if (leaf.a * (1.0 + 0.10 * lod) < 0.5) {
 		discard;
 	}
+	if (sheds && bare > 0.0) {
+		// Leaves fall in small groups. A few dry ones hang on until spring.
+		vec3 group = floor((place - NODE_POSITION_WORLD) * 9.0);
+		float hold = fract(sin(dot(group, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+		if (hold < bare * 0.94) {
+			discard;
+		}
+	}
 	if (hero.w > 0.0 && !IN_SHADOW_PASS) {
 		vec3 toward = INV_VIEW_MATRIX[2].xyz;
 		vec3 away = place - hero.xyz - vec3(0.0, 0.55, 0.0);
@@ -65,7 +79,11 @@ void fragment() {
 	}
 	float light = clamp(leaf.r * 0.80 + 0.95 * (COLOR.r - 0.5) + 0.08, 0.0, 1.0);
 	float hue = clamp(0.34 * leaf.g + 0.45 * COLOR.g + 0.42 * tint.x - 0.30, 0.0, 1.0);
-	vec3 tone = mix(deep, mix(bright, warm, hue), light * light * (3.0 - 2.0 * light));
+	float glow = light * light * (3.0 - 2.0 * light);
+	vec3 tone = mix(deep, mix(bright, warm, hue), glow);
+	// Some trees turn earlier than their neighbors.
+	float turned = smoothstep(0.0, 0.55, autumn * 1.3 - 0.45 * tint.y - 0.25 * (1.0 - COLOR.r) * (1.0 - autumn));
+	tone = mix(tone, mix(fall_deep, mix(fall_bright, fall_warm, clamp(hue + 0.7 * (tint.x - 0.35), 0.0, 1.0)), glow), turned);
 	tone *= 0.86 + 0.30 * tint.y;
 	tone = mix(tone, petal * leaf.r, step(0.5, leaf.b));
 	tone *= 1.0 - 0.22 * rain;

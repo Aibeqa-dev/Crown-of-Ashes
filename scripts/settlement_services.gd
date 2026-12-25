@@ -4,6 +4,7 @@ const Pack = preload("res://scripts/pack_inventory.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Teams = preload("res://scripts/teams.gd")
+const Winter = preload("res://scripts/winter.gd")
 const DAY_SECONDS := Calendar.DAY_SECONDS
 const MAX_HEAT_RADIUS := 5
 const HEAT_RADIUS := {"campfire": 3.0, "bonfire": MAX_HEAT_RADIUS, "floor_torch": 2.0}
@@ -14,6 +15,12 @@ const NIGHT_COOLING_AT_DAWN := 0.75
 # A person in a drift loses warmth this many times faster, and gets it back by day as much slower.
 const DRIFT_CHILL := 2.0
 const COLD_DAMAGE_WARMTH := 20.0
+# In winter the cold never lets go, and clothes slow it down.
+const WINTER_COOLING_BY_DAY := 0.35
+const WINTER_COOLING_BY_NIGHT := 0.70
+const BLIZZARD_CHILL := 1.6
+const ICY_WATER_CHILL := 5.0
+const GARMENT_CHILL := {"clothing": 0.65, "leather_clothing": 0.55, "padded_clothing": 0.40}
 const WATCH_RADIUS := 6.0
 const WATCH_TIME := 60.0
 const PEN_LIMIT := 4
@@ -129,18 +136,27 @@ static func raise_morale(sim: RefCounted, owner: String, player: Dictionary, amo
 static func advance(sim: RefCounted, delta: float) -> void:
 	var elapsed: float = sim.calendar_time()
 	var night := Calendar.is_night(elapsed)
-	var cold := inverse_lerp(Calendar.DAY_AIR_TEMPERATURE, Calendar.NIGHT_AIR_TEMPERATURE, Calendar.air_temperature(elapsed))
+	var winter := Winter.is_harsh(sim)
+	var air := Calendar.air_temperature(elapsed)
+	var cold := clampf(inverse_lerp(Calendar.DAY_AIR_TEMPERATURE, Calendar.NIGHT_AIR_TEMPERATURE, air), 0.0, 1.0)
 	var cooling := lerpf(NIGHT_COOLING_AT_DUSK, NIGHT_COOLING_AT_DAWN, cold)
+	if winter:
+		var frost: Vector2 = Calendar.SEASON_AIR.winter
+		cooling = lerpf(WINTER_COOLING_BY_DAY, WINTER_COOLING_BY_NIGHT, clampf(inverse_lerp(frost.x, frost.y, air), 0.0, 1.0))
+		if sim.gale:
+			cooling *= BLIZZARD_CHILL
 	for id: String in sim.intents:
 		var player: Dictionary = sim.data.players[id]
 		var owner := Teams.settlement_owner(id, int(player.get("team", 0)))
 		var location := point(player)
 		var warmth := float(player.get("warmth", DEFAULT_WARMTH))
 		var chill := 1.0 if str(sim.intents[id].get("snow", {}).get("stage", "")).is_empty() else DRIFT_CHILL
+		if winter and sim.world.is_swimmable(Vector2i(location.round())):
+			chill = ICY_WATER_CHILL
 		if has_nearby_heat(sim, location):
 			player.warmth = move_toward(warmth, 100.0, FIRE_WARMING * delta)
-		elif night:
-			player.warmth = move_toward(warmth, 0.0, cooling * chill * delta)
+		elif night or winter:
+			player.warmth = move_toward(warmth, 0.0, cooling * chill * float(GARMENT_CHILL.get(player.get("clothing", ""), 1.0)) * delta)
 		else:
 			player.warmth = move_toward(warmth, maxf(warmth, DEFAULT_WARMTH), DAY_WARMING / chill * delta)
 		var hygiene := float(player.get("hygiene", DEFAULT_HYGIENE))
