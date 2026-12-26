@@ -13,6 +13,9 @@ var _left := 0.0
 var _stuck := -1.0
 var _target: Node3D
 var _landed: Callable
+var _sparks: Node
+var _spark_in := 0.0
+var _lamp: OmniLight3D
 
 static func flight_time(distance: float) -> float:
 	return maxf(0.05, distance / SPEED)
@@ -31,7 +34,37 @@ func setup(start: Vector3, finish: Vector3, target: Node3D, landed: Callable) ->
 	add_child(shaft)
 	_aim()
 
+## Wraps the head in burning tow.
+func kindle(effects: Node) -> void:
+	_sparks = effects
+	_lamp = OmniLight3D.new()
+	_lamp.light_color = Color("ff9440")
+	_lamp.light_energy = 1.6
+	_lamp.omni_range = 2.4
+	add_child(_lamp)
+	var ember := MeshInstance3D.new()
+	var ball := SphereMesh.new()
+	ball.radius = 0.038
+	ball.height = 0.11
+	ball.radial_segments = 8
+	ball.rings = 4
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.albedo_color = Color(2.6, 1.15, 0.30)
+	ball.material = glow
+	ember.mesh = ball
+	ember.rotation.x = PI * 0.5
+	ember.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ember)
+
 func _process(delta: float) -> void:
+	if is_instance_valid(_sparks) and _stuck < 0.5:
+		_spark_in -= delta
+		if _spark_in <= 0.0:
+			_spark_in = 0.016
+			# The tail stays even when a frame takes long.
+			for share: float in [0.0, 0.33, 0.66]:
+				_sparks.puff(&"spark", global_position - (_velocity * delta * share if _stuck < 0.0 else Vector3.ZERO), 1, Color("ff9a3c"), 0.02)
 	if _stuck >= 0.0:
 		_stuck += delta
 		if _stuck >= STUCK_SECONDS:

@@ -24,10 +24,16 @@ const GRASS_BLADES := 7
 # Keep in step with ICE_SIDE in art/nature/water.gdshader.
 const ICE_SIDE := 64
 const UNDERGROWTH := ["fern", "bush", "flowers", "tall_grass", "pebbles"]
+## Open pits. The rows of points around the middle of the cell go down, and the model of the pit lines the hole.
+const PIT_DEPTH := 0.80
+## How deep somebody in the pit stands, and how far from the middle its walls begin and end.
+const PIT_FLOOR := 0.50
+const PIT_WALL := Vector2(0.30, 0.46)
 const GRASS_SHARE := {"high": 1.0, "medium": 0.5, "low": 0.0}
 
 var _beds: Dictionary[Vector2i, PackedFloat32Array] = {}
 var _pads: Dictionary = {}
+var _dug: Dictionary[Vector2i, bool] = {}
 var _pad_weights: Dictionary[Vector2i, float] = {}
 var _relief := FastNoiseLite.new()
 var _warp := FastNoiseLite.new()
@@ -366,6 +372,47 @@ func set_hills(hills: RefCounted) -> void:
 		_finish_job(false)
 	_reshape(_chunks.keys())
 
+## Opens the pits in these cells and fills in the others. Only a few points of the mesh move.
+func dig(cells: Array[Vector2i]) -> bool:
+	if cells.size() == _dug.size() and cells.all(func(cell: Vector2i) -> bool: return _dug.has(cell)):
+		return false
+	var before := _dug.duplicate()
+	_dug.clear()
+	for cell in cells:
+		_dug[cell] = true
+		if not before.erase(cell):
+			_carve(cell, PIT_DEPTH)
+	for cell in before:
+		_carve(cell, 0.0)
+	return true
+
+func depth_at(point: Vector2) -> float:
+	var cell := Vector2i(point.round())
+	if not _dug.has(cell):
+		return 0.0
+	var away := (point - Vector2(cell)).abs()
+	return PIT_FLOOR * (1.0 - smoothstep(PIT_WALL.x, PIT_WALL.y, maxf(away.x, away.y)))
+
+func _carve(cell: Vector2i, depth: float) -> void:
+	var coordinate := _chunk_at(Vector2(cell))
+	if not _chunks.has(coordinate):
+		return
+	_lower(_chunks[coordinate].mesh, coordinate, cell, depth)
+
+func _lower(mesh: ArrayMesh, coordinate: Vector2i, cell: Vector2i, depth: float) -> void:
+	for i: int in _pit_points(cell, coordinate):
+		var place := Vector3((i % N) * STEP - HALF.x, _beds[coordinate][(i / N + 1) * PAD + i % N + 1] - depth, (i / N) * STEP - HALF.y)
+		mesh.surface_update_vertex_region(0, i * 12, PackedFloat32Array([place.x, place.y, place.z]).to_byte_array())
+
+## The points stay clear of the border of the cell, so they always belong to one chunk.
+static func _pit_points(cell: Vector2i, coordinate: Vector2i) -> PackedInt32Array:
+	var middle := (cell - coordinate * CHUNK_SIZE) * SUB + Vector2i.ONE * (SUB >> 1)
+	var points := PackedInt32Array()
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			points.append((middle.y + dz) * N + middle.x + dx)
+	return points
+
 func _reshape(coordinates: Array) -> void:
 	for coordinate: Vector2i in coordinates:
 		if not _chunks.has(coordinate):
@@ -586,6 +633,9 @@ func _place_chunk(job: Dictionary) -> MeshInstance3D:
 	instance.mesh = mesh
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(instance)
+	for cell in _dug:
+		if _chunk_at(Vector2(cell)) == coordinate:
+			_lower(mesh, coordinate, cell, PIT_DEPTH)
 	if job.has("grass"):
 		_add_grass(instance, job.grass)
 		_add_plants(instance, job.plants)

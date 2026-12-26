@@ -1,5 +1,5 @@
-"""Builds the sounds of raid leaders, hero skills, the blizzard and the ice in art/audio. Usage: python3 sounds.py"""
-import os, wave
+"""Builds the sounds of raid leaders, hero skills, the blizzard, the ice and the traps in art/audio. Usage: python3 sounds.py [names]"""
+import os, sys, wave
 import numpy as np
 from scipy.signal import butter, sosfilt
 
@@ -108,11 +108,51 @@ def gust(seconds=.42):
     return (band(n, 260, 1100) + .7 * band(n, 900, 3600) * np.exp(-((t - .11) / .05) ** 2)) * swell
 
 
+def jaws_snap(seconds=.75):
+    t = np.arange(int(RATE * seconds)) / RATE
+    r = np.random.default_rng(31)
+    ring = sum(g * np.sin(2 * np.pi * f * t + p) * np.exp(-t / d) for f, g, d, p in (
+        (612, .7, .16, 0), (1043, .9, .12, 1), (1687, .8, .09, 2), (2490, .6, .07, .5), (3710, .45, .05, 1.7), (5230, .3, .03, .9)))
+    bite = band(r.normal(size=len(t)), 700, 7000) * np.exp(-t / .012) * 1.6
+    thump = np.sin(2 * np.pi * np.cumsum(90 + 120 * np.exp(-t / .02)) / RATE) * np.exp(-t / .06) * .9
+    x = ring * .55 + bite + thump
+    d = int(.038 * RATE)        # the jaws bounce once
+    x[d:] += x[:-d] * .38
+    return x * np.clip((seconds - t) / .08, 0, 1)
+
+
+def snaps(t, r, times, lo, hi):
+    x = np.zeros(len(t))
+    for at in times:
+        i, k = int(at * RATE), r.integers(150, 420)
+        k = min(k, len(t) - i)
+        x[i:i + k] += r.normal(size=k) * np.exp(-np.arange(k) / (k * .16)) * r.uniform(.45, 1)
+    return band(x, lo, hi)
+
+
+def pit_fall(seconds=1.0):
+    t = np.arange(int(RATE * seconds)) / RATE
+    r = np.random.default_rng(32)
+    twigs = snaps(t, r, np.r_[0, np.sort(r.uniform(.01, .24, 13))], 500, 4200) * 1.9
+    late = np.clip(t - .20, 0, None)
+    thud = np.sin(2 * np.pi * np.cumsum(52 + 60 * np.exp(-late / .03)) / RATE) * np.exp(-late / .10) * (t > .20)
+    earth = band(r.normal(size=len(t)), 120, 900) * np.exp(-late / .13) * (t > .19) * 1.1
+    return (twigs + thud * 1.3 + earth) * np.clip((seconds - t) / .1, 0, 1)
+
+
+def trap_set(seconds=.55):
+    t = np.arange(int(RATE * seconds)) / RATE
+    r = np.random.default_rng(33)
+    x = snaps(t, r, (.0, .09, .18, .33), 900, 5200) * 1.4
+    for at, f in ((.0, 1800), (.09, 1950), (.18, 2080), (.33, 1240)):
+        u = np.clip(t - at, 0, None)
+        x += .35 * np.sin(2 * np.pi * f * u) * np.exp(-u / .018) * (t >= at)
+    return x * np.clip((seconds - t) / .06, 0, 1)
+
+
+CUES = {"war-horn": horn, "fire-burst": fire, "level-up": level_up, "gust": gust, "blizzard": blizzard, "ice-crack": ice_crack, "ice-break": ice_break,
+        "jaws-snap": jaws_snap, "pit-fall": pit_fall, "trap-set": trap_set}
+
 if __name__ == "__main__":
-    save("war-horn", horn())
-    save("fire-burst", fire())
-    save("level-up", level_up())
-    save("gust", gust())
-    save("blizzard", blizzard())
-    save("ice-crack", ice_crack())
-    save("ice-break", ice_break())
+    for name in sys.argv[1:] or CUES:
+        save(name, CUES[name]())

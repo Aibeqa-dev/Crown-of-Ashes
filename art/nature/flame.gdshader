@@ -5,6 +5,8 @@ render_mode blend_add, unshaded, fog_disabled, depth_draw_never, cull_disabled, 
 #include "res://art/nature/landscape.gdshaderinc"
 
 uniform float pace = 1.0;
+// Where many flames stand close together, each one is fainter.
+uniform float strength = 1.0;
 
 varying float seen;
 varying float phase;
@@ -43,5 +45,5 @@ void fragment() {
 	shape *= smoothstep(0.0, 0.14, 0.5 - abs(UV.x - 0.5)) * smoothstep(0.0, 0.18, UV.y);
 	vec3 tone = mix(vec3(0.75, 0.10, 0.010), vec3(1.0, 0.40, 0.055), smoothstep(0.08, 0.45, heat));
 	tone = mix(tone, vec3(1.0, 0.80, 0.34), smoothstep(0.42, 0.95, heat) * (1.0 - 0.6 * up));
-	ALBEDO = tone * shape * 2.1 * seen;
+	ALBEDO = tone * shape * 2.1 * strength * seen;
 }

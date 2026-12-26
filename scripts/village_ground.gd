@@ -52,6 +52,8 @@ func survey(world: RefCounted, buildings: Dictionary) -> bool:
 	var stops: Array[Vector2i] = []
 	var hubs: Array[Vector2i] = []
 	for building: Dictionary in buildings.values():
+		if Placement.is_trap(building.type):
+			continue
 		for cell in Placement.building_cells(building):
 			blocked[cell] = true
 	var ids := standing.keys()
@@ -63,7 +65,7 @@ func survey(world: RefCounted, buildings: Dictionary) -> bool:
 			for cell in Placement.building_cells(buildings[id]):
 				blocked.erase(cell)
 			continue
-		if Placement.is_fence(kind) or kind in GREEN:
+		if Placement.is_open_sided(kind) or kind in GREEN:
 			continue
 		var size: Vector2i = standing[id][2]
 		_yards.append(Rect2(Vector2(standing[id][1]) - Vector2(0.5, 0.5), Vector2(size)))

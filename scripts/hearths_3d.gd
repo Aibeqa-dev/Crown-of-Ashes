@@ -36,6 +36,8 @@ const GLOW_AT_NIGHT := 1.15
 var _smoke := ShaderMaterial.new()
 var _soot := ShaderMaterial.new()
 var _flame := ShaderMaterial.new()
+## Flames of a fire that covers the ground. They overlap, so each one is fainter.
+var _sheet := ShaderMaterial.new()
 var _puffs: ArrayMesh
 var _card := QuadMesh.new()
 ## Window materials with their own color and glow. All houses of a kind share one.
@@ -52,9 +54,12 @@ func setup(terrain: Node3D, lamps: bool) -> void:
 	_soot.set_shader_parameter(&"soot", 1.0)
 	_soot.set_shader_parameter(&"strength", 1.35)
 	_flame.shader = FLAME_SHADER
+	_sheet.shader = FLAME_SHADER
+	_sheet.set_shader_parameter(&"strength", 0.42)
 	terrain.add_surface(_smoke)
 	terrain.add_surface(_soot)
 	terrain.add_surface(_flame)
+	terrain.add_surface(_sheet)
 	_puffs = _queue_of_puffs()
 	_card.size = Vector2.ONE
 	_card.center_offset = Vector3(0.0, 0.5, 0.0)
@@ -65,6 +70,7 @@ func preferences(low: bool, calm: bool, entities: Dictionary) -> void:
 	_low = low
 	_calm = calm
 	_flame.set_shader_parameter(&"pace", 0.0 if calm else 1.0)
+	_sheet.set_shader_parameter(&"pace", 0.0 if calm else 1.0)
 	_dusk = -1.0
 	for entity: Dictionary in entities.values():
 		for plume: MeshInstance3D in entity.get("smoke", []):
@@ -165,11 +171,11 @@ func _ignite(entity: Dictionary) -> void:
 	entity.flame = flame
 
 ## A flame and smoke of a burning tree or house, in the measures of the holder.
-func blaze(holder: Node3D, at: Vector3, size: Vector2) -> MeshInstance3D:
+func blaze(holder: Node3D, at: Vector3, size: Vector2, sheet := false) -> MeshInstance3D:
 	var flame := MeshInstance3D.new()
 	flame.name = "Blaze"
 	flame.mesh = _card
-	flame.material_override = _flame
+	flame.material_override = _sheet if sheet else _flame
 	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	flame.position = at
 	flame.scale = Vector3(size.x, size.y, size.x)

@@ -81,7 +81,7 @@ func advance(delta: float) -> void:
 			assisted[work_id] = true
 		var finished := work(sim, target, interval * speed)
 		if unfinished and float(target.progress) >= 100.0:
-			sim.grant_xp(player_id, sim.Heroes.XP.fence if Placement.is_fence(target.type) else sim.Heroes.XP.building)
+			sim.grant_xp(player_id, sim.Heroes.XP.fence if Placement.is_open_sided(target.type) else sim.Heroes.XP.building)
 		if finished and (line.is_empty() or sim.next_fence_segment(owner, line).is_empty()):
 			action.erase("work_on")
 			action.erase("work_line")
@@ -493,7 +493,7 @@ func route_to_resource(sim: RefCounted, id: String, npc: Dictionary, from: Vecto
 
 func route_to_building(sim: RefCounted, id: String, npc: Dictionary, from: Vector2i, task: String, target: String, duration: float) -> bool:
 	var building: Dictionary = sim.data.buildings[target]
-	if Placement.is_fence(building.type):
+	if Placement.is_open_sided(building.type):
 		var approaches := Placement.fence_approaches(sim.world, building, sim.navigation_blockers())
 		approaches.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
 			var crowded: bool = sim.is_obstacle(a)

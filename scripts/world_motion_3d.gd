@@ -56,6 +56,10 @@ var ice := RiverIce.new()
 var _world: RefCounted
 var _ground: Callable
 var _occupied: Dictionary = {}
+## Places of the tar that an arrow has lit, with the time when it catches fire.
+var lit_tar: Dictionary[Vector2, float] = {}
+var flat: Dictionary[Vector2i, bool] = {}
+var _now := 0.0
 var _reduced := false
 var _low := false
 var _bodies: Array[Node3D] = []
@@ -152,6 +156,7 @@ func aim(entity: Dictionary, direction: Vector2, snap := false) -> void:
 ## Compares the new snapshot with the visible actors before they are updated.
 func observe(previous: Dictionary, frame: Dictionary, entities: Dictionary, occupied: Dictionary, own_id: String) -> void:
 	_occupied = occupied
+	_now = float(frame.get("game_time", 0.0))
 	if _reduced or previous.is_empty():
 		return
 	var now := float(frame.get("game_time", 0.0))
@@ -231,10 +236,17 @@ func _shoot(swinger: Dictionary) -> void:
 		# A shot that wounded nobody flies past the actors and stops at the first wall.
 		for step in range(2, int(Items.BOW_REACH) * 2 + 1):
 			var point: Vector2 = from + swinger.facing * float(step) * 0.5
-			if _occupied.has(Vector2i(point.round())):
+			if _occupied.has(Vector2i(point.round())) and not flat.has(Vector2i(point.round())):
 				finish = point
 				target = self
 				break
+	var fiery := _aimed_at_tar(from, finish, swinger, victim.is_empty())
+	if fiery != Vector2.INF and victim.is_empty():
+		finish = fiery
+		target = null
+		if not swinger.fixed:
+			aim(swinger.entity, fiery - from)
+			swinger.facing = from.direction_to(fiery)
 	var lift := Vector3.UP * CHEST_HEIGHT
 	var end: Vector3 = _ground.call(finish)
 	if target != null:
@@ -245,6 +257,27 @@ func _shoot(swinger: Dictionary) -> void:
 		func(at: Vector3) -> void:
 			if target == null:
 				_dust(at, 3))
+	if fiery != Vector2.INF:
+		arrow.kindle(ground_fx)
+
+## The tar that this arrow is on its way to light, or Vector2.INF.
+func _aimed_at_tar(from: Vector2, finish: Vector2, swinger: Dictionary, open: bool) -> Vector2:
+	for place: Vector2 in lit_tar:
+		if lit_tar[place] < _now - 0.3:
+			continue
+		if place.distance_to(finish) < 0.8 or (open and place.distance_to(from) <= Items.BOW_REACH + 1.0 \
+				and (not swinger.fixed or swinger.facing.dot(from.direction_to(place)) > 0.97)):
+			return place
+	return Vector2.INF
+
+## A trap goes off: earth and twigs fly up from a pit, sparks from the jaws.
+func spring(at: Vector3, pit: bool) -> void:
+	if pit:
+		ground_fx.puff(GroundFx.DUST, at + Vector3.UP * 0.1, 16, Color("7d6246d0"), 0.4)
+		ground_fx.puff(GroundFx.LEAF, at + Vector3.UP * 0.15, 9, Color("6f7a33"), 0.4, Vector3.UP * 0.9)
+	else:
+		ground_fx.puff(GroundFx.SPARK, at + Vector3.UP * 0.2, 9, Color("ffd9a0"), 0.12)
+		ground_fx.puff(GroundFx.DUST, at + Vector3.UP * 0.06, 6, Color("8f8266a0"), 0.25)
 
 func has_pending_hit(entity: Dictionary) -> bool:
 	return float(entity.get("blow", {}).get("delay", 0.0)) > 0.0
