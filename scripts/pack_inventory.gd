@@ -31,7 +31,7 @@ const RECIPES := {
 	"fried_eggs": {"eggs": 2},
 	"roast_chicken": {"raw_chicken": 1, "herbs": 1},
 	"roast_meat": {"raw_meat": 2, "herbs": 1},
-	"roast_venison": {"raw_venison": 2, "herbs": 1},
+	"roast_venison": {"raw_venison": 1},
 	"meal": {"eggs": 2, "water": 1, "herbs": 1},
 	"cloth": {"cotton": 2},
 	"clothing": {"cloth": 3, "rope": 1},
