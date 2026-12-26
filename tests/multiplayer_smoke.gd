@@ -674,7 +674,7 @@ func _route_to(client: Client, goal: Vector2i) -> Array[Vector2i]:
 	return terrain.find_path(start, goal, blocked)
 
 
-## Trees, rocks, fires and cages that a hero has to walk around.
+## Trees, rocks, fires, chests and cages that a hero has to walk around.
 func _things_around(client: Client, center: Vector2i) -> Dictionary:
 	var things := {}
 	for y in range(-30, 31):
@@ -688,6 +688,8 @@ func _things_around(client: Client, center: Vector2i) -> Dictionary:
 			things[Vector2i(int(building.x), int(building.y))] = true
 	for camp: Dictionary in client.frame.get("camps", {}).values():
 		things[Vector2i(camp.fire_position.round())] = true
+		if camp.has("chest"):
+			things[Vector2i(camp.chest.round())] = true
 	for group: String in ["captives", "sites"]:
 		for record: Dictionary in client.frame.get(group, {}).values():
 			things[Vector2i(_record_point(record).round())] = true

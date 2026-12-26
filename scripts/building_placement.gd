@@ -97,6 +97,9 @@ static func preview(world: RefCounted, frame: Dictionary, owner: String, kind: S
 			for actor in frame.get(group, {}).values():
 				if Vector2i(point(actor).round()) == cell:
 					return "occupied"
+		for camp: Dictionary in frame.get("camps", {}).values():
+			if camp.has("chest") and Vector2i(camp.chest.round()) == cell:
+				return "occupied"
 		if not trap:
 			blocked[cell] = true
 	var origin := Vector2i(player_position.round())
