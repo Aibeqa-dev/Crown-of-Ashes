@@ -146,7 +146,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	shared.random.seed = 5
-	if not _records() or not await _missing_steam():
+	if not _free_names() or not _records() or not await _missing_steam():
 		return
 	host = _player("Host", HOST)
 	guest = _player("Guest", GUEST)
@@ -154,6 +154,17 @@ func _run() -> void:
 		return
 	print("STEAM_LINK_OK lobby, friends list, invitation, entry through a lossy link, stranger, return after a crash and a closed world")
 	quit(0)
+
+## The library exists only on Windows. A constant or variable named like one of its classes stops the script there, and the game closes after the opening film.
+func _free_names() -> bool:
+	var taken := RegEx.create_from_string("(?m)^\\s*(?:@\\w+(?:\\(.*?\\))?\\s+)*(?:static\\s+)?(?:const|var|class|enum|signal|class_name|func)\\s+(?:Steam|SteamProjectSettings)\\b")
+	if not _check(taken.search("\tconst Steam = 1") != null and taken.search("const SteamLink = 1") == null, "notice a taken name"):
+		return false
+	for folder in ["res://scripts", "res://GraphicsOverhaul"]:
+		for file in DirAccess.get_files_at(folder):
+			if file.ends_with(".gd") and not _check(taken.search(FileAccess.get_file_as_string(folder.path_join(file))) == null, "%s keeps the names of the Steam library free" % file):
+				return false
+	return true
 
 func _records() -> bool:
 	LastServer.remember({"steam": str(LOBBY)})
