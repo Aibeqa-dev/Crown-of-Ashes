@@ -346,9 +346,10 @@ def wolf():
     def back(P, n):
         d = np.tile((0., -.34, -1.), (len(P), 1))
         d[:, 1] -= .8 * smooth(.70, .50, P[:, 1])
-        return d
+        throat = (smooth(.34, .44, P[:, 2]) * smooth(.0, .4, n[:, 2]))[:, None]
+        return d * (1 - throat) + np.array([0, -1.6, .25]) * throat
     long = lambda P: .075 + .045 * smooth(.05, .30, P[:, 2]) - .035 * smooth(.38, .48, P[:, 2]) + .030 * smooth(.70, .80, P[:, 1]) + .020 * smooth(.52, .44, P[:, 1])
-    body = [hull, coat(hull, 1700, long, lambda P: .0115 + .004 * smooth(.05, .36, P[:, 2]), back, pelt, 3, .15, None, .10, .55)]
+    body = [hull, coat(hull, 1700, long, lambda P: .0115 + .004 * smooth(.05, .36, P[:, 2]), back, pelt, 3, .15, lambda P: np.maximum(smooth(.445, .385, P[:, 2]), smooth(.84, .79, P[:, 1]) * smooth(.550, .515, P[:, 2])), .10, .55)]
     # Tail: a full brush that hangs behind the hocks
     path = np.array([(0, .705, -.52), (0, .690, -.60), (0, .610, -.68), (0, .500, -.725), (0, .390, -.750), (0, .300, -.785)])
     def brush(P, n):
@@ -368,14 +369,14 @@ def wolf():
     def skull(P):
         f = ell(P, (0, .905, .555), (.092, .082, .115))
         f = join(f, cone(P, (0, .790, .38), (0, .885, .535), .124, .094), .05)
-        f = join(f, cone(P, (0, .884, .625), (0, .862, .800), .056, .036), .035)
-        f = join(f, cone(P, (0, .845, .600), (0, .832, .775), .040, .023), .014)         # jaw
-        f = join(f, ell(P, (0, .868, .812), (.031, .027, .024)), .012)
+        f = join(f, cone(P, (0, .886, .620), (0, .864, .795), .064, .043), .035)
+        f = join(f, cone(P, (0, .842, .600), (0, .832, .770), .047, .031), .014)         # jaw
+        f = join(f, ell(P, (0, .868, .808), (.036, .031, .026)), .012)
         for s in (-1, 1):
             f = join(f, ell(P, (s * .066, .868, .560), (.046, .062, .075)), .04)         # cheeks
-            f = join(f, ell(P, (s * .044, .944, .640), (.026, .014, .036)), .02)         # brow
+            f = join(f, ell(P, (s * .043, .943, .645), (.029, .013, .040)), .018)         # brow
             f = cut(f, ell(P, (s * .068, .9205, .664), (.021, .0125, .024)), .014)
-            f = cut(f, cone(P, (s * .012, .8475, .840), (s * .066, .855, .655), .0035, .0045), .006)     # mouth
+            f = cut(f, cone(P, (s * .012, .8475, .840), (s * .078, .853, .655), .0035, .0045), .006)     # mouth
         return f
     def face(P, n):
         x, y, z = np.abs(P[:, 0]), P[:, 1], P[:, 2]
@@ -398,11 +399,24 @@ def wolf():
         return d
     head.append(coat(skin, 720, lambda P: .034 + .070 * smooth(.60, .46, P[:, 2]), lambda P: .0068 + .006 * smooth(.60, .48, P[:, 2]), ruff, face, 7, .15,
         lambda P: smooth(.635, .575, P[:, 2]) * (1 - smooth(.045, .025, np.hypot(np.abs(P[:, 0]) - .058, P[:, 2] - .545)) * (P[:, 1] > .93)), .09, .55))
-    head.append(ball((0, .874, .832), (.0215, .0165, .0150), W0, "eye", rgb("15110f"), 12, 8))
+    def clear(P):                      # keeps the eyes, the lips and the nose free of fur
+        x, y, z = np.abs(P[:, 0]), P[:, 1], P[:, 2]
+        eye = np.linalg.norm(np.stack([x, y, z], 1) - (.058, .920, .660), axis=1)
+        return smooth(.60, .64, z) * smooth(.785, .745, z) * smooth(.026, .034, eye) * smooth(.008, .016, np.abs(y - .850))
+    head.append(coat(skin, 420, lambda P: .030 - .012 * smooth(.62, .76, P[:, 2]), .0050, lambda P, n: np.stack([np.sign(P[:, 0]) * .25, np.full(len(P), -.12), np.full(len(P), -1.)], 1),
+        face, 9, .07, clear, .06, .35))
+    head.append(ball((0, .876, .831), (.0235, .0180, .0150), W0, "eye", rgb("15110f"), 12, 8))
     for s in (-1, 1):
-        head.append(ball((s * .0490, .9205, .6500), (.0145,) * 3, W0, "eye", rgb("d49a35"), 12, 9))
-        head.append(ball((s * .0558, .9210, .6592), (.0062,) * 3, W0, "eye", rgb("0c0908"), 8, 6))
-        head += ear((s * .058, .945, .545), (s * .084, 1.075, .535), (s * .45, .05, 1), .050, blend(grey[None], dark, np.array([.45]))[0], light * .80)
+        eye = np.array([s * .0500, .9190, .6530])
+        head.append(ball(eye, (.0135,) * 3, W0, "eye", rgb("c98f2e"), 14, 10))
+        head.append(ball(eye + (s * .0068, -.0008, .0072), (.0052,) * 3, W0, "eye", rgb("0c0908"), 8, 6))
+        # Lids: the upper one drops towards the nose, which gives the stare of a hunter.
+        def height(P, eye=eye, s=s):
+            q = P - eye
+            return q[:, 1] + .42 * (q @ np.array([-s * .65, 0, .76]))
+        head.append(ball(eye, (.0157,) * 3, W0, "base", dark * .75, 18, 14).clip(lambda P: height(P) - .0056))
+        head.append(ball(eye, (.0152,) * 3, W0, "base", black, 18, 14).clip(lambda P: -height(P) - .0075))
+        head += ear((s * .058, .945, .545), (s * .086, 1.050, .532), (s * .45, .05, 1), .049, blend(grey[None], dark, np.array([.45]))[0], light * .80)
     legs = []
     for x, z in ((-.118, .245), (.118, .245), (-.118, -.395), (.118, -.395)):
         hind = z < 0
