@@ -1,5 +1,6 @@
 extends RefCounted
 ## Builds the clips of a person in deep snow: wading, falling, crawling, resting, striking from the ground and getting up.
+## A wounded hero falls, lies and gets up the same way on any ground, and a friend kneels beside them.
 ## Every pose names the places of the hips, hands and feet, and the limbs bend to reach them.
 ## So a planted hand or foot stays where it is while the body moves over it.
 ## Places are in the units of the rig: y is the height above the snow, z points ahead, x to the left.
@@ -13,10 +14,12 @@ const CRAWL := &"snow/Crawl"
 const REST := &"snow/Rest"
 const RISE := &"snow/Rise"
 const STRIKE := &"snow/Strike"
+const TEND := &"snow/Tend"
 const WADE_SECONDS := 0.88
 const CRAWL_SECONDS := 1.20
 const REST_SECONDS := 3.6
 const STRIKE_SECONDS := 0.95
+const TEND_SECONDS := 1.5
 const SAMPLES := 40
 # World units in one unit of the rig.
 const RIG_SCALE := 0.90 / 1.619
@@ -54,6 +57,7 @@ static func install(model: Node3D, player: AnimationPlayer) -> void:
 		library.add_animation(&"Rest", _clip(path, rig, REST_SECONDS, true, _rest))
 		library.add_animation(&"Rise", _clip(path, rig, Drifts.RISE_SECONDS, false, _along.bind(_rise_keys())))
 		library.add_animation(&"Strike", _clip(path, rig, STRIKE_SECONDS, false, _along.bind(_strike_keys())))
+		library.add_animation(&"Tend", _clip(path, rig, TEND_SECONDS, true, _tend))
 		_libraries[path] = library
 	player.add_animation_library(LIBRARY, _libraries[path])
 
@@ -211,6 +215,23 @@ static func _rest(phase: float) -> Dictionary:
 		places["foot" + side] = Vector3(out * 0.16, 0.08, -0.42 if side == "L" else -0.56)
 		places["knee" + side] = Vector3(out * 0.35, -1.0, 0.55)
 		places["sole" + side] = Vector3(128.0, 0.0, 0.0)
+	return places
+
+# On one knee over a wounded friend, the hands pull and press by turns.
+static func _tend(phase: float) -> Dictionary:
+	var pull := sin(TAU * phase)
+	var places := {
+		"hips": Vector3(0.0, 0.47 + 0.012 * pull, -0.02), "turn": Vector3(24.0 - 3.0 * pull, 0.0, 0.0),
+		"spine": Vector3(20.0 - 3.0 * pull, 3.0 * pull, 0.0), "chest": Vector3(15.0, 7.0 * pull, 0.0),
+		"head": Vector3(4.0, -4.0 * pull, 0.0),
+		"footL": Vector3(0.15, ANKLE, 0.22), "footR": Vector3(-0.13, 0.12, -0.38),
+		"kneeL": Vector3(0.35, 0.0, 1.0), "kneeR": Vector3(-0.1, -0.4, 1.0),
+		"soleL": Vector3(0.0, 8.0, 0.0), "soleR": Vector3(78.0, 0.0, 0.0),
+	}
+	for side: String in SIDES:
+		var out: float = SIDES[side]
+		places["hand" + side] = Vector3(out * 0.14, 0.27 + 0.05 * out * pull, 0.60 - 0.05 * out * pull)
+		places["elbow" + side] = Vector3(out, 0.1, -0.6)
 	return places
 
 # The front foot is caught, the knees sink, the arms catch the body, and the chest drops into the snow.

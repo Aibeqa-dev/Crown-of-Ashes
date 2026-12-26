@@ -172,7 +172,7 @@ func observe(previous: Dictionary, frame: Dictionary, entities: Dictionary, occu
 				hurt.append(entity)
 			continue
 		var health := float(data.get("health", data.get("hp", entity.health)))
-		if health <= 0.0 or int(data.get("respawns", 0)) > int(entity.get("respawns", 0)):
+		if (health <= 0.0 and not data.has("fallen")) or int(data.get("respawns", 0)) > int(entity.get("respawns", 0)):
 			entity.dying = true
 			hurt.append(entity)
 		elif health < float(entity.health):

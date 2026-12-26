@@ -380,7 +380,7 @@ static func start_bandit_swing(sim: RefCounted, bandit: Dictionary, aim: Vector2
 func combat_targets(sim: RefCounted, origin: Vector2, altar: Vector2) -> Array[Dictionary]:
 	var targets: Array[Dictionary] = []
 	for id: String in sim.sessions.values():
-		if sim.clock < float(sim.intents.get(id, {}).get("grace_until", 0.0)):
+		if sim.clock < float(sim.intents.get(id, {}).get("grace_until", 0.0)) or sim.fallen.has(id):
 			continue
 		var where := point(sim.data.players[id])
 		if nearby_target(origin, altar, where):
@@ -485,7 +485,7 @@ func heal_allies(sim: RefCounted, healer: Dictionary, amount: float) -> void:
 	var origin := point(healer)
 	for id: String in sim.sessions.values():
 		var player: Dictionary = sim.data.players[id]
-		if sim.settlement_owner(id) == healer.owner and origin.distance_to(point(player)) <= Clans.HEALING_RADIUS:
+		if sim.settlement_owner(id) == healer.owner and not sim.fallen.has(id) and origin.distance_to(point(player)) <= Clans.HEALING_RADIUS:
 			player.health = minf(sim.Heroes.max_health(player), float(player.health) + amount)
 	for npc: Dictionary in sim.data.npcs.values():
 		if npc.owner == healer.owner and not npc.has("raid_recover_at") and origin.distance_to(point(npc)) <= Clans.HEALING_RADIUS:

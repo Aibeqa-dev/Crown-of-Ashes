@@ -183,7 +183,8 @@ func advance(delta: float) -> void:
 	_elapsed = maxf(0.0, _elapsed - Rules.SIM_STEP)
 	var players: Array[Dictionary] = []
 	for id: String in sim.sessions.values():
-		players.append({"id": id, "point": point(sim.data.players[id])})
+		if not sim.fallen.has(id):
+			players.append({"id": id, "point": point(sim.data.players[id])})
 	for camp: Dictionary in sim.data.rescue_camps.values():
 		if camp.guards.is_empty():
 			continue

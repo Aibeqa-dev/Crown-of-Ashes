@@ -725,6 +725,11 @@ func building_attack_target(screen_point: Vector2) -> Dictionary:
 func get_nearby_drop_id() -> String:
 	return _nearby_id("drops")
 
+## A point above a fallen hero, whether or not the hero is close enough to be drawn.
+func above_fallen(id: String, record: Dictionary) -> Vector3:
+	var node: Node3D = _entities.get("players:" + id, {}).get("node")
+	return (node.position if node != null else _ground(_point(record))) + Vector3.UP * 1.35
+
 func get_nearby_captive_id() -> String:
 	return _nearby_id("captives")
 
@@ -1117,7 +1122,7 @@ func _gate_lanes(center: Vector2i, axis: String, span: int) -> Array[int]:
 func _entity_visible(group: String, id: String, data: Dictionary, target: Vector2) -> bool:
 	if group == "players" and id == _own_id:
 		return true
-	if float(data.get("health", data.get("hp", 100.0))) <= 0.0:
+	if float(data.get("health", data.get("hp", 100.0))) <= 0.0 and not data.has("fallen"):
 		return false
 	var tile := Vector2i(target.round())
 	if group == "sites" and (_occupied.has(tile) or not Sites.TITLES.has(str(data.get("kind", "")))):
@@ -1358,6 +1363,10 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	if entity.group == "players" and is_instance_valid(nameplate):
 		var level := Heroes.level(data)
 		nameplate.text = str(data.get("name", "")) + (" · %d" % level if level > 1 else "")
+	if entity.has("dying") and entity.prone and _quality == "low":
+		# The recorded death begins on the feet, so a hero who already lies just disappears.
+		entity.erase("dying")
+		entity.erase("blow")
 	if entity.has("dying"):
 		motion.fall(entity, _fallen_double(entity))
 	var clothing := str(data.get("clothing", ""))
@@ -1428,6 +1437,11 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		var hands := Avatar.held_node(entity.visual)
 		if entity.group == "npcs" and hands != null:
 			hands.put_away = entity.prone
+	entity.lifting = player and data.has("lifting")
+	if entity.lifting and distance <= 0.012:
+		var friend: Dictionary = _frame.get("fallen", {}).get(data.lifting, {})
+		if not friend.is_empty():
+			motion.aim(entity, _point(friend) - target)
 	var swinging := bool(data.get("swing", float(data.get("swing_until", 0.0)) > float(_frame.get("game_time", 0.0))))
 	var health := float(data.get("health", data.get("hp", entity.health)))
 	_update_combat_health(entity, data, health, sample_at, swinging)
@@ -1469,7 +1483,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		entity.labor = SWING_CLIPS.get(held, &"Idle")
 	if entity.labor != &"" and distance <= 0.012:
 		_face_work(entity, target)
-	var hand := "hammer" if entity.labor == &"Build" else held
+	var hand := "hammer" if entity.labor == &"Build" else ("" if entity.lifting else held)
 	entity.held_item = hand
 	if player:
 		Avatar.set_held_item(entity.visual, "" if entity.get("swim_pose", false) or entity.prone else hand)
@@ -1588,6 +1602,12 @@ func _fallen_double(entity: Dictionary) -> Node3D:
 	var double := _models.instantiate_model("player", true)
 	double.scale = entity.visual.scale
 	Avatar.apply(double, dress[0], dress[1], "", false, dress[2])
+	if entity.prone:
+		# A hero who was not helped in time dies lying.
+		var animation := Motion.player_for(double)
+		SnowMotion.install(double, animation)
+		if Motion.play(animation, SnowMotion.REST, true, 0.0):
+			animation.advance(0.0)
 	return double
 
 # New items fly out of whoever dropped them. Loot and items without a nearby source fall from chest height.
@@ -1709,6 +1729,10 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 	if (animation.is_playing() and animation.current_animation in ACTION_CLIPS
 			and animation.get_animation(animation.current_animation).loop_mode == Animation.LOOP_NONE):
 		return
+	if entity.get("lifting", false) and not moving:
+		animation.speed_scale = 1.0
+		if Motion.play(animation, SnowMotion.TEND, true, maxf(blend, 0.25)):
+			return
 	var clip := &"Idle"
 	if entity.block:
 		clip = &"Block"
@@ -1876,6 +1900,11 @@ func _update_hint() -> void:
 				Inventory.item_name(item, _language), int(drop.get("qty", 1))])
 		var holder: Node3D = _entities.get("drops:" + drop_id, {}).get("node")
 		anchor = (holder.position if holder != null else _ground(_point(drop))) + Vector3.UP * 0.73
+	# The same key helps a fallen friend first.
+	var here := _point(_frame.get("players", {}).get(_own_id, {}))
+	for id: String in _frame.get("fallen", {}):
+		if id == _own_id or here.distance_to(_point(_frame.fallen[id])) <= Sim.Fallen.REACH:
+			message = ""
 	_hint.visible = not message.is_empty()
 	if _hint.visible:
 		_hint.text = "%s  %s" % [_interact_key, message]

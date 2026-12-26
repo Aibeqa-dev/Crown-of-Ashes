@@ -213,6 +213,12 @@ func _verify_input() -> bool:
 		return false
 	var old_respawns := int(archer.respawns)
 	sim.damage_player(client.own_id, 1000.0)
+	# The host plays too, so the hero falls first and only then dies.
+	if not await _wait_for(func() -> bool:
+			return client._is_down() and client.fallen_view.is_down() and not client.bow_reticle.visible,
+			"falling cancels the draw"):
+		return false
+	client.fallen_view.gave_up.emit()
 	if not await _wait_for(func() -> bool: return int(client.player_record().get("respawns", 0)) > old_respawns,
 			"receive the respawn snapshot"):
 		return false

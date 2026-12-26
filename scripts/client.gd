@@ -13,6 +13,8 @@ const Settings = preload("res://scripts/settings_system.gd")
 const SettingsMenu = preload("res://scripts/settings_ui.gd")
 const PauseMenu = preload("res://scripts/pause_menu.gd")
 const DeathScreen = preload("res://scripts/death_screen.gd")
+const FallenUI = preload("res://scripts/fallen_ui.gd")
+const Fallen = preload("res://scripts/fallen_heroes.gd")
 const GameAudio = preload("res://scripts/game_audio.gd")
 const InventoryUI = preload("res://scripts/inventory_ui.gd")
 const ChestUI = preload("res://scripts/chest_ui.gd")
@@ -137,6 +139,11 @@ const RESULTS := {
 	"no_skills": ["Забывать пока нечего.", "There is nothing to forget yet."],
 	"in_combat": ["Сначала выйдите из боя.", "Leave the fight first."],
 	"whirl_weapon": ["Для вихря возьмите в руки оружие ближнего боя.", "Hold a melee weapon to use the whirlwind."],
+	"fallen": ["Вы ранены. Дождитесь друга.", "You are down. Wait for a friend."],
+	"lifting": ["Вы поднимаете друга. Стойте рядом.", "You are helping a friend up. Stay close."],
+	"lift_stopped": ["Вы отпустили друга.", "You let go of your friend."],
+	"lift_far": ["Подойдите к другу ближе.", "Move closer to your friend."],
+	"lift_late": ["Друга уже не нужно поднимать.", "Your friend no longer needs help."],
 	"in_snow": ["Сначала выберитесь из сугроба.", "Get out of the snowdrift first."],
 	"miss": ["Промах.", "Miss."],
 	"building_allied": ["Это постройка вашего поселения.", "This structure belongs to your settlement."],
@@ -311,6 +318,7 @@ var pause_view: Control
 var audio: Node
 var overlay: CanvasLayer
 var death_screen := DeathScreen.new()
+var fallen_view: Control
 var fps_label: Label
 var fps_elapsed := 0.0
 var camera_multiplier := 1.0
@@ -499,6 +507,7 @@ func show_menu(reason := "") -> void:
 		hud.queue_free()
 		hud = null
 		inventory_view = null
+		fallen_view = null
 		chest_view = null
 		resident_book = null
 		resident_inventory_view = null
@@ -995,6 +1004,13 @@ func _build_hud() -> void:
 	layer.add_child(hud)
 	hud.setup(language)
 	hud.ui_action.connect(_ui_action)
+	fallen_view = FallenUI.new()
+	hud.add_child(fallen_view)
+	hud.move_child(fallen_view, 0)
+	fallen_view.setup(language)
+	fallen_view.place_of = view.above_fallen
+	fallen_view.camera = view.camera
+	fallen_view.gave_up.connect(func() -> void: session.send_action("give_up"))
 	inventory_view = InventoryUI.new()
 	hud.add_child(inventory_view)
 	inventory_view.setup(language)
@@ -1066,6 +1082,8 @@ func _snapshot(next: Dictionary) -> void:
 	var previous := player_record()
 	var previous_owner := settlement_owner()
 	var was_rebuilding := bool(frame.get("center_rebuild_required", false))
+	var lay: Dictionary = frame.get("fallen", {})
+	var stood: Dictionary = frame.get("players", {})
 	frame = next
 	frame_serial += 1
 	if quiet_notice_at > QUIET_LINK_SECONDS:
@@ -1100,6 +1118,7 @@ func _snapshot(next: Dictionary) -> void:
 	hud.set_weather(view.weather.kind, Calendar.is_night(float(frame.get("calendar_time", 0.0))))
 	audio.observe_world_sounds(frame.get("sound_events", []), player_position(), initial)
 	hud.refresh(frame, own_id)
+	_observe_fallen(lay, stood, initial)
 	var raid: Dictionary = frame.get("raid", {})
 	var raid_on_our_settlement: bool = raid.get("state") == "active" and raid.get("owner") == settlement_owner()
 	audio.observe_attack(raid_on_our_settlement, took_hit, float(frame.get("game_time", 0.0)))
@@ -1136,6 +1155,43 @@ func _snapshot(next: Dictionary) -> void:
 	elif not rebuilding and was_rebuilding and same_settlement:
 		hud.notify(loc("Центр восстановлен. Строительство снова доступно.",
 			"The center has been rebuilt. Construction can resume."))
+
+func _observe_fallen(before: Dictionary, players: Dictionary, initial: bool) -> void:
+	var now: Dictionary = frame.get("fallen", {})
+	fallen_view.give_up_key = OS.get_keycode_string(settings.key("interact"))
+	fallen_view.refresh(now, own_id, player_position())
+	if now.has(own_id) and not before.has(own_id):
+		_end_bow_draw()
+		_close_world_panels()
+		if strategy:
+			toggle_mode()
+	for id: String in now:
+		if id != own_id and not before.has(id) and not initial:
+			audio.play_cue("hit")
+			hud.notify(loc("Нужна помощь: %s. Подойдите и поднимите (%s).", "%s needs help. Come close and help them up (%s).") % [now[id].name, fallen_view.give_up_key])
+	for id: String in before:
+		if now.has(id) or not players.has(id) or not frame.players.has(id):
+			continue
+		if int(frame.players[id].get("respawns", 0)) > int(players[id].get("respawns", 0)):
+			continue
+		hud.notify(loc("Вас подняли! Отойдите и подлечитесь.", "You are back on your feet! Step back and heal.") if id == own_id
+			else loc("%s снова в бою.", "%s is back in the fight.") % before[id].name)
+
+func _is_down() -> bool:
+	return frame.get("fallen", {}).has(own_id)
+
+func _fallen_friend() -> String:
+	var lifted := str(player_record().get("lifting", ""))
+	if not lifted.is_empty():
+		return lifted
+	var nearest := Fallen.REACH
+	var result := ""
+	for id: String in frame.get("fallen", {}):
+		var distance := player_position().distance_to(point(frame.fallen[id]))
+		if id != own_id and distance <= nearest:
+			nearest = distance
+			result = id
+	return result
 
 func _show_death(player: Dictionary) -> void:
 	_close_world_panels()
@@ -1404,6 +1460,7 @@ func _physics_process(delta: float) -> void:
 	var map_direction := Vector2.ZERO
 	if not blocked and not get_viewport().gui_get_focus_owner() is LineEdit:
 		map_direction = _movement_direction()
+	fallen_view.hold_give_up(not blocked and _held("interact"), delta)
 	var running := not blocked and _held("sprint")
 	if strategy:
 		camera_anchor += map_direction * delta * (12.0 if running else 8.0) * camera_multiplier
@@ -1714,6 +1771,9 @@ func _apply_strategy_selection(screen: Vector2, area: Rect2, dragged: bool) -> v
 func _play_key(code: int) -> bool:
 	if panel in ["resident_book", "storage", "resident_inventory"]:
 		return false
+	# A fallen hero can only look at the map and wait.
+	if _is_down() and code not in [settings.key("map"), settings.key("reset_camera")]:
+		return false
 	if code == KEY_ALT and Placement.is_fence(selected_build):
 		fence_horizontal_first = not fence_horizontal_first
 		return true
@@ -1801,6 +1861,8 @@ func _place_fence_drag(cell: Vector2i) -> void:
 	session.send_action("fence_line", [selected_build, [first, cell], fence_horizontal_first])
 
 func primary() -> void:
+	if _is_down():
+		return
 	if resident_zone_selecting:
 		resident_book.set_zone(cursor_cell())
 		_finish_resident_zone()
@@ -1876,7 +1938,7 @@ func gather() -> void:
 	var target := _interaction_target()
 	var id := str(target.get("id", ""))
 	match target.action:
-		"rescue", "pickup": session.send_action(target.action, [id])
+		"rescue", "pickup", "lift": session.send_action(target.action, [id])
 		"book": _open_resident_book()
 		"work": _manual_build(id)
 		"storage": _open_storage(id)
@@ -1888,6 +1950,9 @@ func gather() -> void:
 		"feedback": hud.notify(message(target.code))
 
 func _interaction_target() -> Dictionary:
+	var friend := _fallen_friend()
+	if not friend.is_empty():
+		return {"action": "lift", "id": friend}
 	var working: String = frame.get("manual_work", "")
 	if not working.is_empty() and _building_within_reach(working) and not str(frame.buildings[working].get("fence_line", "")).is_empty():
 		return {"action": "work", "id": working}
@@ -1980,18 +2045,24 @@ func _resource_tool_ready(source: String, held: String) -> bool:
 func _update_interaction_hint() -> void:
 	var hint := ""
 	if not frame.is_empty() and panel.is_empty() and selected_build.is_empty() and not _modal_open():
+		if _is_down():
+			hud.set_interaction_hint("")
+			return
 		if strategy:
 			if not _selected_resident_for_inspection().is_empty():
 				var key := OS.get_keycode_string(settings.key("interact"))
 				hint = "%s · %s" % [key, loc("Инвентарь жителя", "Resident inventory")]
 			hud.set_interaction_hint(hint)
 			return
-		if not _resident_at_pointer().is_empty():
+		if not _resident_at_pointer().is_empty() and _fallen_friend().is_empty():
 			hud.set_interaction_hint(loc("ЛКМ · Инвентарь жителя", "LMB · Resident inventory"))
 			return
 		var target := _interaction_target()
 		var key := OS.get_keycode_string(settings.key("interact"))
 		match target.action:
+			"lift":
+				var verb := loc("Отпустить", "Let go") if player_record().has("lifting") else loc("Поднять друга", "Help up")
+				hint = "%s · %s · %s" % [key, verb, frame.fallen.get(target.id, {}).get("name", "")]
 			"work":
 				var site: Dictionary = frame.buildings[target.id]
 				var upgrading := not str(site.get("upgrade_to", "")).is_empty()
