@@ -56,6 +56,13 @@ func _run() -> void:
 			Avatar.set_held_item(ingame,"axe")
 			Avatar.apply(ingame,look,"leather_clothing",role)
 			_check(sk.get_node("AvatarPart_Body").is_visible_in_tree(),name + " clothes")
+			var source := View._meshes(obj)[0] as MeshInstance3D
+			var hair := _hair(source.mesh, source.skin)
+			_check(hair.y == 0, name + " beard turns with the head, not with the neck")
+			if role.is_empty():
+				Avatar.apply(ingame, look, "shorts", role)
+				var bare := sk.get_node("AvatarPart_Body") as MeshInstance3D
+				_check(hair.x > 0 and _hair(bare.mesh, bare.skin).x == hair.x, name + " keeps the beard and long hair in shorts")
 			ingame.free()
 		elif name in Models.ANIMAL_SCALE:
 			_check(Motion.player_for(obj).has_animation("Run") and bounds.size.y < float({"wolf":0.8,"deer":1.15}.get(name,0.6)), name+" animal motion and height "+str(bounds.size.y))
@@ -80,3 +87,18 @@ func _run() -> void:
 	_check(checked==66 and structures==21 and people==29,"catalog coverage")
 	if passed: print("ASH_ART_OK ",checked," models, ",structures," two-height structures, ",people," skinned people, hero ",main_height)
 	quit(0 if passed else 1)
+
+
+## Corners of the hair triangles, and vertices of the beard that follow the neck joint.
+func _hair(mesh: Mesh, skin: Skin) -> Vector2i:
+	var found := Vector2i.ZERO
+	for surface in mesh.get_surface_count():
+		if mesh.surface_get_material(surface).resource_name != "hair":
+			continue
+		var arrays := mesh.surface_get_arrays(surface)
+		found.x += (arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).size()
+		for entry in arrays[Mesh.ARRAY_BONES].size():
+			if arrays[Mesh.ARRAY_WEIGHTS][entry] > 0.25 and arrays[Mesh.ARRAY_VERTEX][entry / 4].z > 0.06 \
+					and absf(arrays[Mesh.ARRAY_VERTEX][entry / 4].x) < 0.04 and skin.get_bind_name(arrays[Mesh.ARRAY_BONES][entry]) == &"Neck":
+				found.y += 1
+	return found
