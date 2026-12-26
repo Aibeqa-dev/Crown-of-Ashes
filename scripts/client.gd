@@ -2,6 +2,7 @@ extends Node
 
 const World = preload("res://scripts/world_system.gd")
 const WorldScene = preload("res://World3D.tscn")
+const GraphicsOverhaul = preload("res://GraphicsOverhaul/graphics_overhaul.gd")
 const LaunchMenu = preload("res://scripts/launch_menu.gd")
 const PortholeTunnel = preload("res://scripts/porthole_tunnel.gd")
 const PlayerPrediction = preload("res://scripts/player_prediction.gd")
@@ -441,6 +442,7 @@ func _sync_preferences() -> void:
 		_update_starter_hint()
 	if is_instance_valid(view):
 		view.set_display_preferences(prefs.effects, prefs.reduce_motion, key_labels.interact)
+		GraphicsOverhaul.apply(view, prefs.new_graphics)
 
 func _settings_changed(prefs: Dictionary) -> void:
 	var next_language: String = prefs.language

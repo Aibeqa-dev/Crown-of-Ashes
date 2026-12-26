@@ -1,7 +1,7 @@
 extends Node
 ## Experimental ground for World3D: every layer has its own shine, rain turns earth into mud and fills puddles.
 ## It only swaps the shader of the ground material, so the land, the fog of war and the paths stay as they are.
-## Removing the node brings the shader of the game back. The game does not use it yet.
+## Removing the node brings the shader of the game back.
 ##
 ## var ground := GroundOverhaul.attach(view)
 

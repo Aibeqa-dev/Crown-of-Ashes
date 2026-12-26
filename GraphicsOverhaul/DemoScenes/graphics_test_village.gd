@@ -22,6 +22,8 @@ const MOMENTS := {
 	"close": ["Вблизи", DAY * 2.0 + 12.0, 6.5, "house"],
 	"walls": ["Стены", DAY * 2.0 + 12.0, 3.6, "settlement_center"],
 	"rain": ["Дождь", DAY * 2.0 + 118.0, 13.0, "house"],
+	"storm": ["Гроза", DAY * 2.0 + 170.0, 13.0, "house"],
+	"blizzard": ["Метель", DAY * 7.0 + 170.0, 13.0, "house"],
 	"mud": ["Лужи", DAY * 2.0 + 150.0, 6.5, "campfire"],
 	"night": ["Ночь", DAY * 2.0 + 290.0, 13.0, "house"],
 	"winter": ["Зима", DAY * 7.0 + 12.0, 13.0, "house"],

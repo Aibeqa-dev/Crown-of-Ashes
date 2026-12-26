@@ -1,7 +1,7 @@
 extends Node
 ## Experimental light for World3D: a sky that lights and reflects, and shadows fitted to the picture.
 ## It runs after the view, changes only the environment, the sun and the near plane of the camera,
-## and puts everything back when it is switched off. The game does not use it yet.
+## and puts everything back when it is switched off.
 ##
 ## var lighting := LightingOverhaul.attach(view)
 ## lighting.enabled = false
@@ -13,6 +13,10 @@ const Calendar = preload("res://scripts/game_calendar.gd")
 # Room for roofs and crowns that rise above the ground towards the camera, and for valleys behind it.
 const NEAR_ROOM := 9.0
 const FAR_ROOM := 6.0
+# Share of the light of the sky that the haze soaks up, in still air and in a storm. The haze of a storm is five times
+# as thick and would lie over the village like milk.
+const HAZE_GLOW := 0.28
+const STORM_GLOW := 0.06
 # The sky is filtered again only after a visible change of its colors.
 const SKY_STEP := 0.012
 
@@ -93,7 +97,7 @@ func _take_over() -> void:
 	_environment.ssil_radius = 4.0
 	_environment.ssil_intensity = 1.7
 	# The haze would soak up the bright sky of a rainy day and hide the village.
-	_environment.volumetric_fog_ambient_inject = 0.28
+	_environment.volumetric_fog_ambient_inject = HAZE_GLOW
 	# The shadow range now ends right behind the picture and must not fade inside it.
 	_sun.directional_shadow_fade_start = 1.0
 
@@ -155,6 +159,8 @@ func _light() -> void:
 	_paint_sky([zenith, horizon, bounce, glow, _sun.global_basis.z])
 	_environment.ambient_light_energy = 1.0 + weather.flash * 3.0
 	_environment.ambient_light_color = Color.WHITE
+
+	_environment.volumetric_fog_ambient_inject = lerpf(HAZE_GLOW, STORM_GLOW, weather.gale)
 
 	_environment.tonemap_exposure = lerpf(1.22, 1.03, day) * (1.0 - 0.22 * weather.snow)
 	_environment.adjustment_contrast = lerpf(1.05, 1.10, day) + 0.03 * low_sun

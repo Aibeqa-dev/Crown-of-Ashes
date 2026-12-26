@@ -1,7 +1,7 @@
 extends Node
 ## Experimental PBR materials for the buildings of World3D: scanned roughness, shading of the seams, metal and slow stains.
 ## The models keep their shapes, UVs and painted vertex colors. Every building shares one material per surface kind.
-## Removing the node gives the models their own materials back. The game does not use it yet.
+## Removing the node gives the models their own materials back.
 ##
 ## var materials := MaterialOverhaul.attach(view)
 
