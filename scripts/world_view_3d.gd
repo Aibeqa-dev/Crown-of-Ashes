@@ -63,8 +63,8 @@ const MENU_LOD := 1.0
 const DAY_EXPOSURE := 1.16
 const NIGHT_EXPOSURE := 1.45
 const GROUPS := ["players", "npcs", "bandits", "animals", "buildings", "drops", "settlements", "camps", "captives", "sites"]
-## About a third of the height of a hero.
-const BACKPACK_WIDTH := 0.36
+## With this width the pack is a little over a third of the height of a hero.
+const BACKPACK_WIDTH := 0.28
 const STRATEGY_GROUPS := ["npcs", "buildings"]
 const SWING_CLIPS := {"axe": &"Chop", "pickaxe": &"Mine", "iron_pickaxe": &"Mine", "bow": &"Shoot"}
 # When the string and the torch leave the hand in the clips Shoot and Attack.
@@ -1270,7 +1270,7 @@ func _entity_spec(group: String, id: String, data: Dictionary) -> String:
 			return _models.building_model(str(data.get("type", "")), float(data.get("progress", 0.0)) >= 100.0)
 		"drops":
 			var item := str(data.get("item", ""))
-			return "death_backpack" if item == "death_backpack" else _models.item_model(item)
+			return "loot_death_backpack" if item == "death_backpack" else _models.item_model(item)
 		"settlements": return "banner"
 		"camps": return "campfire"
 		"captives": return "worker" if not str(data.get("owner", "")).is_empty() else "captive_cage"
@@ -1347,9 +1347,13 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 		site_label.position.y = 1.79
 		holder.add_child(site_label)
 	elif group == "drops":
-		_models.fit_model(visual, Vector2.ONE * (BACKPACK_WIDTH if spec == "death_backpack" else 0.78 if str(data.get("item", "")) == "log" else 0.54))
+		_models.fit_model(visual, Vector2.ONE * (BACKPACK_WIDTH if spec == "loot_death_backpack" else 0.78 if str(data.get("item", "")) == "log" else 0.54))
 		holder.rotation.y = _heading_for(Vector2i(target.round()))
-		_remove_shadows(visual)
+		if spec == "loot_death_backpack":
+			# The flap looks at the camera, a little to one side.
+			holder.rotation.y = atan2(CAMERA_OFFSET.x, CAMERA_OFFSET.z) + (holder.rotation.y / TAU - 0.5) * 1.2
+		else:
+			_remove_shadows(visual)
 	elif group == "captives" and spec != "captive_cage":
 		visual.scale = Avatar.visual_scale()
 		extent = Vector3(0.58, Avatar.HERO_HEIGHT + 0.06, 0.58)

@@ -99,7 +99,7 @@ const ITEM_SUBSTITUTES := {
 }
 const TEMPORARY_MODELS := [
 	"torch", "warning_sign", "captive_cage", "grass_tuft", "cotton_bush",
-	"ore_deposit", "fat", "eggs", "feather", "metal_fasteners", "parcel", "death_backpack",
+	"ore_deposit", "fat", "eggs", "feather", "metal_fasteners", "parcel",
 ]
 const ANIMAL_SCALE := {"pig": 0.5, "chicken": 0.4, "wolf": 0.6, "deer": 0.5}
 # Box for the cursor and the health bar. Antlers are left out.
@@ -632,19 +632,6 @@ func _parts(id: String) -> Array:
 			return [
 				[false, Vector3(-0.09, 0.07, 0.05), Vector3(0.09, 0.09, 0.33), "757f80"],
 				[false, Vector3(0.08, 0.04, -0.04), Vector3(0.10, 0.07, 0.32), "9aa7a3"],
-			]
-		"death_backpack":
-			return [
-				[true, Vector3(0, 0.32, 0), Vector3(0.80, 0.67, 0.49), "916341"],
-				[true, Vector3(0, 0.42, 0.12), Vector3(0.78, 0.39, 0.40), "b98651"],
-				[true, Vector3(0, 0.21, 0.24), Vector3(0.50, 0.35, 0.26), "aa7647"],
-				[false, Vector3(-0.19, 0.34, 0.32), Vector3(0.056, 0.32, 0.046), "553329"],
-				[false, Vector3(0.19, 0.34, 0.32), Vector3(0.056, 0.32, 0.046), "553329"],
-				[false, Vector3(-0.19, 0.29, 0.35), Vector3(0.082, 0.067, 0.029), "dfaf62"],
-				[false, Vector3(0.19, 0.29, 0.35), Vector3(0.082, 0.067, 0.029), "dfaf62"],
-				[false, Vector3(-0.12, 0.56, -0.04), Vector3(0.045, 0.13, 0.051), "614030"],
-				[false, Vector3(0.12, 0.56, -0.04), Vector3(0.045, 0.13, 0.051), "614030"],
-				[false, Vector3(0, 0.616, -0.04), Vector3(0.28, 0.041, 0.051), "614030"],
 			]
 		_:
 			return [
