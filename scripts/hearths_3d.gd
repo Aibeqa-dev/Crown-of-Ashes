@@ -3,6 +3,7 @@ extends RefCounted
 ## The video card moves the smoke and the flames. The script only follows the time of day and the settings.
 
 const SMOKE_SHADER = preload("res://art/nature/smoke.gdshader")
+const HeldItem = preload("res://scripts/held_item_3d.gd")
 const FLAME_SHADER = preload("res://art/nature/flame.gdshader")
 const PUFFS := 14
 ## Mouths of the chimneys in the measures of the models. They follow k.chimney(...) in art/forge/village.py.
@@ -52,6 +53,7 @@ func setup(terrain: Node3D, lamps: bool) -> void:
 	_soot.set_shader_parameter(&"soot", 1.0)
 	_soot.set_shader_parameter(&"strength", 1.35)
 	_flame.shader = FLAME_SHADER
+	HeldItem.flame = _flame
 	terrain.add_surface(_smoke)
 	terrain.add_surface(_soot)
 	terrain.add_surface(_flame)

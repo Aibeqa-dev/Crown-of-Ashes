@@ -3,7 +3,7 @@ extends Node3D
 ## loads take both hands and a shot needs an arrow and a bent string.
 
 const MODEL := "res://art/ash/tools/%s.glb"
-const LEFT := ["bow", "iron_shield", "shield", "basket"]
+const LEFT := ["bow", "iron_shield", "shield", "raid_shield", "basket"]
 const POLES := ["spear", "fork", "rod", "seer_staff"]
 const MODELS := {"iron_shield": "shield"}
 const WORK := {&"Build": "hammer", &"Chop": "axe", &"Mine": "pickaxe", &"Shoot": "bow", &"Carry": "crate"}
@@ -14,6 +14,9 @@ const GRIP := Basis(Vector3.RIGHT, Vector3.BACK, Vector3.DOWN)
 const GRIP_POINT := Vector3(0.0, -0.055, 0.0)
 const NOCK := [0.10, 0.17, 0.42, 0.56]
 const STRING_TIP := Vector3(0.0, 0.585, -0.108)
+const TORCH_TOP := Vector3(0.0, 0.44, 0.0)
+const TORCH_FLAME := Vector3(0.34, 0.52, 0.34)
+const TORCH_LIGHT := Color("ff9a48")
 
 var item := ""
 ## Used when the character holds nothing of their own, such as the spear of a guard.
@@ -21,6 +24,8 @@ var spare := ""
 var shown := ""
 ## Residents need both hands to crawl out of the snow.
 var put_away := false
+## A shield that stays on the left arm while the right hand fights.
+var offhand := ""
 
 var _rig: Skeleton3D
 var _player: AnimationPlayer
@@ -29,9 +34,13 @@ var _model: Node3D
 var _calm := 1.0
 var _strings: Array[MeshInstance3D] = []
 var _arrow: Node3D
+var _guard: Node3D
 
 static var _scenes: Dictionary[String, PackedScene] = {}
 static var _cord: CylinderMesh
+## The living flame of the camp fires. The view shares it, so a torch burns in the same wind and fog.
+static var flame: ShaderMaterial
+static var _flame_card: QuadMesh
 
 func setup(rig: Skeleton3D, player: AnimationPlayer, hands: Dictionary[String, BoneAttachment3D]) -> void:
 	_rig = rig
@@ -64,6 +73,19 @@ func refresh() -> void:
 		# Iron tools stay in the hand when they fit the work.
 		wanted = item if item.contains(work) else work
 	_show(wanted)
+	_show_guard(not put_away and clip not in [&"water/Swim", &"water/Tread"])
+
+func _show_guard(on: bool) -> void:
+	if offhand.is_empty() or on == is_instance_valid(_guard):
+		return
+	if not on:
+		_guard.queue_free()
+		_guard = null
+		return
+	_guard = _scene(offhand).instantiate() as Node3D
+	_guard.name = "Offhand"
+	_guard.transform = Transform3D(GRIP, GRIP_POINT)
+	_hands.L.add_child(_guard)
 
 func _show(next: String) -> void:
 	if next == shown:
@@ -80,7 +102,7 @@ func _show(next: String) -> void:
 	var scene := _scene(MODELS.get(next, next))
 	if scene == null:
 		return
-	_model = scene.instantiate() as Node3D
+	_model = torch() if next == "torch" else scene.instantiate() as Node3D
 	_model.name = "EquippedItem"
 	_hands["L" if next in LEFT else "R"].add_child(_model)
 	if next == "bow":
@@ -169,6 +191,39 @@ func _draw_string(clip: StringName) -> void:
 		var up := span.normalized()
 		var x := up.cross(Vector3.BACK).normalized()
 		_strings[side].transform = Transform3D(Basis(x, up * span.length(), x.cross(up)), (tip + nock) * 0.5)
+
+## A burning torch, for a hand or in flight.
+static func torch() -> Node3D:
+	var model := _scene("torch").instantiate() as Node3D
+	if flame != null:
+		if _flame_card == null:
+			_flame_card = QuadMesh.new()
+			_flame_card.size = Vector2.ONE
+			_flame_card.center_offset = Vector3(0.0, 0.5, 0.0)
+			# The shader turns the card to the camera, beyond the box of the mesh.
+			_flame_card.custom_aabb = AABB(Vector3(-2.0, -2.0, -2.0), Vector3(4.0, 4.0, 4.0))
+		var fire := MeshInstance3D.new()
+		fire.name = "Flame"
+		fire.mesh = _flame_card
+		fire.material_override = flame
+		fire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fire.position = TORCH_TOP
+		fire.scale = TORCH_FLAME
+		model.add_child(fire)
+	var light := OmniLight3D.new()
+	light.name = "Light"
+	light.light_color = TORCH_LIGHT
+	light.light_energy = 1.1
+	light.omni_range = 3.2
+	light.omni_attenuation = 1.4
+	light.light_specular = 0.2
+	light.shadow_enabled = false
+	light.distance_fade_enabled = true
+	light.distance_fade_begin = 24.0
+	light.distance_fade_length = 6.0
+	light.position = TORCH_TOP + Vector3.UP * 0.25
+	model.add_child(light)
+	return model
 
 func _clip() -> StringName:
 	return _player.current_animation if is_instance_valid(_player) else &""

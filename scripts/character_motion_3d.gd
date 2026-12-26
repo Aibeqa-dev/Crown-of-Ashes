@@ -21,6 +21,7 @@ const SHIELD_FORE := Vector3(-0.86, 0.46, 0.20)
 const HeldItem = preload("res://scripts/held_item_3d.gd")
 const Cloth = preload("res://scripts/cloth_springs_3d.gd")
 const Wind = preload("res://scripts/wind.gd")
+const GUARD_BONES := ["ClavL", "ArmL", "ForeL", "PalmL"]
 # Euler degrees. "swing" is added to "bone" at the given rate.
 const GESTURES := {
 	&"wave": {"seconds": 1.9, "rate": 11.0, "bone": "ForeL", "swing": Vector3(0, 0, 22),
@@ -37,6 +38,8 @@ var stride_target := 1.0
 ## Returns the surface point below a position, so that both feet find the slope.
 var ground: Callable
 var held: HeldItem
+## Carries a shield before the body while walking.
+var guarding := false
 
 var _bones: Dictionary[String, int] = {}
 var _phase := 0.0
@@ -63,6 +66,8 @@ var _push := Vector2.ZERO
 var _shield := 0.0
 var _shield_target := 0.0
 var _shield_pose: Array[Quaternion] = []
+var _guard := 0.0
+var _guard_pose: Dictionary[int, Quaternion] = {}
 var _foot_lift: Dictionary[String, float] = {"L": 0.0, "R": 0.0}
 
 func setup(rig: Skeleton3D, seed_value: int) -> void:
@@ -80,6 +85,13 @@ func setup(rig: Skeleton3D, seed_value: int) -> void:
 	_cloth.setup(rig)
 	_pole_pose = _shape_pole_arm(rig)
 	_shield_pose = _shape_shield_arm(rig)
+
+## The arm of the shield is held as in the clip of a block.
+func learn_guard(block: Animation) -> void:
+	for track in block.get_track_count():
+		var bone := String(block.track_get_path(track).get_concatenated_subnames())
+		if block.track_get_type(track) == Animation.TYPE_ROTATION_3D and bone in GUARD_BONES and _bones.has(bone):
+			_guard_pose[_bones[bone]] = block.rotation_track_interpolate(track, 0.0)
 
 ## Turns the detailed movement on or off, cloth included.
 func enable(on: bool) -> void:
@@ -174,6 +186,7 @@ func _process_modification_with_delta(delta: float) -> void:
 	_turn(rig, "ClavL", Vector3(0.0, 0.0, breath * depth * 1.1))
 	_turn(rig, "ClavR", Vector3(0.0, 0.0, -breath * depth * 1.1))
 	_hold_pole(rig, delta)
+	_hold_guard(rig, delta)
 	_shield_face(rig, delta)
 	if not gesture.is_empty():
 		_apply_gesture(rig)
@@ -208,6 +221,14 @@ func _shield_face(rig: Skeleton3D, delta: float) -> void:
 		var bone: int = _bones[["ArmL", "ForeL"][step]]
 		rig.set_bone_pose_rotation(bone, rig.get_bone_pose_rotation(bone).slerp(tug * _shield_pose[step], weight))
 	_turn(rig, "Head", Vector3(0.16 * weight, 0.0, 0.0))
+
+func _hold_guard(rig: Skeleton3D, delta: float) -> void:
+	_guard = move_toward(_guard, 1.0 if guarding and _standing and is_instance_valid(held) and held.is_calm() else 0.0, delta * 5.0)
+	if _guard <= 0.0:
+		return
+	var weight := smoothstep(0.0, 1.0, _guard)
+	for bone in _guard_pose:
+		rig.set_bone_pose_rotation(bone, rig.get_bone_pose_rotation(bone).slerp(_guard_pose[bone], weight))
 
 func _hold_pole(rig: Skeleton3D, delta: float) -> void:
 	var wanted := is_instance_valid(held) and held.is_pole() and held.is_calm() and _standing

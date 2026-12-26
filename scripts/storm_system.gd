@@ -165,14 +165,18 @@ func ignite(sim: RefCounted, cell: Vector2i) -> bool:
 	return true
 
 func ignite_building(sim: RefCounted, id: String) -> bool:
-	var building: Dictionary = sim.data.buildings.get(id, {})
-	if building.is_empty() or building.has("burning") or float(building.progress) < 100.0 \
-			or sim.clock < float(building.get("scorched_until", 0.0)) or not is_flammable(building.type):
+	if not can_ignite(sim, id):
 		return false
+	var building: Dictionary = sim.data.buildings[id]
 	building.burning = sim.clock
 	_houses[id] = true
 	sim.emit_world_sound("fire-burst", sim.position(building))
 	return true
+
+static func can_ignite(sim: RefCounted, id: String) -> bool:
+	var building: Dictionary = sim.data.buildings.get(id, {})
+	return not building.is_empty() and not building.has("burning") and float(building.progress) >= 100.0 \
+		and sim.clock >= float(building.get("scorched_until", 0.0)) and is_flammable(building.type)
 
 static func is_flammable(kind: String) -> bool:
 	var design: Resource = Economy.BUILDINGS.get(kind)

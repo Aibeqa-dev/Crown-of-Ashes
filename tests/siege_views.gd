@@ -8,13 +8,13 @@ const Rules = preload("res://scripts/raid_rules.gd")
 const Worlds = preload("res://tests/boss_worlds.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const KEY := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-const WAVE := 3
 const REACH := 7
 
 var out := ""
 var view: Node3D
 var sim: RefCounted
 var hero := ""
+var wave := 3
 var zoom := {"ram": 5.5, "catapult": 5.5, "stone": 14.0, "wreck": 5.0}
 
 func _initialize() -> void:
@@ -71,7 +71,7 @@ func _begin() -> void:
 	sim = Sim.new()
 	sim.open(Worlds.SEED, out.path_join("world.json"))
 	hero = sim.login(1, KEY, "Мирон")
-	Worlds.settle(sim, hero, WAVE, "oakwood")
+	Worlds.settle(sim, hero, wave, "oakwood")
 	var middle := Vector2i(_middle())
 	var owner: String = sim.settlement_owner(hero)
 	for x in range(-REACH, REACH + 1):

@@ -25,6 +25,7 @@ const Heroes = preload("res://scripts/heroes.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const Engines = preload("res://scripts/siege_engines.gd")
+const Warriors = preload("res://scripts/raid_warriors.gd")
 # Seconds of calendar time before a raid when the lookouts speak up. Six hours of a game day.
 const RAID_WARNING := 120.0
 const Pack = preload("res://scripts/pack_inventory.gd")
@@ -146,6 +147,7 @@ const RESULTS := {
 	"animal_hit": ["Животное ранено.", "The animal is wounded."],
 	"animal_killed": ["Животное добыто. Подберите припасы с земли.", "Animal hunted. Pick up its drops."],
 	"bandit_hit": ["Варвар ранен.", "The barbarian is wounded."],
+	"bandit_blocked": ["Щит принял удар. Зайдите ему за спину.", "The shield took the blow. Get behind him."],
 	"bandit_defeated": ["Варвар повержен.", "The barbarian has fallen."],
 	"engine_hit": ["Щепки летят от осадной машины.", "Splinters fly from the siege engine."],
 	"engine_broken": ["Осадная машина разбита.", "The siege engine is broken."],
@@ -1168,6 +1170,8 @@ func _observe_raid(raid: Dictionary) -> void:
 			omens.append(str(Clans.text(Bosses.BOSSES[boss], "omen", language)))
 		for engine in _kinds_of(Engines.train(int(raid.get("wave", 1)))):
 			omens.append(Engines.text(engine, "omen", language))
+		for kind in Warriors.newcomers(int(raid.get("wave", 1))):
+			omens.append(Warriors.text(kind, "omen", language))
 		hud.notify("\n".join(omens))
 	var bosses: Array[String] = []
 	for boss: Dictionary in raid.get("bosses", []):
@@ -1193,6 +1197,8 @@ func _observe_raid(raid: Dictionary) -> void:
 			calls.append("%s. %s." % [Bosses.title(boss, language), Clans.text(Bosses.BOSSES[boss], "tip", language)])
 		for engine in _kinds_of(engines.values()):
 			calls.append("%s. %s." % [Engines.text(engine, "", language), Engines.text(engine, "tip", language)])
+		for kind in Warriors.newcomers(int(raid.get("wave", 1))):
+			calls.append("%s. %s." % [Warriors.text(kind, "", language), Warriors.text(kind, "tip", language)])
 		hud.notify("\n".join(calls))
 		if not bosses.is_empty():
 			audio.play_cue("war-horn")
