@@ -73,7 +73,7 @@ func advance(delta: float, focus: Vector2, wind: Vector2, effects: GroundFx) -> 
 		_spark_in = SPARK_SECONDS
 		var fire: Dictionary = order.pick_random()
 		if is_instance_valid(fire.root) and fire.age > 1.5:
-			effects.puff(GroundFx.FLAME, fire.root.global_position + Vector3.UP * randf_range(0.7, 1.7), 2, Color("ff8a3c"), 0.35,
+			effects.puff(GroundFx.SPARK, fire.root.global_position + Vector3.UP * randf_range(0.7, 1.7), 4, Color("ff8a3c"), 0.35,
 				Vector3(wind.x, 0.25, wind.y) * 4.5)
 
 ## Darkens the bark and thins the leaves of one tree, from 0 to 1.

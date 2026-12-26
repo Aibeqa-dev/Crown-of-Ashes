@@ -72,18 +72,26 @@ func _show_people() -> void:
 		npc.y = place.y
 		index += 1
 	sim.data.players[hero].merge({"x": start.x, "y": start.y}, true)
+	var enemies: Array = sim.data.bandits.values().slice(0, 2)
+	for enemy: Dictionary in enemies:
+		var place := start - wind.normalized() * 1.2 + side * 0.8 * enemies.find(enemy)
+		enemy.x = place.x
+		enemy.y = place.y
 	for step in 40:
 		# Everyone walks into the wind.
-		for record: Dictionary in sim.data.npcs.values() + [sim.data.players[hero]]:
+		for record: Dictionary in sim.data.npcs.values() + enemies + [sim.data.players[hero]]:
 			record.x = float(record.x) - wind.normalized().x * 0.045
 			record.y = float(record.y) - wind.normalized().y * 0.045
 		await _frames(2, 3.2, start - wind.normalized() * (0.045 * step), step > 37)
 	var shielded := 0
+	var enemies_shielded := 0
 	for entity: Dictionary in view._entities.values():
 		if entity.has("body_motion"):
 			shielded += int(entity.body_motion._shield > 0.5)
+			enemies_shielded += int(entity.group == "bandits" and entity.body_motion._shield > 0.5)
 	if options.get("quality", "high") != "low":
 		_check(shielded >= 3, "People shield their faces: %d" % shielded)
+		_check(enemies_shielded >= 2, "Enemies shield their faces: %d" % enemies_shielded)
 	await _shoot("people")
 	view._turn = PI * 0.75
 	view._yaw = view._turn
