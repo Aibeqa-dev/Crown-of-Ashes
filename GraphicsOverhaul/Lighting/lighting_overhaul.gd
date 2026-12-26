@@ -20,6 +20,7 @@ const SKY_STEP := 0.012
 const ENVIRONMENT_KEYS := [
 	"sky", "ambient_light_source", "ambient_light_sky_contribution", "reflected_light_source",
 	"ssao_radius", "ssao_intensity", "ssao_power", "ssao_light_affect", "ssil_radius", "ssil_intensity",
+	"volumetric_fog_ambient_inject",
 ]
 const SUN_KEYS := ["directional_shadow_max_distance", "directional_shadow_fade_start"]
 
@@ -91,6 +92,8 @@ func _take_over() -> void:
 	_environment.ssao_light_affect = 0.05
 	_environment.ssil_radius = 4.0
 	_environment.ssil_intensity = 1.7
+	# The haze would soak up the bright sky of a rainy day and hide the village.
+	_environment.volumetric_fog_ambient_inject = 0.28
 	# The shadow range now ends right behind the picture and must not fade inside it.
 	_sun.directional_shadow_fade_start = 1.0
 
