@@ -3,7 +3,7 @@ extends Node3D
 ## Graphics_Test_Lighting.tscn switches the light, Graphics_Test_Buildings.tscn the materials and
 ## Graphics_Test_Terrain.tscn the ground. Earlier stages stay on while a later one is compared.
 ## Run a scene (F6 in the editor) or write pictures:
-## godot --path . --resolution 1280x720 res://GraphicsOverhaul/DemoScenes/Graphics_Test_Lighting.tscn -- --out=/folder [--only=day,night] [--state=before,after] [--quality=high] [--time]
+## godot --path . --resolution 1280x720 res://GraphicsOverhaul/DemoScenes/Graphics_Test_Lighting.tscn -- --out=/folder [--only=day,night] [--state=before,after] [--quality=high] [--turn=180] [--time]
 
 const Sim = preload("res://scripts/simulation.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
@@ -14,6 +14,7 @@ const LightingOverhaul = preload("res://GraphicsOverhaul/Lighting/lighting_overh
 const MaterialOverhaul = preload("res://GraphicsOverhaul/Materials/material_overhaul.gd")
 const GroundOverhaul = preload("res://GraphicsOverhaul/Terrain/ground_overhaul.gd")
 const VegetationOverhaul = preload("res://GraphicsOverhaul/Vegetation/vegetation_overhaul.gd")
+const PeopleOverhaul = preload("res://GraphicsOverhaul/People/people_overhaul.gd")
 const DAY := Calendar.DAY_SECONDS
 const TOKEN := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 ## Caption, second of the calendar, height of the picture in cells, building in its middle, steps on the screen from there.
@@ -28,6 +29,7 @@ const MOMENTS := {
 	"forest": ["Лес", DAY * 2.0 + 12.0, 9.0, "house", Vector2(-9.0, 7.0)],
 	"trees": ["Деревья", DAY * 2.0 + 12.0, 5.0, "house", Vector2(-9.0, 7.0)],
 	"autumn": ["Осень", DAY * 5.0 + 12.0, 13.0, "house", Vector2(-5.0, 4.0)],
+	"people": ["Жители", DAY * 2.0 + 12.0, 3.4, "house", Vector2(-1.2, 1.6)],
 	"mud": ["Лужи", DAY * 2.0 + 150.0, 6.5, "campfire"],
 	"night": ["Ночь", DAY * 2.0 + 290.0, 13.0, "house"],
 	"winter": ["Зима", DAY * 7.0 + 12.0, 13.0, "house"],
@@ -36,7 +38,7 @@ const QUALITIES := ["high", "medium", "low"]
 const WARM_UP := 12
 const TIMED_FRAMES := 60
 
-## What the switch changes: "light", "materials", "ground" or "plants".
+## What the switch changes: "light", "materials", "ground", "plants" or "people".
 @export var subject := "light"
 
 var view: Node3D
@@ -44,6 +46,7 @@ var lighting: Node
 var materials: Node
 var ground: Node
 var vegetation: Node
+var people: Node
 var _frame: Dictionary
 var _quality := "high"
 var _status: Label
@@ -65,10 +68,12 @@ func _ready() -> void:
 	lighting = LightingOverhaul.attach(view)
 	if subject != "light":
 		materials = MaterialOverhaul.attach(view)
-	if subject in ["ground", "plants"]:
+	if subject in ["ground", "plants", "people"]:
 		ground = GroundOverhaul.attach(view)
-	if subject == "plants":
+	if subject in ["plants", "people"]:
 		vegetation = VegetationOverhaul.attach(view)
+	if subject == "people":
+		people = PeopleOverhaul.attach(view)
 	var options := _options()
 	if options.has("out"):
 		_shoot.call_deferred(options)
@@ -116,12 +121,12 @@ func _switch() -> void:
 
 func _name_switch() -> void:
 	var tested := _tested()
-	var caption: String = {"light": "Свет", "materials": "Материалы", "ground": "Земля", "plants": "Лес и трава"}[subject]
+	var caption: String = {"light": "Свет", "materials": "Материалы", "ground": "Земля", "plants": "Лес и трава", "people": "Жители"}[subject]
 	_switch_button.text = " Нужен Forward+ " if tested == null \
 		else " %s: %s (пробел) " % [caption, "новое" if tested.enabled else "как в игре"]
 
 func _tested() -> Node:
-	return {"light": lighting, "materials": materials, "ground": ground, "plants": vegetation}[subject]
+	return {"light": lighting, "materials": materials, "ground": ground, "plants": vegetation, "people": people}[subject]
 
 func _add_controls() -> void:
 	_status = Label.new()
@@ -178,6 +183,8 @@ func _shoot(options: Dictionary) -> void:
 		get_tree().quit(1)
 		return
 	var only: PackedStringArray = options.get("only", ",".join(PackedStringArray(MOMENTS.keys()))).split(",")
+	view._yaw = deg_to_rad(float(options.get("turn", "0")))
+	view._turn = view._yaw
 	for id in only:
 		show_moment(id)
 		for state: String in options.get("state", "before,after").split(","):

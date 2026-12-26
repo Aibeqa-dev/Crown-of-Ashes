@@ -245,7 +245,7 @@ func _build_graphics() -> void:
 	_select("effects", _t("Визуальные эффекты", "Visual effects"), [
 		["high", _t("Высокие", "High")], ["medium", _t("Средние", "Medium")], ["low", _t("Низкие", "Low")],
 	], _t("Сглаживание, тени, свечение и погода. На слабом компьютере выберите «Низкие».", "Edge smoothing, shadows, glow and weather. Choose Low on a slower computer."))
-	_toggle("new_graphics", _t("Новая графика", "New graphics"), _t("Пробная версия: другой свет, материалы домов, деревья, трава, лужи в дождь.", "Trial version: different light, building materials, trees, grass, puddles in the rain."))
+	_toggle("new_graphics", _t("Новая графика", "New graphics"), _t("Пробная версия: свет, материалы домов, деревья, трава, лужи в дождь, вид жителей.", "Trial version: light, building materials, trees, grass, puddles in the rain, looks of the residents."))
 	_toggle("reduce_motion", _t("Уменьшить движение", "Reduce motion"), _t("Уменьшает движение декоративных элементов.", "Reduces movement of decorative elements."))
 
 func _build_audio() -> void:
