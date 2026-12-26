@@ -13,9 +13,10 @@ const Worlds = preload("res://tests/boss_worlds.gd")
 const LightingOverhaul = preload("res://GraphicsOverhaul/Lighting/lighting_overhaul.gd")
 const MaterialOverhaul = preload("res://GraphicsOverhaul/Materials/material_overhaul.gd")
 const GroundOverhaul = preload("res://GraphicsOverhaul/Terrain/ground_overhaul.gd")
+const VegetationOverhaul = preload("res://GraphicsOverhaul/Vegetation/vegetation_overhaul.gd")
 const DAY := Calendar.DAY_SECONDS
 const TOKEN := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-## Caption, second of the calendar, height of the picture in cells, building in its middle.
+## Caption, second of the calendar, height of the picture in cells, building in its middle, steps on the screen from there.
 const MOMENTS := {
 	"dawn": ["Рассвет", DAY * 2.0 + 452.0, 13.0, "house"],
 	"day": ["День", DAY * 2.0 + 12.0, 13.0, "house"],
@@ -24,6 +25,9 @@ const MOMENTS := {
 	"rain": ["Дождь", DAY * 2.0 + 118.0, 13.0, "house"],
 	"storm": ["Гроза", DAY * 2.0 + 170.0, 13.0, "house"],
 	"blizzard": ["Метель", DAY * 7.0 + 170.0, 13.0, "house"],
+	"forest": ["Лес", DAY * 2.0 + 12.0, 9.0, "house", Vector2(-9.0, 7.0)],
+	"trees": ["Деревья", DAY * 2.0 + 12.0, 5.0, "house", Vector2(-9.0, 7.0)],
+	"autumn": ["Осень", DAY * 5.0 + 12.0, 13.0, "house", Vector2(-5.0, 4.0)],
 	"mud": ["Лужи", DAY * 2.0 + 150.0, 6.5, "campfire"],
 	"night": ["Ночь", DAY * 2.0 + 290.0, 13.0, "house"],
 	"winter": ["Зима", DAY * 7.0 + 12.0, 13.0, "house"],
@@ -32,13 +36,14 @@ const QUALITIES := ["high", "medium", "low"]
 const WARM_UP := 12
 const TIMED_FRAMES := 60
 
-## What the switch changes: "light", "materials" or "ground".
+## What the switch changes: "light", "materials", "ground" or "plants".
 @export var subject := "light"
 
 var view: Node3D
 var lighting: Node
 var materials: Node
 var ground: Node
+var vegetation: Node
 var _frame: Dictionary
 var _quality := "high"
 var _status: Label
@@ -60,8 +65,10 @@ func _ready() -> void:
 	lighting = LightingOverhaul.attach(view)
 	if subject != "light":
 		materials = MaterialOverhaul.attach(view)
-	if subject == "ground":
+	if subject in ["ground", "plants"]:
 		ground = GroundOverhaul.attach(view)
+	if subject == "plants":
+		vegetation = VegetationOverhaul.attach(view)
 	var options := _options()
 	if options.has("out"):
 		_shoot.call_deferred(options)
@@ -79,6 +86,8 @@ func show_moment(id: String) -> void:
 	view.reset_zoom()
 	view.zoom_by(view._zoom / float(moment[2]))
 	view.camera.size = view._zoom
+	if moment.size() > 4:
+		middle += view.screen_direction_to_map(moment[4]) * moment[4].length()
 	view.snap_focus(middle)
 	view.set_snapshot(_frame.duplicate(true), "")
 
@@ -102,16 +111,17 @@ func _switch() -> void:
 	var tested := _tested()
 	if tested != null:
 		tested.enabled = not tested.enabled
+		view.set_snapshot(_frame.duplicate(true), "")
 	_name_switch()
 
 func _name_switch() -> void:
 	var tested := _tested()
-	var caption: String = {"light": "Свет", "materials": "Материалы", "ground": "Земля"}[subject]
+	var caption: String = {"light": "Свет", "materials": "Материалы", "ground": "Земля", "plants": "Лес и трава"}[subject]
 	_switch_button.text = " Нужен Forward+ " if tested == null \
 		else " %s: %s (пробел) " % [caption, "новое" if tested.enabled else "как в игре"]
 
 func _tested() -> Node:
-	return {"light": lighting, "materials": materials, "ground": ground}[subject]
+	return {"light": lighting, "materials": materials, "ground": ground, "plants": vegetation}[subject]
 
 func _add_controls() -> void:
 	_status = Label.new()
@@ -172,6 +182,7 @@ func _shoot(options: Dictionary) -> void:
 		show_moment(id)
 		for state: String in options.get("state", "before,after").split(","):
 			_tested().enabled = state == "after"
+			view.set_snapshot(_frame.duplicate(true), "")
 			for _index in WARM_UP:
 				await get_tree().process_frame
 			if options.has("time"):

@@ -46,7 +46,7 @@ func _run() -> void:
 	for quality: String in ["high", "medium", "low"]:
 		_client.settings.apply({"new_graphics": true, "effects": quality}, false)
 		await _wait()
-		_check(_parts(view).size() == 3, "not every part is there at %s" % quality)
+		_check(_parts(view).size() == Overhaul.PARTS.size(), "not every part is there at %s" % quality)
 		_check(view._terrain._ground_material.shader == GroundOverhaul.GROUND_SHADER, "the old ground stays at %s" % quality)
 		await _shot("on_" + quality)
 	_client.settings.apply({"new_graphics": false, "effects": "high"}, false)
@@ -85,7 +85,7 @@ func _parts(view: Node3D) -> Array:
 
 func _look(view: Node3D) -> Array:
 	var values: Array = KEYS.map(func(key: String) -> Variant: return view._environment.get(key))
-	values.append_array([view.camera.near, view._terrain._ground_material.shader])
+	values.append_array([view.camera.near, view._terrain._ground_material.shader, view._terrain._grass_material.shader])
 	for entity: Dictionary in view._entities.values():
 		if entity.group == "buildings":
 			for mesh: MeshInstance3D in entity.visual.find_children("*", "MeshInstance3D", true, false):
