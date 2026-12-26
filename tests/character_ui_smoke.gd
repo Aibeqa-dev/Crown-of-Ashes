@@ -334,11 +334,11 @@ func _wear_clothing(host: Node, guest: Node) -> bool:
 	var bag: Array = host.session.simulation.data.players[id].bag
 	if not _check(Pack.add(bag, "clothing", 1) == 1, "supply one garment to test the inventory UI"):
 		return false
-	if not await _wait_for(func() -> bool: return guest.inventory_view.bag[0].get("item") == "clothing", "receive the garment in the inventory"):
+	if not await _wait_for(func() -> bool: return guest.inventory_view.bag[Pack.HOTBAR_COUNT].get("item") == "clothing", "receive the garment in the inventory"):
 		return false
 	guest.toggle_panel("inventory")
 	var slot: Button = guest.inventory_view.garment_slot
-	var dropped := {"crown_bag_slot": 0, "crown_bag_item": "clothing"}
+	var dropped := {"crown_bag_slot": Pack.HOTBAR_COUNT, "crown_bag_item": "clothing"}
 	if not _check(slot._can_drop_data(Vector2.ZERO, dropped)
 			and guest.inventory_view.character_name.text == GUEST.name, "character panel shows the player name and accepts clothing"):
 		return false

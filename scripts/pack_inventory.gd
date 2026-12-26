@@ -183,17 +183,24 @@ static func add_stack(bag: Array, source: Dictionary, requested: int, target_slo
 			return 0
 		return _append_stack(bag[target_slot], item, limit, count, wear, 0)
 	var moved := 0
-	for slot: Dictionary in bag:
-		if slot.get("item") == item:
-			moved += _append_stack(slot, item, limit, count - moved, wear, moved)
-			if moved == count:
-				return moved
-	for index in bag.size():
-		if bag[index].is_empty():
-			moved += _append_stack(bag[index], item, limit, count - moved, wear, moved)
-			if moved == count:
-				break
+	var quick := range(mini(HOTBAR_COUNT, bag.size()))
+	var pack := range(HOTBAR_COUNT, bag.size())
+	# Things held in hand go to the hotbar. Everything else goes there only when the backpack has no room.
+	for part: Array in ([quick, pack] if belongs_in_hand(item) else [pack, quick]):
+		for index: int in part:
+			if bag[index].get("item") == item:
+				moved += _append_stack(bag[index], item, limit, count - moved, wear, moved)
+				if moved == count:
+					return moved
+		for index: int in part:
+			if bag[index].is_empty():
+				moved += _append_stack(bag[index], item, limit, count - moved, wear, moved)
+				if moved == count:
+					return moved
 	return moved
+
+static func belongs_in_hand(item: String) -> bool:
+	return Materials.base_item(item) in Materials.TOOLS
 
 static func _append_stack(slot: Dictionary, item: String, limit: int, requested: int, wear: Array, offset: int) -> int:
 	if slot.get("item", item) != item:

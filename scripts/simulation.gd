@@ -1095,7 +1095,7 @@ func command(peer: int, action: String, args: Array) -> String:
 				return remove_clothing(player)
 		"pickup":
 			if args.size() == 1 and args[0] is String and args[0].length() <= 24:
-				return pickup_item(player, args[0])
+				return pickup_item(player, args[0], 2147483647, id)
 		"dig":
 			if args.size() == 1 and args[0] is Vector2i and safe_cell(args[0]):
 				return dig(id, player, args[0])
@@ -1471,14 +1471,14 @@ func drop_item(player: Dictionary, from: int, qty: int) -> String:
 	Pack.take_from_slot(player.bag, from, qty)
 	return "dropped:%d" % qty
 
-func pickup_item(player: Dictionary, drop_id: String, maximum := 2147483647) -> String:
+func pickup_item(player: Dictionary, drop_id: String, maximum := 2147483647, id := "") -> String:
 	if drop_id == Prologue.DROP_ID:
 		return _pickup_shorts(player)
 	if drop_id.begins_with("starter_"):
 		var item := drop_id.trim_prefix("starter_")
 		return pickup_starter(player, item)
 	if data.death_packs.has(drop_id):
-		return _pickup_death_pack(player, drop_id, maximum)
+		return _pickup_death_pack(id, player, drop_id, maximum)
 	var drop: Dictionary = data.drops.get(drop_id, {})
 	if drop.is_empty():
 		return "drop_missing"
@@ -1492,8 +1492,11 @@ func pickup_item(player: Dictionary, drop_id: String, maximum := 2147483647) -> 
 		data.drops.erase(drop_id)
 	return "picked_up:%d" % amount
 
-func _pickup_death_pack(player: Dictionary, pack_id: String, maximum: int) -> String:
+func _pickup_death_pack(id: String, player: Dictionary, pack_id: String, maximum: int) -> String:
 	var pack: Dictionary = data.death_packs[pack_id]
+	# Backpacks from older saves have no owner and stay open to everyone.
+	if str(pack.get("owner", id)) != id:
+		return "not_your_pack"
 	if position(player).distance_to(position(pack)) > REACH:
 		return "too_far"
 	var recovered_items := 0
@@ -2908,7 +2911,7 @@ func respawn(id: String, player: Dictionary) -> void:
 	fallen.forget(id)
 	prologue.forget(id)
 	player.erase("asleep")
-	player.respawn_dropped_bag = _drop_death_pack(player)
+	player.respawn_dropped_bag = _drop_death_pack(id, player)
 	player.equipped = 0
 	var owner := settlement_owner(id)
 	var anchor: Dictionary = data.settlements.get(owner, {"x": player.spawn_x, "y": player.spawn_y})
@@ -2933,12 +2936,12 @@ func respawn(id: String, player: Dictionary) -> void:
 	intents[id].erase("plunged_until")
 	combat_until.erase(id)
 
-func _drop_death_pack(player: Dictionary) -> bool:
+func _drop_death_pack(id: String, player: Dictionary) -> bool:
 	var garment := str(player.get("clothing", ""))
 	if garment.is_empty() and not player.bag.any(func(slot: Dictionary) -> bool: return not slot.is_empty()):
 		return false
 	var point := position(player)
-	data.death_packs[next_id("d")] = {"x": point.x, "y": point.y, "bag": player.bag, "clothing": garment}
+	data.death_packs[next_id("d")] = {"x": point.x, "y": point.y, "bag": player.bag, "clothing": garment, "owner": id}
 	player.bag = Pack.new_bag()
 	player.clothing = ""
 	return true
@@ -2996,7 +2999,9 @@ func refresh_spatial() -> void:
 			index_snapshot(kind, id, record)
 	for id: String in data.death_packs:
 		var pack: Dictionary = data.death_packs[id]
-		index_snapshot("drops", id, {"x": pack.x, "y": pack.y, "item": "death_backpack", "qty": 1})
+		var owner: String = pack.get("owner", "")
+		index_snapshot("drops", id, {"x": pack.x, "y": pack.y, "item": "death_backpack", "qty": 1,
+			"owner": owner, "owner_name": data.players.get(owner, {}).get("name", "")})
 	for id: String in data.bandits:
 		var bandit: Dictionary = data.bandits[id]
 		if float(bandit.health) <= 0.0:
@@ -3106,6 +3111,9 @@ func snapshot(id: String) -> Dictionary:
 	var strikes := storms.visible_strikes(point)
 	if not strikes.is_empty():
 		result.strikes = strikes
+	var friends := _friends_of(id)
+	if not friends.is_empty():
+		result.friends = friends
 	var lying := fallen.overview(self)
 	if not lying.is_empty():
 		result.fallen = lying
@@ -3202,6 +3210,15 @@ func snapshot(id: String) -> Dictionary:
 			result.population += 1
 			result.delivered += int(npc.delivered)
 	return result
+
+## Everyone plays on one team, so the map shows the other players wherever they are.
+func _friends_of(id: String) -> Dictionary:
+	var friends := {}
+	for other: String in sessions.values():
+		if other != id:
+			var friend: Dictionary = data.players[other]
+			friends[other] = {"name": friend.name, "x": snappedf(friend.x, 0.1), "y": snappedf(friend.y, 0.1)}
+	return friends
 
 func resident_inventory(npc: Dictionary) -> Dictionary:
 	var bag: Variant = npc.get("bag")

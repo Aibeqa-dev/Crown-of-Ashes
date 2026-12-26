@@ -46,9 +46,12 @@ func _run() -> void:
 	if not check(Pack.add(player.bag, "stone", 160) == 160 and Pack.add(player.bag, "pickaxe", 100) == 100,
 			"add more than 120 items and let spare slots hold additional stacks"):
 		return
-	if not check(int(player.bag[0].qty) == 99 and int(player.bag[1].qty) == 99 and int(player.bag[2].qty) == 22
-			and int(player.bag[3].qty) == 99 and int(player.bag[4].qty) == 1 and Pack.valid(player.bag), "materials and tools each cap at 99 per stack"):
+	if not check(int(player.bag[8].qty) == 99 and int(player.bag[9].qty) == 99 and int(player.bag[10].qty) == 22
+			and int(player.bag[0].qty) == 99 and int(player.bag[1].qty) == 1 and Pack.valid(player.bag), "materials and tools each cap at 99 per stack"):
 		return
+	# The steps below name slots, so the stacks move to known places on the hotbar.
+	var backpack: Array = player.bag.slice(8, 11)
+	player.bag = backpack + player.bag.slice(0, 2) + Pack.new_bag().slice(5)
 	var starting_stone := int(Pack.summary(player.bag).stone) + int(chest.stock.stone)
 	if not expect(1, [1, "stone"], 99, "stored:99") or not check(player.bag[1].is_empty() and int(player.bag[0].qty) == 99
 			and int(chest.stock.stone) == 157, "move the chosen bag slot into the chest beyond the former chest cap"):
