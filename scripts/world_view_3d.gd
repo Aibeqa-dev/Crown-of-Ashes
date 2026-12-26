@@ -63,6 +63,8 @@ const MENU_LOD := 1.0
 const DAY_EXPOSURE := 1.16
 const NIGHT_EXPOSURE := 1.45
 const GROUPS := ["players", "npcs", "bandits", "animals", "buildings", "drops", "settlements", "camps", "captives", "sites"]
+## About a third of the height of a hero.
+const BACKPACK_WIDTH := 0.36
 const STRATEGY_GROUPS := ["npcs", "buildings"]
 const SWING_CLIPS := {"axe": &"Chop", "pickaxe": &"Mine", "iron_pickaxe": &"Mine", "bow": &"Shoot"}
 # When the string and the torch leave the hand in the clips Shoot and Attack.
@@ -1345,7 +1347,7 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 		site_label.position.y = 1.79
 		holder.add_child(site_label)
 	elif group == "drops":
-		_models.fit_model(visual, Vector2.ONE * (0.78 if spec == "death_backpack" or str(data.get("item", "")) == "log" else 0.54))
+		_models.fit_model(visual, Vector2.ONE * (BACKPACK_WIDTH if spec == "death_backpack" else 0.78 if str(data.get("item", "")) == "log" else 0.54))
 		holder.rotation.y = _heading_for(Vector2i(target.round()))
 		_remove_shadows(visual)
 	elif group == "captives" and spec != "captive_cage":
