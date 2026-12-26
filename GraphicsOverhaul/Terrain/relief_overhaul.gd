@@ -34,7 +34,7 @@ static func attach(view: Node3D) -> Node:
 
 func _exit_tree() -> void:
 	# A view that is being removed as a whole needs no level land.
-	if enabled and is_instance_valid(_view) and not _view.is_queued_for_deletion() and _view.is_inside_tree():
+	if enabled and is_queued_for_deletion():
 		_shape(false)
 
 func _shape(raised: bool) -> void:
