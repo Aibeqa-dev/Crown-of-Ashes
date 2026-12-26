@@ -506,7 +506,7 @@ func _sync_preferences() -> void:
 		_update_starter_hint()
 	if is_instance_valid(view):
 		view.set_display_preferences(prefs.effects, prefs.reduce_motion, key_labels.interact)
-		GraphicsOverhaul.apply(view, prefs.new_graphics)
+		GraphicsOverhaul.apply(view, prefs.new_graphics, prefs.grim_look)
 
 func _settings_changed(prefs: Dictionary) -> void:
 	var next_language: String = prefs.language
