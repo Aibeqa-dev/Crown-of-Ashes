@@ -1069,6 +1069,8 @@ func _pin(control: Control, anchor: Vector2, box: Rect2) -> void:
 	control.offset_top = box.position.y
 	control.offset_right = box.end.x
 	control.offset_bottom = box.end.y
+	if control is PanelContainer:
+		Royal.keep_fit(control)
 
 func _plate(fill: Color, line: Color, padding: Vector4) -> PanelContainer:
 	var plate := PanelContainer.new()
