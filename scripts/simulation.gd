@@ -390,7 +390,8 @@ func _whirl(id: String, player: Dictionary, tool: String, record: Dictionary) ->
 	for bandit_id: String in data.bandits.keys():
 		var bandit: Dictionary = data.bandits.get(bandit_id, {})
 		if not bandit.is_empty() and float(bandit.health) > 0.0 and reached.call(position(bandit)):
-			struck = _hit_bandit(player, bandit_id, damage, origin, true) != "miss" or struck
+			var power: float = damage * Raids.Engines.factor(bandit.get("variant", ""), Items.base_item(tool))
+			struck = _hit_bandit(player, bandit_id, power, origin, true) != "miss" or struck
 	if struck:
 		Pack.wear_weapon(player.bag, int(player.equipped))
 		_adjust_morale(player, HIT_MORALE)
@@ -800,7 +801,7 @@ func _advance_snowbound(delta: float) -> void:
 		for id: String in data[group]:
 			var actor: Dictionary = data[group][id]
 			# A raid leader in the middle of a special move does not sink.
-			if actor.has("cast") or actor.has("leap"):
+			if actor.has("cast") or actor.has("leap") or Raids.Engines.is_engine(actor.get("variant", "")):
 				continue
 			var depth := drifts.depth_at(position(actor), calendar_time(), footprint) if snowy else 0.0
 			if depth <= 0.0 and not snowbound.has(id):
@@ -2390,11 +2391,11 @@ func attack(id: String, player: Dictionary, direction: Vector2, target_id := "")
 	else:
 		result = _melee_hit(player, direction, target_id, tool)
 	match result:
-		"bandit_hit", "animal_hit":
+		"bandit_hit", "animal_hit", "engine_hit":
 			if not ranged:
 				Pack.wear_weapon(player.bag, index)
 			_adjust_morale(player, HIT_MORALE)
-		"bandit_defeated", "animal_killed":
+		"bandit_defeated", "animal_killed", "engine_broken":
 			if not ranged:
 				Pack.wear_weapon(player.bag, index)
 			_adjust_morale(player, VICTORY_MORALE)
@@ -2655,7 +2656,8 @@ func _bow_hit(player: Dictionary, direction: Vector2, target_id: String) -> Stri
 	if not _attack_path_clear(origin, position(target), "", true):
 		return "miss"
 	if data.bandits.has(target_id):
-		return _hit_bandit(player, target_id, strike_damage(player, Items.BOW_DAMAGE), origin, true)
+		var power := Items.BOW_DAMAGE * Raids.Engines.factor(target.get("variant", ""), "bow", true)
+		return _hit_bandit(player, target_id, strike_damage(player, power), origin, true)
 	return _hit_animal(player, target_id, strike_damage(player, Items.BOW_DAMAGE), origin)
 
 func _bow_target(origin: Vector2, direction: Vector2) -> String:
@@ -2763,7 +2765,8 @@ func attack_bandit(actor: Dictionary, bandit_id: String, direction: Vector2, too
 	var origin := position(actor)
 	if bandit.is_empty() or float(bandit.health) <= 0.0 or not in_melee_range(origin, position(bandit), direction):
 		return "miss"
-	return _hit_bandit(actor, bandit_id, strike_damage(actor, Items.melee_damage(tool)), origin)
+	var power := Items.melee_damage(tool) * Raids.Engines.factor(bandit.get("variant", ""), Items.base_item(tool))
+	return _hit_bandit(actor, bandit_id, strike_damage(actor, power), origin)
 
 func _hit_bandit(actor: Dictionary, bandit_id: String, damage: float, origin: Vector2, ranged := false) -> String:
 	var variant := str(data.bandits[bandit_id].get("variant", ""))
@@ -2773,8 +2776,11 @@ func _hit_bandit(actor: Dictionary, bandit_id: String, damage: float, origin: Ve
 		combat_until[bandit_id] = clock + COMBAT_DISPLAY_TIME
 	elif result == "bandit_defeated":
 		var kind := "leader" if Raids.Bosses.is_boss(variant) else ("brute" if variant in ["brute", "enforcer"] else "warrior")
-		_grant_kill(actor, Heroes.XP[kind])
-	return result
+		var engine: bool = Raids.Engines.is_engine(variant)
+		_grant_kill(actor, Heroes.XP["engine" if engine else kind])
+		if engine:
+			return "engine_broken"
+	return "engine_hit" if result == "bandit_hit" and Raids.Engines.is_engine(variant) else result
 
 func respawn(id: String, player: Dictionary) -> void:
 	player.respawn_dropped_bag = _drop_death_pack(player)

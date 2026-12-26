@@ -8,7 +8,7 @@ const RINGS := 9
 const SIDES := 40
 const LIFT := 0.035
 const BURST_SECONDS := 0.45
-const TINTS := {"slam": Color("ff6a2c"), "leap": Color("e8262a"), "fire": Color("4df0b4"), "howl": Color("ffc94d")}
+const TINTS := {"slam": Color("ff6a2c"), "leap": Color("e8262a"), "fire": Color("4df0b4"), "howl": Color("ffc94d"), "stone": Color("ff8a3c")}
 const FLAMES := [Color("4df0b4"), Color("a8ffd8"), Color("2fae92")]
 
 ## Called with a strength from 0 to 1 and a place when the ground shakes.
@@ -104,7 +104,7 @@ func _land(mark: Dictionary) -> void:
 		return
 	var base: Vector3 = mark.node.position
 	match str(mark.move):
-		"slam":
+		"slam", "stone":
 			if shaken.is_valid():
 				shaken.call(1.0, mark.spot)
 			for step in 4 if _low else 12:

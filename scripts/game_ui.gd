@@ -22,6 +22,7 @@ const Heroes = preload("res://scripts/heroes.gd")
 const SkillBar = preload("res://scripts/skill_bar.gd")
 const SeasonUI = preload("res://scripts/season_ui.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
+const Engines = preload("res://scripts/siege_engines.gd")
 const World = preload("res://scripts/world_system.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
@@ -108,6 +109,7 @@ class TerrainMap extends Control:
 	var known: Dictionary = {}
 	var warnings: Dictionary = {}
 	var camps: Dictionary = {}
+	var engines: Array = []
 	var sites: Dictionary = {}
 	var resident_positions: Dictionary = {}
 	var identity := ""
@@ -143,6 +145,7 @@ class TerrainMap extends Control:
 		var next_warnings: Dictionary = frame.get("map_marks", {})
 		var next_camps: Dictionary = frame.get("camps", {})
 		var next_sites: Dictionary = frame.get("sites", {})
+		var next_engines: Array = frame.get("raid", {}).get("engines", [])
 		var next_resident_positions := {}
 		if show_world:
 			var residents: Dictionary = frame.get("residents", {})
@@ -155,7 +158,7 @@ class TerrainMap extends Control:
 					next_warnings[id] = building
 		var next_fog_revision := visibility.revision if visibility != null else -1
 		if world == source and center == next_center and known == next_known and warnings == next_warnings \
-				and camps == next_camps and sites == next_sites and resident_positions == next_resident_positions \
+				and camps == next_camps and sites == next_sites and engines == next_engines and resident_positions == next_resident_positions \
 				and identity == settlement_owner \
 				and fog == visibility and fog_revision == next_fog_revision:
 			return
@@ -166,6 +169,7 @@ class TerrainMap extends Control:
 		known = next_known
 		warnings = next_warnings
 		camps = next_camps
+		engines = next_engines
 		sites = next_sites
 		resident_positions = next_resident_positions
 		identity = settlement_owner
@@ -241,6 +245,17 @@ class TerrainMap extends Control:
 			draw_polyline(PackedVector2Array([outline[0], outline[1], outline[2], outline[3], outline[0]]), tint, 1.5, true)
 			draw_line(marker + Vector2(-1.5, -2.0), marker + Vector2(-1.5, 2.0), tint)
 			draw_line(marker + Vector2(1.5, -2.0), marker + Vector2(1.5, 2.0), tint)
+		for engine: Dictionary in engines:
+			var marker := (map_zero + Placement.point(engine) * cell_size).round()
+			if not board_rect.has_point(marker):
+				continue
+			draw_rect(Rect2(marker - Vector2(6, 6), Vector2(12, 12)), Color("3a1410"))
+			draw_rect(Rect2(marker - Vector2(6, 6), Vector2(12, 12)), Color("ff7a4d"), false, 1.5)
+			# A log for the ram, a stone for the catapult.
+			if engine.variant == "ram":
+				draw_line(marker + Vector2(-4, 0), marker + Vector2(4, 0), Color("ffcf9a"), 3.0)
+			else:
+				draw_circle(marker, 2.8, Color("ffcf9a"))
 		var avatar := map_zero + Vector2(center) * cell_size
 		if not heading.is_zero_approx():
 			var side := heading.orthogonal()
@@ -423,13 +438,11 @@ func refresh(frame: Dictionary, own_id: String) -> void:
 	season_plate.refresh(frame)
 	_refresh_winter_stores(frame, calendar_time)
 	var raid: Dictionary = frame.get("raid", {})
-	raid_badge.visible = raid.get("state") == "active"
 	var clan := str(frame.get("clan", {}).get("id", ""))
 	clan_option.text = _t("Выбрать клан", "Choose a clan") if clan.is_empty() else _t("Клан: %s", "Clan: %s") % Clans.title(clan, language)
 	clan_option.icon = Royal.icon("banner") if clan.is_empty() else Royal.icon("clan_" + str(Clans.CLANS[clan].crest))
 	_refresh_bosses(raid)
-	if raid_badge.visible:
-		raid_count.text = _t("Варваров осталось %d из %d", "Barbarians remaining %d of %d") % [int(raid.get("remaining", 0)), int(raid.get("size", 0))]
+	_refresh_raid(raid)
 	coords.text = "%d, %d" % [roundi(float(player.get("x", 0))), roundi(float(player.get("y", 0)))]
 	var default_name := _t("Восстановление центра", "Rebuilding the center") if rebuild_required else _t("Поселение не основано", "No settlement founded")
 	settled_name.text = str(settlement.get("name", default_name))
@@ -700,6 +713,8 @@ func _build_header() -> void:
 	resources.add_child(stone)
 	raid_badge = _plate(Color("4a2119f0"), Color("d4795c99"), Vector4(14, 5, 14, 5))
 	_pin(raid_badge, 0.5, 0, Rect2(-174, 82, 348, 32))
+	# Engines make the line longer, so it grows to both sides.
+	raid_badge.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	raid_count = _label("", 16, Color("ffd0b5"))
 	raid_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	raid_badge.add_child(raid_count)
@@ -1108,6 +1123,15 @@ func _label(value: String, font_size: int, tint: Color, display := false) -> Lab
 	if display:
 		label.add_theme_font_override("font", display_font)
 	return label
+
+## How many barbarians are left and how whole their engines are.
+func _refresh_raid(raid: Dictionary) -> void:
+	raid_badge.visible = raid.get("state") == "active"
+	if not raid_badge.visible:
+		return
+	raid_count.text = _t("Варваров осталось %d из %d", "Barbarians remaining %d of %d") % [int(raid.get("remaining", 0)), int(raid.get("size", 0))]
+	for engine: Dictionary in raid.get("engines", []):
+		raid_count.text += "  ·  %s %d%%" % [Engines.text(str(engine.variant), "", language), ceili(100.0 * float(engine.health) / float(engine.max_health))]
 
 ## Health of the leaders who came with the raid.
 func _refresh_bosses(raid: Dictionary) -> void:

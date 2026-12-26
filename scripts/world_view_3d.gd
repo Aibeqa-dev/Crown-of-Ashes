@@ -22,6 +22,9 @@ const TreeRemains = preload("res://scripts/tree_remains_3d.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const BossMarks = preload("res://scripts/boss_marks_3d.gd")
+const Engines = preload("res://scripts/siege_engines.gd")
+const SiegeEngine = preload("res://scripts/siege_engine_3d.gd")
+const SiegeStones = preload("res://scripts/siege_stones_3d.gd")
 const Heroes = preload("res://scripts/heroes.gd")
 const Sim = preload("res://scripts/simulation.gd")
 const Weather = preload("res://scripts/world_weather.gd")
@@ -106,6 +109,7 @@ var fog := Fog.new()
 var weather := Weather.new()
 var motion := WorldMotion.new()
 var _boss_marks := BossMarks.new()
+var _siege_stones := SiegeStones.new()
 var _tremor := 0.0
 # Set only when the game runs on the Forward+ renderer.
 var _look: ForwardLook
@@ -195,6 +199,11 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	_boss_marks.shaken = _shake
 	_boss_marks.preferences(_quality == "low", _reduced_motion)
 	add_child(_boss_marks)
+	_siege_stones.setup(_ground)
+	_siege_stones.trail = func(at: Vector3) -> void:
+		if not _reduced_motion and _quality != "low":
+			motion.ground_fx.puff(&"dust", at, 1, Color("b8ac94a0"), 0.06)
+	add_child(_siege_stones)
 	motion.preferences(_quality == "low", _reduced_motion, _entities)
 	camera.make_current()
 	if _look == null and ForwardLook.active():
@@ -1093,7 +1102,9 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {})) -> void:
 						entity.erase("snow_cap")
 	for key: String in _entities.keys():
 		if not seen.has(key):
-			if _entities[key].has("dying"):
+			if _entities[key].has("engine"):
+				_wreck_engine(_entities[key])
+			elif _entities[key].has("dying"):
 				motion.fall(_entities[key])
 			_entities[key].node.hide()
 			_entities[key].node.queue_free()
@@ -1134,7 +1145,7 @@ func _entity_spec(group: String, id: String, data: Dictionary) -> String:
 				return str(Clans.FIGHTERS[data.fighter].body)
 			return _models.resident_model(str(data.get("role", "")))
 		"bandits":
-			if Bosses.is_boss(data.get("variant", "")):
+			if Bosses.is_boss(data.get("variant", "")) or Engines.is_engine(data.get("variant", "")):
 				return str(data.variant)
 			return "commander" if data.get("variant", "") in ["leader", "enforcer", "chief"] else "rival"
 		"animals": return str(data.get("species", "pig"))
@@ -1152,7 +1163,8 @@ func _entity_spec(group: String, id: String, data: Dictionary) -> String:
 	return id
 
 func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, target: Vector2, just_built: bool) -> Dictionary:
-	var humanoid := group in ["players", "npcs", "bandits"]
+	var siege := group == "bandits" and Engines.is_engine(spec)
+	var humanoid := group in ["players", "npcs", "bandits"] and not siege
 	var boss := group == "bandits" and Bosses.is_boss(spec)
 	var ambient: StringName = &"Ambient" if spec in ["campfire", "bonfire", "torch"] else &""
 	var fence := group == "buildings" and spec in ["palisade", "stone_wall", "gate"]
@@ -1162,6 +1174,9 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 		visual = (GATE_SCENE if spec == "gate" else FENCE_SCENE).instantiate()
 	elif group == "animals":
 		visual = _models.animal_model(spec)
+	elif siege:
+		visual = SiegeEngine.new()
+		visual.setup(_models.instantiate_model(spec), spec, _reduced_motion)
 	else:
 		visual = _models.instantiate_model(spec, humanoid or group == "captives" or ambient != &"" or construct)
 	if visual == null:
@@ -1193,6 +1208,8 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 				extent.x = 1.26
 		if spec == "site":
 			extent.y = 0.43
+	elif siege:
+		extent = SiegeEngine.EXTENT[spec]
 	elif humanoid:
 		visual.scale = Avatar.visual_scale(data.get("appearance", {}) if group == "players" else {})
 		extent = Vector3(0.58, Avatar.HERO_HEIGHT + 0.06, 0.58)
@@ -1274,6 +1291,8 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 			nameplate.position.y = PLAYER_NAME_HEIGHT if group == "players" else RESIDENT_NAME_HEIGHT
 			if boss:
 				nameplate.position.y = extent.y + BOSS_NAME_GAP
+			elif siege:
+				nameplate.position.y = SiegeEngine.NAME_HEIGHT[spec]
 			holder.add_child(nameplate)
 	add_child(holder)
 	if spec == "gate":
@@ -1291,6 +1310,9 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 		"stand_name_height": nameplate.position.y if nameplate != null else PLAYER_NAME_HEIGHT}
 	if group == "camps" or (group == "buildings" and spec != "site" and not fence):
 		_hearths.furnish(entity)
+	if siege:
+		entity.engine = visual
+		entity.held_item = ""
 	if group in ACTORS:
 		motion.install(entity)
 		if group != "players":
@@ -1301,6 +1323,8 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 func _barbarian_name(variant: String) -> String:
 	if Bosses.is_boss(variant):
 		return Bosses.title(variant, _language)
+	if Engines.is_engine(variant):
+		return Engines.text(variant, "", _language)
 	match variant:
 		"chief": return "Вождь варваров" if _language == "ru" else "Barbarian Chief"
 		"brute": return "Громила" if _language == "ru" else "Brute"
@@ -1365,7 +1389,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	var player: bool = entity.group == "players"
 	var native_props := not player and clothing.is_empty()
 	var boss: bool = entity.group == "bandits" and Bosses.is_boss(entity.spec)
-	if player or entity.group in ["npcs", "bandits"]:
+	if not entity.has("engine") and (player or entity.group in ["npcs", "bandits"]):
 		var role := "" if player else str(entity.spec)
 		if entity.group == "npcs" and data.get("role") == "lumberjack":
 			role = "lumberjack"
@@ -1421,7 +1445,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	entity.target = target
 	entity.swimming = player and bool(data.get("swimming", false))
 	var stage := str(data.get("snow", ""))
-	if entity.group != "animals" and (snap or stage != str(entity.get("snow_stage", ""))):
+	if entity.group != "animals" and not entity.has("engine") and (snap or stage != str(entity.get("snow_stage", ""))):
 		entity.snow_stage = stage
 		entity.snow_age = 0.0
 		entity.prone = stage in Drifts.PRONE
@@ -1430,7 +1454,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 			hands.put_away = entity.prone
 	var swinging := bool(data.get("swing", float(data.get("swing_until", 0.0)) > float(_frame.get("game_time", 0.0))))
 	var health := float(data.get("health", data.get("hp", entity.health)))
-	_update_combat_health(entity, data, health, sample_at, swinging)
+	_update_combat_health(entity, data, health, sample_at, swinging and not entity.has("engine"))
 	var animation: AnimationPlayer = entity.animation
 	if snap and not spawned and is_instance_valid(animation):
 		animation.stop()
@@ -1438,6 +1462,11 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		entity.erase("shore_swing")
 	var can_swing: bool = not entity.swimming and not entity.prone and (not player or not snap or spawned)
 	entity.casting = data.has("cast")
+	if entity.has("engine"):
+		if swinging and not bool(entity.swing) and not spawned:
+			entity.engine.strike()
+		if health < float(entity.health):
+			entity.engine.hurt()
 	if boss:
 		_play_cast(entity, data, sample_at)
 	if can_swing and swinging and (snap or not bool(entity.swing)):
@@ -1517,6 +1546,20 @@ func _observe_hero(entity: Dictionary, data: Dictionary, target: Vector2, spawne
 				animation.speed_scale = 1.0
 				Motion.play(animation, Bosses.CAST_CLIPS.howl, false, 0.1, 1.5, true)
 
+# The engine breaks into its parts. One that was left behind out of sight just disappears.
+func _wreck_engine(entity: Dictionary) -> void:
+	if not entity.has("dying") or _reduced_motion:
+		return
+	var engine: SiegeEngine = entity.engine
+	var place: Transform3D = engine.global_transform
+	engine.get_parent().remove_child(engine)
+	add_child(engine)
+	engine.global_transform = place
+	engine.collapse(_ground)
+	for step in 4 if _quality == "low" else 12:
+		var out := Vector2.from_angle(TAU * step / 12.0)
+		motion.ground_fx.puff(&"dust", place.origin + Vector3(out.x * 0.4, 0.15, out.y * 0.4), 2, Color("8f8068c0"), 0.2, Vector3(out.x, 0.5, out.y))
+
 func _spin(entity: Dictionary) -> void:
 	var visual: Node3D = entity.visual
 	if _reduced_motion or entity.has("spin"):
@@ -1557,6 +1600,11 @@ func _observe_casts(snapshot: Dictionary) -> void:
 		if angry != entity.get("angry", false) and is_instance_valid(entity.nameplate):
 			entity.angry = angry
 			entity.nameplate.modulate = Color("ff4b35") if angry else (BOSS_NAME if Bosses.is_boss(entity.spec) else Color("f69c83"))
+	# Stones are known to everybody, even when their catapult is too far away to be seen.
+	var stones: Array = snapshot.get("raid", {}).get("stones", [])
+	for stone: Dictionary in stones:
+		casts[str(stone.id)] = stone
+	_siege_stones.observe(stones, float(snapshot.get("game_time", 0.0)))
 	_boss_marks.observe(casts, float(snapshot.get("game_time", 0.0)))
 
 func _shake(strength: float, at: Vector2) -> void:
@@ -1685,9 +1733,10 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 		if swim_pose:
 			entity.bathed = true
 		entity.swim_pose = swim_pose
-		if entity.group == "players" or entity.has("bathed"):
+		if not entity.has("engine") and (entity.group == "players" or entity.has("bathed")):
 			_update_swimming_pose(entity, swim_pose, moving, delta, snap_pose)
-		Avatar.set_held_item(entity.visual, "" if swim_pose or entity.prone else entity.held_item)
+		if not entity.has("engine"):
+			Avatar.set_held_item(entity.visual, "" if swim_pose or entity.prone else entity.held_item)
 	_move_combat_health(entity)
 	motion.animate(entity, delta, _entities.get("players:" + _own_id, {}), _entities)
 	if entity.group != "animals":

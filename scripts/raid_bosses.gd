@@ -133,7 +133,7 @@ static func _begin(raids: RefCounted, sim: RefCounted, raid: Dictionary, id: Str
 	match str(kind.move):
 		"howl":
 			var pack: Array = raids.living_ids(sim, raid.id).filter(func(other: String) -> bool:
-				return other != id and raids.point(sim.data.bandits[other]).distance_to(origin) <= float(kind.radius))
+				return other != id and not raids.Engines.is_engine(sim.data.bandits[other].get("variant", "")) and raids.point(sim.data.bandits[other]).distance_to(origin) <= float(kind.radius))
 			if pack.is_empty():
 				return false
 			spots.append([origin.x, origin.y])
@@ -173,7 +173,7 @@ static func _land(raids: RefCounted, sim: RefCounted, raid: Dictionary, anchor: 
 		"howl":
 			for other: String in raids.living_ids(sim, raid.id):
 				var bandit: Dictionary = sim.data.bandits[other]
-				if raids.point(bandit).distance_to(origin) <= float(cast.radius):
+				if not raids.Engines.is_engine(bandit.get("variant", "")) and raids.point(bandit).distance_to(origin) <= float(cast.radius):
 					bandit.frenzy_until = sim.clock + FRENZY_SECONDS
 		"leap":
 			boss.leap = {"x": cast.spots[0][0], "y": cast.spots[0][1], "radius": cast.radius}
@@ -231,7 +231,7 @@ static func _strike(raids: RefCounted, sim: RefCounted, raid: Dictionary, boss: 
 static func _heal(raids: RefCounted, sim: RefCounted, raid: Dictionary, id: String, boss: Dictionary, kind: Dictionary) -> void:
 	for other: String in raids.living_ids(sim, raid.id):
 		var bandit: Dictionary = sim.data.bandits[other]
-		if other != id and raids.point(bandit).distance_to(raids.point(boss)) <= float(kind.healing_radius):
+		if other != id and not raids.Engines.is_engine(bandit.get("variant", "")) and raids.point(bandit).distance_to(raids.point(boss)) <= float(kind.healing_radius):
 			bandit.health = minf(float(bandit.get("max_health", bandit.health)), float(bandit.health) + float(kind.healing) * raids.Rules.SIM_STEP)
 
 ## The last leader takes the courage of the raid along, and the defenders cheer.

@@ -24,6 +24,7 @@ const HeroUI = preload("res://scripts/hero_ui.gd")
 const Heroes = preload("res://scripts/heroes.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
+const Engines = preload("res://scripts/siege_engines.gd")
 # Seconds of calendar time before a raid when the lookouts speak up. Six hours of a game day.
 const RAID_WARNING := 120.0
 const Pack = preload("res://scripts/pack_inventory.gd")
@@ -146,6 +147,8 @@ const RESULTS := {
 	"animal_killed": ["Животное добыто. Подберите припасы с земли.", "Animal hunted. Pick up its drops."],
 	"bandit_hit": ["Варвар ранен.", "The barbarian is wounded."],
 	"bandit_defeated": ["Варвар повержен.", "The barbarian has fallen."],
+	"engine_hit": ["Щепки летят от осадной машины.", "Splinters fly from the siege engine."],
+	"engine_broken": ["Осадная машина разбита.", "The siege engine is broken."],
 	"clan_joined": ["Поселение вступило в клан.", "The settlement has joined the clan."],
 	"clan_taken": ["Поселение уже выбрало клан.", "The settlement already has a clan."],
 	"clan_required": ["Сначала выберите клан.", "Choose a clan first."],
@@ -287,6 +290,7 @@ var active_resident_id := ""
 var observed_raid_id := ""
 var observed_raid_state := ""
 var observed_bosses: Array[String] = []
+var observed_engines := {}
 var pointer_position := Vector2.INF
 var preview_cell := Vector2i(1000000, 1000000)
 var preview_kind := ""
@@ -541,6 +545,7 @@ func show_menu(reason := "") -> void:
 	observed_raid_id = ""
 	observed_raid_state = ""
 	observed_bosses.clear()
+	observed_engines.clear()
 	raid_warned = ""
 	observed_season = ""
 	observed_ice = ""
@@ -1161,6 +1166,8 @@ func _observe_raid(raid: Dictionary) -> void:
 		var omens := PackedStringArray([loc("Дозорные видят дым чужих костров: варвары близко.", "Smoke of strange campfires on the horizon: barbarians are near.")])
 		for boss in Bosses.leaders(int(raid.get("wave", 1))):
 			omens.append(str(Clans.text(Bosses.BOSSES[boss], "omen", language)))
+		for engine in _kinds_of(Engines.train(int(raid.get("wave", 1)))):
+			omens.append(Engines.text(engine, "omen", language))
 		hud.notify("\n".join(omens))
 	var bosses: Array[String] = []
 	for boss: Dictionary in raid.get("bosses", []):
@@ -1170,12 +1177,22 @@ func _observe_raid(raid: Dictionary) -> void:
 			if boss not in bosses and (state == "active" or raid.get("repelled", false)):
 				hud.notify(loc("%s: вождь повержен! Варвары дрогнули.", "%s has fallen! The barbarians waver.") % Bosses.title(boss, language))
 	observed_bosses = bosses
+	var engines := {}
+	for engine: Dictionary in raid.get("engines", []):
+		engines[str(engine.id)] = str(engine.variant)
+	if id == observed_raid_id:
+		for engine: String in observed_engines:
+			if not engines.has(engine) and (state == "active" or raid.get("repelled", false)):
+				hud.notify(Engines.text(observed_engines[engine], "broken", language))
+	observed_engines = engines
 	if id.is_empty() or (id == observed_raid_id and state == observed_raid_state):
 		return
 	if state == "active":
 		var calls := PackedStringArray([loc("Варвары нападают на поселение!", "Barbarians are attacking the settlement!")])
 		for boss in bosses:
 			calls.append("%s. %s." % [Bosses.title(boss, language), Clans.text(Bosses.BOSSES[boss], "tip", language)])
+		for engine in _kinds_of(engines.values()):
+			calls.append("%s. %s." % [Engines.text(engine, "", language), Engines.text(engine, "tip", language)])
 		hud.notify("\n".join(calls))
 		if not bosses.is_empty():
 			audio.play_cue("war-horn")
@@ -1184,6 +1201,13 @@ func _observe_raid(raid: Dictionary) -> void:
 			else loc("Варвары разорили поселение и ушли.", "The barbarians ravaged the settlement and left."))
 	observed_raid_id = id
 	observed_raid_state = state
+
+static func _kinds_of(engines: Array) -> Array[String]:
+	var kinds: Array[String] = []
+	for kind: String in engines:
+		if kind not in kinds:
+			kinds.append(kind)
+	return kinds
 
 ## Tells when the ice bears people, when it melts, and that it cracks under the hero.
 func _observe_ice(hero: Dictionary) -> void:
@@ -1376,7 +1400,7 @@ func _feedback(code: String) -> void:
 			"dropped": "drop", "picked_up": "pickup",
 			"clan_joined": "build", "skill_gained": "craft", "fighter_hired": "build", "placed": "build", "fence_placed": "build", "founded": "build", "fence_upgrade_started": "build", "gate_converted": "build",
 			"animal_hit": "hit", "animal_killed": "hit",
-			"bandit_hit": "hit", "bandit_defeated": "hit",
+			"bandit_hit": "hit", "bandit_defeated": "hit", "engine_hit": "wood-chop", "engine_broken": "tree-fall",
 		}.get(action, "")
 		if cue.is_empty() and not frame.has("sound_events"):
 			cue = {"chopped": "wood-chop", "tree_felled": "tree-fall", "rock_hit": "stone-hit", "rock_broken": "stone-break"}.get(action, "")
