@@ -47,6 +47,10 @@ func _check_block() -> void:
 	var entity := _arrive("shieldman")
 	_advance(0.3)
 	_check(entity.animation.current_animation == &"Block", "he waits behind the shield")
+	var held := Avatar.held_node(entity.visual)
+	held._process(1.0)
+	var face: Vector3 = (held._hands.L.transform * held._guard.transform).basis.z
+	_check(face.normalized().z > 0.95, "the face of the shield looks ahead: %s" % face)
 	for _index in 8:
 		frame.bandits.shieldman.x += 0.2
 		_sync()

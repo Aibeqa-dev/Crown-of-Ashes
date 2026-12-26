@@ -1,13 +1,13 @@
 extends "res://tests/siege_views.gd"
 ## Draws the raiders with a trade: all three side by side, a shield between two heroes, an arrow over the fence and a thrown torch.
-## godot --path . --resolution 960x540 --fixed-fps 20 -s tests/raid_warriors_views.gd -- --out=/some/folder [--only=portrait,shield,arrow,torch] [--film]
+## godot --path . --resolution 960x540 --fixed-fps 20 -s tests/raid_warriors_views.gd -- --out=/some/folder [--only=portrait,hold,shield,arrow,torch] [--film]
 ## With --film every frame of a scene is saved as well.
 
 const Warriors = preload("res://scripts/raid_warriors.gd")
 const FPS := 20.0
 const FRIEND_KEY := "cccccccccccccccccccccccccccccccccccccccccccccccc"
-const SCENES := {"portrait": 2.4, "shield": 2.8, "arrow": 4.6, "torch": 5.4}
-const SECONDS := {"shield": 4.0, "arrow": 4.5, "torch": 4.5}
+const SCENES := {"portrait": 2.4, "hold": 1.9, "shield": 2.8, "arrow": 4.6, "torch": 5.4}
+const SECONDS := {"hold": 9.0, "shield": 4.0, "arrow": 4.5, "torch": 4.5}
 
 var film := false
 var friend := ""
@@ -54,6 +54,45 @@ func _portrait() -> void:
 		_put(sim.data.players[id], spot + Vector2(5.0, 5.0), Vector2.DOWN)
 	await _look(spot, "portrait")
 	await _save("portrait", 8)
+
+## The shieldman alone: he turns around, walks, takes a blow on the shield and strikes.
+func _hold() -> void:
+	_keep(["shieldman"])
+	var spot := _meadow()
+	var foe := _engine("shieldman")
+	for id: String in [hero, friend]:
+		_put(sim.data.players[id], spot + Vector2(6.0, 6.0), Vector2.DOWN)
+	_put(foe, spot, Vector2(1.0, 1.0))
+	await _look(spot, "hold")
+	var key: String = sim.data.bandits.find_key(foe)
+	var base := _picture()
+	var last := int(FPS * float(SECONDS.hold))
+	for index in last:
+		var seconds := index / FPS
+		var frame := base.duplicate(true)
+		frame.game_time = base.game_time + seconds
+		var man: Dictionary = frame.bandits[key]
+		# Four seconds on the spot, then a circle on foot, then he faces the camera and fights.
+		var angle := PI * 0.25 + TAU * minf(seconds, 4.0) / 4.0
+		var at := spot
+		if seconds >= 4.0 and seconds < 7.0:
+			angle += TAU * (seconds - 4.0) / 3.0
+			at += (Vector2.from_angle(angle - PI * 0.5) - Vector2.from_angle(PI * 0.25 - PI * 0.5)) * 0.35
+		_put(man, at, Vector2.from_angle(angle))
+		if seconds > 7.4 and seconds < 7.8:
+			man.blocked = true
+		if seconds > 7.4:
+			man.health = float(man.health) - 3.0
+		if seconds > 8.1 and seconds < 8.5:
+			man.swing_until = frame.game_time + 0.2
+		view.set_snapshot(frame, "")
+		var still: bool = index % 10 == 5
+		RenderingServer.render_loop_enabled = film or still
+		await process_frame
+		if film or still:
+			await RenderingServer.frame_post_draw
+			root.get_texture().get_image().save_jpg(out.path_join("hold_%04d.jpg" % index), 0.93)
+	RenderingServer.render_loop_enabled = true
 
 ## The first hero draws the shield, the second one strikes from behind.
 func _shield() -> void:

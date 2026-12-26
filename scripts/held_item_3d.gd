@@ -8,6 +8,11 @@ const POLES := ["spear", "fork", "rod", "seer_staff"]
 const MODELS := {"iron_shield": "shield"}
 const WORK := {&"Build": "hammer", &"Chop": "axe", &"Mine": "pickaxe", &"Shoot": "bow", &"Carry": "crate"}
 const CALM := [&"Idle", &"Walk", &"Run"]
+## In these clips the shield covers the front, whatever the wrist does. Otherwise it follows the hand.
+const COVERED := [&"Idle", &"Walk", &"Run", &"Block", &"Attack"]
+# Where the face of the shield looks, in the axes of the body: x to the left, z ahead. The fingers stay behind the boards.
+const COVER_FACE := Vector3(0.14, 0.10, 1.0)
+const COVER_AHEAD := 0.035
 const EMPTY := [&"Death", &"water/Swim", &"water/Tread"]
 # A tool points along +Y with the edge at +Z. In the hand it leaves on the thumb side, edge to the knuckles.
 const GRIP := Basis(Vector3.RIGHT, Vector3.BACK, Vector3.DOWN)
@@ -35,6 +40,7 @@ var _calm := 1.0
 var _strings: Array[MeshInstance3D] = []
 var _arrow: Node3D
 var _guard: Node3D
+var _cover := 1.0
 
 static var _scenes: Dictionary[String, PackedScene] = {}
 static var _cord: CylinderMesh
@@ -86,6 +92,7 @@ func _show_guard(on: bool) -> void:
 	_guard.name = "Offhand"
 	_guard.transform = Transform3D(GRIP, GRIP_POINT)
 	_hands.L.add_child(_guard)
+	_hold_guard(0.0)
 
 func _show(next: String) -> void:
 	if next == shown:
@@ -113,6 +120,21 @@ func _process(delta: float) -> void:
 	refresh()
 	if _model != null and is_visible_in_tree():
 		_place(delta)
+	if is_instance_valid(_guard) and is_visible_in_tree():
+		_hold_guard(delta)
+
+# The hand carries the shield, but its face keeps looking ahead, so that everybody sees which side is covered.
+func _hold_guard(delta: float) -> void:
+	var wanted := 1.0 if not put_away and _clip() in COVERED else 0.0
+	_cover = wanted if delta <= 0.0 else move_toward(_cover, wanted, delta * 6.0)
+	var hand := _hands.L.transform.orthonormalized()
+	var free := hand.basis * GRIP
+	var face := COVER_FACE.normalized()
+	var side := Vector3.UP.cross(face).normalized()
+	var ahead := Basis(side, face.cross(side), face)
+	var weight := smoothstep(0.0, 1.0, _cover)
+	var turned := Basis(free.get_rotation_quaternion().slerp(ahead.get_rotation_quaternion(), weight))
+	_guard.transform = hand.affine_inverse() * Transform3D(turned, hand * GRIP_POINT + face * COVER_AHEAD * weight)
 
 func _place(delta: float) -> void:
 	var clip := _clip()
