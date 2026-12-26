@@ -189,6 +189,7 @@ static func _land(raids: RefCounted, sim: RefCounted, raid: Dictionary, anchor: 
 			for at: Array in cast.spots:
 				sim.emit_world_sound("fire-burst", Vector2(at[0], at[1]))
 				_strike(raids, sim, raid, boss, kind, Vector2(at[0], at[1]), float(cast.radius))
+				sim.traps.ignite_near(Vector2(at[0], at[1]), float(cast.radius))
 
 static func _fly(sim: RefCounted, raid: Dictionary, boss: Dictionary, kind: Dictionary) -> void:
 	var raids: RefCounted = sim.raid

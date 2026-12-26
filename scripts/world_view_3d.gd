@@ -39,6 +39,7 @@ const VillageGround = preload("res://scripts/village_ground.gd")
 const Hearths = preload("res://scripts/hearths_3d.gd")
 const YardThings = preload("res://scripts/yard_things_3d.gd")
 const Wildfire = preload("res://scripts/wildfire_3d.gd")
+const TrapFires = preload("res://scripts/trap_fires_3d.gd")
 const Lightning = preload("res://scripts/lightning_3d.gd")
 const WorldSounds = preload("res://scripts/world_sounds_3d.gd")
 const FlyingLeaves = preload("res://scripts/flying_leaves_3d.gd")
@@ -67,6 +68,8 @@ const TALL_SOURCES := ["wood", "stone", "iron_ore"]
 const STRUCTURE_HEIGHT := 2.0 * Avatar.HERO_HEIGHT
 const FENCE_HEIGHT := STRUCTURE_HEIGHT
 const WIDE_GATE_HEIGHT := STRUCTURE_HEIGHT
+const SPRUNG := {"spike_pit": "spike_pit_open", "jaw_trap": "jaw_trap_shut"}
+const TRAP_HEIGHT := 0.14
 const BUILDING_HEIGHTS := {
 	"shelter": STRUCTURE_HEIGHT,
 	"house": STRUCTURE_HEIGHT,
@@ -165,6 +168,7 @@ var yard_things := YardThings.new()
 var _hearths := Hearths.new()
 var _wildfire := Wildfire.new()
 var sounds := WorldSounds.new()
+var _trap_fires := TrapFires.new()
 var _leaves := FlyingLeaves.new()
 var _leaves_in := 0.0
 var _strike_seen := 0
@@ -190,7 +194,9 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	_hearths.setup(_terrain, ForwardLook.active())
 	_hearths.preferences(_quality == "low", _reduced_motion, _entities)
 	_wildfire.setup(_hearths)
+	_trap_fires.setup(_hearths)
 	_wildfire.preferences(_quality == "low", _reduced_motion)
+	_trap_fires.preferences(_quality == "low", _reduced_motion)
 	_leaves.preferences(_quality == "low", _reduced_motion)
 	add_child(_leaves)
 	weather.name = "Weather"
@@ -267,6 +273,7 @@ func set_display_preferences(quality: String, reduce_motion: bool, interact_key:
 	motion.preferences(quality == "low", reduce_motion, _entities)
 	_hearths.preferences(quality == "low", reduce_motion, _entities)
 	_wildfire.preferences(quality == "low", reduce_motion)
+	_trap_fires.preferences(quality == "low", reduce_motion)
 	_leaves.preferences(quality == "low", reduce_motion)
 	_boss_marks.preferences(quality == "low", reduce_motion)
 	_interact_key = interact_key
@@ -382,15 +389,25 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 		motion.shatter(broken)
 	_occupied.clear()
 	var buildings: Dictionary = snapshot.get("buildings", {})
+	var pits: Array[Vector2i] = []
+	motion.lit_tar.clear()
+	motion.flat.clear()
 	for id: String in buildings:
 		var building: Dictionary = buildings[id]
 		for cell in Placement.building_cells(building):
 			_occupied[cell] = id
+		if Placement.is_trap(building.type):
+			motion.flat[Vector2i(_point(building).round())] = true
+		if building.has("sprung") and building.type == "spike_pit":
+			pits.append(Vector2i(_point(building).round()))
+		if building.has("alight"):
+			motion.lit_tar[_point(building)] = float(building.alight)
 	var surface_changed := _terrain.set_footprints(_occupied)
 	if surface_changed:
 		_surface_revision += 1
 		motion.tracks.resurface()
 		motion.drifts.resurface(_occupied)
+	_terrain.dig(pits)
 	_village.survey(_world, buildings)
 	var followed: Dictionary = snapshot.get("players", {}).get(own_id, {})
 	var camera_warp := _follow_player and not followed.is_empty() \
@@ -407,6 +424,7 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 		_update_camera()
 	_observe_casts(snapshot)
 	_wildfire.observe(snapshot, _resources, _entities)
+	_trap_fires.observe(snapshot, _entities)
 	_observe_lightning(snapshot.get("strikes", []), initial)
 	sounds.observe(previous, snapshot, own_id, _language)
 	_prune_strategy_selection()
@@ -718,7 +736,8 @@ func building_attack_target(screen_point: Vector2) -> Dictionary:
 	var building_id := ""
 	var surface := Vector3.ZERO
 	for entity: Dictionary in _entities.values():
-		if entity.group != "buildings":
+		# A trap on the ground hides nobody.
+		if entity.group != "buildings" or entity.has("trap"):
 			continue
 		var node: Node3D = entity.node
 		if not node.is_visible_in_tree():
@@ -784,6 +803,7 @@ func _process(delta: float) -> void:
 	weather.rain.frame(camera, _ground(_camera_center))
 	_blow_leaves(delta)
 	_wildfire.advance(delta, _camera_center, weather.wind, motion.ground_fx)
+	_trap_fires.advance(delta, _camera_center, weather.wind, motion.ground_fx)
 	motion.wind = weather.wind
 	motion.climate = Vector2(weather.wet, weather.snow)
 	sounds.voices.weather(weather.snow > 0.3, weather.kind == "storm")
@@ -1178,6 +1198,8 @@ func _entity_spec(group: String, id: String, data: Dictionary) -> String:
 		"buildings":
 			if Placement.is_gate(data):
 				return "gate"
+			if data.has("sprung"):
+				return SPRUNG[data.type]
 			return _models.building_model(str(data.get("type", "")), float(data.get("progress", 0.0)) >= 100.0)
 		"drops":
 			var item := str(data.get("item", ""))
@@ -1194,6 +1216,7 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 	var boss := group == "bandits" and Bosses.is_boss(spec)
 	var ambient: StringName = &"Ambient" if spec in ["campfire", "bonfire", "torch"] else &""
 	var fence := group == "buildings" and spec in ["palisade", "stone_wall", "gate"]
+	var trap := group == "buildings" and spec != "site" and Placement.is_trap(str(data.get("type", "")))
 	var construct := just_built and not _reduced_motion and spec != "gate"
 	var visual: Node3D
 	if fence:
@@ -1219,8 +1242,10 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 		var footprint := Placement.size_of(data)
 		var kind := str(data.get("type", ""))
 		var height := 0.0 if spec == "site" else float(BUILDING_HEIGHTS.get(kind, 0.0))
-		holder.position = _ground(target if spec == "gate" else _foundation(target, footprint))
-		if not fence:
+		holder.position = _surface(target if spec == "gate" else _foundation(target, footprint))
+		if trap:
+			holder.rotation.y = Placement.building_yaw(Placement.turns_of(data))
+		elif not fence:
 			var turns := Placement.turns_of(data)
 			var original_size := Placement.rotated_size(footprint, turns)
 			_models.fit_model(visual, Vector2(original_size) * 0.97, height)
@@ -1234,6 +1259,8 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 				extent.x = 1.26
 		if spec == "site":
 			extent.y = 0.43
+		elif trap:
+			extent.y = TRAP_HEIGHT
 	elif siege:
 		extent = SiegeEngine.EXTENT[spec]
 	elif humanoid:
@@ -1334,7 +1361,9 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 		"motion_at": float(_frame.get("game_time", 0.0)), "running": false, "swimming": false, "move_hold": 0.0,
 		"motion_speed": 0.0, "hurry": false, "has_aim": false, "prone": false, "snow_depth": 0.0, "snow_age": 0.0, "delay": FIGHTER_DELAY, "travel_from": holder.position, "travel_length": 0.0, "travel_elapsed": 0.0,
 		"stand_name_height": nameplate.position.y if nameplate != null else PLAYER_NAME_HEIGHT}
-	if group == "camps" or (group == "buildings" and spec != "site" and not fence):
+	if trap:
+		entity.trap = true
+	if group == "camps" or (group == "buildings" and spec != "site" and not fence and not trap):
 		_hearths.furnish(entity)
 	if spec == "shieldman":
 		entity.guard = true
@@ -2029,6 +2058,9 @@ func _observe_world_sounds(events: Array, initial: bool) -> void:
 		var point: Vector2 = event.get("position", Vector2.ZERO)
 		var cell := Vector2i(point.round())
 		var cue := str(event.get("cue", ""))
+		if fog.is_visible(cell) and cue in ["pit-fall", "jaws-snap"]:
+			motion.spring(_surface(point), cue == "pit-fall")
+			continue
 		if not fog.is_visible(cell) or cue not in Impact.CUES:
 			continue
 		var burst := Impact.new()
@@ -2218,7 +2250,11 @@ static func _resource_size(source: String) -> Vector2:
 static func _heading_for(cell: Vector2i) -> float:
 	return float(posmod(hash(cell), 1000)) * TAU / 1000.0
 
+## Where things stand: on the land, or on the floor of an open pit.
 func _ground(point: Vector2) -> Vector3:
+	return Vector3(point.x, _terrain.height_at(point) - _terrain.depth_at(point), point.y)
+
+func _surface(point: Vector2) -> Vector3:
 	return Vector3(point.x, _terrain.height_at(point), point.y)
 
 static func _point(record: Dictionary) -> Vector2:

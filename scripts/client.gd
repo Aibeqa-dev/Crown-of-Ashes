@@ -148,6 +148,8 @@ const RESULTS := {
 	"lift_late": ["Друга уже не нужно поднимать.", "Your friend no longer needs help."],
 	"in_snow": ["Сначала выберитесь из сугроба.", "Get out of the snowdrift first."],
 	"miss": ["Промах.", "Miss."],
+	"tar_lit": ["Смола загорелась. Не подходите к огню.", "The tar is on fire. Stay away from the flames."],
+	"tar_burns": ["Эта смола уже горит.", "This tar is already burning."],
 	"building_allied": ["Это постройка вашего поселения.", "This structure belongs to your settlement."],
 	"no_arrows": ["У вас нет стрел.", "You have no arrows."],
 	"bow_not_ready": ["Удерживайте ЛКМ до полного натяжения.", "Hold LMB until the bow is fully drawn."],
@@ -1955,6 +1957,10 @@ func _combat_target() -> Dictionary:
 	var animal: Dictionary = frame.get("animals", {}).get(animal_id, {})
 	if not animal.is_empty() and animal.get("state") != "dead" and float(animal.get("health", 100.0)) > 0.0:
 		return {"id": animal_id, "point": point(animal)}
+	var tar_id: String = view.building_at_point(pointer) if equipped_item() == "bow" else ""
+	var tar: Dictionary = frame.get("buildings", {}).get(tar_id, {})
+	if tar.get("type") == "tar_patch" and float(tar.progress) >= 100.0 and not tar.has("alight"):
+		return {"id": tar_id, "point": point(tar)}
 	return {}
 
 func _attack_target(id: String, target: Vector2, bow_release := false) -> void:
@@ -2000,6 +2006,8 @@ func _interaction_target() -> Dictionary:
 	var pointed: String = view.building_at_point(pointer)
 	if not pointed.is_empty() and _building_within_reach(pointed):
 		var target: Dictionary = frame.buildings[pointed]
+		if target.has("sprung"):
+			return {"action": "work", "id": pointed}
 		if _building_needs_repair(target):
 			return {"action": "building", "id": pointed}
 		if _building_needs_work(target):
@@ -2101,6 +2109,9 @@ func _update_interaction_hint() -> void:
 				var upgrading := not str(site.get("upgrade_to", "")).is_empty()
 				var progress := float(site.get("upgrade_progress", 0.0)) if upgrading else float(site.progress)
 				var verb := loc("Строить", "Build") if not upgrading else loc("Улучшить", "Upgrade")
+				if site.has("sprung"):
+					verb = _rearm_label(site.type)
+					progress = 100.0 * float(site.hp) / float(Economy.BUILDINGS[site.type].hit_points)
 				if _is_center_rebuild_site(target.id, site):
 					verb = loc("Достроить", "Finish")
 				if _construction_waits_for_center(target.id, site):
@@ -2217,8 +2228,12 @@ func _interaction_distance_squared(building: Dictionary) -> float:
 		for cell in Placement.building_cells(building):
 			closest = minf(closest, position.distance_squared_to(Vector2(cell)))
 		return closest
-	var target := point(building) if Placement.is_fence(str(building.get("type", ""))) else Vector2(Placement.entrance_of(building))
+	var target := point(building) if Placement.is_open_sided(str(building.get("type", ""))) else Vector2(Placement.entrance_of(building))
 	return player_position().distance_squared_to(target)
+
+## What has to be done with a trap that has gone off.
+func _rearm_label(kind: String) -> String:
+	return loc("Накрыть яму", "Cover the pit") if kind == "spike_pit" else loc("Взвести капкан", "Set the trap")
 
 func _building_needs_work(building: Dictionary) -> bool:
 	return float(building.get("progress", 100.0)) < 100.0 or not str(building.get("upgrade_to", "")).is_empty() or _fence_sections_left(building) > 0
@@ -2312,6 +2327,23 @@ func _manual_build(id: String) -> void:
 		session.send_action("work", [id])
 	_open_building_use(id)
 
+func _trap_detail(building: Dictionary) -> String:
+	match str(building.type):
+		"spike_pit":
+			if building.has("sprung"):
+				return loc("Яма открыта, враги её обходят. Накройте её снова.", "The pit is open and enemies walk around it. Cover it again.")
+			return loc("Яма накрыта ветками. Первый враг, который наступит, упадёт на колья. Свои знают о ней и не падают.",
+				"The pit is covered with branches. The first enemy to step on it falls onto the stakes. Friends know about it.")
+		"jaw_trap":
+			if building.has("sprung"):
+				return loc("Капкан захлопнулся. Взведите его снова.", "The trap has snapped shut. Set it again.")
+			return loc("Капкан взведён. Он держит врага на месте, пока тот не вырвется. Своих не трогает.",
+				"The trap is set. It holds an enemy in place until they break free. It does not harm friends.")
+	if building.has("alight"):
+		return loc("Смола горит. Огонь ранит и своих.", "The tar is burning. The fire hurts friends too.")
+	return loc("Враги вязнут в смоле. Выстрелите в неё из лука, и она загорится. Соседние лужи загорятся следом. Огонь ранит и своих.",
+		"Enemies get stuck in tar. Shoot it with a bow to set it on fire. Patches next to it catch fire too. The fire hurts friends as well.")
+
 func _refresh_building_use() -> void:
 	var building: Dictionary = frame.get("buildings", {}).get(active_building, {})
 	var near := _building_within_reach(active_building)
@@ -2354,7 +2386,8 @@ func _refresh_building_use() -> void:
 		var hp := float(building.get("hp", max_hp))
 		detail = loc("Состояние %d / %d", "Condition %d / %d") % [roundi(hp), roundi(max_hp)]
 		if needs_repair:
-			actions.append([loc("Остановить ремонт", "Stop repair") if working else loc("Ремонтировать", "Repair"), "work_stop" if working else "work"])
+			var repair := _rearm_label(kind) if building.has("sprung") else loc("Ремонтировать", "Repair")
+			actions.append([loc("Остановить ремонт", "Stop repair") if working else repair, "work_stop" if working else "work"])
 		match function_id:
 			"management":
 				if _book_available() and Placement.entrance_of(building) == frame.resident_book.altar:
@@ -2385,6 +2418,8 @@ func _refresh_building_use() -> void:
 					detail += " · " + loc("Яйца готовы", "Eggs ready")
 				actions.append([loc("Накормить семенами", "Feed with seeds"), "feed"])
 				actions.append([loc("Собрать яйца", "Collect eggs"), "collect"])
+			"trap":
+				detail = _trap_detail(building)
 			"marker":
 				actions.append([loc("Убрать отметку", "Hide marker") if building.get("marked", true) else loc("Показать отметку", "Show marker"), "mark"])
 		if Pack.is_workstation(kind):

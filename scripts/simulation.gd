@@ -28,6 +28,7 @@ const Winter = preload("res://scripts/winter.gd")
 const Wind = preload("res://scripts/wind.gd")
 const Storms = preload("res://scripts/storm_system.gd")
 const Fallen = preload("res://scripts/fallen_heroes.gd")
+const Traps = preload("res://scripts/trap_system.gd")
 const BUILDINGS := Economy.BUILDINGS
 const REACH := 2.25
 const TERRITORY := Placement.TERRITORY
@@ -130,6 +131,7 @@ var gale := false
 # The wind now, in map axes.
 var wind := Vector2.ZERO
 var storms: Storms
+var traps: Traps
 var _combat_rng := RandomNumberGenerator.new()
 
 func open(seed: int, path: String) -> String:
@@ -218,6 +220,7 @@ func open(seed: int, path: String) -> String:
 	rescue = Rescues.new(self)
 	storms = Storms.new()
 	storms.setup(self)
+	traps = Traps.new(self)
 	worker_system.resume_construction(self)
 	return ""
 
@@ -718,6 +721,7 @@ func advance(delta: float) -> void:
 	yards.advance(delta, data.buildings, _landmark_cells)
 	wildlife.advance(delta)
 	storms.advance(self, delta)
+	traps.advance(delta)
 	_advance_snowbound(delta)
 	_advance_ice(delta)
 	_advance_sunk(delta)
@@ -810,6 +814,7 @@ func snow_stage(id: String) -> String:
 func snow_speed(id: String, speed: float) -> float:
 	if gale:
 		speed *= Winter.WALKER_PACE
+	speed *= traps.pace(id)
 	var state: Dictionary = snowbound.get(id, {})
 	return speed if state.is_empty() else minf(speed, Drifts.speed(state.stage, state.depth))
 
@@ -1646,7 +1651,7 @@ func place_building(owner: String, kind: String, cell: Vector2i, paid: Dictionar
 	var original_size: Vector2i = design.footprint
 	var size := Placement.rotated_size(original_size, turns)
 	var entrance := Placement.rotated_offset(design.entrance, original_size, turns)
-	if Placement.is_fence(kind):
+	if Placement.is_open_sided(kind):
 		var player: Dictionary = data.players.get(builder if not builder.is_empty() else owner, {})
 		var origin := Vector2i(position(player).round()) if not player.is_empty() else cell + entrance
 		var blocked := footprint.duplicate()
@@ -1744,7 +1749,7 @@ func reachable_station(owner: String, player: Dictionary, id: String) -> Diction
 
 func entrance_of(building: Dictionary) -> Vector2i:
 	var preferred := Placement.entrance_of(building)
-	if Placement.is_fence(building.type):
+	if Placement.is_open_sided(building.type):
 		var approaches := Placement.fence_approaches(world, building, footprint)
 		if not approaches.is_empty() and preferred not in approaches:
 			return approaches[0]
@@ -1760,7 +1765,7 @@ func near_entrance(player: Dictionary, building: Dictionary) -> bool:
 				if not footprint.has(side) and world.is_walkable(side) and can_reach_resource(player, side):
 					return true
 		return false
-	if Placement.is_fence(building.type):
+	if Placement.is_open_sided(building.type):
 		var anchor := Vector2i(position(building))
 		if not can_reach_resource(player, anchor):
 			return false
@@ -1966,7 +1971,8 @@ func index_building(id: String) -> void:
 	building.stock = building.get("stock", {})
 	for cell in Placement.building_cells(building):
 		footprint[cell] = id
-		if Placement.gate_open(building):
+		# A trap occupies its cell but closes it for nobody, like an open gate.
+		if Placement.gate_open(building) or Placement.is_trap(building.type):
 			open_gate_cells[cell] = true
 		var key := cell_key(cell)
 		var source: String = world.resource_at(cell)
@@ -2400,8 +2406,11 @@ func attack(id: String, player: Dictionary, direction: Vector2, target_id := "")
 	var index := int(player.get("equipped", 0))
 	var tool: String = player.bag[index].get("item", "")
 	var ranged := tool == "bow"
-	if data.buildings.has(target_id):
+	var tar := ranged and Traps.is_tar(data.buildings.get(target_id, {}))
+	if data.buildings.has(target_id) and not tar:
 		return "building_allied"
+	if tar and data.buildings[target_id].has("alight"):
+		return "tar_burns"
 	var effort := 14.0 * stamina_factor(player)
 	if direction.length_squared() < 0.01 or player.stamina < effort:
 		return "tired"
@@ -2420,7 +2429,9 @@ func attack(id: String, player: Dictionary, direction: Vector2, target_id := "")
 	if miss_chance > 0.0 and _combat_rng.randf() < miss_chance:
 		return "miss"
 	var result: String
-	if ranged:
+	if tar:
+		result = _light_tar(player, direction, target_id)
+	elif ranged:
 		result = _bow_hit(player, direction, target_id)
 	else:
 		result = _melee_hit(player, direction, target_id, tool)
@@ -2691,8 +2702,19 @@ func _bow_hit(player: Dictionary, direction: Vector2, target_id: String) -> Stri
 		return "miss"
 	if data.bandits.has(target_id):
 		var power := Items.BOW_DAMAGE * Raids.Engines.factor(target.get("variant", ""), "bow", true)
+		traps.light_with_arrow(origin, position(target))
 		return _hit_bandit(player, target_id, strike_damage(player, power), origin, true)
 	return _hit_animal(player, target_id, strike_damage(player, Items.BOW_DAMAGE), origin)
+
+## An arrow shot at tar burns, so that one good shot sets the whole patch on fire.
+func _light_tar(player: Dictionary, direction: Vector2, target_id: String) -> String:
+	var origin := position(player)
+	var target := position(data.buildings[target_id])
+	var offset := target - origin
+	if offset.length() > Items.BOW_REACH or not _attack_path_clear(origin, target, target_id, true) \
+			or (offset.length() > 0.08 and direction.normalized().dot(offset.normalized()) <= BOW_TARGET_AIM_DOT):
+		return "miss"
+	return "tar_lit" if traps.light_with_arrow(origin, target) else "tar_burns"
 
 func _bow_target(origin: Vector2, direction: Vector2) -> String:
 	var candidates: Array = data.bandits.keys() + wildlife.nearby(origin, Items.BOW_REACH)
@@ -2924,6 +2946,10 @@ func refresh_spatial() -> void:
 			public_bandit.blocked = true
 		if clock < float(bandit.get("frenzy_until", 0.0)):
 			public_bandit.frenzy = true
+		if bandit.has("held_by"):
+			public_bandit.held = bandit.held_by
+		if bandit.has("ablaze_until"):
+			public_bandit.ablaze = true
 		if snowbound.has(id):
 			public_bandit.snow = snow_stage(id)
 		index_snapshot("bandits", id, public_bandit)

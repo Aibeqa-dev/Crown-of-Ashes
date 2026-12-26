@@ -208,7 +208,7 @@ func _burn(sim: RefCounted, step: float, wet: bool) -> void:
 			_fires.erase(cell)
 			continue
 		if age > SPREAD_AFTER:
-			_spread(sim, Vector2(cell), share * step)
+			spread(sim, Vector2(cell), share * step)
 	for id: String in _houses.keys():
 		_burn_building(sim, id, step, wet, share)
 	_harm_people(sim, func(point: Vector2) -> bool:
@@ -217,7 +217,8 @@ func _burn(sim: RefCounted, step: float, wet: bool) -> void:
 				return true
 		return false, FLAME_DAMAGE * step)
 
-func _spread(sim: RefCounted, from: Vector2, share: float) -> void:
+## Sparks from a fire at this place. `share` is the time in seconds, less of it in the rain.
+func spread(sim: RefCounted, from: Vector2, share: float) -> void:
 	var middle := Vector2i(from.round())
 	var tried := {}
 	for y in range(-FIRE_REACH, FIRE_REACH + 1):

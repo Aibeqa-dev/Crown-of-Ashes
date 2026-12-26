@@ -919,9 +919,125 @@ def site():
     return k
 
 
+SOIL = (.105, .066, .036)
+
+
+def twigs(k, n, reach, y, loose=.03):
+    for i in range(n):
+        g, s = k.rng.uniform(0, np.pi), k.rng.uniform(-reach, reach) * .8
+        d, side = V(np.cos(g), 0, np.sin(g)), V(-np.sin(g), 0, np.cos(g))
+        half = np.sqrt(max(.02, reach ** 2 - s ** 2)) * k.rng.uniform(.8, 1)
+        up = V(0, y + k.rng.uniform(0, loose), 0)
+        k.pole(d * half + side * s + up, -d * half + side * s + up + V(0, k.rng.uniform(-.01, .01), 0), .011, .006, GREY if i % 3 else OAK, n=5)
+
+
+def leaves(k, n, reach, y):
+    for i in range(n):
+        g, r, w = k.rng.uniform(0, 2 * np.pi), reach * np.sqrt(k.rng.uniform(0, 1)), k.rng.uniform(.035, .06)
+        col = [(.10, .115, .035), (.16, .115, .045), (.075, .09, .03), (.21, .15, .065)][i % 4]
+        k.box("cloth", (np.cos(g) * r, y + k.rng.uniform(0, .022), np.sin(g) * r), (w * 1.7, .003, w), col, yaw=k.rng.uniform(0, 6), tilt=k.rng.uniform(-.35, .35), roll=k.rng.uniform(-.3, .3), amount=.3)
+
+
+def rim(k, n, r0, r1, high):
+    """Dug earth heaped around the hole."""
+    for i in range(n):
+        g = 2 * np.pi * (i + k.rng.uniform(-.3, .3)) / n
+        # The hole is square with round corners, like the ground that is lowered for it.
+        q = V(np.cos(g), 0, np.sin(g))
+        q = q / (abs(q[0]) ** 5 + abs(q[2]) ** 5) ** .2 * k.rng.uniform(r0, r1)
+        k.rock((q[0], high * .2, q[2]), (k.rng.uniform(.07, .12), k.rng.uniform(.5, 1) * high, k.rng.uniform(.07, .12)), SOIL, "plaster")
+
+
+def spike_pit():
+    """Branches and leaves lie over the hole. The earth beside it gives it away to those who dug it."""
+    k = Kit("spike_pit")
+    k.box("plaster", (0, -.004, 0), (.84, .016, .84), (.07, .045, .026))
+    twigs(k, 15, .43, .014), leaves(k, 95, .43, .022), rim(k, 15, .43, .46, .045)
+    return k
+
+
+def spike_pit_open():
+    """The hole goes below the ground, where world_terrain_3d.gd digs it."""
+    k = Kit("spike_pit_open")
+    k.floor = -.62
+    g = np.linspace(0, 2 * np.pi, 33)
+    rows = []
+    for half, y in ((.0, -.60), (.28, -.60), (.315, -.50), (.36, -.30), (.41, -.08), (.45, .012), (.48, .004)):
+        c, s = np.cos(-g), np.sin(-g)
+        r = half / (abs(c) ** 5 + abs(s) ** 5) ** .2
+        bump = k.rng.uniform(-.012, .012, 33) * (half > 0)
+        bump[-1] = bump[0]
+        rows.append(np.stack([c * (r + bump), np.full(33, y), s * (r + bump)], -1))
+    k.grid("plaster", np.array(rows)[::-1], k.tint((.15, .095, .052)), keep=True)
+    for x in range(3):
+        for z in range(3):
+            at = V((x - 1) * .17, 0, (z - 1) * .17) + V(*k.rng.uniform(-.025, .025, 3)) * (1, 0, 1)
+            lean = V(k.rng.uniform(-.04, .04), 0, k.rng.uniform(-.04, .04))
+            top = k.rng.uniform(-.13, -.02)
+            k.pole(at + V(0, -.62, 0), at + lean + V(0, top - .10, 0), .028, .025, (.42, .30, .18), n=7)
+            k.pole(at + lean + V(0, top - .10, 0), at + lean * 1.2 + V(0, top, 0), .025, .003, (.95, .78, .50), n=7)
+    rim(k, 24, .44, .47, .07)
+    for i in range(9):
+        a = i * .698 + k.rng.uniform(-.2, .2)
+        o = V(np.cos(a), 0, np.sin(a))
+        k.pole(o * .47 + V(0, .03, 0), o * k.rng.uniform(.22, .33) + V(0, k.rng.uniform(-.24, -.02), 0), .011, .007, GREY, n=5)
+    return k
+
+
+def jaws(name, angle):
+    """Two toothed bows on one axis. `angle` is how far they stand up: 0 lies on the ground."""
+    k = Kit(name)
+    steel, edge = (.085, .075, .068), (.20, .19, .18)
+    k.box("metal", (0, .018, 0), (.62, .016, .055), steel), k.box("metal", (0, .016, 0), (.055, .014, .40), steel)
+    for x in (-1, 1):
+        k.box("metal", (x * .285, .045, 0), (.030, .070, .070), steel)
+        # A bent leaf spring on each side.
+        k.beam((x * .29, .030, 0), (x * .455, .012, 0), .055, .010, edge, "metal", up=(0, 1, 0))
+        k.beam((x * .455, .012, 0), (x * .30, .085 if angle > .5 else .052, 0), .055, .010, edge, "metal", up=(0, 1, 0))
+    if angle < .5:
+        k.lathe("metal", (0, .030, 0), [(.0, .012), (.075, .012), (.080, .0), (.0, .0)][::-1], edge, 14)
+    for z in (-1, 1):
+        out = V(0, np.sin(angle), z * np.cos(angle))
+        bow = [V(np.cos(a) * .265, .050, 0) + out * np.sin(a) * .27 for a in np.linspace(0, np.pi, 13)]
+        inside = V(0, np.cos(angle), -z * np.sin(angle))
+        for a, b in zip(bow, bow[1:]):
+            k.beam(a, b + (b - a) * .08, .022, .026, steel, "metal", up=inside)
+        for i in range(1, 12):
+            root = bow[i] + V(.011 * z, 0, 0)
+            k.pole(root, root + inside * .062, .013, .001, edge, "metal", 5)
+    # The chain ends at a peg, so that the prey does not run away with the trap.
+    for i in range(6):
+        k.box("metal", (.02 + .022 * (i % 2), .010, .20 + i * .035), (.022, .010, .034), steel, yaw=.5 * (-1) ** i)
+    k.pole((.03, 0, .43), (.035, .085, .435), .020, .024, OAK, n=7)
+    return k
+
+
+def tar_patch():
+    k = Kit("tar_patch")
+    black = (.0075, .0062, .0055)
+
+    def pool(at, size, high):
+        g = np.linspace(0, 2 * np.pi, 41)
+        wave = 1 + .09 * np.sin(3 * g + size * 9) + .06 * np.sin(5 * g + 1.3) + .035 * np.sin(9 * g + 2)
+        rows = [np.stack([np.sin(g) * size * wave * r, np.full(41, y * high), np.cos(g) * size * wave * r], -1) + at for r, y in ((1, 0), (.985, .55), (.94, .85), (.80, 1), (.4, 1), (.0, 1))]
+        k.grid("tar", np.array(rows), black, keep=True)
+
+    pool(V(0, 0, 0), .405, .022), pool(V(.40, 0, .36), .065, .012), pool(V(-.41, 0, .30), .05, .012), pool(V(.33, 0, -.41), .055, .012)
+    for i in range(7):
+        a = i * .9
+        o = V(np.cos(a), 0, np.sin(a)) * k.rng.uniform(.08, .30)
+        d = V(*k.rng.uniform(-1, 1, 3)) * (.09, 0, .09)
+        k.pole(o + d + V(0, .024, 0), o - d + V(0, .020, 0), .009, .006, (.03, .022, .016), n=5)
+    for i in range(16):
+        a, r = k.rng.uniform(0, 6.28), k.rng.uniform(.1, .38)
+        k.beam((np.cos(a) * r, .024, np.sin(a) * r), (np.cos(a + .25) * r, .026, np.sin(a + .25) * r), .007, .004, HAY, "thatch")
+    return k
+
+
 SIMPLE = dict(house=house, workshop=workshop, hut=hut, infirmary=infirmary, weavery=weavery, market=market, sawmill=sawmill, smithy=smithy, smelter=smelter,
               bakery=bakery, stone_house=stone_house, town_hall=town_hall, watchtower=watchtower, warehouse=warehouse, tavern=tavern, temple=temple, tent=tent,
-              well=well, coop=coop, palisade=palisade, stone_wall=stone_wall, captive_cage=cage, warning_sign=sign, chest=chest, site=site)
+              well=well, coop=coop, palisade=palisade, stone_wall=stone_wall, captive_cage=cage, warning_sign=sign, chest=chest, site=site,
+              spike_pit=spike_pit, spike_pit_open=spike_pit_open, jaw_trap=lambda: jaws("jaw_trap", .10), jaw_trap_shut=lambda: jaws("jaw_trap_shut", 1.45), tar_patch=tar_patch)
 
 
 def old_flame():

@@ -23,7 +23,7 @@ func _run() -> void:
 		for viewport_size in [Vector2(1440, 900), Vector2(1280, 720), Vector2(1152, 720)]:
 			await _check_language(language, viewport_size)
 	if not failed:
-		print("REALM_UI_OK 88 transparent thumbnails, RU/EN, materials, 24 bag slots, hotbars, slot moves, panel bounds, hints, needs, notices, bow icons, ledger tasks, center rebuilding and Porthole")
+		print("REALM_UI_OK 91 transparent thumbnails, RU/EN, materials, 24 bag slots, hotbars, slot moves, panel bounds, hints, needs, notices, bow icons, ledger tasks, center rebuilding and Porthole")
 	quit(1 if failed else 0)
 
 func _check_assets() -> void:
@@ -39,7 +39,7 @@ func _check_assets() -> void:
 			check(image.get_size() == Vector2i(144, 144) and image.detect_alpha() != Image.ALPHA_NONE,
 				asset + " preserves its transparent 144 × 144 canvas")
 		count += 1
-	check(count == 88, "complete icon set")
+	check(count == 91, "complete icon set")
 	for item in ["bow", "arrow"]:
 		var texture := Inventory.item_icon(item)
 		check(texture != null and texture.get_image().get_used_rect().has_area(), item + " keeps its fallback icon")

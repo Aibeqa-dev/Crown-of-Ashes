@@ -1,4 +1,4 @@
-[gd_resource type="Resource" load_steps=30 format=3]
+[gd_resource type="Resource" load_steps=33 format=3]
 
 [ext_resource type="Script" path="res://scripts/building_catalog_data.gd" id="1"]
 [ext_resource type="Script" path="res://scripts/building_data.gd" id="2"]
@@ -489,6 +489,51 @@ function_id = "fence_upgrade"
 build_seconds = 2.625
 hit_points = 260
 
+[sub_resource type="Resource" id="spike_pit"]
+script = ExtResource("2")
+kind = "spike_pit"
+name_ru = "Яма с кольями"
+name_en = "Spike pit"
+category = "defense"
+sprite = "spike_pit"
+materials = {"log": 1, "wood": 5}
+requires = PackedStringArray("settlement_center")
+blocking = false
+limit = 16
+function_id = "trap"
+build_seconds = 6.0
+hit_points = 40
+
+[sub_resource type="Resource" id="jaw_trap"]
+script = ExtResource("2")
+kind = "jaw_trap"
+name_ru = "Капкан"
+name_en = "Jaw trap"
+category = "defense"
+sprite = "jaw_trap"
+materials = {"iron_ingot": 2, "rope": 1}
+requires = PackedStringArray("settlement_center")
+blocking = false
+limit = 12
+function_id = "trap"
+build_seconds = 3.0
+hit_points = 30
+
+[sub_resource type="Resource" id="tar_patch"]
+script = ExtResource("2")
+kind = "tar_patch"
+name_ru = "Лужа смолы"
+name_en = "Tar patch"
+category = "defense"
+sprite = "tar_patch"
+materials = {"firewood": 4, "animal_fat": 1}
+requires = PackedStringArray("settlement_center")
+blocking = false
+limit = 16
+function_id = "trap"
+build_seconds = 3.0
+hit_points = 20
+
 [resource]
 script = ExtResource("1")
 buildings = {
@@ -518,5 +563,8 @@ buildings = {
 "wood_fence": SubResource("wood_fence"),
 "stone_fence": SubResource("stone_fence"),
 "floor_torch": SubResource("floor_torch"),
-"warning_sign": SubResource("warning_sign")
+"warning_sign": SubResource("warning_sign"),
+"spike_pit": SubResource("spike_pit"),
+"jaw_trap": SubResource("jaw_trap"),
+"tar_patch": SubResource("tar_patch")
 }
