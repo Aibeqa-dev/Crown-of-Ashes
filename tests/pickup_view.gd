@@ -89,6 +89,19 @@ func _run() -> void:
 	map.zoom_at(map.board_rect.position + (map._tile_size * (middle + Vector2.ONE * 0.5 - Vector2(guest.client.world.map_bounds().position))), 5.0)
 	await _pass(5)
 	await _shoot("map-2")
+	# The host walks away over unexplored ground. The guest still sees the way.
+	_place(host, middle + Vector2(70.0, 34.0))
+	host.client.toggle_panel("inventory")
+	map.reset_zoom()
+	await _pass(30)
+	_check(guest.client.frame.friends[host.client.own_id].name == "Алёна" and not guest.client.frame.players.has(host.client.own_id), "a friend far away is known only to the map")
+	_check(guest.client.hud.map_chart.is_ready(), "the detailed map is ready")
+	await _shoot("map-3")
+	guest.client.toggle_panel("map")
+	host.client.toggle_panel("map")
+	host.client.hud.main_map.zoom_at(host.client.hud.main_map.board_rect.get_center(), 1.0)
+	await _pass(10)
+	await _shoot("map-4")
 	_finish()
 
 func _finish() -> void:

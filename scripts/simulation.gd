@@ -3111,6 +3111,9 @@ func snapshot(id: String) -> Dictionary:
 	var strikes := storms.visible_strikes(point)
 	if not strikes.is_empty():
 		result.strikes = strikes
+	var friends := _friends_of(id)
+	if not friends.is_empty():
+		result.friends = friends
 	var lying := fallen.overview(self)
 	if not lying.is_empty():
 		result.fallen = lying
@@ -3207,6 +3210,15 @@ func snapshot(id: String) -> Dictionary:
 			result.population += 1
 			result.delivered += int(npc.delivered)
 	return result
+
+## Everyone plays on one team, so the map shows the other players wherever they are.
+func _friends_of(id: String) -> Dictionary:
+	var friends := {}
+	for other: String in sessions.values():
+		if other != id:
+			var friend: Dictionary = data.players[other]
+			friends[other] = {"name": friend.name, "x": snappedf(friend.x, 0.1), "y": snappedf(friend.y, 0.1)}
+	return friends
 
 func resident_inventory(npc: Dictionary) -> Dictionary:
 	var bag: Variant = npc.get("bag")

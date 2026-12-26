@@ -27,6 +27,8 @@ const World = preload("res://scripts/world_system.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
 const MAP_FOG_SHADER = preload("res://art/map_fog.gdshader")
+const MAP_LAND_SHADER = preload("res://art/map_land.gdshader")
+const Chart = preload("res://scripts/map_chart.gd")
 const BUILD_CATEGORIES := {
 	"village": ["Деревня", "Village"], "defense": ["Ловушки", "Traps"], "production": ["Производство", "Production"],
 	"farming": ["Фермерство", "Farming"], "social": ["Общественные", "Social"], "decor": ["Декор", "Decor"],
@@ -126,6 +128,15 @@ class TerrainMap extends Control:
 	var zoom := 1.0
 	# The tile in the middle of the window, in fractions of a tile.
 	var focus := Vector2.ZERO
+	## The detailed ground. Without it the map paints one plain colour per tile.
+	var chart: Chart
+	var chart_revision := -1
+	var friends: Dictionary = {}
+	var fallen: Array = []
+	var ground: ColorRect
+	var ground_material: ShaderMaterial
+	var people: Control
+	var _map_zero := Vector2.ZERO
 	var _tile_size := 0.0
 	var _pressed_at := Vector2.INF
 	var _dragged := false
@@ -139,6 +150,14 @@ class TerrainMap extends Control:
 
 	func _ready() -> void:
 		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		ground = ColorRect.new()
+		ground.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ground.show_behind_parent = true
+		ground_material = ShaderMaterial.new()
+		ground_material.shader = MAP_LAND_SHADER
+		ground.material = ground_material
+		add_child(ground)
+		ground.hide()
 		fog_overlay = TextureRect.new()
 		fog_overlay.name = "FogOfWar"
 		fog_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -150,6 +169,12 @@ class TerrainMap extends Control:
 		fog_overlay.material = fog_material
 		add_child(fog_overlay)
 		fog_overlay.hide()
+		# Friends stay visible on ground that nobody has explored.
+		people = Control.new()
+		people.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		people.draw.connect(_draw_people)
+		add_child(people)
+		people.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	func reset_zoom() -> void:
 		zoom = 1.0
@@ -219,10 +244,17 @@ class TerrainMap extends Control:
 				if building.get("type") == "warning_sign" and float(building.get("progress", 0.0)) >= 100.0 and building.get("marked", true):
 					next_warnings[id] = building
 		var next_fog_revision := visibility.revision if visibility != null else -1
+		var next_friends: Dictionary = frame.get("friends", {})
+		var next_fallen: Array = frame.get("fallen", {}).keys()
+		if friends != next_friends or fallen != next_fallen:
+			friends = next_friends
+			fallen = next_fallen
+			people.queue_redraw()
+		var next_chart_revision := chart.revision if chart != null else -1
 		if world == source and center == next_center and known == next_known and warnings == next_warnings \
 				and camps == next_camps and sites == next_sites and engines == next_engines and resident_positions == next_resident_positions \
 				and identity == settlement_owner \
-				and fog == visibility and fog_revision == next_fog_revision:
+				and fog == visibility and fog_revision == next_fog_revision and chart_revision == next_chart_revision:
 			return
 		if world != source:
 			overview_texture = null
@@ -237,6 +269,7 @@ class TerrainMap extends Control:
 		identity = settlement_owner
 		fog = visibility
 		fog_revision = next_fog_revision
+		chart_revision = next_chart_revision
 		queue_redraw()
 
 	func _draw() -> void:
@@ -261,7 +294,18 @@ class TerrainMap extends Control:
 		# The whole map at this zoom. The window shows the part of it inside the board.
 		var sheet := Rect2(board_rect.get_center() - (focus - Vector2(area.position)) * cell_size, Vector2(area.size) * cell_size)
 		var map_zero := sheet.position + (Vector2.ONE * 0.5 - Vector2(area.position)) * cell_size
-		if overview_texture == null or overview_area != area:
+		_map_zero = map_zero
+		var charted: bool = chart != null and chart.is_ready() and world.map_bounds() == chart.area
+		ground.visible = charted
+		if charted:
+			ground.position = board_rect.position
+			ground.size = board_rect.size
+			ground_material.set_shader_parameter("tiles", chart.tiles)
+			ground_material.set_shader_parameter("heights", chart.heights)
+			ground_material.set_shader_parameter("origin", Vector2(area.position - chart.area.position) + (board_rect.position - sheet.position) / cell_size)
+			ground_material.set_shader_parameter("extent", board / cell_size)
+			_draw_buildings()
+		elif overview_texture == null or overview_area != area:
 			var terrain_image := Image.create_empty(area.size.x, area.size.y, false, Image.FORMAT_RGB8)
 			var survey: bool = finite and world.layout_revision == World.LARGE_LAYOUT
 			for y in range(area.size.y):
@@ -272,7 +316,8 @@ class TerrainMap extends Control:
 			else:
 				overview_texture = ImageTexture.create_from_image(terrain_image)
 			overview_area = area
-		draw_texture_rect(overview_texture, sheet, false)
+		if not charted:
+			draw_texture_rect(overview_texture, sheet, false)
 		for id in known:
 			var settlement: Dictionary = known[id]
 			var marker := map_zero + Placement.point(settlement) * cell_size
@@ -324,16 +369,132 @@ class TerrainMap extends Control:
 				draw_line(marker + Vector2(-4, 0), marker + Vector2(4, 0), Color("ffcf9a"), 3.0)
 			else:
 				draw_circle(marker, 2.8, Color("ffcf9a"))
-		var avatar := map_zero + Vector2(center) * cell_size
+		people.queue_redraw()
+		_draw_fog(area, sheet)
+
+	## Friends and the hero are drawn above the fog.
+	func _draw_people() -> void:
+		if world == null or _tile_size <= 0.0:
+			return
+		var font := get_theme_default_font()
+		var middle := board_rect.get_center()
+		for id: String in friends:
+			var friend: Dictionary = friends[id]
+			var marker := _map_zero + Placement.point(friend) * _tile_size
+			var tint := Color("ff8a70") if id in fallen else Color("79c7ff")
+			var edge := _edge_point(marker - middle)
+			if edge.is_finite():
+				# Out of the window: an arrow on the rim shows the way.
+				marker = middle + edge
+				var forward := edge.normalized()
+				var side := forward.orthogonal() * 7.0
+				var arrow := PackedVector2Array([marker + forward * 9.0, marker - forward * 8.0 + side, marker - forward * 5.0, marker - forward * 8.0 - side])
+				people.draw_colored_polygon(arrow, tint)
+				arrow.append(arrow[0])
+				people.draw_polyline(arrow, Color("16222c"), 1.6, true)
+				marker -= forward * 11.0
+			else:
+				people.draw_circle(marker, 6.5, Color("16222c"), true, -1.0, true)
+				people.draw_circle(marker, 4.8, tint, true, -1.0, true)
+				people.draw_circle(marker, 1.7, Color("16222c"), true, -1.0, true)
+			if show_world:
+				var title := str(friend.get("name", ""))
+				var width := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+				var place := marker + Vector2(-width * 0.5, -11.0)
+				if place.y < board_rect.position.y + 16.0:
+					place.y = marker.y + 22.0
+				place.x = clampf(place.x, board_rect.position.x + 6.0, maxf(board_rect.position.x + 6.0, board_rect.end.x - width - 6.0))
+				people.draw_string_outline(font, place, title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color("16222c"))
+				people.draw_string(font, place, title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, tint.lightened(0.35))
+		var avatar := _map_zero + Vector2(center) * _tile_size
+		if not board_rect.has_point(avatar):
+			return
 		if not heading.is_zero_approx():
 			var side := heading.orthogonal()
 			var tip := PackedVector2Array([avatar + heading * 17.0, avatar + heading * 8.0 + side * 6.0, avatar + heading * 8.0 - side * 6.0])
-			draw_colored_polygon(tip, Color("faefc8"))
+			people.draw_colored_polygon(tip, Color("faefc8"))
 			tip.append(tip[0])
-			draw_polyline(tip, Color("282a1d"), 1.4, true)
-		draw_arc(avatar, 7.0, 0.0, TAU, 16, Color("282a1d"), 2.4, true)
-		draw_arc(avatar, 5.6, 0.0, TAU, 16, Color("faefc8"), 1.8, true)
-		_draw_fog(area, sheet)
+			people.draw_polyline(tip, Color("282a1d"), 1.4, true)
+		people.draw_arc(avatar, 7.0, 0.0, TAU, 16, Color("282a1d"), 2.4, true)
+		people.draw_arc(avatar, 5.6, 0.0, TAU, 16, Color("faefc8"), 1.8, true)
+
+	## Where the rim is met on the way to a mark outside of the window, or infinity for a mark inside.
+	func _edge_point(offset: Vector2) -> Vector2:
+		var half := board_rect.size * 0.5 - Vector2.ONE * 14.0
+		if not show_world:
+			return offset.limit_length(half.x) if offset.length() > half.x else Vector2.INF
+		var beyond := maxf(absf(offset.x) / half.x, absf(offset.y) / half.y)
+		return offset / beyond if beyond > 1.0 else Vector2.INF
+
+	func _draw_buildings() -> void:
+		var fences := {}
+		for record: Dictionary in chart.buildings.values():
+			if Placement.is_fence(record.type):
+				for cell: Vector2i in record.cells:
+					fences[cell] = record
+		var width := maxf(1.5, _tile_size * 0.22)
+		for cell: Vector2i in fences:
+			var record: Dictionary = fences[cell]
+			var post := _map_zero + Vector2(cell) * _tile_size
+			if not board_rect.grow(_tile_size).has_point(post):
+				continue
+			var tint := Color("8b8d88") if record.type == "stone_fence" else Color("6b4a2f")
+			if not record.gate.is_empty():
+				tint = Color("d9a860")
+			if not record.done:
+				tint.a = 0.5
+			for way: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN]:
+				if fences.has(cell + way):
+					draw_line(post, post + Vector2(way) * _tile_size, tint, width)
+			draw_rect(Rect2(post - Vector2.ONE * width * 0.6, Vector2.ONE * width * 1.2), tint)
+		for record: Dictionary in chart.buildings.values():
+			if not Placement.is_open_sided(record.type):
+				_draw_house(record)
+
+	func _draw_house(record: Dictionary) -> void:
+		var plot := Rect2(_map_zero + record.plot.position * _tile_size, record.plot.size * _tile_size).grow(-_tile_size * 0.06)
+		if not board_rect.intersects(plot):
+			return
+		var ink := Color("241c14")
+		if not record.done:
+			draw_rect(plot, Color("d8bf8a", 0.35))
+			draw_rect(plot, ink, false, 1.0)
+			return
+		var middle := plot.get_center()
+		var reach := minf(plot.size.x, plot.size.y) * 0.5
+		match record.type:
+			"garden":
+				draw_rect(plot, Color("6a4b2d"))
+				for row in range(1, 6, 2):
+					var height := plot.position.y + plot.size.y * row / 6.0
+					draw_line(Vector2(plot.position.x, height), Vector2(plot.end.x, height), Color("93a950"), maxf(1.0, plot.size.y * 0.12))
+				draw_rect(plot, ink, false, 1.0)
+				return
+			"pen":
+				draw_rect(plot, Color("a58a56"))
+				draw_rect(plot, Color("5a3e27"), false, maxf(1.0, _tile_size * 0.12))
+				return
+			"campfire", "bonfire", "floor_torch":
+				draw_circle(middle, maxf(1.6, reach * 0.8), ink, true, -1.0, true)
+				draw_circle(middle, maxf(1.0, reach * 0.5), Color("ff9d3f"), true, -1.0, true)
+				return
+			"well":
+				draw_circle(middle, maxf(1.8, reach * 0.9), Color("b5b1a6"), true, -1.0, true)
+				draw_circle(middle, maxf(1.0, reach * 0.55), Color("3d6d80"), true, -1.0, true)
+				return
+			"warning_sign":
+				return
+		var roof: Color = {"settlement_center": Color("c9a24c"), "church": Color("c9a24c"), "player_house": Color("b5543c"), "house": Color("a5573f"),
+			"shelter": Color("a5573f"), "warehouse": Color("8a6a43"), "watchtower": Color("6f7278")}.get(record.type, Color("85644a"))
+		draw_rect(Rect2(plot.position + Vector2.ONE * _tile_size * 0.16, plot.size), Color(ink, 0.35))
+		var upper := plot
+		if plot.size.x >= plot.size.y:
+			upper.size.y *= 0.5
+		else:
+			upper.size.x *= 0.5
+		draw_rect(plot, roof.darkened(0.22))
+		draw_rect(upper, roof.lightened(0.10))
+		draw_rect(plot, ink, false, 1.0)
 
 	func _draw_fog(area: Rect2i, board: Rect2) -> void:
 		fog_overlay.visible = fog != null and fog.texture != null
@@ -422,6 +583,7 @@ var map_source: RefCounted
 var map_frame: Dictionary = {}
 var map_player := ""
 var map_fog: Fog
+var map_chart := Chart.new()
 var tip_heading: Label
 var starter_tip: PanelContainer
 var starter_label: Label
@@ -654,6 +816,9 @@ func set_map(world: RefCounted, frame: Dictionary, own_id: String, visibility: F
 	map_frame = frame
 	map_player = own_id
 	map_fog = visibility
+	if world != null:
+		map_chart.survey(world)
+		map_chart.observe(frame, Placement.point(frame.get("players", {}).get(own_id, {})))
 	if mini_map:
 		mini_map.update_map(world, frame, own_id, map_fog)
 	if main_map and active_panel == "map":
@@ -765,7 +930,7 @@ func _layout_notice() -> void:
 func _layout_panels() -> void:
 	var bottom := size.y - PANEL_HOTBAR_CLEARANCE
 	# The panels of the settlement and of a building are as tall as their content.
-	var panel_bottoms := {"build": construction_bottom, "map": 780.0}
+	var panel_bottoms := {"build": construction_bottom, "map": 860.0}
 	for key: String in panel_bottoms:
 		var pane: Control = panel_views[key]
 		pane.offset_bottom = minf(panel_bottoms[key], bottom)
@@ -903,6 +1068,7 @@ func _build_minimap() -> void:
 	var stack := _column(6)
 	minimap_frame.add_child(stack)
 	mini_map = TerrainMap.new()
+	mini_map.chart = map_chart
 	var lens := MapLens.new()
 	lens.custom_minimum_size = Vector2(208, 208)
 	lens.setup(mini_map, true)
@@ -1044,7 +1210,7 @@ func _build_panels() -> void:
 	_build_stock_selector(interaction_stock)
 	interaction_stock.hide()
 
-	var chart := _menu("map", _t("Карта региона", "Regional map"), Rect2(-295, 95, 590, 685), true)
+	var chart := _menu("map", _t("Карта региона", "Regional map"), Rect2(-380, 82, 760, 778), true)
 	var summary_row := _row(6)
 	chart.add_child(summary_row)
 	map_summary = _label("", 15, DIM)
@@ -1057,6 +1223,7 @@ func _build_panels() -> void:
 		button.pressed.connect(func() -> void: main_map.zoom_step(step[1]))
 		summary_row.add_child(button)
 	main_map = TerrainMap.new()
+	main_map.chart = map_chart
 	main_map.radius = 35
 	main_map.show_world = true
 	var lens := MapLens.new()
@@ -1069,6 +1236,8 @@ func _build_panels() -> void:
 		"R — ruins · M — mine · C — old camp · Grey — cache opened"), 14, GOLD))
 	chart.add_child(_label(_t("Круг — вы · Квадрат — житель · Ромб — пленные · Треугольник — опасность",
 		"Circle — you · Square — resident · Diamond — captives · Triangle — warning"), 14, DIM))
+	chart.add_child(_label(_t("Голубой круг с именем — друг, красный — друг упал · Рыжие камни — железо",
+		"Blue circle with a name — friend, red — fallen friend · Rusty rocks — iron"), 14, DIM))
 	chart.add_child(_label(_t("Щелчок или колесо — ближе · Правая кнопка — дальше · Зажмите и ведите — сдвинуть",
 		"Click or wheel — closer · Right click — farther · Hold and drag — move"), 14, DIM))
 

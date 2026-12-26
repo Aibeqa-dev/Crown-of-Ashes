@@ -1,11 +1,12 @@
 extends SceneTree
-## Resources go to the backpack, things held in hand to the hotbar, a dropped backpack opens only for its owner, the map zooms.
+## Resources go to the backpack, things held in hand to the hotbar, a dropped backpack opens only for its owner, the map zooms and shows friends.
 
 const Sim = preload("res://scripts/simulation.gd")
 const Saves = preload("res://scripts/save_system.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
 const World = preload("res://scripts/world_system.gd")
 const HUD = preload("res://scripts/game_ui.gd")
+const Chart = preload("res://scripts/map_chart.gd")
 const SEED := 1848
 
 var path := "user://pickup-qa-%d.json" % Time.get_ticks_usec()
@@ -19,10 +20,11 @@ func _run() -> void:
 	_slots()
 	_backpacks()
 	await _map()
+	await _chart()
 	for suffix: String in ["", ".bak", ".tmp"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
 	if not failed:
-		print("PICKUP_AND_MAP_OK slots, owned backpacks, saves and map zoom")
+		print("PICKUP_AND_MAP_OK slots, owned backpacks, saves, friends, map zoom and chart")
 	quit(1 if failed else 0)
 
 func _slots() -> void:
@@ -50,6 +52,19 @@ func _slots() -> void:
 		bag[index] = {"item": "clay", "qty": Pack.STACK_LIMIT}
 	_check(Pack.capacity(bag, "stone") > 0 and Pack.add(bag, "stone", 5) == 5 and bag[0].get("item") == "stone", "a full backpack does not lose the find")
 
+func _friends(sim: Sim, ids: Array[String]) -> void:
+	var first: Dictionary = sim.data.players[ids[0]]
+	var second: Dictionary = sim.data.players[ids[1]]
+	var place := Sim.position(second)
+	second.x = place.x + 90.0
+	sim.refresh_spatial()
+	var frame := sim.snapshot(ids[0])
+	_check(not frame.players.has(ids[1]) and frame.friends.keys() == [ids[1]] and frame.friends[ids[1]].name == second.name
+			and Sim.position(frame.friends[ids[1]]).is_equal_approx(Sim.position(second)), "a friend far away is told to the map")
+	_check(sim.snapshot(ids[1]).friends.keys() == [ids[0]] and sim.snapshot(ids[1]).friends[ids[0]].name == first.name, "and the other way round")
+	second.x = place.x
+	sim.refresh_spatial()
+
 func _backpacks() -> void:
 	var sim := Sim.new()
 	_check(sim.open(SEED, path).is_empty(), "open the world")
@@ -57,6 +72,7 @@ func _backpacks() -> void:
 	var ids: Array[String] = []
 	for peer in [1, 2]:
 		ids.append(sim.login(peer, "pickup-qa-%d" % peer, ["Хозяин", "Гость"][peer - 1]))
+	_friends(sim, ids)
 	for victim in 2:
 		var other := 1 - victim
 		var owner: Dictionary = sim.data.players[ids[victim]]
@@ -128,6 +144,34 @@ func _map() -> void:
 	hud.show_panel("map")
 	_check(map.zoom == 1.0, "the next opening starts with the whole map")
 	hud.queue_free()
+
+func _chart() -> void:
+	var world := World.new(SEED)
+	var chart := Chart.new()
+	chart.survey(world)
+	while not chart.is_ready():
+		await process_frame
+		chart.survey(world)
+	var tree := Vector2i(1000, 0)
+	var matches := true
+	for y in range(-12, 13):
+		for x in range(-12, 13):
+			var pixel := _codes(chart, Vector2i(x, y))
+			matches = matches and pixel.r8 == world.map_tile(Vector2i(x, y)) and World.RESOURCE_NAMES[pixel.g8] == world.resource_at(Vector2i(x, y))
+			if pixel.g8 == 1:
+				tree = Vector2i(x, y)
+	_check(matches and tree.x < 1000, "the chart repeats the ground and resources of the world")
+	var key := "%d,%d" % [tree.x, tree.y]
+	var house := {"type": "house", "x": 4, "y": 4, "width": 2, "height": 2, "progress": 100.0}
+	chart.observe({"buildings": {"b1": house}, "deposits": {key: {"x": tree.x, "y": tree.y, "left": 0}}}, Vector2.ZERO)
+	_check(chart.buildings.has("b1") and _codes(chart, tree).g8 == 0, "a seen house appears and a felled tree goes away")
+	chart.observe({}, Vector2(100.0, 0.0))
+	_check(chart.buildings.has("b1") and _codes(chart, tree).g8 == 0, "both are remembered from afar")
+	chart.observe({}, Vector2.ZERO)
+	_check(chart.buildings.is_empty() and _codes(chart, tree).g8 == 1, "a razed house goes away and a grown tree returns")
+
+func _codes(chart: Chart, cell: Vector2i) -> Color:
+	return chart._codes.get_pixelv(cell - chart.area.position)
 
 func _tile_at(map: HUD.TerrainMap, point: Vector2) -> Vector2:
 	return map.focus + (point - map.board_rect.get_center()) / map._tile_size
