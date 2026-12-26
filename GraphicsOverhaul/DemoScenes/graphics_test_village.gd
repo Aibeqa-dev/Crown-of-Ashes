@@ -1,7 +1,8 @@
 extends Node3D
-## Compares the light of the game with the experimental one on a ready village.
-## Run Graphics_Test_Lighting.tscn (F6 in the editor) or write pictures:
-## godot --path . --resolution 1280x720 res://GraphicsOverhaul/DemoScenes/Graphics_Test_Lighting.tscn -- --out=/folder [--only=day,night] [--light=before,after] [--quality=high] [--time]
+## Compares the look of the game with the experimental one on a ready village.
+## Graphics_Test_Lighting.tscn switches the light, Graphics_Test_Buildings.tscn the materials under the new light.
+## Run a scene (F6 in the editor) or write pictures:
+## godot --path . --resolution 1280x720 res://GraphicsOverhaul/DemoScenes/Graphics_Test_Lighting.tscn -- --out=/folder [--only=day,night] [--state=before,after] [--quality=high] [--time]
 
 const Sim = preload("res://scripts/simulation.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
@@ -9,6 +10,7 @@ const Royal = preload("res://art/royal/royal.gd")
 const Village = preload("res://tests/winter_worlds.gd")
 const Worlds = preload("res://tests/boss_worlds.gd")
 const LightingOverhaul = preload("res://GraphicsOverhaul/Lighting/lighting_overhaul.gd")
+const MaterialOverhaul = preload("res://GraphicsOverhaul/Materials/material_overhaul.gd")
 const DAY := Calendar.DAY_SECONDS
 const TOKEN := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 ## Caption, second of the calendar, height of the picture in cells, building in its middle.
@@ -16,6 +18,7 @@ const MOMENTS := {
 	"dawn": ["Рассвет", DAY * 2.0 + 452.0, 13.0, "house"],
 	"day": ["День", DAY * 2.0 + 12.0, 13.0, "house"],
 	"close": ["Вблизи", DAY * 2.0 + 12.0, 6.5, "house"],
+	"walls": ["Стены", DAY * 2.0 + 12.0, 3.6, "settlement_center"],
 	"rain": ["Дождь", DAY * 2.0 + 118.0, 13.0, "house"],
 	"night": ["Ночь", DAY * 2.0 + 290.0, 13.0, "house"],
 	"winter": ["Зима", DAY * 7.0 + 12.0, 13.0, "house"],
@@ -24,12 +27,16 @@ const QUALITIES := ["high", "medium", "low"]
 const WARM_UP := 12
 const TIMED_FRAMES := 60
 
+## What the switch changes: "light" or "materials".
+@export var subject := "light"
+
 var view: Node3D
 var lighting: Node
+var materials: Node
 var _frame: Dictionary
 var _quality := "high"
 var _status: Label
-var _light_button: Button
+var _switch_button: Button
 
 func _ready() -> void:
 	var sim := Sim.new()
@@ -45,6 +52,8 @@ func _ready() -> void:
 	view.setup(sim.world)
 	view.set_display_preferences(_quality, false, "E")
 	lighting = LightingOverhaul.attach(view)
+	if subject == "materials":
+		materials = MaterialOverhaul.attach(view)
 	var options := _options()
 	if options.has("out"):
 		_shoot.call_deferred(options)
@@ -74,25 +83,31 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
 		view.turn_by(-event.relative.x * 0.006)
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE:
-		_switch_light()
+		_switch()
 
 func _process(_delta: float) -> void:
 	if _status != null:
 		var gpu := RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
 		_status.text = "%d FPS   видеокарта %.1f мс" % [Engine.get_frames_per_second(), gpu]
 
-func _switch_light() -> void:
-	if lighting != null:
-		lighting.enabled = not lighting.enabled
-	_name_light()
+func _switch() -> void:
+	var tested := _tested()
+	if tested != null:
+		tested.enabled = not tested.enabled
+	_name_switch()
 
-func _name_light() -> void:
-	_light_button.text = " Нужен Forward+ " if lighting == null \
-		else (" Свет: новый (пробел) " if lighting.enabled else " Свет: как в игре (пробел) ")
+func _name_switch() -> void:
+	var tested := _tested()
+	var caption := "Материалы" if subject == "materials" else "Свет"
+	_switch_button.text = " Нужен Forward+ " if tested == null \
+		else " %s: %s (пробел) " % [caption, "новое" if tested.enabled else "как в игре"]
+
+func _tested() -> Node:
+	return materials if subject == "materials" else lighting
 
 func _add_controls() -> void:
 	_status = Label.new()
-	_light_button = Button.new()
+	_switch_button = Button.new()
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -107,8 +122,8 @@ func _add_controls() -> void:
 	panel.add_theme_stylebox_override("panel", Royal.card(Vector4(15, 12, 15, 12)))
 	var row := HBoxContainer.new()
 	panel.add_child(row)
-	_add_button(row, _light_button, _switch_light)
-	_name_light()
+	_add_button(row, _switch_button, _switch)
+	_name_switch()
 	for id: String in MOMENTS:
 		var button := Button.new()
 		button.text = " %s " % MOMENTS[id][0]
@@ -140,29 +155,29 @@ func _shoot(options: Dictionary) -> void:
 	DirAccess.make_dir_recursive_absolute(out)
 	_quality = options.get("quality", "high")
 	view.set_display_preferences(_quality, false, "E")
-	if lighting == null:
-		printerr("GRAPHICS_TEST_LIGHTING_FAILED needs Forward+")
+	if _tested() == null:
+		printerr("GRAPHICS_TEST_FAILED needs Forward+")
 		get_tree().quit(1)
 		return
 	var only: PackedStringArray = options.get("only", ",".join(PackedStringArray(MOMENTS.keys()))).split(",")
 	for id in only:
 		show_moment(id)
-		for light: String in options.get("light", "before,after").split(","):
-			lighting.enabled = light == "after"
+		for state: String in options.get("state", "before,after").split(","):
+			_tested().enabled = state == "after"
 			for _index in WARM_UP:
 				await get_tree().process_frame
 			if options.has("time"):
-				await _measure(id, light)
+				await _measure(id, state)
 			await RenderingServer.frame_post_draw
-			get_viewport().get_texture().get_image().save_png(out.path_join("%s_%s_%s.png" % [id, light, _quality]))
-	print("GRAPHICS_TEST_LIGHTING_OK ", out)
+			get_viewport().get_texture().get_image().save_png(out.path_join("%s_%s_%s.png" % [id, state, _quality]))
+	print("GRAPHICS_TEST_OK ", out)
 	get_tree().quit(0)
 
-func _measure(id: String, light: String) -> void:
+func _measure(id: String, state: String) -> void:
 	var viewport := get_viewport().get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(viewport, true)
 	var gpu := 0.0
 	for _index in TIMED_FRAMES:
 		await get_tree().process_frame
 		gpu += RenderingServer.viewport_get_measured_render_time_gpu(viewport)
-	print("time %s %s %s gpu %.2f ms" % [_quality, id, light, gpu / TIMED_FRAMES])
+	print("time %s %s %s gpu %.2f ms" % [_quality, id, state, gpu / TIMED_FRAMES])
