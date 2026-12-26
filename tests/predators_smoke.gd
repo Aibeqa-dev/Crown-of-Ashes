@@ -84,9 +84,13 @@ func check_hunt() -> void:
 	var pack: Array = sim.data.animals.values()
 	var bites := 0
 	var closest := INF
+	var prowled := [0.0, 0.0, 0.0]
 	var health := float(player.health)
-	for _index in 80:
+	for index in 80:
+		var before := pack.map(func(wolf: Dictionary) -> Vector2: return Sim.position(wolf))
 		sim.advance(STEP)
+		for wolf in 3:
+			prowled[wolf] += Sim.position(pack[wolf]).distance_to(before[wolf]) if index >= 30 else 0.0
 		if float(player.health) < health:
 			bites += 1
 			health = float(player.health)
@@ -94,7 +98,8 @@ func check_hunt() -> void:
 	check(pack.all(func(wolf: Dictionary) -> bool: return wolf.state == "hunt"), "the whole pack hunts")
 	check(bites >= 6 and health > 0.0, "the pack bites, but a hero lasts for eight seconds: %d bites, %.0f health" % [bites, health])
 	for first in 3:
-		check(Sim.position(pack[first]).distance_to(Sim.position(player)) < 1.6, "wolves stand around the hero")
+		check(Sim.position(pack[first]).distance_to(Sim.position(player)) < 1.8, "wolves stay around the hero")
+		check(prowled[first] > 1.5, "wolves circle the hero between bites: %.1f cells" % prowled[first])
 		for second in range(first + 1, 3):
 			closest = minf(closest, Sim.position(pack[first]).distance_to(Sim.position(pack[second])))
 	check(closest > 0.35, "wolves do not stand inside each other: %.2f" % closest)

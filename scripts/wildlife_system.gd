@@ -15,6 +15,10 @@ const REFUGE := 9.0
 const BITE_REACH := 1.2
 const BITE_TIME := 0.45
 const PACK_SPACE := 0.8
+# Between bites a wolf circles its prey, still within reach of a sword, and closes in shortly before the next bite.
+const PROWL_RANGE := 1.55
+const PROWL_PACE := 1.5
+const LUNGE_TIME := 0.5
 # A wounded wolf hunts from farther away, and one close to death gives up.
 const ANGER_TIME := 10.0
 const ANGER_SIGHT := 13.0
@@ -414,22 +418,29 @@ func _hunt(sim: RefCounted, id: String, animal: Dictionary, point: Vector2, rule
 		return _chase(sim, id, animal, point, hero, hunt, float(rule.speed) * interval)
 	_routes.erase(id)
 	hunt.plan_at = 0.0
-	animal.facing_x = offset.x
-	animal.facing_y = offset.y
+	var prowling: bool = sim.clock >= float(animal.get("swing_until", 0.0)) and sim.clock < float(hunt.bite_at) - LUNGE_TIME
+	if prowling:
+		# Without a fixed facing the wolf looks where it walks.
+		animal.erase("facing_x")
+		animal.erase("facing_y")
+	else:
+		animal.facing_x = offset.x
+		animal.facing_y = offset.y
 	# The last steps lead straight to the hero, with some room for the rest of the pack.
-	var aim := hero - offset.normalized() * BITE_REACH * 0.8
+	var aim := hero - offset.normalized().rotated(0.8) * PROWL_RANGE if prowling else hero - offset.normalized() * BITE_REACH * 0.8
 	for mate: String in _hunts:
 		var other: Dictionary = sim.data.animals[mate]
 		var gap := point - _position(other)
 		if mate != id and gap.length() < PACK_SPACE:
 			aim += (gap.normalized() if gap.length() > 0.05 else offset.orthogonal().normalized()) * (PACK_SPACE - gap.length())
-	var moved := point.move_toward(aim, float(rule.speed) * interval)
+	var moved := point.move_toward(aim, (PROWL_PACE if prowling else float(rule.speed)) * interval)
 	var cell := Vector2i(moved.round())
 	if point.distance_to(aim) > 0.12 and _can_step(sim, cell) and not sim.is_obstacle(cell):
 		animal.x = moved.x
 		animal.y = moved.y
 	if offset.length() <= BITE_REACH and sim.clock >= float(hunt.bite_at):
-		hunt.bite_at = sim.clock + float(rule.pause)
+		# Every wolf keeps its own rhythm, so a pack does not bite all at once.
+		hunt.bite_at = sim.clock + float(rule.pause) * (0.9 + 0.1 * float(hash(id) % 4))
 		animal.swing_until = sim.clock + BITE_TIME
 		sim.damage_player(prey, float(rule.damage))
 	return true

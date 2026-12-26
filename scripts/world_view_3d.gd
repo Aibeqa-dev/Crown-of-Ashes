@@ -1346,7 +1346,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		entity.travel_elapsed = 0.0
 		entity.running = bool(data.get("running", float(entity.motion_speed) > 3.75))
 	if entity.group == "animals":
-		entity.hurry = data.get("state") in ["flee", "hunt"]
+		entity.hurry = data.get("state") == "flee"
 	elif entity.group == "npcs":
 		entity.hurry = data.get("job_status") == "seeking_shelter"
 	entity.delay = FIGHTER_DELAY if entity.group != "npcs" or data.get("job_status") in ["defending", "recovering_guard"] else RESIDENT_DELAY
