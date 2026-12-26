@@ -61,6 +61,8 @@ var _job: Dictionary = {}
 # The worker generates cells in its own copy of the world, because the world caches what it reads.
 var _scout: RefCounted
 var _job_id := -1
+# Extra relief from GraphicsOverhaul/Terrain/hills.gd. Null keeps the land as it is.
+var _hills: RefCounted
 
 
 func setup(world: RefCounted) -> void:
@@ -346,10 +348,26 @@ func set_footprints(occupied: Dictionary) -> bool:
 				var distance := maxi(absi(dx), absi(dz)) * STEP
 				var weight := smoothstep(0.5, 1.0, distance)
 				_pad_weights[sample] = minf(weight, _pad_weights.get(sample, 1.0))
+	if _hills != null:
+		_hills.settle(_pads, _world)
 	if _job_id >= 0 and dirty.has(_job.at):
 		_ahead.push_front(_job.at)
 		_finish_job(false)
-	for coordinate: Vector2i in dirty:
+	_reshape(dirty.keys())
+	return true
+
+## Lays the extra relief over the land or takes it away with null. The caller puts everything on the ground again.
+func set_hills(hills: RefCounted) -> void:
+	_hills = hills
+	if hills != null:
+		hills.settle(_pads, _world)
+	if _job_id >= 0:
+		_ahead.push_front(_job.at)
+		_finish_job(false)
+	_reshape(_chunks.keys())
+
+func _reshape(coordinates: Array) -> void:
+	for coordinate: Vector2i in coordinates:
 		if not _chunks.has(coordinate):
 			continue
 		var previous := _chunks[coordinate]
@@ -362,7 +380,6 @@ func set_footprints(occupied: Dictionary) -> bool:
 		if _grass_share > 0.0:
 			_grass_queue.erase(coordinate)
 			_plant_grass(coordinate)
-	return true
 
 static func _chunk_at(point: Vector2) -> Vector2i:
 	return Vector2i(((point + HALF) / float(CHUNK_SIZE)).floor())
@@ -472,13 +489,17 @@ func _create_chunk(coordinate: Vector2i) -> MeshInstance3D:
 
 # Everything a worker needs from data that may change while it runs.
 func _chunk_job(coordinate: Vector2i, world: RefCounted) -> Dictionary:
-	return {"at": coordinate, "world": world, "records": {}, "pads": _pads, "weights": _pad_weights}
+	return {"at": coordinate, "world": world, "records": {}, "pads": _pads, "weights": _pad_weights,
+		"hills": _hills.outline() if _hills != null else null}
 
 # Runs on a worker thread. It must not touch the scene, the materials or the caches of the shown world.
 func _shape_chunk(job: Dictionary, with_grass: bool) -> void:
 	var origin: Vector2i = job.at * CHUNK_SIZE
 	var fields := _fields(origin, job.world, job.records)
 	var weights: Dictionary[Vector2i, float] = job.weights
+	var hills: RefCounted = job.hills
+	if hills != null:
+		hills.survey(fields[0], SIDE)
 	var shape := fields[0]
 	var details := fields[1]
 	var bed := PackedFloat32Array()
@@ -518,6 +539,8 @@ func _shape_chunk(job: Dictionary, with_grass: bool) -> void:
 				var weight := float(weights.get(Vector2i(point * SUB), 1.0))
 				height *= weight
 				wet *= weight
+			if hills != null:
+				height += hills.lift(point, index_point)
 			bed[z * PAD + x] = height
 			if x == 0 or x > N or z == 0 or z > N:
 				continue
