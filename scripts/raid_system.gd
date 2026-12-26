@@ -9,6 +9,7 @@ const Clans = preload("res://scripts/clans.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const Engines = preload("res://scripts/siege_engines.gd")
 const Warriors = preload("res://scripts/raid_warriors.gd")
+const March = preload("res://scripts/raid_march.gd")
 const ResidentJobs = preload("res://scripts/resident_jobs.gd")
 const STRUCTURE_DAMAGE := 4.0
 const SIEGE_RETRY := 0.75
@@ -17,6 +18,7 @@ var _simulation: WeakRef
 var _routes := {}
 var _siege_plans := {}
 var _elapsed := 0.0
+var march := March.new()
 var _retry_spawn_at := 0.0
 var _retry_loot_at := 0.0
 
@@ -102,11 +104,7 @@ func start_raid(sim: RefCounted, raid: Dictionary, minute: int) -> void:
 		return
 	var center: Dictionary = sim.data.buildings[altar]
 	var approach: Vector2i = sim.entrance_of(center)
-	var cells := choose_spawn(sim, center, approach, int(raid.size))
-	if cells.size() != int(raid.size):
-		var breaches := siege_blockers(sim, center.owner, point(center), altar)
-		if not breaches.is_empty():
-			cells = choose_spawn(sim, center, approach, int(raid.size), breaches)
+	var cells: Array[Vector2i] = march.gather(self, sim, raid.id, center, approach, int(raid.size), siege_blockers(sim, center.owner, point(center), altar))
 	if cells.size() != int(raid.size):
 		raid.state = "awaiting_settlement"
 		_retry_spawn_at = sim.clock + Rules.SPAWN_RETRY
@@ -140,54 +138,6 @@ func raid_altar(sim: RefCounted, serial: int) -> String:
 		return a[0] < b[0] if a[0] != b[0] else a[1].naturalnocasecmp_to(b[1]) < 0)
 	return altars[(serial - 1) % altars.size()][1] if not altars.is_empty() else ""
 
-func choose_spawn(sim: RefCounted, center: Dictionary, entrance: Vector2i, count: int, breaches := {}) -> Array[Vector2i]:
-	var cells: Array[Vector2i] = []
-	if not open_cell(sim, entrance) and not breaches.has(entrance):
-		return cells
-	var anchor := Vector2i(point(center).round())
-	var occupied := {}
-	for resident: Dictionary in sim.data.npcs.values():
-		occupied[Vector2i(point(resident).round())] = true
-	for group in ["bandits", "captives"]:
-		for actor: Dictionary in sim.data.get(group, {}).values():
-			occupied[Vector2i(point(actor).round())] = true
-	for owner in sim.sessions.values():
-		occupied[Vector2i(point(sim.data.players[owner]).round())] = true
-	var settlements: Array[Vector2] = []
-	for site: Dictionary in sim.data.settlements.values():
-		for where in Placement.territory_centers(site):
-			if where.distance_to(Vector2(anchor)) <= Rules.SPAWN_RADIUS + sim.TERRITORY + 1.0:
-				settlements.append(where)
-	var territory_squared := float(sim.TERRITORY) * float(sim.TERRITORY)
-
-	# In the fallback pass a route may contain a wall to breach, but spawn cells must be open.
-	var visited := {entrance: true}
-	var queue: Array[Vector2i] = [entrance]
-	var head := 0
-	while head < queue.size() and cells.size() < Rules.SPAWN_CANDIDATES:
-		var cell := queue[head]
-		head += 1
-		if Vector2(cell).distance_squared_to(Vector2(anchor)) > territory_squared and not occupied.has(cell) and dry_cell(sim, cell) and not sim.is_obstacle(cell):
-			if not settlements.any(func(where: Vector2) -> bool: return where.distance_squared_to(Vector2(cell)) <= territory_squared):
-				cells.append(cell)
-		for offset: Vector2i in World.DIRECTIONS:
-			var next := cell + offset
-			if absi(next.x - anchor.x) > Rules.SPAWN_RADIUS or absi(next.y - anchor.y) > Rules.SPAWN_RADIUS:
-				continue
-			if not visited.has(next) and (dry_cell(sim, next) or breaches.has(next)):
-				visited[next] = true
-				queue.append(next)
-	if cells.size() < count:
-		return []
-	var rng := RandomNumberGenerator.new()
-	rng.seed = int(sim.data.seed) ^ hash(anchor)
-	var rally := cells[rng.randi_range(0, cells.size() - 1)]
-	cells.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-		var first := a.distance_squared_to(rally)
-		var second := b.distance_squared_to(rally)
-		return first < second if first != second else a.x < b.x or (a.x == b.x and a.y < b.y))
-	return cells.slice(0, count)
-
 func advance_bandit(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: String, bandit: Dictionary) -> void:
 	var position := point(bandit)
 	if sim.is_pinned(id):
@@ -197,6 +147,8 @@ func advance_bandit(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: Stri
 		return
 	var targets := combat_targets(sim, position, anchor)
 	if Engines.serve(self, sim, id, bandit, targets):
+		return
+	if (targets.is_empty() or bandit.get("variant", "") == "arsonist") and run_in(sim, raid, anchor, id, bandit):
 		return
 	if Bosses.is_boss(bandit.get("variant", "")) and Bosses.act(self, sim, raid, anchor, id, bandit, targets):
 		return
@@ -222,6 +174,15 @@ func advance_bandit(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: Stri
 		_routes.erase(id)
 	advance_siege(sim, raid, anchor, id, bandit)
 
+## From afar everybody runs, leaders and ordinary raiders alike. Returns false near the village and in the middle of a special move.
+func run_in(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: String, bandit: Dictionary) -> bool:
+	if bandit.has("cast") or bandit.has("leap") or bandit.has("aim") or not march.is_far(self, anchor, bandit):
+		return false
+	if not march.advance(self, sim, raid, anchor, id, bandit, sim.snow_speed(id, March.SPEED)):
+		return false
+	bandit.state = "advance"
+	return true
+
 func siege_origin(sim: RefCounted, raid: Dictionary) -> Vector2:
 	var saved: Array = raid.get("siege_origin", [])
 	if saved.size() == 2:
@@ -239,10 +200,14 @@ func ensure_siege_target(sim: RefCounted, raid: Dictionary, anchor: Vector2, att
 		return true
 	for target in siege_objectives(sim, raid.owner, anchor, anchor):
 		for id in attackers:
-			var plan := plan_attack(sim, raid.owner, anchor, target, point(sim.data.bandits[id]))
+			if not sim.data.bandits.has(id):
+				continue
+			var place := march.arrival(self, sim, raid, anchor, point(sim.data.bandits[id]))
+			var plan := plan_attack(sim, raid.owner, anchor, target, place)
 			if not plan.is_empty():
 				raid.target = target
-				save_siege_plan(sim, id, target, plan)
+				if place == point(sim.data.bandits[id]):
+					save_siege_plan(sim, id, target, plan)
 				return true
 	# The remaining group leaves when there is no local objective it can reach or breach.
 	for id: String in sim.data.bandits.keys():
@@ -606,13 +571,14 @@ func leave_stranded(sim: RefCounted, ids: Array) -> void:
 		if bandit.get("raid_id") != raid.id or sim.afloat(point(bandit)) \
 				or not local_structure(sim, raid.owner, anchor, sim.data.buildings.get(raid.target, {})):
 			continue
-		if plan_attack(sim, raid.owner, anchor, raid.target, point(bandit)).is_empty():
+		if plan_attack(sim, raid.owner, anchor, raid.target, march.arrival(self, sim, raid, anchor, point(bandit))).is_empty():
 			sim.data.bandits.erase(id)
 			forget_actor_route(id)
 
 func forget_actor_route(id: String) -> void:
 	_routes.erase(id)
 	_siege_plans.erase(id)
+	march.forget(id)
 
 func move_actor(sim: RefCounted, id: String, actor: Dictionary, goal: Vector2i, speed: float, interval: float, alternate := false) -> bool:
 	var origin := Vector2i(point(actor).round())
@@ -670,8 +636,10 @@ static func living_ids(sim: RefCounted, raid_id: String) -> Array[String]:
 			live.append(id)
 	return live
 
+## Far from the village raiders fight whoever stands in their way, but do not let anybody lure them farther out.
 static func nearby_target(origin: Vector2, altar: Vector2, target: Vector2) -> bool:
-	return origin.distance_squared_to(target) <= Rules.PURSUIT_RADIUS * Rules.PURSUIT_RADIUS and altar.distance_squared_to(target) <= Rules.PURSUIT_FROM_ALTAR * Rules.PURSUIT_FROM_ALTAR
+	var leash := maxf(Rules.PURSUIT_FROM_ALTAR, altar.distance_to(origin) + 1.0)
+	return origin.distance_squared_to(target) <= Rules.PURSUIT_RADIUS * Rules.PURSUIT_RADIUS and altar.distance_squared_to(target) <= leash * leash
 
 static func is_guard(npc: Dictionary) -> bool:
 	return npc.get("role") == "guard" or npc.get("task", {}).get("kind") == "guard"
