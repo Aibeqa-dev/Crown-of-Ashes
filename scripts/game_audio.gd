@@ -2,12 +2,15 @@ extends Node
 
 const Library = preload("res://scripts/sound_library.gd")
 
-enum Track { MENU, WORLD, BATTLE }
+## A fight has no music: only its own sounds and voices are heard.
+enum Track { SILENCE = -1, MENU, WORLD, ALARM }
 
 const AUDIO_PATH := "res://art/audio/"
 const MUSIC_TRACKS := ["menu-theme", "world-theme"]
-const MUSIC_LEVELS := [-10.0, -12.0, -20.0]
-const COMBAT_MUSIC_HOLD := 10.0
+const ALARM_TRACK := "alarm-theme.ogg"
+const MUSIC_LEVELS := [-10.0, -12.0, -12.0]
+## Seconds without a blow before the music comes back.
+const FIGHT_HOLD := 10.0
 const CUES := ["ui", "page", "gather", "craft", "anvil", "drop", "pickup", "hit", "build", "eat"]
 const WORLD_CUES := ["wood-chop", "tree-fall", "stone-hit", "stone-break", "construction-work", "construction-complete", "war-horn", "fire-burst", "level-up", "gust", "ice-crack", "ice-break", "ram-hit", "catapult-shot", "arrow-shot", "shield-block", "jaws-snap", "pit-fall", "trap-set"]
 const BREAK_IMPACTS := {"tree-fall": "wood-chop", "stone-break": "stone-hit"}
@@ -15,7 +18,7 @@ const DEFAULT_CUE_DB := -6.0
 ## The sum of a big battle stays below this level instead of crackling.
 const CEILING_DB := -1.0
 const SILENT_DB := -60.0
-const FADE_SECONDS := 0.45
+const FADE_SECONDS := 1.0
 const CUE_COOLDOWN_MS := 75
 ## One moment of a big fight plays this many places of one cue at most, the nearest first.
 const PLACES_PER_CUE := 3
@@ -26,9 +29,9 @@ var _last_cue := {}
 var _last_world_sound := 0
 ## Plays sounds at their place in the world. Without it they only get quieter with the distance.
 var field: Node3D
-var _track := -1
+var _track := Track.SILENCE
 var _in_world := false
-var _combat_music_until := -INF
+var _fight_until := -INF
 var _music_fade: Tween
 
 
@@ -43,10 +46,10 @@ func _ready() -> void:
 			stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 			stream.loop_end = roundi(stream.get_length() * stream.mix_rate)
 		_music.append(_add_player(stream, &"Music", SILENT_DB))
-	var battle_theme := load(AUDIO_PATH + "battle-theme.mp3") as AudioStreamMP3
-	if battle_theme != null:
-		battle_theme.loop = true
-	_music.append(_add_player(battle_theme, &"Music", SILENT_DB))
+	var alarm := load(AUDIO_PATH + ALARM_TRACK) as AudioStreamOggVorbis
+	if alarm != null:
+		alarm.loop = true
+	_music.append(_add_player(alarm, &"Music", SILENT_DB))
 	for cue: String in CUES + WORLD_CUES:
 		var stream := Library.cue(cue)
 		if stream != null:
@@ -127,7 +130,7 @@ func set_in_world(active: bool) -> void:
 	_in_world = active
 	if not active:
 		field = null
-		_combat_music_until = -INF
+		_fight_until = -INF
 		for cue: String in WORLD_CUES:
 			var player: AudioStreamPlayer = _cues.get(cue)
 			if player != null:
@@ -135,32 +138,36 @@ func set_in_world(active: bool) -> void:
 	_select_music(Track.WORLD if active else Track.MENU)
 
 
-func observe_attack(raid_active: bool, took_hit: bool, world_time: float) -> void:
+## The alarm plays while raiders draw near. It stops with the first blow, and any fight goes on without music.
+func observe_danger(approaching: bool, fighting: bool, took_hit: bool, world_time: float) -> void:
 	if not _in_world:
 		return
 	if took_hit:
-		_combat_music_until = world_time + COMBAT_MUSIC_HOLD
-	_select_music(Track.BATTLE if raid_active or world_time < _combat_music_until else Track.WORLD)
+		_fight_until = world_time + FIGHT_HOLD
+	if fighting or world_time < _fight_until:
+		_select_music(Track.SILENCE)
+	else:
+		_select_music(Track.ALARM if approaching else Track.WORLD)
 
 
 func _select_music(index: Track) -> void:
-	if _music.is_empty():
+	if _music.is_empty() or index == _track:
 		return
-	var next_track := _music[index]
-	if index == _track or next_track.stream == null:
+	var next_track: AudioStreamPlayer = null if index == Track.SILENCE else _music[index]
+	if next_track != null and next_track.stream == null:
 		return
-	var previous := _track
 	_track = index
 	if _music_fade != null:
 		_music_fade.kill()
-	if not next_track.playing:
-		next_track.volume_db = SILENT_DB
-		next_track.play()
-	if previous == -1:
-		next_track.volume_db = MUSIC_LEVELS[index]
+		_music_fade = null
+	if next_track == null and not _music.any(func(player: AudioStreamPlayer) -> bool: return player.playing):
 		return
 	_music_fade = create_tween().set_parallel().set_trans(Tween.TRANS_SINE)
-	_music_fade.tween_property(next_track, "volume_db", MUSIC_LEVELS[index], FADE_SECONDS)
+	if next_track != null:
+		if not next_track.playing:
+			next_track.volume_db = SILENT_DB
+			next_track.play()
+		_music_fade.tween_property(next_track, "volume_db", MUSIC_LEVELS[index], FADE_SECONDS)
 	for player in _music:
 		if player != next_track and player.playing:
 			_music_fade.tween_property(player, "volume_db", SILENT_DB, FADE_SECONDS)

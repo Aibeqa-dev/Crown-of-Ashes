@@ -538,6 +538,8 @@ var season_plate: SeasonUI
 var settlement_winter: Label
 var raid_badge: PanelContainer
 var raid_count: Label
+var raid_alarm: PanelContainer
+var raid_alarm_time: Label
 var boss_plates: Array[Dictionary] = []
 var coords: Label
 var settled_name: Label
@@ -960,6 +962,20 @@ func _build_header() -> void:
 	raid_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	raid_badge.add_child(raid_count)
 	raid_badge.hide()
+	raid_alarm = _plate(Color("5a1a14f2"), Color("f0805c"), Vector4(26, 6, 26, 9))
+	_pin(raid_alarm, 0.5, 0, Rect2(-200, 82, 400, 70))
+	raid_alarm.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	var alarm_lines := VBoxContainer.new()
+	alarm_lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	alarm_lines.add_theme_constant_override("separation", 0)
+	raid_alarm.add_child(alarm_lines)
+	var alarm_title := _label(_t("ВАРВАРЫ НА ПОДХОДЕ", "BARBARIANS ARE COMING"), 25, Color("ffd7a8"), true)
+	alarm_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	alarm_lines.add_child(alarm_title)
+	raid_alarm_time = _label("", 16, Color("ffd0b5"))
+	raid_alarm_time.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	alarm_lines.add_child(raid_alarm_time)
+	raid_alarm.hide()
 	for index in 2:
 		var holder := _plate(Color("2a1613eb"), Color("d4925499"), Vector4(18, 6, 18, 11))
 		_pin(holder, 0.5, 0, Rect2(-230, 120 + index * 62, 460, 56))
@@ -1398,6 +1414,14 @@ func _refresh_raid(raid: Dictionary) -> void:
 	raid_count.text = _t("Варваров осталось %d из %d", "Barbarians remaining %d of %d") % [int(raid.get("remaining", 0)), int(raid.get("size", 0))]
 	for engine: Dictionary in raid.get("engines", []):
 		raid_count.text += "  ·  %s %d%%" % [Engines.text(str(engine.variant), "", language), ceili(100.0 * float(engine.health) / float(engine.max_health))]
+
+## Shows how long the village has to get ready. Below zero there is nothing to warn of.
+func warn_of_raid(seconds: float) -> void:
+	raid_alarm.visible = seconds >= 0.0
+	if raid_alarm.visible:
+		var left := ceili(seconds)
+		@warning_ignore("integer_division")
+		raid_alarm_time.text = _t("До нападения %d:%02d", "They attack in %d:%02d") % [left / 60, left % 60]
 
 ## Health of the leaders who came with the raid.
 func _refresh_bosses(raid: Dictionary) -> void:

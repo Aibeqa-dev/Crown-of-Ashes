@@ -15,6 +15,7 @@
 | `plants.py` | Деревья, кусты, папоротник, цветы и высокая трава в `art/ash/nature` |
 | `scans.py` | Земля в `art/nature`, кора, камни, руда, пень и ветка в `art/ash/nature`, дерево, камень и штукатурка построек в `art/ash/fabric` |
 | `sounds.py` | Рог набега, вспышка огня, удар тарана, выстрел катапульты, выстрел лучника, удар о щит, лёд и ловушки в `art/audio`. Игра их больше не использует: с SOUNDS-001 их заменили записи из `art/sounds` |
+| `alarm_music.py` | Тревожная музыка перед набегом `art/audio/alarm-theme.ogg`: ноты и сборка бесшовной петли. Нужны `fluidsynth`, `ffmpeg` и `fluid-soundfont-gm` |
 | `tools.py` | Инструменты, оружие и ноша в руках `art/ash/tools` |
 | `loot.py` | Сырая и жареная курица, яичница, оленина и шкуры оленя и волка в `art/ash/loot` |
 | `backpack.py` | Рюкзак погибшего героя `art/ash/loot/death_backpack.glb` |
