@@ -39,10 +39,14 @@ const Pack = preload("res://scripts/pack_inventory.gd")
 const Items = preload("res://scripts/inventory_system.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
 const Placement = preload("res://scripts/building_placement.gd")
+const Demolition = preload("res://scripts/demolition.gd")
 const Profiles = preload("res://scripts/character_profiles.gd")
 const Resources = preload("res://scripts/resource_rules.gd")
 const BOW_DRAW_SECONDS := preload("res://scripts/simulation.gd").BOW_DRAW_SECONDS
 const RANGE_SQUARED := 2.25 * 2.25
+const DEMOLISH_ASK_MSEC := 4000
+# A nervous double click is not an answer.
+const DEMOLISH_PAUSE_MSEC := 350
 const SELECTION_DRAG_THRESHOLD := 6.0
 const MINE_SOURCES := ["stone", "iron_ore"]
 const RESULTS := {
@@ -93,6 +97,9 @@ const RESULTS := {
 	"already_online": ["Этот профиль уже в игре. Выберите другой профиль.", "This profile is already in use. Choose another profile."],
 	"denied": ["Команда отклонена.", "Command rejected."],
 	"too_far": ["Подойдите ближе.", "Move closer."],
+	"demolished": ["Постройка снесена.", "The building is demolished."],
+	"demolished_spilled": ["Постройка снесена. Часть вещей лежит на её месте.", "The building is demolished. Some things lie where it stood."],
+	"demolish_not_yours": ["Это чужой дом. Снести его может только хозяин.", "This is someone else’s house. Only its keeper can demolish it."],
 	"no_resource": ["Рядом нет доступного источника.", "No available source nearby."],
 	"no_tree_nearby": ["Рядом нет дерева, которое можно срубить.", "No tree close enough to chop."],
 	"nothing_to_pick_up": ["Рядом нечего подобрать.", "Nothing nearby to pick up."],
@@ -313,6 +320,9 @@ var camera_anchor := Vector2.ZERO
 var strategy := false
 var panel := ""
 var selected_build := ""
+var demolishing := false
+var demolish_asked := ""
+var demolish_asked_msec := 0
 var build_turns := 0
 var selection_start := Vector2.INF
 var selection_box: Panel
@@ -604,6 +614,7 @@ func show_menu(reason := "") -> void:
 	own_id = ""
 	panel = ""
 	selected_build = ""
+	demolishing = false
 	resident_zone_selecting = false
 	active_building = ""
 	active_storage_id = ""
@@ -1392,7 +1403,7 @@ func _show_death(player: Dictionary) -> void:
 
 func _close_world_panels() -> void:
 	_cancel_strategy_drag()
-	if not selected_build.is_empty():
+	if _pointer_builds():
 		clear_build()
 	if not panel.is_empty():
 		toggle_panel("")
@@ -1712,7 +1723,7 @@ func _physics_process(delta: float) -> void:
 		view.follow_player()
 	hud.set_heading(view.heading())
 	move_time += delta
-	var blocking := (not strategy and not blocked and selected_build.is_empty() and bow_started_msec < 0
+	var blocking := (not strategy and not blocked and not _pointer_builds() and bow_started_msec < 0
 		and not bow_cancelled_right and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))
 	var crouching := (not strategy and not blocked and not get_viewport().gui_get_focus_owner() is LineEdit and _held("crouch"))
 	var move := [Vector2.ZERO if strategy else map_direction, running, blocking, crouching]
@@ -1737,6 +1748,8 @@ func _physics_process(delta: float) -> void:
 		var description := _placement_description(reason)
 		hud.show_placement(selected_build, frame.get("available_materials", frame.get("inventory", {})),
 			description, reason.is_empty(), maxi(1, path.size()))
+	elif demolishing:
+		_mark_demolition()
 
 func _held(action: String) -> bool:
 	return Input.is_physical_key_pressed(settings.key(action))
@@ -1831,7 +1844,7 @@ func _input(event: InputEvent) -> void:
 			_cancel_strategy_drag()
 		elif resident_zone_selecting:
 			_finish_resident_zone()
-		elif not selected_build.is_empty():
+		elif _pointer_builds():
 			clear_build()
 		elif not panel.is_empty():
 			toggle_panel("")
@@ -1887,7 +1900,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			var factor := 1.0 / 0.88 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 0.88
 			view.zoom_by(factor)
 		elif event.button_index == MOUSE_BUTTON_LEFT:
-			if strategy and selected_build.is_empty() and not resident_zone_selecting:
+			if strategy and not _pointer_builds() and not resident_zone_selecting:
 				selection_start = event.position
 				get_viewport().set_input_as_handled()
 			else:
@@ -1895,7 +1908,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
 			if resident_zone_selecting:
 				_finish_resident_zone()
-			elif not selected_build.is_empty():
+			elif _pointer_builds():
 				clear_build()
 			elif selection_start.is_finite():
 				_cancel_strategy_drag()
@@ -1924,7 +1937,7 @@ func _notification(what: int) -> void:
 
 func _can_draw_bow() -> bool:
 	return (not frame.is_empty() and is_instance_valid(view) and not strategy and not resident_zone_selecting
-		and selected_build.is_empty() and panel.is_empty() and not _modal_open()
+		and not _pointer_builds() and panel.is_empty() and not _modal_open()
 		and equipped_item() == "bow" and float(player_record().get("health", 0.0)) > 0.0)
 
 func _start_bow_draw() -> void:
@@ -2028,6 +2041,9 @@ func _play_key(code: int) -> bool:
 	if not selected_build.is_empty() and code == settings.key("rotate_build"):
 		build_turns = (build_turns + 1) % 4
 		return true
+	if code == settings.key("demolish") and panel != "inventory":
+		_toggle_demolition()
+		return true
 	for index in range(8):
 		if code == settings.key("hotbar_%d" % (index + 1)):
 			_end_bow_draw()
@@ -2125,6 +2141,9 @@ func primary() -> void:
 			hud.notify(_placement_description(reason))
 			return
 		session.send_action("build", [selected_build, cell, build_turns])
+		return
+	if demolishing:
+		_demolish_under_pointer()
 		return
 	if strategy:
 		_apply_strategy_selection(pointer_on_screen(), Rect2(), false)
@@ -2305,7 +2324,7 @@ func _resource_tool_ready(source: String, held: String) -> bool:
 
 func _update_interaction_hint() -> void:
 	var hint := ""
-	if not frame.is_empty() and panel.is_empty() and selected_build.is_empty() and not _modal_open():
+	if not frame.is_empty() and panel.is_empty() and not _pointer_builds() and not _modal_open():
 		if _is_down():
 			hud.set_interaction_hint("")
 			return
@@ -2752,8 +2771,76 @@ func pointer_on_map() -> Vector2:
 func pointer_on_screen() -> Vector2:
 	return pointer_position if pointer_position.is_finite() else get_viewport().get_mouse_position()
 
+## The left button places or takes down buildings instead of its usual work.
+func _pointer_builds() -> bool:
+	return demolishing or not selected_build.is_empty()
+
+func _toggle_demolition() -> void:
+	var start := not demolishing
+	clear_build()
+	if not start:
+		return
+	if resident_zone_selecting:
+		_finish_resident_zone()
+	if not panel.is_empty():
+		toggle_panel("")
+	_cancel_strategy_drag()
+	_end_bow_draw()
+	demolishing = true
+	audio.play_cue("ui")
+
+func _demolition_code(id: String) -> String:
+	return Demolition.problem(frame.get("buildings", {}).get(id, {}), settlement_owner(), own_id, player_position())
+
+func _waits_for_second_click(id: String) -> bool:
+	return demolish_asked == id and Time.get_ticks_msec() - demolish_asked_msec < DEMOLISH_ASK_MSEC
+
+func _mark_demolition() -> void:
+	var controls := loc("ЛКМ снести · ПКМ выйти", "LMB demolish · RMB leave")
+	var id: String = "" if _bow_over_ui(pointer_on_screen()) else view.building_under_cursor(pointer_on_screen())
+	var building: Dictionary = frame.get("buildings", {}).get(id, {})
+	if building.is_empty():
+		view.clear_preview()
+		hud.show_demolition(loc("Снос построек", "Demolition"), {}, loc("Наведите мышь на постройку · ПКМ выйти", "Point at a building · RMB leave"), true)
+		return
+	var problem := _demolition_code(id)
+	view.set_demolition(id, problem.is_empty())
+	var status := controls
+	if not problem.is_empty():
+		status = message(problem)
+	elif _waits_for_second_click(id):
+		status = loc("Нажмите ещё раз, чтобы снести.", "Click again to demolish.")
+	hud.show_demolition(_demolition_title(building), Demolition.refund(building) if problem.is_empty() else {},
+		status, problem.is_empty() and not _waits_for_second_click(id))
+
+func _demolition_title(building: Dictionary) -> String:
+	var kind: String = building.type
+	if Placement.is_gate(building):
+		return loc("Деревянные ворота", "Wooden gate") if kind == "wood_fence" else loc("Каменные ворота", "Stone gate")
+	return hud.building_name(kind)
+
+func _demolish_under_pointer() -> void:
+	var id: String = view.building_under_cursor(pointer_on_screen())
+	var building: Dictionary = frame.get("buildings", {}).get(id, {})
+	if building.is_empty():
+		return
+	var problem := _demolition_code(id)
+	if not problem.is_empty():
+		hud.notify(message(problem))
+		return
+	if building.type in Demolition.PRECIOUS and not _waits_for_second_click(id):
+		demolish_asked = id
+		demolish_asked_msec = Time.get_ticks_msec()
+		return
+	if demolish_asked == id and Time.get_ticks_msec() - demolish_asked_msec < DEMOLISH_PAUSE_MSEC:
+		return
+	demolish_asked = ""
+	session.send_action("demolish", [id])
+
 func clear_build() -> void:
 	selected_build = ""
+	demolishing = false
+	demolish_asked = ""
 	build_turns = 0
 	preview_kind = ""
 	_cancel_fence_drag()
@@ -2791,7 +2878,7 @@ func toggle_panel(which: String) -> void:
 		active_resident_id = ""
 		if was_inspecting_resident:
 			get_viewport().gui_release_focus()
-	if panel in ["inventory", "resident_book", "storage", "resident_inventory"] and not selected_build.is_empty():
+	if panel in ["inventory", "resident_book", "storage", "resident_inventory"] and _pointer_builds():
 		clear_build()
 	hud.show_panel(panel)
 	inventory_view.show_inventory(panel == "inventory")
@@ -2892,10 +2979,11 @@ func _ui_action(action: String, value: String) -> void:
 				return
 			if not Placement.progression_code(frame, definition).is_empty():
 				return
+			clear_build()
 			selected_build = value
-			build_turns = 0
 			toggle_panel("")
 			hud.notify(_placement_description(""))
+		"demolish": _toggle_demolition()
 		"found": session.send_action(action)
 		"job":
 			var parts := value.split(":", false, 1)

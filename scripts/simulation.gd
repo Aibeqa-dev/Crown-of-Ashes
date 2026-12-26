@@ -12,6 +12,7 @@ const Resources = preload("res://scripts/resource_rules.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
 const StationWork = preload("res://scripts/station_work.gd")
 const Placement = preload("res://scripts/building_placement.gd")
+const Demolition = preload("res://scripts/demolition.gd")
 const Services = preload("res://scripts/settlement_services.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Profiles = preload("res://scripts/character_profiles.gd")
@@ -86,7 +87,7 @@ const COMMAND_INTERVALS := {
 	"pickup": 0.20, "dig": 0.35, "plant": 0.3, "harvest_crop": 0.3, "use_item": 0.3,
 	"work": 0.30, "job": 0.25, "use_building": 0.25, "fence_line": 0.40,
 	"upgrade_fence": 0.30, "upgrade_weapon": 0.30,
-	"convert_gate": 0.30, "set_gate": 0.30,
+	"convert_gate": 0.30, "set_gate": 0.30, "demolish": 0.15,
 	"wear": 0.2, "unwear": 0.2,
 	"choose_clan": 0.5, "hire_fighter": 0.5,
 	"learn_skill": 0.2, "forget_skills": 0.5, "use_skill": 0.1,
@@ -96,7 +97,7 @@ const COMMAND_INTERVALS := {
 }
 
 # A person lying in the snow needs both hands to get out.
-const HAND_ACTIONS := ["gather", "mine", "attack", "bow_draw", "bow_release", "found", "build", "fence_line", "work", "dig", "plant", "harvest_crop", "use_skill"]
+const HAND_ACTIONS := ["gather", "mine", "attack", "bow_draw", "bow_release", "found", "build", "fence_line", "demolish", "work", "dig", "plant", "harvest_crop", "use_skill"]
 
 var world: RefCounted
 var drifts := Drifts.new()
@@ -1005,6 +1006,9 @@ func command(peer: int, action: String, args: Array) -> String:
 				var ends: Array = args[1]
 				if ends.size() == 2 and ends[0] is Vector2i and ends[1] is Vector2i:
 					return build_fence_line(id, player, args[0], ends[0], ends[1], args[2])
+		"demolish":
+			if args.size() == 1 and args[0] is String and args[0].length() <= 24:
+				return demolish(id, player, args[0])
 		"work":
 			if args.size() == 1 and args[0] is String:
 				return work_at(id, player, args[0])
@@ -1727,6 +1731,24 @@ func build_fence_line(actor: String, player: Dictionary, kind: String, first: Ve
 		data.buildings[id].fence_step = index
 		worker_system.queue_construction(id)
 	return "fence_placed:%d" % path.size()
+
+## The materials go into the backpack. What does not fit, and all that was stored inside, stays on the ground.
+func demolish(id: String, player: Dictionary, building_id: String) -> String:
+	var building: Dictionary = data.buildings.get(building_id, {})
+	if building.is_empty():
+		# A friend or a raider was faster.
+		return ""
+	var problem := Demolition.problem(building, settlement_owner(id), id, position(player))
+	if not problem.is_empty():
+		return problem
+	var returned := Demolition.refund(building)
+	for item: String in returned:
+		var left := int(returned[item]) - Pack.add(player.bag, item, int(returned[item]))
+		if left > 0:
+			building.stock[item] = int(building.stock.get(item, 0)) + left
+	var spilled := Items.count(building.stock) > 0
+	_destroy_building(building_id, building)
+	return "demolished_spilled" if spilled else "demolished"
 
 func _placement_frame(owner: String, player: Dictionary) -> Dictionary:
 	var online_players := {}

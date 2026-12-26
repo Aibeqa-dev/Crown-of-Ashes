@@ -33,6 +33,7 @@ const ACTIONS := {
 	"mode": ["Сменить режим", "Switch mode"],
 	"reset_camera": ["Сброс камеры", "Reset camera"],
 	"rotate_build": ["Повернуть постройку", "Rotate building"],
+	"demolish": ["Снос построек", "Demolish buildings"],
 	"hero": ["Умения героя", "Hero skills"],
 	"skill_dash": ["Рывок", "Dash"],
 	"skill_whirl": ["Вихрь", "Whirlwind"],
@@ -263,7 +264,7 @@ func _build_controls() -> void:
 	var blocks := _row(11)
 	form.add_child(blocks)
 	_key_group(blocks, _t("Персонаж", "Character"), ["move_up", "move_down", "move_left", "move_right", "sprint", "crouch", "interact", "skill_dash", "skill_whirl", "skill_rally"])
-	_key_group(blocks, _t("Интерфейс", "Interface"), ["inventory", "hero", "build", "rotate_build", "settlement", "map", "mode", "reset_camera"])
+	_key_group(blocks, _t("Интерфейс", "Interface"), ["inventory", "hero", "build", "rotate_build", "demolish", "settlement", "map", "mode", "reset_camera"])
 	form.add_child(_label(_t("Панель быстрого доступа", "Hotbar"), 18, BONE, true))
 	var quick := GridContainer.new()
 	quick.columns = 4

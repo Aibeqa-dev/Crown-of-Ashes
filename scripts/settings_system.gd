@@ -19,6 +19,7 @@ const DEFAULT_KEYS := {
 	"hotbar_5": KEY_5, "hotbar_6": KEY_6, "hotbar_7": KEY_7, "hotbar_8": KEY_8,
 	"reset_camera": KEY_R, "rotate_build": KEY_Q,
 	"hero": KEY_H, "skill_dash": KEY_SPACE, "skill_whirl": KEY_F, "skill_rally": KEY_G,
+	"demolish": KEY_X,
 }
 
 var values: Dictionary = {}
