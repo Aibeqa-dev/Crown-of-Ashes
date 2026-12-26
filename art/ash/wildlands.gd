@@ -9,8 +9,7 @@ const SEED := 1848
 const TIMES := [38.0, 93.0, 129.0, 349.0]
 const LABELS := ["Ясно", "Дождь", "Гроза", "Снег", "Удар киркой", "Рубка", "Локация"]
 const PLACES := ["ruins", "old_mine", "old_camp"]
-const STONE_HIT = preload("res://art/audio/stone-hit.wav")
-const WOOD_CHOP = preload("res://art/audio/wood-chop.wav")
+const Library = preload("res://scripts/sound_library.gd")
 
 var view := WorldScene.instantiate()
 var mode := 0
@@ -127,7 +126,7 @@ func _strike(stone: bool) -> void:
 	_sync_preview()
 	_frame.erase("sound_events")
 	if DisplayServer.get_name() != "headless":
-		_sound.stream = STONE_HIT if stone else WOOD_CHOP
+		_sound.stream = Library.cue(cue)
 		_sound.play()
 	await get_tree().create_timer(0.43).timeout
 	_swinging = false
