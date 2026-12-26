@@ -49,6 +49,8 @@ var enabled := true:
 
 var _view: Node3D
 var _until_search := 0.0
+## Hair color and dye by resident.
+var _colors_of: Dictionary[String, Vector2i] = {}
 
 static func attach(view: Node3D) -> Node:
 	if RenderingServer.get_current_rendering_method() != "forward_plus":
@@ -113,6 +115,25 @@ func _undress(entity: Dictionary) -> void:
 static func is_woman(name: String) -> bool:
 	return name.right(1) in ["а", "я", "a"] and name not in MEN
 
+## Hair and dye of a resident. Neighbors of the same sex get another dye as long as there are enough of them.
+func _colors(id: String) -> Vector2i:
+	if _colors_of.has(id):
+		return _colors_of[id]
+	var npcs: Dictionary = _view._frame.get("npcs", {})
+	var ids := npcs.keys()
+	ids.sort_custom(func(a: String, b: String) -> bool: return a.naturalnocasecmp_to(b) < 0)
+	for other: String in ids:
+		if _colors_of.has(other):
+			continue
+		var woman := is_woman(str(npcs[other].get("name", "")))
+		var free := range(DYES.size())
+		for known: String in _colors_of:
+			if free.size() > 1 and npcs.has(known) and is_woman(str(npcs[known].get("name", ""))) == woman:
+				free.erase(_colors_of[known].y)
+		var seed_value := absi(hash([other, "look"]))
+		_colors_of[other] = Vector2i(seed_value / 19 % Looks.HAIR_COLORS.size(), free[seed_value / 11 % free.size()])
+	return _colors_of[id]
+
 func _clothe(entity: Dictionary, data: Dictionary) -> void:
 	var model: Node3D = entity.visual
 	var skeleton: Skeleton3D = model.get_meta(Avatar.RIG_META)
@@ -124,13 +145,14 @@ func _clothe(entity: Dictionary, data: Dictionary) -> void:
 	var look := Looks.normalized(_view._resident_look(entity.id))
 	look.gender = int(woman)
 	look.hair_style = seed_value % Looks.HAIR_STYLES
-	look.hair_color = seed_value / 19 % Looks.HAIR_COLORS.size()
+	var colors := _colors(entity.id)
+	look.hair_color = colors.x
 	if not model.has_meta(OWN_SCALE):
 		model.set_meta(OWN_SCALE, model.scale)
 		var height := lerpf(0.94, 1.0, float(seed_value / 7 % 100) / 99.0) if woman else lerpf(0.98, 1.06, float(seed_value / 7 % 100) / 99.0)
 		model.scale = Avatar.visual_scale(look) * height
 	var role := "lumberjack" if data.get("role") == "lumberjack" else str(entity.spec)
-	var dye := DYES[seed_value / 11 % DYES.size()]
+	var dye := DYES[colors.y]
 	var legs := LEGWEAR[seed_value / 13 % LEGWEAR.size()]
 	if role == "guard":
 		return
@@ -175,7 +197,10 @@ func _clothe(entity: Dictionary, data: Dictionary) -> void:
 static func _ratio(wanted: Color, base: Color) -> Color:
 	var to := wanted.srgb_to_linear()
 	var from := base.srgb_to_linear()
-	return Color(minf(to.r / from.r, MOST_TINT), minf(to.g / from.g, MOST_TINT), minf(to.b / from.b, MOST_TINT)).linear_to_srgb()
+	var ratio := Vector3(to.r / from.r, to.g / from.g, to.b / from.b)
+	# A dye that is too bright gets darker as a whole. Cutting one channel would turn yellow into green.
+	ratio *= minf(1.0, MOST_TINT / maxf(ratio.x, maxf(ratio.y, ratio.z)))
+	return Color(ratio.x, ratio.y, ratio.z).linear_to_srgb()
 
 ## A body of the game without what a villager would not wear. Made once per body.
 static func _part(kind: String, source: Array, skeleton: Skeleton3D) -> Mesh:
