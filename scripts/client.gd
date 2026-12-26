@@ -1259,7 +1259,10 @@ func _snapshot(next: Dictionary) -> void:
 	_observe_fallen(lay, stood, initial)
 	var raid: Dictionary = frame.get("raid", {})
 	var raid_on_our_settlement: bool = raid.get("state") == "active" and raid.get("owner") == settlement_owner()
-	audio.observe_attack(raid_on_our_settlement, took_hit, float(frame.get("game_time", 0.0)))
+	# A host of an older version does not tell when the fight begins.
+	var fighting: bool = raid_on_our_settlement and raid.get("engaged", true)
+	audio.observe_danger(_raid_nears(raid) or (raid_on_our_settlement and not fighting), fighting, took_hit, float(frame.get("game_time", 0.0)))
+	hud.warn_of_raid(_raid_countdown(raid) if _raid_nears(raid) else -1.0)
 	_observe_raid(raid)
 	_observe_season()
 	_observe_ice(current)
@@ -1386,12 +1389,20 @@ func _close_world_panels() -> void:
 	settings_view.dismiss()
 	get_viewport().gui_release_focus()
 
+## Calendar seconds before the raiders come out of the forest.
+func _raid_countdown(raid: Dictionary) -> float:
+	return maxf(0.0, float(raid.get("due_at", 0.0)) - float(frame.get("calendar_time", 0.0)))
+
+## The lookouts have seen the raiders, but they are not here yet.
+func _raid_nears(raid: Dictionary) -> bool:
+	return raid.get("state") == "scheduled" and not frame.get("own_settlement", {}).is_empty() and _raid_countdown(raid) <= RAID_WARNING
+
 func _observe_raid(raid: Dictionary) -> void:
 	var id := str(raid.get("id", ""))
 	var state := str(raid.get("state", ""))
-	var until := float(raid.get("due_at", 0.0)) - float(frame.get("calendar_time", 0.0))
-	if state == "scheduled" and id != raid_warned and until <= RAID_WARNING and not frame.get("own_settlement", {}).is_empty():
+	if id != raid_warned and _raid_nears(raid):
 		raid_warned = id
+		audio.play_cue("war-horn")
 		var omens := PackedStringArray([loc("Дозорные видят дым чужих костров: варвары близко.", "Smoke of strange campfires on the horizon: barbarians are near.")])
 		for boss in Bosses.leaders(int(raid.get("wave", 1))):
 			omens.append(str(Clans.text(Bosses.BOSSES[boss], "omen", language)))
