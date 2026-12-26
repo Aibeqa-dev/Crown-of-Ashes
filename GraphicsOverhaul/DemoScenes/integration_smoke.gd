@@ -9,7 +9,8 @@ const GroundOverhaul = preload("res://GraphicsOverhaul/Terrain/ground_overhaul.g
 const DAY := preload("res://scripts/game_calendar.gd").DAY_SECONDS
 const PATIENCE := 1200
 const KEYS := ["sky", "ambient_light_source", "ambient_light_sky_contribution", "reflected_light_source",
-	"ssao_radius", "ssao_intensity", "ssil_radius", "volumetric_fog_ambient_inject"]
+	"ssao_radius", "ssao_intensity", "ssil_radius", "volumetric_fog_ambient_inject",
+	"adjustment_color_correction", "fog_enabled", "fog_mode", "fog_density", "fog_depth_begin", "fog_depth_end"]
 
 var _client: Node
 var _out := ""

@@ -9,9 +9,10 @@ const Relief = preload("res://GraphicsOverhaul/Terrain/relief_overhaul.gd")
 const Vegetation = preload("res://GraphicsOverhaul/Vegetation/vegetation_overhaul.gd")
 const People = preload("res://GraphicsOverhaul/People/people_overhaul.gd")
 const VillageLife = preload("res://GraphicsOverhaul/Village/village_overhaul.gd")
+const Air = preload("res://GraphicsOverhaul/Air/air_overhaul.gd")
 const PARTS := {
 	"LightingOverhaul": Lighting, "MaterialOverhaul": Materials, "GroundOverhaul": Ground, "ReliefOverhaul": Relief, "VegetationOverhaul": Vegetation,
-	"PeopleOverhaul": People, "VillageOverhaul": VillageLife,
+	"PeopleOverhaul": People, "VillageOverhaul": VillageLife, "AirOverhaul": Air,
 }
 
 ## Call it after view.setup(). Repeated calls with the same value change nothing.
