@@ -12,7 +12,7 @@ const BASE_HEALTH := 100.0
 const MASTERY := 2
 
 const XP := {
-	"tree": 5, "rock": 5, "crop": 6, "building": 15, "fence": 2, "site": 20, "rescue": 30,
+	"tree": 5, "rock": 5, "crop": 6, "building": 15, "fence": 2, "site": 20, "chest": 20, "rescue": 30,
 	"animal": 6, "warrior": 15, "brute": 25, "leader": 120, "engine": 60, "raid": 50, "raid_wave": 10,
 }
 ## Heroes of one settlement who stand this close share the experience for a fallen foe.

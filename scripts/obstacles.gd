@@ -11,6 +11,7 @@ const RESOURCES := {"wood": 0.42, "stone": 0.62, "iron_ore": 0.62}
 const BUILDINGS := {"campfire": 0.5, "bonfire": 0.6, "floor_torch": 0.28, "warning_sign": 0.3}
 const CAMP_FIRE := 0.5
 const CAGE := 0.65
+const CHEST := 0.42
 const SITE := 0.8
 ## Moves are checked in steps no longer than this, so that a dash cannot leap over a trunk.
 const STEP := 0.25
@@ -35,25 +36,29 @@ static func building_radius(building: Dictionary) -> float:
 		return BURNING_TAR
 	return BUILDINGS.get(building.type, 0.0) if float(building.progress) > 0.0 else 0.0
 
-## Places, camp fires and cages near a point as circles. The records look the same on the host and in a snapshot.
+## Places, camp fires, chests and cages near a point as circles. The records look the same on the host and in a snapshot.
 static func loose(point: Vector2, sites: Dictionary, camps: Dictionary, captives: Dictionary) -> Array[Vector3]:
 	var found: Array[Vector3] = []
 	for site: Dictionary in sites.values():
 		_add(found, point, Placement.point(site), SITE)
 	for camp: Dictionary in camps.values():
 		_add(found, point, camp.fire_position, CAMP_FIRE)
+		if camp.has("chest"):
+			_add(found, point, camp.chest, CHEST)
 	for captive: Dictionary in captives.values():
 		if str(captive.get("owner", "")).is_empty():
 			_add(found, point, Placement.point(captive), CAGE)
 	return found
 
-## The cells of all places, camp fires and cages.
+## The cells of all places, camp fires, chests and cages.
 static func landmarks(sites: Dictionary, camps: Dictionary, captives: Dictionary) -> Dictionary:
 	var cells := {}
 	for site: Dictionary in sites.values():
 		cells[Vector2i(Placement.point(site).round())] = true
 	for camp: Dictionary in camps.values():
 		cells[Vector2i(camp.fire_position.round())] = true
+		if camp.has("chest"):
+			cells[Vector2i(camp.chest.round())] = true
 	for captive: Dictionary in captives.values():
 		if str(captive.get("owner", "")).is_empty():
 			cells[Vector2i(Placement.point(captive).round())] = true

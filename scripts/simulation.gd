@@ -76,7 +76,7 @@ const HIT_MORALE := 5.0
 const VICTORY_MORALE := 15.0
 const COMMAND_INTERVALS := {
 	"gather": 0.30, "mine": 0.50, "attack": 0.64, "found": 0.40, "build": 0.30,
-	"rescue": 0.35, "transfer": 0.16, "order": 0.22, "slot_move": 0.10,
+	"rescue": 0.35, "open_chest": 0.35, "transfer": 0.16, "order": 0.22, "slot_move": 0.10,
 	"stock_move": 0.10, "resident_item_move": 0.10,
 	"slot_split": 0.16, "slot_drop": 0.20, "craft": 0.25, "equip": 0.08,
 	"pickup": 0.20, "dig": 0.35, "plant": 0.3, "harvest_crop": 0.3, "use_item": 0.3,
@@ -547,7 +547,9 @@ func login(peer: int, token: String, display_name: String, appearance: Dictionar
 			var exit_point := _clear_standing_cell(cell, fallback)
 			player.x = exit_point.x
 			player.y = exit_point.y
-		if int(data.layout) != World.LARGE_LAYOUT:
+		if int(data.layout) == World.LARGE_LAYOUT:
+			rescue.ensure_near(world.find_spawn(0))
+		else:
 			var altar := altar_id(settlement_owner(id))
 			rescue.ensure_near(fallback if altar.is_empty() else entrance_of(data.buildings[altar]))
 			Sites.seed_near(self, fallback)
@@ -1048,6 +1050,12 @@ func command(peer: int, action: String, args: Array) -> String:
 				if released == "rescued":
 					grant_xp(id, Heroes.XP.rescue)
 				return released
+		"open_chest":
+			if args.size() == 1 and args[0] is String and args[0].length() <= 80:
+				var opened: String = rescue.open_chest(player, args[0])
+				if opened == "chest_opened":
+					grant_xp(id, Heroes.XP.chest)
+				return opened
 		"transfer":
 			if args.size() == 2 and args[0] is String and args[1] is bool:
 				return warehouse_transfer(owner, player, args[0], args[1])
@@ -1659,6 +1667,7 @@ func _placement_frame(owner: String, player: Dictionary) -> Dictionary:
 		online_players[online] = data.players[online]
 	var status := building_counts(owner)
 	return {"players": online_players, "npcs": data.npcs, "bandits": data.bandits, "captives": data.captives, "buildings": data.buildings,
+		"camps": rescue.overview(position(player)),
 		"known_settlements": data.settlements, "own_settlement": data.settlements.get(owner, {}), "settlement_owner": owner,
 		"center_rebuild_required": center_rebuild_required(owner), "center_rebuild_placed": center_rebuild_placed(owner),
 		"completed": status.completed, "build_counts": status.counts,

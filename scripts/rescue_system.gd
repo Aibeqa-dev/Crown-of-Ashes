@@ -4,16 +4,39 @@ const Rules = preload("res://scripts/raid_rules.gd")
 const Raid = preload("res://scripts/raid_system.gd")
 const World = preload("res://scripts/world_system.gd")
 const Placement = preload("res://scripts/building_placement.gd")
-const CAMP_COUNT := 4
+const Calendar = preload("res://scripts/game_calendar.gd")
+const Sites = preload("res://scripts/expedition_sites.gd")
+const Fog = preload("res://scripts/fog_of_war_manager.gd")
+## The first captive waits from the first day, then one more may appear every so many days.
+const CAPTIVE_DAYS := 10
+const CAPTIVE_WALK := 60
+const CAPTIVE_RETRY := 60.0
+## Camps without captives: how many stand near the start and far from it, and how long the walk there may be.
+const NEAR_CAMPS := 2
+const FAR_CAMPS := 4
+const FAR_WALK := 90
+const FAR_SPACING := 20.0
 const CAMP_SPACING := 10.0
+const SITE_SPACING := 8.0
 const ORIGIN_SPACING := 10.0
 const START_BUFFER := 9.0
+const START_DISTANCE := 11
 const MAX_START_WALK := 36
 const CAMP_MARK_RANGE := 40.0
 const CAMP_ACTIVE_RANGE := 24.0
 const CAMP_LEASH := 9.0
 const ALERT_RANGE := 6.5
 const FIRE_OFFSETS: Array[Vector2i] = [Vector2i.UP, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.DOWN]
+## What a chest may hold, with the smallest and the largest amount. A far camp keeps more of the valuable things.
+const CHEST_COMMON := {
+	"wood": [6, 12], "stone": [5, 10], "firewood": [4, 8], "plank": [3, 6], "rope": [2, 4], "cloth": [1, 3], "seeds": [2, 4],
+}
+const CHEST_VALUABLE := {
+	"nails": [4, 8], "iron_ore": [3, 6], "iron_ingot": [1, 3], "leather": [1, 3], "metal_parts": [1, 2],
+	"bandage": [1, 3], "remedy": [1, 2], "camp_meal": [2, 4],
+}
+const COMMON_KINDS := 3
+const VALUABLE_KINDS := {"near": 1, "far": 3}
 const RESCUE_NAMES := ["Mira", "Radek", "Vera", "Tarin", "Darya", "Ivar", "Lada", "Edwin"]
 const ENEMIES := {
 	"sentry": {"health": 34.0, "damage": 6.0, "weapon": "stone_knife"},
@@ -27,12 +50,56 @@ const WAITING_FEEDBACK := {
 var _simulation: WeakRef
 var _elapsed := 0.0
 var _followup_at := 0.0
+var _search_at := 0.0
 
 func _init(sim: RefCounted) -> void:
 	_simulation = weakref(sim)
 	for key in ["rescue_camps", "captives", "rescue_origins"]:
 		if not sim.data.get(key) is Dictionary:
 			sim.data[key] = {}
+	if not sim.data.has("captive_round"):
+		_adopt_older_camps(sim)
+
+## Older worlds held two captives in every camp. The one nearest to the village stays, the other camps get a chest instead.
+func _adopt_older_camps(sim: RefCounted) -> void:
+	sim.data.captive_round = -1
+	if sim.data.rescue_camps.is_empty():
+		return
+	sim.data.captive_round = captive_round(sim)
+	var home := Vector2(_home(sim))
+	var kept := ""
+	for id: String in held(sim):
+		if kept.is_empty() or home.distance_squared_to(point(sim.data.captives[id])) < home.distance_squared_to(point(sim.data.captives[kept])):
+			kept = id
+	for id: String in held(sim):
+		if id != kept:
+			sim.data.rescue_camps[sim.data.captives[id].camp_id].captives.erase(id)
+			sim.data.captives.erase(id)
+	for id: String in sim.data.rescue_camps:
+		var camp: Dictionary = sim.data.rescue_camps[id]
+		if camp.captives.is_empty() and not camp.guards.is_empty():
+			camp.chest = _new_chest(point(camp), "near")
+	# The next hero to enter finds the other camps around the start.
+	sim.data.rescue_origins.clear()
+
+## Captives nobody has freed yet. Freed people who wait for a home are not among them.
+static func held(sim: RefCounted) -> Array:
+	return sim.data.captives.keys().filter(func(id: String) -> bool: return sim.data.captives[id].owner.is_empty())
+
+## Counts the days on which a captive appears: 0 from the first day, 1 from the eleventh and so on.
+static func captive_round(sim: RefCounted) -> int:
+	return floori(float(Calendar.minutes(sim.calendar_time())) / Calendar.MINUTES_PER_DAY / CAPTIVE_DAYS)
+
+static func _home(sim: RefCounted) -> Vector2i:
+	var altar: String = sim.altar_id(sim.SHARED_OWNER)
+	if not altar.is_empty():
+		return sim.entrance_of(sim.data.buildings[altar])
+	for player: Dictionary in sim.data.players.values():
+		return Vector2i(int(player.spawn_x), int(player.spawn_y))
+	return sim.world.find_spawn(0)
+
+static func _new_chest(where: Vector2, wealth: String) -> Dictionary:
+	return {"x": where.x, "y": where.y, "wealth": wealth, "opened": false}
 
 func ensure_near(origin: Vector2i) -> void:
 	var sim: RefCounted = _simulation.get_ref()
@@ -40,48 +107,96 @@ func ensure_near(origin: Vector2i) -> void:
 	for record: Dictionary in sim.data.rescue_origins.values():
 		if Vector2(origin).distance_squared_to(point(record)) < ORIGIN_SPACING * ORIGIN_SPACING:
 			return
+	var depths := _survey(sim, origin, FAR_WALK)
+	if int(sim.data.captive_round) < 0:
+		_place_captive(sim, origin, depths)
+	var near := _sorted_sites(sim, origin, depths, 0, MAX_START_WALK, near_score)
+	var far := _sorted_sites(sim, origin, depths, MAX_START_WALK, FAR_WALK, far_score)
+	var placed := 0
+	for camp: Dictionary in sim.data.rescue_camps.values():
+		placed += int(camp.has("chest") and Vector2(origin).distance_to(point(camp)) <= MAX_START_WALK)
+	for cell: Vector2i in near:
+		if placed >= NEAR_CAMPS:
+			break
+		if _place_camp(sim, cell, ["sentry", "sentry" if placed % 2 == 0 else "enforcer"], "near", CAMP_SPACING):
+			placed += 1
+	var distant := 0
+	for cell: Vector2i in far:
+		if distant >= FAR_CAMPS:
+			break
+		if _place_camp(sim, cell, ["sentry", "sentry", "enforcer"], "far", FAR_SPACING):
+			distant += 1
+	sim.data.rescue_origins[origin_key] = {"x": origin.x, "y": origin.y}
+
+## Every cell that can be reached on foot from the origin, with the length of the way.
+func _survey(sim: RefCounted, origin: Vector2i, longest: int) -> Dictionary:
 	var depths := {origin: 0}
 	var queue: Array[Vector2i] = [origin]
-	var candidates: Array[Vector2i] = []
 	var head := 0
 	while head < queue.size():
 		var cell := queue[head]
 		head += 1
 		var depth := int(depths[cell])
-		if depth >= MAX_START_WALK:
+		if depth >= longest:
 			continue
-		var distance := cell.distance_squared_to(origin)
-		if distance >= 121 and distance <= 729:
-			candidates.append(cell)
 		for offset: Vector2i in World.DIRECTIONS:
 			var next := cell + offset
 			if not depths.has(next) and open_cell(sim, next):
 				depths[next] = depth + 1
 				queue.append(next)
-	var seed_value := int(sim.data.seed)
-	candidates.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-		var a_score := camp_score(a, int(depths[a]), seed_value)
-		var b_score := camp_score(b, int(depths[b]), seed_value)
-		return a_score < b_score if a_score != b_score else a.x < b.x or (a.x == b.x and a.y < b.y))
-	var placed := 0
-	for cell in candidates:
-		if not camp_site_open(sim, cell):
-			continue
-		var steps: Array[Vector2i] = []
-		for offset: Vector2i in World.DIRECTIONS:
-			var side := cell + offset
-			if empty_ground(sim, side):
-				steps.append(side)
-		if steps.size() < 3:
-			continue
-		place_camp(sim, cell, steps, placed > 0 and (placed % 2 == 1))
-		placed += 1
-		if placed == CAMP_COUNT:
-			break
-	if placed > 0:
-		sim.data.rescue_origins[origin_key] = {"x": origin.x, "y": origin.y}
+	return depths
 
-func camp_site_open(sim: RefCounted, cell: Vector2i) -> bool:
+## Cells farther than `after` steps and no farther than `until`, the best places first.
+func _sorted_sites(sim: RefCounted, origin: Vector2i, depths: Dictionary, after: int, until: int, score: Callable) -> Array[Vector2i]:
+	var ranked: Array[Array] = []
+	for cell: Vector2i in depths:
+		var depth := int(depths[cell])
+		if depth > after and depth <= until and cell.distance_squared_to(origin) >= START_DISTANCE * START_DISTANCE:
+			ranked.append([score.call(cell, depth, int(sim.data.seed)), cell])
+	ranked.sort()
+	var cells: Array[Vector2i] = []
+	for entry in ranked:
+		cells.append(entry[1])
+	return cells
+
+func _place_captive(sim: RefCounted, origin: Vector2i, depths: Dictionary) -> bool:
+	# The first captive is within the power of a hero with stone weapons.
+	var crew := ["sentry", "sentry" if captive_round(sim) == 0 else "enforcer"]
+	for cell: Vector2i in _sorted_sites(sim, origin, depths, 0, CAPTIVE_WALK, near_score):
+		if _is_watched(sim, cell) or not _place_camp(sim, cell, crew, "", CAMP_SPACING):
+			continue
+		sim.data.captive_round = captive_round(sim)
+		return true
+	return false
+
+## Nobody sees a camp appear out of thin air. A world that has just begun has no camps yet, so nothing is hidden there.
+func _is_watched(sim: RefCounted, cell: Vector2i) -> bool:
+	if int(sim.data.captive_round) < 0:
+		return false
+	for id: String in sim.sessions.values():
+		if point(sim.data.players[id]).distance_squared_to(Vector2(cell)) <= Fog.PLAYER_RADIUS * Fog.PLAYER_RADIUS:
+			return true
+	for npc: Dictionary in sim.data.npcs.values():
+		if point(npc).distance_squared_to(Vector2(cell)) <= Fog.RESIDENT_RADIUS * Fog.RESIDENT_RADIUS:
+			return true
+	return false
+
+func _is_visited(sim: RefCounted, where: Vector2) -> bool:
+	return sim.sessions.values().any(func(id: String) -> bool: return point(sim.data.players[id]).distance_to(where) <= CAMP_LEASH)
+
+func _advance_captives(sim: RefCounted) -> void:
+	var due := captive_round(sim)
+	if due <= int(sim.data.captive_round) or sim.sessions.is_empty() or sim.clock < _search_at:
+		return
+	if not held(sim).is_empty():
+		# There is never more than one, so this turn passes.
+		sim.data.captive_round = due
+		return
+	var home := _home(sim)
+	if not _place_captive(sim, home, _survey(sim, home, CAPTIVE_WALK)):
+		_search_at = sim.clock + CAPTIVE_RETRY
+
+func camp_site_open(sim: RefCounted, cell: Vector2i, spacing := CAMP_SPACING) -> bool:
 	if not empty_ground(sim, cell):
 		return false
 	var nearest_start := Vector2i(maxi(0, roundi(float(cell.x) / World.SPAWN_SPACING)),
@@ -92,33 +207,82 @@ func camp_site_open(sim: RefCounted, cell: Vector2i) -> bool:
 		if Placement.within_territory(Placement.territory_centers(settlement), Vector2(cell), sim.TERRITORY + 2.0):
 			return false
 	for camp: Dictionary in sim.data.rescue_camps.values():
-		if point(camp).distance_squared_to(Vector2(cell)) < CAMP_SPACING * CAMP_SPACING:
+		if point(camp).distance_squared_to(Vector2(cell)) < spacing * spacing:
+			return false
+	for site: Dictionary in sim.data.get("expedition_sites", {}).values():
+		if point(site).distance_squared_to(Vector2(cell)) < SITE_SPACING * SITE_SPACING:
 			return false
 	return true
 
-func place_camp(sim: RefCounted, cell: Vector2i, steps: Array[Vector2i], has_enforcer: bool) -> void:
+## Sets up a camp with a captive, or with a chest when `wealth` is given. Returns false when the place does not fit.
+func _place_camp(sim: RefCounted, cell: Vector2i, crew: Array, wealth: String, spacing: float) -> bool:
+	if not camp_site_open(sim, cell, spacing):
+		return false
+	var steps: Array[Vector2i] = []
+	for offset: Vector2i in FIRE_OFFSETS:
+		if empty_ground(sim, cell + offset):
+			steps.append(cell + offset)
+	# The guards need their places and the fire needs one more.
+	if steps.size() <= crew.size():
+		return false
 	var camp_id := "camp_%d_%d" % [cell.x, cell.y]
 	var camp := {"x": cell.x, "y": cell.y, "guards": [], "captives": [], "loot_pending": {}}
-	var rng := RandomNumberGenerator.new()
-	rng.seed = int(sim.data.seed) ^ hash(cell)
-	var name_index := rng.randi_range(0, RESCUE_NAMES.size() - 1)
-	for index in 2:
-		var captive_cell := cell if index == 0 else steps[0]
-		var captive_id := "%s_captive_%d" % [camp_id, index + 1]
+	if wealth.is_empty():
+		var captive_id := camp_id + "_captive_1"
 		camp.captives.append(captive_id)
-		sim.data.captives[captive_id] = {"x": captive_cell.x, "y": captive_cell.y, "camp_id": camp_id,
-			"name": RESCUE_NAMES[(name_index + index) % RESCUE_NAMES.size()], "owner": ""}
-	for index in 2:
+		sim.data.captives[captive_id] = {"x": cell.x, "y": cell.y, "camp_id": camp_id, "owner": "",
+			"name": RESCUE_NAMES[posmod(int(sim.data.seed) + captive_round(sim), RESCUE_NAMES.size())]}
+	else:
+		camp.chest = _new_chest(Vector2(cell), wealth)
+	for index in crew.size():
+		# The first free side is left to the fire.
 		var start: Vector2i = steps[index + 1]
 		var bandit_id := "%s_bandit_%d" % [camp_id, index + 1]
-		var variant := "enforcer" if index == 1 and has_enforcer else "sentry"
-		var enemy: Dictionary = ENEMIES[variant]
+		var enemy: Dictionary = ENEMIES[crew[index]]
 		camp.guards.append(bandit_id)
-		sim.data.bandits[bandit_id] = {"raid_id": "", "camp_id": camp_id, "variant": variant,
+		sim.data.bandits[bandit_id] = {"raid_id": "", "camp_id": camp_id, "variant": crew[index],
 			"x": start.x, "y": start.y, "base_x": start.x, "base_y": start.y,
 			"health": enemy.health, "max_health": enemy.health, "held_item": enemy.weapon,
 			"state": "waiting", "attack_at": 0.0, "swing_until": 0.0}
 	sim.data.rescue_camps[camp_id] = camp
+	return true
+
+## The things in a chest depend on the world and the place, so they are the same after a reload.
+static func chest_goods(sim: RefCounted, id: String, wealth: String) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([int(sim.data.seed), id, "chest"])
+	var goods := {}
+	for shelf: Array in [[CHEST_COMMON, COMMON_KINDS], [CHEST_VALUABLE, VALUABLE_KINDS[wealth]]]:
+		var kinds: Array = shelf[0].keys()
+		for _index in int(shelf[1]):
+			var item: String = kinds.pop_at(rng.randi_range(0, kinds.size() - 1))
+			goods[item] = rng.randi_range(shelf[0][item][0], shelf[0][item][1])
+	return goods
+
+func open_chest(player: Dictionary, id: String) -> String:
+	var sim: RefCounted = _simulation.get_ref()
+	var camp: Dictionary = sim.data.rescue_camps.get(id, {})
+	var chest: Dictionary = camp.get("chest", {})
+	if chest.is_empty() or chest.opened:
+		return "chest_empty"
+	if not sim.can_reach_resource(player, Vector2i(point(chest))):
+		return "too_far"
+	if not camp.guards.is_empty():
+		return "captive_guarded"
+	if not sim.drop_materials(point(chest), chest_goods(sim, id, chest.wealth), "chest_" + id):
+		return "chest_no_room"
+	chest.opened = true
+	chest.opened_at = sim.clock
+	sim.emit_world_sound("gate-open", point(chest))
+	return "chest_opened"
+
+## An opened chest stays for a day, and goes when no hero is beside it. Then the place is free for a building.
+func _clear_looted(sim: RefCounted) -> void:
+	for id: String in sim.data.rescue_camps.keys():
+		var camp: Dictionary = sim.data.rescue_camps[id]
+		if camp.has("chest") and camp.chest.opened and camp.guards.is_empty() and camp.loot_pending.is_empty() \
+				and sim.clock - float(camp.chest.opened_at) >= Calendar.DAY_SECONDS and not _is_visited(sim, point(camp)):
+			sim.data.rescue_camps.erase(id)
 
 func hit(id: String, damage: float, attacker_position: Vector2, ranged := false) -> String:
 	var sim: RefCounted = _simulation.get_ref()
@@ -177,6 +341,8 @@ func advance(delta: float) -> void:
 				var parcel: Dictionary = pending[id]
 				if sim.drop_materials(point(parcel), parcel.items, id):
 					pending.erase(id)
+		_clear_looted(sim)
+		_advance_captives(sim)
 	_elapsed += minf(maxf(delta, 0.0), Rules.SIM_STEP)
 	if _elapsed + 0.000001 < Rules.SIM_STEP:
 		return
@@ -233,21 +399,29 @@ func public_captive(captive: Dictionary) -> Dictionary:
 	return {"x": captive.x, "y": captive.y, "camp_id": captive.camp_id, "name": captive.name,
 		"owner": captive.owner, "remaining": camp.guards.size()}
 
+## Whether anything is left to see: a captive or a chest.
+static func stands(camp: Dictionary) -> bool:
+	return not camp.captives.is_empty() or camp.has("chest")
+
 func overview(origin: Vector2, mark_range := CAMP_MARK_RANGE) -> Dictionary:
 	var sim: RefCounted = _simulation.get_ref()
 	var camps := {}
 	for id: String in sim.data.rescue_camps:
 		var camp: Dictionary = sim.data.rescue_camps[id]
-		if not camp.captives.is_empty() and point(camp).distance_squared_to(origin) <= mark_range * mark_range:
-			camps[id] = {"x": camp.x, "y": camp.y, "remaining": camp.guards.size(), "captives": camp.captives.size(),
-				"fire_position": _fire_position(sim, camp)}
+		if not stands(camp) or point(camp).distance_squared_to(origin) > mark_range * mark_range:
+			continue
+		camps[id] = {"x": camp.x, "y": camp.y, "remaining": camp.guards.size(), "captives": camp.captives.size(),
+			"fire_position": _fire_position(sim, camp)}
+		if camp.has("chest"):
+			camps[id].chest = point(camp.chest)
+			camps[id].opened = camp.chest.opened
 	return camps
 
 func has_nearby_fire(position: Vector2, radius: float) -> bool:
 	var sim: RefCounted = _simulation.get_ref()
 	var max_distance := radius + 1.0
 	for camp: Dictionary in sim.data.rescue_camps.values():
-		if camp.captives.is_empty() or point(camp).distance_squared_to(position) > max_distance * max_distance:
+		if not stands(camp) or point(camp).distance_squared_to(position) > max_distance * max_distance:
 			continue
 		if _fire_position(sim, camp).distance_squared_to(position) <= radius * radius:
 			return true
@@ -269,8 +443,11 @@ static func _fire_position(sim: RefCounted, camp: Dictionary) -> Vector2:
 			return Vector2(cell)
 	return center + Vector2(-0.62, -0.52)
 
-static func camp_score(cell: Vector2i, depth: int, seed_value: int) -> int:
+static func near_score(cell: Vector2i, depth: int, seed_value: int) -> int:
 	return absi(depth - 15) * 12 + posmod(hash([seed_value, cell]), 43)
+
+static func far_score(cell: Vector2i, _depth: int, seed_value: int) -> int:
+	return hash([seed_value, cell, "far"])
 
 static func empty_ground(sim: RefCounted, cell: Vector2i) -> bool:
 	return open_cell(sim, cell) and sim.world.resource_at(cell).is_empty()

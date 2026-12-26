@@ -20,15 +20,16 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var base := "user://rescue-test-%d" % Time.get_ticks_usec()
-	if not check_rescue(base + ".json") \
+	if not check_rescue(base + ".json") or not check_schedule(base + "-days.json") or not check_chests(base + "-chests.json") \
+			or not check_crowded_world(base + "-crowded.json") \
 			or not check_old_world(base + "-legacy.json", World.SETTLEMENT_LAYOUT, Saves.RAID_VERSION) \
 			or not check_old_world(base + "-compact.json", World.COMPACT_LAYOUT, Saves.TEAM_SETTLEMENT_VERSION) \
 			or not await check_campfire(base + "-fire.json") or not await check_network(base + "-net.json"):
 		return
-	for suffix in [".json", "-legacy.json", "-compact.json", "-fire.json", "-net.json"]:
+	for suffix in [".json", "-days.json", "-chests.json", "-crowded.json", "-legacy.json", "-compact.json", "-fire.json", "-net.json"]:
 		for backup in ["", ".bak"]:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(base + suffix + backup))
-	print("RESCUE_SMOKE_OK large world, reachable camps, guard loot, rescue, saved claim, ledger, campfire, old map boundaries and ENet")
+	print("RESCUE_SMOKE_OK large world, reachable camps, guard loot, rescue, one captive every ten days, chests, older camps, saved claim, ledger, campfire, old map boundaries and ENet")
 	quit(0)
 
 func check_rescue(path: String) -> bool:
@@ -123,6 +124,136 @@ func check_rescue(path: String) -> bool:
 			break
 	return check(sim.snapshot(owner).resident_book.residents.has(resident_id), "arrival adds the rescued resident to the altar book") \
 		and check(Pack.summary(player.bag) == supplies, "releasing the captive and settling their home charges no materials")
+
+func to_day(sim: RefCounted, day: int) -> void:
+	sim.calendar_offset = ((day - 1) * Calendar.MINUTES_PER_DAY + 12 * 60 - Calendar.START_MINUTE) * Calendar.DAY_SECONDS / float(Calendar.MINUTES_PER_DAY) - sim.clock
+	sim.data.first_raid.due_at = 1e9
+	for _step in 5:
+		sim.advance(0.5)
+
+func free_all(sim: RefCounted) -> void:
+	for id: String in sim.data.captives.keys():
+		sim.data.rescue_camps[sim.data.captives[id].camp_id].captives.erase(id)
+		sim.data.captives.erase(id)
+
+func check_schedule(path: String) -> bool:
+	for seed_value in [1848, 7, 91, 2026, 555]:
+		var sim := Sim.new()
+		if not check(sim.open(seed_value, path + str(seed_value)).is_empty(), "open a world for the calendar"):
+			return false
+		var hero := sim.login(1, HOST_TOKEN, "Алёна")
+		sim.login(2, GUEST_TOKEN, "Богдан")
+		var chests: int = sim.data.rescue_camps.values().filter(func(camp: Dictionary) -> bool: return camp.has("chest")).size()
+		if not check(sim.data.captives.size() == 1 and chests >= 4, "seed %d: one captive and %d camps with chests on the first day" % [seed_value, chests]):
+			return false
+		var first: String = sim.data.captives.keys()[0]
+		to_day(sim, 10)
+		if not check(sim.data.captives.keys() == [first], "nobody new before the eleventh day"):
+			return false
+		to_day(sim, 11)
+		if not check(sim.data.captives.keys() == [first], "a second captive does not join one who still waits"):
+			return false
+		free_all(sim)
+		to_day(sim, 20)
+		if not check(sim.data.captives.is_empty(), "the missed turn passes"):
+			return false
+		to_day(sim, 21)
+		if not check(sim.data.captives.size() == 1, "seed %d: the next captive appears on the twenty-first day" % seed_value):
+			return false
+		var captive: Dictionary = sim.data.captives.values()[0]
+		var spot := Sim.position(captive)
+		if not check(sim.data.rescue_camps[captive.camp_id].guards.size() == 2 and spot.distance_to(Sim.position(sim.data.players[hero])) > 24.0
+				and not sim.world.find_path(sim.world.find_spawn(0), Vector2i(spot), sim.footprint).is_empty(), "the new camp is guarded, out of sight and within reach"):
+			return false
+		if not check(sim.save() == OK and int(Saves.load_world(path + str(seed_value)).data.captive_round) == 2, "the calendar of captives is saved"):
+			return false
+		var again := Sim.new()
+		again.open(0, path + str(seed_value))
+		again.login(1, HOST_TOKEN, "Алёна")
+		again.advance(1.5)
+		if not check(again.data.captives.size() == 1 and again.data.rescue_camps.size() == sim.data.rescue_camps.size(), "a reload adds neither captives nor camps"):
+			return false
+		for backup in ["", ".bak"]:
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path + str(seed_value) + backup))
+	return true
+
+func check_chests(path: String) -> bool:
+	var sim := Sim.new()
+	if not check(sim.open(1848, path).is_empty(), "open a world for the chests"):
+		return false
+	var hero := sim.login(1, HOST_TOKEN, "Алёна")
+	var player: Dictionary = sim.data.players[hero]
+	var hauls := {}
+	for id: String in sim.data.rescue_camps:
+		var camp: Dictionary = sim.data.rescue_camps[id]
+		if not camp.has("chest"):
+			continue
+		var goods: Dictionary = sim.rescue.chest_goods(sim, id, camp.chest.wealth)
+		hauls[str(goods)] = true
+		var spot := Sim.position(camp.chest)
+		if not check(goods.size() == (4 if camp.chest.wealth == "near" else 6) and sim.is_obstacle(Vector2i(spot)), "a solid chest holds several kinds of goods"):
+			return false
+		var beside := spot
+		for side: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+			if sim.can_move(spot + side) and not sim.is_obstacle(Vector2i(spot + side)):
+				beside = spot + side
+		sim.clock += 1.0
+		if not check(sim.command(1, "open_chest", [id]) == "too_far", "a chest does not open from afar"):
+			return false
+		move(player, beside)
+		sim.clock += 1.0
+		if not check(sim.command(1, "open_chest", [id]) == "captive_guarded" and not camp.chest.opened, "the guards keep the chest shut"):
+			return false
+		for guard: String in camp.guards.duplicate():
+			while sim.data.bandits.has(guard):
+				sim.rescue.hit(guard, 50.0, beside, true)
+		var before: int = sim.data.drops.size()
+		var experience := int(player.xp)
+		sim.clock += 1.0
+		if not check(sim.command(1, "open_chest", [id]) == "chest_opened" and sim.data.drops.size() == before + goods.size() and int(player.xp) > experience,
+				"the chest gives its goods and experience"):
+			return false
+		var shown: Dictionary = sim.snapshot(hero).camps[id]
+		sim.clock += 1.0
+		if not check(shown.opened and shown.chest == spot and sim.command(1, "open_chest", [id]) == "chest_empty" and sim.data.drops.size() == before + goods.size(),
+				"an opened chest stays empty"):
+			return false
+		sim.data.drops.clear()
+	if not check(hauls.size() >= 4, "the chests differ"):
+		return false
+	move(player, Vector2(sim.world.find_spawn(0)))
+	sim.clock += Calendar.DAY_SECONDS
+	sim.data.first_raid.due_at = 1e9
+	sim.advance(1.5)
+	return check(sim.data.rescue_camps.values().all(func(camp: Dictionary) -> bool: return not camp.has("chest")), "looted camps are gone after a day")
+
+## A save of version 0.1.19 has two captives in every camp.
+func check_crowded_world(path: String) -> bool:
+	var sim := Sim.new()
+	sim.open(1848, path)
+	sim.login(1, HOST_TOKEN, "Алёна")
+	for id: String in sim.data.rescue_camps:
+		var camp: Dictionary = sim.data.rescue_camps[id]
+		camp.erase("chest")
+		for index in 2:
+			var captive := "%s_captive_%d" % [id, index + 1]
+			if captive not in camp.captives:
+				camp.captives.append(captive)
+				sim.data.captives[captive] = {"x": int(camp.x) + index, "y": camp.y, "camp_id": id, "name": "Вера", "owner": ""}
+	var freed: String = sim.data.rescue_camps.values().back().captives[0]
+	sim.data.captives[freed].owner = sim.SHARED_OWNER
+	sim.data.erase("captive_round")
+	if not check(sim.data.captives.size() > 6 and sim.save() == OK, "write a world with a crowd of captives"):
+		return false
+	var loaded := Sim.new()
+	loaded.open(0, path)
+	loaded.login(1, HOST_TOKEN, "Алёна")
+	loaded.advance(1.5)
+	var home := Vector2(loaded.world.find_spawn(0))
+	var held: Array = loaded.rescue.held(loaded)
+	return check(held.size() == 1 and loaded.data.captives.has(freed) and sim.rescue.held(sim).all(func(id: String) -> bool:
+			return home.distance_to(Sim.position(sim.data.captives[held[0]])) <= home.distance_to(Sim.position(sim.data.captives[id]))), "the nearest captive stays, freed people keep waiting for a home") \
+		and check(loaded.data.rescue_camps.values().all(func(camp: Dictionary) -> bool: return camp.has("chest") or not camp.captives.is_empty()), "the other camps receive chests")
 
 func check_old_world(path: String, layout: int, version: int) -> bool:
 	var legacy := Sim.new()
@@ -228,14 +359,40 @@ func check_network(path: String) -> bool:
 	while Time.get_ticks_msec() < deadline and guest_feedback.is_empty():
 		await process_frame
 	var confirmed := check(guest_feedback == "captive_guarded", "the host rejects a remote premature release")
+	confirmed = confirmed and await check_shared_chest(host, observer, guest)
 	observer.close()
 	host.close(false)
 	return confirmed
+
+## A guest opens a chest, and both sides see it open.
+func check_shared_chest(host: Node, observer: Node, guest: String) -> bool:
+	var sim: RefCounted = host.simulation
+	var chest_id := ""
+	for id: String in sim.data.rescue_camps:
+		if sim.data.rescue_camps[id].has("chest") and sim.data.rescue_camps[id].chest.wealth == "near":
+			chest_id = id
+	var camp: Dictionary = sim.data.rescue_camps[chest_id]
+	for guard: String in camp.guards.duplicate():
+		while sim.data.bandits.has(guard):
+			sim.rescue.hit(guard, 50.0, Vector2.ZERO, true)
+	for side: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+		var beside := Sim.position(camp.chest) + side
+		if sim.can_move(beside) and not sim.is_obstacle(Vector2i(beside)):
+			move(sim.data.players[guest], beside)
+	guest_feedback = ""
+	observer.send_action("open_chest", [chest_id])
+	var deadline := Time.get_ticks_msec() + 4000
+	while Time.get_ticks_msec() < deadline and not (host_frame.camps.get(chest_id, {}).get("opened", false) and guest_frame.camps.get(chest_id, {}).get("opened", false)):
+		await process_frame
+	return check(guest_feedback == "chest_opened" and guest_frame.camps.get(chest_id, {}).get("opened", false) and host_frame.camps.get(chest_id, {}).get("opened", false)
+			and guest_frame.drops.size() >= 4, "a guest opens a chest for everybody")
 
 func closest_camp(sim: RefCounted, origin: Vector2i) -> String:
 	var selected := ""
 	var nearest := INF
 	for id: String in sim.data.rescue_camps:
+		if sim.data.rescue_camps[id].captives.is_empty():
+			continue
 		var distance := Vector2(origin).distance_squared_to(Sim.position(sim.data.rescue_camps[id]))
 		if distance < nearest:
 			selected = id
