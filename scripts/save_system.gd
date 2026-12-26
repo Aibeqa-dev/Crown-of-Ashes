@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Pack = preload("res://scripts/pack_inventory.gd")
+const Gear = preload("res://scripts/hero_gear.gd")
 const CALENDAR_VERSION := 7
 const STACK_VERSION := 8
 const RAID_VERSION := 9
@@ -66,6 +67,8 @@ static func valid_inventories(data: Dictionary, version: int) -> bool:
 			if not pack is Dictionary or not Pack.valid(pack.get("bag")) or not pack.get("clothing") is String:
 				return false
 			if not pack.clothing.is_empty() and pack.clothing not in Pack.GARMENTS:
+				return false
+			if not Gear.valid(pack.get("gear", {})):
 				return false
 			if not pack.get("owner", "") is String:
 				return false

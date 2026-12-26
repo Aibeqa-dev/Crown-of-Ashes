@@ -4,8 +4,17 @@ const Looks = preload("res://art/character_sprites.gd")
 const HeldItem = preload("res://scripts/held_item_3d.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Shorts = preload("res://scripts/shorts_3d.gd")
+const Gear = preload("res://scripts/hero_gear.gd")
 const LIVERY = preload("res://art/ash/livery.gdshader")
 const ART := "res://art/ash/people/%s.glb"
+const GEAR_ART := "res://art/ash/gear/%s.glb"
+# The armour is fitted to a head whose skin ends here, for a man and for a woman. Heroes differ with their hair.
+const GEAR_CROWN := [1.589, 1.601]
+# With a helmet only the hair of the face is left: below the rim, in front and between the cheeks.
+const HELMET_RIM := 1.519
+const FACE_HAIR := Vector2(0.075, 0.030)
+# Ears would stick out of a helmet.
+const EARS := Vector2(0.084, 1.40)
 const HERO_HEIGHT := 0.90
 const STANDING_HEIGHT := 1.619
 const HEIGHT_SCALE := HERO_HEIGHT / STANDING_HEIGHT
@@ -36,6 +45,15 @@ const OFFHAND := {"shieldman": "raid_shield"}
 static var _bodies: Dictionary[String, Array] = {}
 static var _dyes: Dictionary[BaseMaterial3D, Dictionary] = {}
 static var _heads: Dictionary[Mesh, ArrayMesh] = {}
+# Bare skin inside the boots, the gloves, the mail and the pelt. The neck stays above the collar.
+const BOOT_TOP := 0.20
+const GLOVE := Vector2(0.36, 0.97)
+const TRUNK := 0.24
+const MAIL_HEM := 0.90
+const PELT_HEM := 1.25
+const COLLAR := 1.32
+const NECK := Vector2(0.07, 1.44)
+static var _faces: Dictionary[String, ArrayMesh] = {}
 static var _cloth: Dictionary[Mesh, PackedStringArray] = {}
 
 
@@ -60,13 +78,18 @@ static func appearance_key(data: Dictionary, role := "") -> String:
 		clothing if Looks.OUTFITS.has(clothing) else ""]
 	if role.is_empty() and is_undressed(data):
 		key += ":undressed"
+	if role.is_empty():
+		var worn: Dictionary = data.get("gear", {})
+		for slot: String in Gear.SLOTS:
+			if worn.has(slot):
+				key += "+" + str(worn[slot])
 	return key if role.is_empty() else key + ":" + role
 
 
-static func apply(model: Node3D, appearance: Dictionary, clothing: String, role := "", native_props := false, undressed := false, livery := "") -> void:
+static func apply(model: Node3D, appearance: Dictionary, clothing: String, role := "", native_props := false, undressed := false, livery := "", gear := {}) -> void:
 	if not is_instance_valid(model):
 		return
-	var key := appearance_key({"appearance": appearance, "clothing": clothing, "respawns": int(undressed)}, role) + livery
+	var key := appearance_key({"appearance": appearance, "clothing": clothing, "respawns": int(undressed), "gear": gear}, role) + livery
 	if str(model.get_meta(LOOK_META, "")) == key:
 		return
 	var skeletons := model.find_children("*", "Skeleton3D", true, false)
@@ -90,9 +113,15 @@ static func apply(model: Node3D, appearance: Dictionary, clothing: String, role 
 			node.queue_free()
 
 	var bare := hero and ((undressed and clothing.is_empty()) or wears_shorts(clothing))
-	_body(skeleton, source, look, clothing, hero, bare, livery)
+	var cloth := PackedStringArray()
+	if hero and not gear.is_empty():
+		cloth = _armoured_body(skeleton, source, look, clothing, bare, gear)
+	else:
+		_body(skeleton, source, look, clothing, hero, bare, livery)
+		if not bare:
+			cloth = _cloth_of(source)
 	model.set_meta(LOOK_META, key)
-	skeleton.set_meta(CLOTH_META, PackedStringArray() if bare else _cloth_of(source))
+	skeleton.set_meta(CLOTH_META, cloth)
 	var hands: Dictionary[String, BoneAttachment3D] = {"L": _attach(skeleton, "PalmL"), "R": _attach(skeleton, "PalmR")}
 	var held := HeldItem.new()
 	held.name = PART_PREFIX + "Held"
@@ -130,8 +159,11 @@ static func _attach(skeleton: Skeleton3D, bone: String) -> BoneAttachment3D:
 static func _body_source(kind: String) -> Array:
 	if _bodies.has(kind):
 		return _bodies[kind]
-	var path := ART % kind
-	if not ResourceLoader.exists(path, "PackedScene") and kind != "worker":
+	return _load_body(kind, ART % kind)
+
+
+static func _load_body(kind: String, path: String) -> Array:
+	if not ResourceLoader.exists(path, "PackedScene") and kind != "worker" and not path.begins_with(GEAR_ART.get_base_dir()):
 		return _body_source("worker")
 	var packed := load(path) as PackedScene if ResourceLoader.exists(path, "PackedScene") else null
 	if packed == null:
@@ -160,19 +192,166 @@ static func _body(skeleton: Skeleton3D, source: Array, look: Dictionary, clothin
 	body.skeleton = ^".."
 	skeleton.add_child(body)
 
-	var outfit: Dictionary = Looks.OUTFITS.get(clothing, {})
+	_dye(body, _palette(look, clothing, hero))
+	if not Looks.OUTFITS.has(clothing) and not livery.is_empty():
+		wear_livery(body, livery)
+	if undressed:
+		_undressed_body(skeleton, look, wears_shorts(clothing))
+
+
+static func _palette(look: Dictionary, clothing: String, hero: bool) -> Dictionary:
 	var palette := {
 		"skin": Color(Looks.SKIN_COLORS[look.skin]) / SKIN_BASE,
 		"hair": Color(Looks.HAIR_COLORS[look.hair_color]) / HAIR_BASE,
 	}
+	var outfit: Dictionary = Looks.OUTFITS.get(clothing, {})
 	if not outfit.is_empty():
 		palette.cloth = Color(outfit.torso) / Color("3b5758") if hero else Color(outfit.torso).lightened(0.33)
 		palette.legs = Color(outfit.legs) / Color("443d36")
-	_dye(body, palette)
-	if outfit.is_empty() and not livery.is_empty():
-		wear_livery(body, livery)
-	if undressed:
-		_undressed_body(skeleton, look, wears_shorts(clothing))
+	return palette
+
+
+## Clothes and armour of a hero, layer by layer. A piece of armour takes the place of the clothes in its slot.
+static func gear_layers(gear: Dictionary, bare: bool) -> PackedStringArray:
+	var layers := PackedStringArray()
+	if not bare:
+		layers.append("under")
+		if not gear.has("chest"):
+			layers.append("vest")
+			if not gear.has("shoulders"):
+				layers.append("shoulders")
+		if gear.get("shoulders") != "wolf_mantle":
+			layers.append("cape_plate" if gear.has("chest") else "cape")
+		if not gear.has("feet"):
+			layers.append("shoes")
+		if not gear.has("hands"):
+			layers.append("wraps")
+	for slot: String in Gear.SLOTS:
+		if not gear.has(slot):
+			continue
+		var piece := str(gear[slot])
+		# A necklace lies on the skin, on the clothes or on the plates.
+		if slot == "amulet":
+			piece += "_plate" if gear.has("chest") else ("_bare" if bare else "")
+		layers.append(piece)
+	return layers
+
+
+## Dresses a hero who wears armour. Returns the chains of cloth that move.
+static func _armoured_body(skeleton: Skeleton3D, source: Array, look: Dictionary, clothing: String, bare: bool, gear: Dictionary) -> PackedStringArray:
+	var face := MeshInstance3D.new()
+	face.name = PART_PREFIX + "Body"
+	face.mesh = _face_of(source[0], look, gear.has("head"))
+	face.skin = source[1]
+	face.skeleton = ^".."
+	skeleton.add_child(face)
+	var palette := _palette(look, clothing, true)
+	_dye(face, palette)
+	if bare:
+		_undressed_body(skeleton, look, wears_shorts(clothing), gear)
+	var cloth := PackedStringArray()
+	for layer: String in gear_layers(gear, bare):
+		var kind := "%s_%s" % [layer, "f" if look.gender == 1 else "m"]
+		var piece: Array = _bodies[kind] if _bodies.has(kind) else _load_body(kind, GEAR_ART % kind)
+		if piece.is_empty():
+			continue
+		var part := MeshInstance3D.new()
+		part.name = PART_PREFIX + "Gear_" + layer
+		part.mesh = piece[0]
+		part.skin = piece[1]
+		part.skeleton = ^".."
+		skeleton.add_child(part)
+		if not Gear.ITEMS.has(layer):
+			_dye(part, palette)
+		for chain: String in _cloth_of(piece):
+			if chain not in cloth:
+				cloth.append(chain)
+	return cloth
+
+
+## The head of a hero at the height that the armour is made for. A helmet leaves only brows and beard of the hair.
+static func _face_of(original: Mesh, look: Dictionary, helmet: bool) -> ArrayMesh:
+	var key := "%d:%s" % [original.get_instance_id(), helmet]
+	if _faces.has(key):
+		return _faces[key]
+	var crown := 0.0
+	for surface in original.get_surface_count():
+		if _surface_name(original, surface) == "skin":
+			for vertex: Vector3 in original.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]:
+				crown = maxf(crown, vertex.y)
+	var rise := float(GEAR_CROWN[look.gender]) / crown if crown > 0.0 else 1.0
+	var result := ArrayMesh.new()
+	for surface in original.get_surface_count():
+		var kind := _surface_name(original, surface)
+		if kind not in ["skin", "eye", "hair"]:
+			continue
+		var arrays := original.surface_get_arrays(surface)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		for index in vertices.size():
+			vertices[index].y *= rise
+		arrays[Mesh.ARRAY_VERTEX] = vertices
+		if helmet and kind != "eye":
+			var shown := func(index: int) -> bool:
+				var place := vertices[index]
+				if kind == "skin":
+					return absf(place.x) < EARS.x or place.y < EARS.y
+				return place.y < HELMET_RIM and absf(place.x) < FACE_HAIR.x and place.z > FACE_HAIR.y
+			var kept := _faces_where(arrays[Mesh.ARRAY_INDEX], shown)
+			if kept.is_empty():
+				continue
+			arrays[Mesh.ARRAY_INDEX] = kept
+		result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		result.surface_set_material(result.get_surface_count() - 1, original.surface_get_material(surface))
+	_faces[key] = result
+	return result
+
+
+static func _faces_where(indices: PackedInt32Array, shown: Callable) -> PackedInt32Array:
+	var kept := PackedInt32Array()
+	for corner in range(0, indices.size(), 3):
+		if shown.call(indices[corner]) and shown.call(indices[corner + 1]) and shown.call(indices[corner + 2]):
+			kept.append_array([indices[corner], indices[corner + 1], indices[corner + 2]])
+	return kept
+
+
+## A bare body without what closed armour hides, so that no heel or shoulder sticks out.
+static func _bare_beside(original: Mesh, gear: Dictionary) -> ArrayMesh:
+	var booted := gear.has("feet")
+	var gloved := gear.has("hands")
+	# The lowest covered place of the trunk.
+	var trunk := INF
+	if gear.get("chest") == "iron_armor":
+		trunk = MAIL_HEM
+	elif gear.get("shoulders") == "wolf_mantle":
+		trunk = PELT_HEM
+	var key := "%d:%s:%s:%s" % [original.get_instance_id(), booted, gloved, trunk]
+	if _faces.has(key):
+		return _faces[key]
+	var result := ArrayMesh.new()
+	for surface in original.get_surface_count():
+		var arrays := original.surface_get_arrays(surface)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var shown := func(index: int) -> bool:
+			var place := vertices[index]
+			if booted and place.y < BOOT_TOP:
+				return false
+			var side := absf(place.x)
+			if gloved and side > GLOVE.x and place.y < GLOVE.y:
+				return false
+			return side > TRUNK or place.y < trunk or place.y > (COLLAR if side < NECK.x else NECK.y)
+		var kept := _faces_where(arrays[Mesh.ARRAY_INDEX], shown)
+		if kept.is_empty():
+			continue
+		arrays[Mesh.ARRAY_INDEX] = kept
+		result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		result.surface_set_material(result.get_surface_count() - 1, original.surface_get_material(surface))
+	_faces[key] = result
+	return result
+
+
+static func _surface_name(mesh: Mesh, surface: int) -> String:
+	var material := mesh.surface_get_material(surface)
+	return material.resource_name if material != null else ""
 
 
 ## Redyes the cloth of a person, flag or awning in the color of a clan. An empty clan restores it.
@@ -212,13 +391,13 @@ static func _dye(body: MeshInstance3D, palette: Dictionary) -> void:
 
 
 # The bare body shares the rig, so it bends with every clip.
-static func _undressed_body(skeleton: Skeleton3D, look: Dictionary, shorts: bool) -> void:
+static func _undressed_body(skeleton: Skeleton3D, look: Dictionary, shorts: bool, gear := {}) -> void:
 	var source := _body_source("bare_f" if look.gender == 1 else "bare_m")
 	if source.is_empty():
 		return
 	var bare := MeshInstance3D.new()
 	bare.name = PART_PREFIX + "Bare"
-	bare.mesh = source[0]
+	bare.mesh = source[0] if gear.is_empty() else _bare_beside(source[0], gear)
 	bare.skin = source[1]
 	bare.skeleton = ^".."
 	skeleton.add_child(bare)

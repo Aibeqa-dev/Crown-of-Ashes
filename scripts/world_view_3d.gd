@@ -1533,13 +1533,14 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 			role = "enforcer"
 		var appearance: Dictionary = data.get("appearance", {}) if player else data.get("appearance", BOSS_LOOK if boss else _resident_look(entity.id))
 		var livery := ""
+		var gear: Dictionary = data.get("gear", {}) if player else {}
 		if entity.group == "npcs" and data.get("role") == "guard":
 			livery = str(_frame.get("clans", {}).get(entity.owner, ""))
-		var key := Avatar.appearance_key({"appearance": appearance, "clothing": clothing, "respawns": data.get("respawns", 0), "bare": data.get("bare", false)}, role) + livery
+		var key := Avatar.appearance_key({"appearance": appearance, "clothing": clothing, "respawns": data.get("respawns", 0), "bare": data.get("bare", false), "gear": gear}, role) + livery
 		if entity.look != key:
-			Avatar.apply(entity.visual, appearance, clothing, role, native_props, player and Avatar.is_undressed(data), livery)
+			Avatar.apply(entity.visual, appearance, clothing, role, native_props, player and Avatar.is_undressed(data), livery, gear)
 			entity.look = key
-			entity.dress = [appearance, clothing, player and Avatar.is_undressed(data)]
+			entity.dress = [appearance, clothing, player and Avatar.is_undressed(data), gear]
 	entity.carry = int(data.get("carried", 0)) > 0
 	var previous: Vector2 = entity.target
 	var distance := previous.distance_to(target)
@@ -1805,10 +1806,10 @@ func _face_work(entity: Dictionary, target: Vector2) -> void:
 
 # A defeated player keeps the model for the respawn, so the body on the ground is a copy.
 func _fallen_double(entity: Dictionary) -> Node3D:
-	var dress: Array = entity.get("dress", [{}, "", false])
+	var dress: Array = entity.get("dress", [{}, "", false, {}])
 	var double := _models.instantiate_model("player", true)
 	double.scale = entity.visual.scale
-	Avatar.apply(double, dress[0], dress[1], "", false, dress[2])
+	Avatar.apply(double, dress[0], dress[1], "", false, dress[2], "", dress[3])
 	if entity.prone:
 		# A hero who was not helped in time dies lying.
 		var animation := Motion.player_for(double)

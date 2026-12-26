@@ -18,6 +18,7 @@
 | `tools.py` | Инструменты, оружие и ноша в руках `art/ash/tools` |
 | `loot.py` | Сырая и жареная курица, яичница, оленина и шкуры оленя и волка в `art/ash/loot` |
 | `backpack.py` | Рюкзак погибшего героя `art/ash/loot/death_backpack.glb` |
+| `gear.py` | Броня, амулеты и кольца: слои на героя в `art/ash/gear` и предметы в `art/ash/loot` |
 | `relief.gd` | Значки инвентаря и ловушек из этих моделей в `art/royal/relief`, запускается в Godot |
 | `moves.py` | 16 клипов движения, включая 4 приёма вождей (`leaders`), готовый результат в `clips.npz` |
 | `rig.py` | Пропорции, суставы и веса скелета |
@@ -84,3 +85,5 @@ python3 scans.py /папка/со/сканами courses   # только кла
 Ходьба, бег и стойка сделаны по записям живых людей из [CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu) (записи 035_01, 009_01 и 015_04). Создатели базы пишут: «The motion capture data may be copied, modified, or redistributed without permission». Файл с пересчитанными записями взят из [dm_control](https://github.com/google-deepmind/dm_control). База создана при поддержке NSF EIA-0196217. Удары, работа, защита, стрельба и падение поставлены вручную в `moves.py`.
 
 Сканы земли, коры, камня, дерева и штукатурки взяты с [Poly Haven](https://polyhaven.com), лицензия CC0 1.0. В репозитории лежат только готовые карты и модели игры. Листья и растения нарисованы скриптами.
+
+Снаряжение: `python3 gear.py` (данные MPFB нужны), затем импорт и `relief.gd -- iron_helmet … --light=1.6`. Каждая вещь подгоняется поверх того, что записано для неё в `ARMOUR`. После правки `rig.py`, `wear.py` или `figure.py` запустите `gear.py` вместе с `people.py`, чтобы броня осталась по фигуре.

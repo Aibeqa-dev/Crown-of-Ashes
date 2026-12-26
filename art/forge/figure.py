@@ -410,7 +410,7 @@ class Figure:
                     b = self.stripe(b, np.repeat(np.arange(rows), n) - (rows - 1.7), trim)
                 self.add(b.rim(.008))
 
-    def cloak(self, col="5c3b34", hem=.36, wide=1.95, trim=None, ripples=7, mat="base", seed=3, out=.0, lining=None, clasp=BRASS, start=0.0):
+    def cloak(self, col="5c3b34", hem=.36, wide=1.95, trim=None, ripples=7, mat="base", seed=3, out=.0, lining=None, clasp=BRASS, start=0.0, clear=0.0):
         """Back cape: over the shoulders, then hanging free."""
         n, rows = 37, 15
         a = np.linspace(-1, 1, n)
@@ -452,6 +452,19 @@ class Figure:
         for _ in range(3):
             P[1:-1, 1:-1] = P[1:-1, 1:-1] * .5 + (P[:-2, 1:-1] + P[2:, 1:-1] + P[1:-1, :-2] + P[1:-1, 2:]) * .125
         P[:9] = push_out(P[:9], cast, .010, floor=1.08)
+        if clear:       # hang free of a wide skirt on every side
+            need = np.zeros((rows, n))
+            skirts = Cast([p for p in self.parts if getattr(p, "hang", "") == "skirt"])
+            for i, k in np.ndindex(rows, n):
+                q = P[i, k]
+                if q[1] < .84:
+                    r = np.hypot(q[0], q[2])
+                    need[i, k] = max(skirts.outer((0, q[1], 0), (q[0] / r, 0, q[2] / r), .5) + clear - r, 0)
+            for _ in range(3):
+                need = np.maximum(need, (np.roll(need, 1, 1) + np.roll(need, -1, 1)) / 2)
+                need[1:] = np.maximum(need[1:], need[:-1] * .92)
+            r = np.hypot(P[..., 0], P[..., 2])[..., None]
+            P[..., [0, 2]] *= 1 + need[..., None] / r
         q = P.reshape(-1, 3)
         w = np.zeros((len(q), len(BONES)))
         k = smooth(1.12, .62, q[:, 1])
@@ -798,7 +811,7 @@ class Figure:
             tip = self.skull.outer((0, y0 - .062, 0), (0, 0, 1), .3, .1)
             self.add(tube([(0, y0 + .008, z + .001), (0, y0 - .030, max(z, self.brow[2] + .030) + .002), (0, y0 - .060, tip + .008)], [.012, .0095, .012], bone("Head"), "metal", rgb(col) * .95, 6, .32, (0, 0, 1)))
         if aventail:
-            self.aventail(y0 + .004)
+            self.aventail(y0 + .004, 1.255 if aventail is True else aventail)
         if crest:
             pts = [(0, 1.675, -.012), (0, 1.705, -.020), (0, 1.735, -.045), (0, 1.735, -.085), (0, 1.705, -.125), (0, 1.655, -.150)]
             for k, o in enumerate((-.012, 0, .012)):

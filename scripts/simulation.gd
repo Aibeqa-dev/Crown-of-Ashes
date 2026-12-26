@@ -24,6 +24,7 @@ const RiverIce = preload("res://scripts/river_ice.gd")
 const Obstacles = preload("res://scripts/obstacles.gd")
 const Yards = preload("res://scripts/yards.gd")
 const Heroes = preload("res://scripts/heroes.gd")
+const Gear = preload("res://scripts/hero_gear.gd")
 const Winter = preload("res://scripts/winter.gd")
 const Wind = preload("res://scripts/wind.gd")
 const Storms = preload("res://scripts/storm_system.gd")
@@ -578,7 +579,7 @@ func login(peer: int, token: String, display_name: String, appearance: Dictionar
 		"appearance": Appearance.normalized(appearance), "clothing": "",
 		"spawn_x": home.x, "spawn_y": home.y, "health": 100.0, "stamina": 100.0,
 		"satiety": StationWork.MAX_SATIETY,
-		"bag": Pack.new_bag(), "equipped": 0, "xp": 0, "skills": {}, "max_health": Heroes.BASE_HEALTH, "respawns": 0,
+		"bag": Pack.new_bag(), "equipped": 0, "gear": {}, "xp": 0, "skills": {}, "max_health": Heroes.BASE_HEALTH, "respawns": 0,
 		"starter_stone": STARTER_STONE,
 	}
 	sessions[peer] = id
@@ -660,7 +661,7 @@ func _floundering(intent: Dictionary) -> bool:
 	return clock < float(intent.get("plunged_until", 0.0))
 
 func _pace_share(player: Dictionary) -> float:
-	return (1.0 + Heroes.gain(player, "stride")) * (Winter.HERO_PACE if gale else 1.0)
+	return (1.0 + Heroes.gain(player, "stride") + Gear.total(player, "speed")) * (Winter.HERO_PACE if gale else 1.0)
 
 func advance(delta: float) -> void:
 	var last_day := floori(calendar_time() / GAME_DAY_SECONDS)
@@ -800,7 +801,7 @@ func _player_needs(player: Dictionary, freezing: bool, include_warnings := false
 
 ## Share of the usual stamina that running, blows and gathering take from a hero.
 func stamina_factor(actor: Dictionary) -> float:
-	return 1.0 - Heroes.gain(actor, "breath")
+	return 1.0 - Heroes.gain(actor, "breath") - Gear.total(actor, "breath")
 
 func active_block(id: String) -> bool:
 	var intent: Dictionary = intents.get(id, {})
@@ -1090,9 +1091,13 @@ func command(peer: int, action: String, args: Array) -> String:
 		"wear":
 			if args.size() == 1 and Pack.valid_slot(args[0]):
 				return wear_clothing(player, args[0])
+			if args.size() == 2 and Pack.valid_slot(args[0]) and args[1] is String and args[1] in Gear.SLOTS:
+				return wear_gear(player, args[0], args[1])
 		"unwear":
 			if args.is_empty():
 				return remove_clothing(player)
+			if args.size() == 1 and args[0] is String and args[0] in Gear.SLOTS:
+				return remove_gear(player, args[0])
 		"pickup":
 			if args.size() == 1 and args[0] is String and args[0].length() <= 24:
 				return pickup_item(player, args[0], 2147483647, id)
@@ -1381,6 +1386,8 @@ func equipped_item(player: Dictionary) -> String:
 
 func wear_clothing(player: Dictionary, slot: int) -> String:
 	var garment: String = player.bag[slot].get("item", "")
+	if Gear.ITEMS.has(garment):
+		return wear_gear(player, slot, Gear.slot_for(garment, player.gear))
 	if garment not in Pack.GARMENTS:
 		return "invalid_slot"
 	var previous: String = player.get("clothing", "")
@@ -1402,6 +1409,41 @@ func remove_clothing(player: Dictionary) -> String:
 		return "bag_full"
 	player.clothing = ""
 	return "clothing_off"
+
+func wear_gear(player: Dictionary, index: int, slot: String) -> String:
+	var item: String = player.bag[index].get("item", "")
+	if not Gear.fits(item, slot):
+		return "wrong_gear_slot" if Gear.ITEMS.has(item) else "invalid_slot"
+	# Two copies of one ring do not add up.
+	if item in player.gear.values():
+		return "already_worn"
+	var bag: Array = player.bag.duplicate(true)
+	Pack.take_from_slot(bag, index, 1)
+	var previous := str(player.gear.get(slot, ""))
+	if not previous.is_empty() and Pack.add(bag, previous, 1) != 1:
+		return "bag_full"
+	player.bag = bag
+	var worn: Dictionary = player.gear.duplicate()
+	worn[slot] = item
+	_change_gear(player, worn)
+	return "gear_on"
+
+func remove_gear(player: Dictionary, slot: String) -> String:
+	var item := str(player.gear.get(slot, ""))
+	if item.is_empty():
+		return "nothing_worn"
+	if Pack.add(player.bag, item, 1) != 1:
+		return "bag_full"
+	var worn: Dictionary = player.gear.duplicate()
+	worn.erase(slot)
+	_change_gear(player, worn)
+	return "gear_off"
+
+## New armour raises the limit of health, not the health itself, so changing clothes does not heal.
+func _change_gear(player: Dictionary, worn: Dictionary) -> void:
+	player.gear = worn
+	player.max_health = Heroes.max_health(player)
+	player.health = minf(float(player.health), player.max_health)
 
 func craft_item(owner: String, player: Dictionary, item: String, station_id := "") -> String:
 	if not Pack.RECIPES.has(item):
@@ -1431,7 +1473,7 @@ func weapon_upgrade_cost(player: Dictionary, item: String) -> int:
 
 ## Damage of a weapon in the hands of a player or guard, with the skill of their clan and their own.
 func strike_damage(actor: Dictionary, base: float) -> float:
-	return base * Clans.bonus(clan_of_actor(actor), "damage") * (1.0 + Heroes.gain(actor, "might"))
+	return base * Clans.bonus(clan_of_actor(actor), "damage") * (1.0 + Heroes.gain(actor, "might") + Gear.total(actor, "damage"))
 
 func upgrade_weapon(player: Dictionary, slot_index: int, expected: String) -> String:
 	var slot: Dictionary = player.bag[slot_index]
@@ -1516,7 +1558,12 @@ func _pickup_death_pack(id: String, player: Dictionary, pack_id: String, maximum
 	if not garment.is_empty() and recovered_items < maximum and Pack.add(player.bag, garment, 1) == 1:
 		pack.clothing = ""
 		recovered_items += 1
-	if not remaining and str(pack.clothing).is_empty():
+	var lost_gear: Dictionary = pack.get("gear", {})
+	for slot: String in lost_gear.keys():
+		if recovered_items < maximum and Pack.add(player.bag, lost_gear[slot], 1) == 1:
+			lost_gear.erase(slot)
+			recovered_items += 1
+	if not remaining and str(pack.clothing).is_empty() and lost_gear.is_empty():
 		data.death_packs.erase(pack_id)
 	return "picked_up:%d" % recovered_items if recovered_items > 0 else "bag_full"
 
@@ -2841,6 +2888,7 @@ func damage_player(id: String, damage: float) -> String:
 		var damage_fraction := 0.15 if equipped_item(victim) == "iron_shield" else 0.25
 		damage = maxf(1.0, floorf(damage * damage_fraction))
 		victim.stamina = maxf(0.0, float(victim.stamina) - 15.0)
+	damage = maxf(minf(damage, 1.0), damage * Gear.exposure(victim))
 	damage = Services.defended_damage(self, settlement_owner(id), victim, damage)
 	var intent: Dictionary = intents[id]
 	intent.combat_hits = int(intent.get("combat_hits", 0)) + 1
@@ -2938,12 +2986,13 @@ func respawn(id: String, player: Dictionary) -> void:
 
 func _drop_death_pack(id: String, player: Dictionary) -> bool:
 	var garment := str(player.get("clothing", ""))
-	if garment.is_empty() and not player.bag.any(func(slot: Dictionary) -> bool: return not slot.is_empty()):
+	if garment.is_empty() and player.gear.is_empty() and not player.bag.any(func(slot: Dictionary) -> bool: return not slot.is_empty()):
 		return false
 	var point := position(player)
-	data.death_packs[next_id("d")] = {"x": point.x, "y": point.y, "bag": player.bag, "clothing": garment, "owner": id}
+	data.death_packs[next_id("d")] = {"x": point.x, "y": point.y, "bag": player.bag, "clothing": garment, "gear": player.gear, "owner": id}
 	player.bag = Pack.new_bag()
 	player.clothing = ""
+	_change_gear(player, {})
 	return true
 
 func refresh_spatial() -> void:

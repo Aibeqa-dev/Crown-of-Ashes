@@ -10,6 +10,9 @@ const Calendar = preload("res://scripts/game_calendar.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
 const Food = preload("res://scripts/station_work.gd")
+const Heroes = preload("res://scripts/heroes.gd")
+const Gear = preload("res://scripts/hero_gear.gd")
+const Services = preload("res://scripts/settlement_services.gd")
 const CharacterPreview = preload("res://scripts/character_preview_3d.gd")
 const SLOT_COUNT := PACK.SLOT_COUNT
 const QUICK_COUNT := PACK.HOTBAR_COUNT
@@ -22,6 +25,23 @@ const SHADE := Color("120f0ee0")
 const GOLD := Royal.GOLD
 const BONE := Royal.BONE
 const DIM := Royal.DIM
+const BETTER := Color("9cc97c")
+const WORSE := Color("e0795f")
+const LEFT_SLOTS := ["head", "shoulders", "chest", "hands", "legs", "feet"]
+const RIGHT_SLOTS := ["amulet", "ring_left", "ring_right"]
+# What an empty slot shows as a shadow.
+const SLOT_SHADOWS := {
+	"head": "leather_helmet", "shoulders": "iron_pauldrons", "chest": "leather_armor", "hands": "leather_gloves",
+	"legs": "leather_greaves", "feet": "leather_boots", "amulet": "herb_amulet", "ring_left": "might_ring", "ring_right": "might_ring",
+}
+const STAT_ROWS := {
+	"level": ["Уровень", "Level"], "attack": ["Урон", "Damage"], "armor": ["Защита", "Protection"],
+	"health": ["Здоровье", "Health"], "stamina": ["Выносливость", "Stamina"], "speed": ["Скорость", "Speed"],
+	"breath": ["Расход сил", "Stamina use"], "warmth": ["Потеря тепла", "Warmth loss"],
+}
+## In these rows a smaller number is the better one.
+const LESS_IS_BETTER := ["breath", "warmth"]
+const PANE_WIDTH := 1230.0
 const ITEM_NAMES := {
 	"branch": ["Ветка", "Branch"],
 	"wood": ["Древесина", "Timber"],
@@ -57,11 +77,22 @@ const ITEM_NAMES := {
 	"chicken_skin": ["Куриная кожа", "Chicken skin"], "feather": ["Перья", "Feathers"],
 	"roast_meat": ["Жареная свинина", "Roast pork"], "leather": ["Выделанная кожа", "Cured leather"],
 	"leather_clothing": ["Кожаная одежда", "Leather clothing"], "padded_clothing": ["Стёганая одежда", "Padded clothing"],
+	"leather_helmet": ["Кожаный шлем", "Leather helmet"], "leather_armor": ["Кожаный доспех", "Leather armour"],
+	"leather_gloves": ["Кожаные перчатки", "Leather gloves"], "leather_greaves": ["Кожаные поножи", "Leather greaves"],
+	"leather_boots": ["Кожаные сапоги", "Leather boots"], "wolf_mantle": ["Волчья накидка", "Wolf mantle"],
+	"iron_helmet": ["Железный шлем", "Iron helmet"], "iron_pauldrons": ["Железные наплечники", "Iron pauldrons"],
+	"iron_armor": ["Железный доспех", "Iron armour"], "iron_gloves": ["Железные рукавицы", "Iron gauntlets"],
+	"iron_greaves": ["Железные поножи", "Iron greaves"], "iron_boots": ["Железные сапоги", "Iron boots"],
+	"fang_amulet": ["Амулет из клыков", "Fang amulet"], "herb_amulet": ["Травяной оберег", "Herb amulet"],
+	"might_ring": ["Кольцо силы", "Ring of might"], "swift_ring": ["Кольцо ветра", "Ring of the wind"],
 }
 
 class ItemSlot extends Button:
 	signal chosen(index: int)
 	signal moved(source: int, destination: int)
+	## A worn piece was dragged here.
+	signal gear_returned(slot: String)
+	signal used(index: int)
 
 	var index := -1
 	var key_label := ""
@@ -70,6 +101,8 @@ class ItemSlot extends Button:
 	var highlighted := false
 	var held := false
 	var can_drag := false
+	## An empty slot can show faintly what belongs there.
+	var shadow := ""
 
 	func refresh(item: String, amount: int, selected: bool, equipped: bool) -> void:
 		if [kind, quantity, highlighted, held] == [item, amount, selected, equipped]:
@@ -84,10 +117,16 @@ class ItemSlot extends Button:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 			chosen.emit(index)
 			accept_event()
+		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.double_click and event.pressed:
+			used.emit(index)
 
 	func _get_drag_data(_point: Vector2) -> Variant:
 		if not can_drag or kind.is_empty():
 			return null
+		_show_drag()
+		return {"crown_bag_slot": index, "crown_bag_item": kind}
+
+	func _show_drag() -> void:
 		var preview := TextureRect.new()
 		preview.texture = ICONS.texture(kind)
 		preview.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
@@ -96,12 +135,14 @@ class ItemSlot extends Button:
 		preview.size = Vector2(43, 43)
 		preview.modulate.a = 0.87
 		set_drag_preview(preview)
-		return {"crown_bag_slot": index, "crown_bag_item": kind}
 
 	func _can_drop_data(_point: Vector2, data: Variant) -> bool:
-		return can_drag and data is Dictionary and data.has("crown_bag_slot") and data.crown_bag_slot != index
+		return can_drag and data is Dictionary and (data.has("crown_gear_slot") or data.has("crown_bag_slot") and data.crown_bag_slot != index)
 
 	func _drop_data(_point: Vector2, data: Variant) -> void:
+		if data.has("crown_gear_slot"):
+			gear_returned.emit(str(data.crown_gear_slot))
+			return
 		moved.emit(int(data.crown_bag_slot), index)
 
 	func _draw() -> void:
@@ -109,6 +150,10 @@ class ItemSlot extends Button:
 			draw_style_box(Royal.cell("held" if held else "picked"), Rect2(Vector2.ZERO, size))
 		if highlighted and held:
 			draw_style_box(Royal.flat(Color.TRANSPARENT, GOLD, 2, Vector4.ZERO, Royal.SLOT_RADIUS), Rect2(Vector2.ZERO, size))
+		var hint := ICONS.texture(shadow) if kind.is_empty() and not shadow.is_empty() else null
+		if hint:
+			var extent := minf(size.x, size.y) * .66
+			draw_texture_rect(hint, Rect2(((size - Vector2.ONE * extent) / 2.0).floor(), Vector2.ONE * extent), false, Color(0.62, 0.57, 0.50, 0.42))
 		if not kind.is_empty():
 			var icon := ICONS.texture(kind)
 			if icon:
@@ -140,6 +185,32 @@ class GarmentSlot extends ItemSlot:
 	func _drop_data(_point: Vector2, data: Variant) -> void:
 		dress_requested.emit(int(data.crown_bag_slot))
 
+## A place for armour or a jewel. Empty, it shows what belongs there.
+class GearSlot extends ItemSlot:
+	signal dress_requested(source: int, slot: String)
+	signal undress_requested(slot: String)
+
+	var gear_slot := ""
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed and not kind.is_empty() \
+				and (event.button_index == MOUSE_BUTTON_RIGHT or event.button_index == MOUSE_BUTTON_LEFT and event.double_click):
+			undress_requested.emit(gear_slot)
+			accept_event()
+
+	func _get_drag_data(_point: Vector2) -> Variant:
+		if kind.is_empty():
+			return null
+		_show_drag()
+		return {"crown_gear_slot": gear_slot}
+
+	func _can_drop_data(_point: Vector2, data: Variant) -> bool:
+		return data is Dictionary and PACK.valid_slot(data.get("crown_bag_slot")) and Gear.fits(str(data.get("crown_bag_item", "")), gear_slot)
+
+	func _drop_data(_point: Vector2, data: Variant) -> void:
+		dress_requested.emit(int(data.crown_bag_slot), gear_slot)
+
+
 var language := "ru"
 var display_font := Royal.FACE
 var scrim: TextureRect
@@ -169,8 +240,10 @@ var avatar_preview: SubViewportContainer
 var character_name: Label
 var garment_slot: GarmentSlot
 var held_slot: ItemSlot
-var garment_caption: Label
-var held_caption: Label
+var gear_slots: Dictionary[String, GearSlot] = {}
+var stat_values: Dictionary[String, Label] = {}
+var stat_changes: Dictionary[String, Label] = {}
+var stats_hint: Label
 var station_id := ""
 var garden_panel: PanelContainer
 var garden_status: Label
@@ -184,6 +257,9 @@ var clan := ""
 var bag: Array = []
 var equipped := 0
 var worn_clothing := ""
+var worn_gear: Dictionary = {}
+var selected_gear := ""
+var hero: Dictionary = {}
 var clothing_button: Button
 var selected := -1
 var selected_signature := ""
@@ -218,6 +294,13 @@ func _layout_inventory() -> void:
 	var middle := size.y * 0.5
 	pane.offset_top = maxf(76.0 - middle, -364.0)
 	pane.offset_bottom = minf(middle - 24.0, 300.0)
+	var width := minf(size.x - 40.0, PANE_WIDTH)
+	pane.offset_left = -width * 0.5
+	pane.offset_right = width * 0.5
+	# Six slots have to fit between the tabs and the hotbar of a low window.
+	var slot := clampf((pane.offset_bottom - pane.offset_top - 290.0) / 6.0, 46.0, 62.0)
+	for cell: Control in gear_slots.values() + [garment_slot, held_slot]:
+		cell.custom_minimum_size = Vector2(slot + 6.0, slot)
 
 func show_inventory(open: bool) -> void:
 	if not is_instance_valid(pane):
@@ -228,6 +311,7 @@ func show_inventory(open: bool) -> void:
 	if not open:
 		station_id = ""
 		_show_recipes(false)
+		selected_gear = ""
 		select_slot(-1)
 
 func set_bindings(labels: Dictionary) -> void:
@@ -276,6 +360,10 @@ func refresh(frame: Dictionary, own_id := "") -> void:
 	capacity_label.text = _t("Занято  %d / %d", "Used  %d / %d") % [filled, BAG_SLOT_COUNT]
 	_refresh_quick_hint()
 	var player: Dictionary = frame.get("players", {}).get(own_id, {})
+	hero = player
+	worn_gear = player.get("gear", {})
+	if not worn_gear.has(selected_gear):
+		selected_gear = ""
 	_refresh_equipment(player)
 	var station: Dictionary = frame.get("craft_stations", {}).get(station_id, {})
 	if not station_id.is_empty() and station.is_empty():
@@ -322,6 +410,8 @@ func _slot_description(entry: Dictionary) -> String:
 		label += "\n" + _t("Урон %d · дальность %d кл.", "Damage %d · range %d tiles") % [Items.BOW_DAMAGE, Items.BOW_REACH]
 	elif Items.weapon_level(item) > 0:
 		label += "\n" + _t("Урон %s", "Damage %s") % String.num(Items.melee_damage(item), 1).trim_suffix(".0")
+	for line in Gear.lines(item, language):
+		label += "\n" + line
 	var durability := _weapon_durability(entry)
 	if not durability.is_empty():
 		label += "\n" + durability
@@ -357,6 +447,8 @@ func _refresh_garden(station: Dictionary, clock: float, frozen: bool) -> void:
 		garden_status.text = "%s · %s" % [_item_name(str(crop.get("item", ""))), condition]
 
 func select_slot(index: int) -> void:
+	if index >= 0:
+		_mark_gear("")
 	var old := _inventory_slot(selected)
 	if old != null:
 		old.refresh(old.kind, old.quantity, false, selected == equipped)
@@ -371,15 +463,26 @@ func _inventory_slot(index: int) -> ItemSlot:
 		return null
 	return inventory_quick_slots[index] if index < QUICK_COUNT else bag_slots[index - QUICK_COUNT]
 
+func select_gear(slot: String) -> void:
+	select_slot(-1)
+	_mark_gear(slot if worn_gear.has(slot) else "")
+	_refresh_selected()
+
+func _mark_gear(slot: String) -> void:
+	selected_gear = slot
+	for id in gear_slots:
+		gear_slots[id].refresh(gear_slots[id].kind, gear_slots[id].quantity, id == slot, false)
+
 func _refresh_selected() -> void:
 	var entry := _entry(selected)
 	var item := str(entry.get("item", ""))
 	var qty := int(entry.get("qty", 0))
 	var has_item := qty > 0 and not item.is_empty()
+	var worn := str(worn_gear.get(selected_gear, ""))
 	var weapon_level := Items.weapon_level(item)
 	var upgrade_cost := ceili(Items.weapon_upgrade_cost(item) * Clans.bonus(clan, "upgrade_stone"))
 	var identity := "%d:%s" % [selected, item]
-	selected_title.text = "%s  ×  %d" % [_item_name(item), qty] if has_item else _t("Выберите предмет", "Select an item")
+	selected_title.text = "%s  ×  %d" % [_item_name(item), qty] if has_item else (_item_name(worn) if not worn.is_empty() else _t("Выберите предмет", "Select an item"))
 	amount_box.editable = has_item
 	amount_box.max_value = maxi(qty, 1)
 	if selected_signature != identity:
@@ -405,8 +508,15 @@ func _refresh_selected() -> void:
 		var next_item := "%s_%d" % [Items.base_item(item), weapon_level + 1]
 		var next_damage := String.num(Items.melee_damage(next_item) * Clans.bonus(clan, "damage"), 1).trim_suffix(".0")
 		upgrade_button.tooltip_text = _t("Урон после улучшения %s. Камень в сумке %d.", "Upgraded damage %s. Stone in bag %d.") % [next_damage, upgrade_stone]
-	clothing_button.visible = item in PACK.GARMENTS or not worn_clothing.is_empty()
-	if item in PACK.GARMENTS and item != worn_clothing:
+	clothing_button.visible = item in PACK.GARMENTS or Gear.ITEMS.has(item) or not worn.is_empty() or not worn_clothing.is_empty()
+	clothing_button.disabled = Gear.ITEMS.has(item) and item in worn_gear.values()
+	if clothing_button.disabled:
+		clothing_button.text = _t("Уже надето", "Already worn")
+	elif Gear.ITEMS.has(item):
+		clothing_button.text = _t("Надеть", "Equip")
+	elif not worn.is_empty():
+		clothing_button.text = _t("Снять", "Take off")
+	elif item in PACK.GARMENTS and item != worn_clothing:
 		clothing_button.text = _t("Надеть", "Equip") if worn_clothing.is_empty() else _t("Заменить одежду", "Change outfit")
 	else:
 		clothing_button.text = _t("Снять одежду", "Take off clothing")
@@ -415,6 +525,8 @@ func _refresh_selected() -> void:
 	elif weapon_level > 0:
 		var damage := String.num(Items.melee_damage(item), 1).trim_suffix(".0")
 		selected_note.text = _t("Уровень %d из 3 · урон %s", "Level %d of 3 · damage %s") % [weapon_level, damage]
+	elif Gear.ITEMS.has(item) or not worn.is_empty():
+		selected_note.text = _gear_note(item if has_item else worn)
 	elif item == "log":
 		selected_note.text = _t("Распилите бревно на древесину вручную или на доски в плотницкой. Можно также расколоть его на дрова.", "Saw the log into timber by hand or planks at a carpenter’s workshop. You can also split it into firewood.")
 	elif has_item:
@@ -427,6 +539,11 @@ func _refresh_selected() -> void:
 	var durability := _weapon_durability(entry)
 	if not durability.is_empty():
 		selected_note.text += "\n" + durability
+	_refresh_stats(item)
+
+func _gear_note(item: String) -> String:
+	var slot := Gear.slot_name(Gear.slot_for(item, {}), language)
+	return "%s · %s" % [slot, ", ".join(Gear.lines(item, language))]
 
 func _weapon_durability(entry: Dictionary) -> String:
 	var maximum := Items.weapon_max_uses(str(entry.get("item", "")))
@@ -463,6 +580,8 @@ func _build_inventory_hotbar(parent: VBoxContainer) -> void:
 		var slot := _slot(index, Vector2(55, 46), str(index + 1))
 		slot.can_drag = true
 		slot.chosen.connect(select_slot)
+		slot.used.connect(_wear_from)
+		slot.gear_returned.connect(func(gear_slot: String) -> void: action_requested.emit("unwear", [gear_slot]))
 		row.add_child(slot)
 		inventory_quick_slots.append(slot)
 
@@ -489,7 +608,6 @@ func _build_inventory() -> void:
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stack.add_child(columns)
 	var left := _column(9)
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	columns.add_child(left)
 	var pack_row := _row(9)
 	left.add_child(pack_row)
@@ -515,6 +633,8 @@ func _build_inventory() -> void:
 		var slot := _slot(index, Vector2(65, 59), "")
 		slot.can_drag = true
 		slot.chosen.connect(select_slot)
+		slot.used.connect(_wear_from)
+		slot.gear_returned.connect(func(gear_slot: String) -> void: action_requested.emit("unwear", [gear_slot]))
 		grid.add_child(slot)
 		bag_slots.append(slot)
 	left.add_child(HSeparator.new())
@@ -557,7 +677,7 @@ func _build_inventory() -> void:
 	personal_actions.add_child(upgrade_button)
 	columns.add_child(VSeparator.new())
 	var right := _column(8)
-	right.custom_minimum_size.x = 390
+	right.custom_minimum_size.x = 560
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	columns.add_child(right)
 	mode_tabs = _row(8)
@@ -601,77 +721,156 @@ func _build_equipment(parent: VBoxContainer) -> void:
 	equipment_page = _column(8)
 	equipment_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	parent.add_child(equipment_page)
-	character_name = _label("", 24, BONE, true)
-	character_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	character_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	equipment_page.add_child(character_name)
-	var stage := _row(8)
+	var stage := _row(10)
 	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	equipment_page.add_child(stage)
-	var left := _column(6)
-	left.custom_minimum_size.x = 90
+	var left := _column(5)
 	left.alignment = BoxContainer.ALIGNMENT_CENTER
 	stage.add_child(left)
-	left.add_child(_equipment_label(_t("Одежда", "Outfit"), 15, GOLD))
-	garment_slot = GarmentSlot.new()
-	garment_slot.custom_minimum_size = Vector2(78, 72)
-	garment_slot.focus_mode = Control.FOCUS_NONE
-	skin_slot(garment_slot)
-	garment_slot.pressed.connect(_change_clothing)
-	garment_slot.dress_requested.connect(func(source: int) -> void: action_requested.emit("wear", [source]))
-	left.add_child(garment_slot)
-	garment_caption = _equipment_label("", 13, DIM)
-	left.add_child(garment_caption)
+	for id: String in LEFT_SLOTS:
+		left.add_child(_gear_slot(id))
 	avatar_preview = CharacterPreview.new()
 	avatar_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	avatar_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stage.add_child(avatar_preview)
-	var right := _column(6)
-	right.custom_minimum_size.x = 90
+	avatar_preview.come_closer()
+	var right := _column(5)
 	right.alignment = BoxContainer.ALIGNMENT_CENTER
 	stage.add_child(right)
-	right.add_child(_equipment_label(_t("В руках", "In hand"), 15, GOLD))
-	held_slot = _slot(0, Vector2(78, 72), "")
+	garment_slot = GarmentSlot.new()
+	garment_slot.shadow = "clothing"
+	garment_slot.focus_mode = Control.FOCUS_NONE
+	skin_slot(garment_slot)
+	garment_slot.pressed.connect(_change_clothing)
+	garment_slot.dress_requested.connect(func(source: int) -> void: action_requested.emit("wear", [source]))
+	right.add_child(garment_slot)
+	for id: String in RIGHT_SLOTS:
+		right.add_child(_gear_slot(id))
+	held_slot = _slot(0, Vector2(62, 56), "")
 	held_slot.can_drag = true
 	held_slot.chosen.connect(select_slot)
 	right.add_child(held_slot)
-	held_caption = _equipment_label("", 13, DIM)
-	right.add_child(held_caption)
-	clothing_button = _button(_t("Надеть одежду", "Equip clothing"), true)
-	clothing_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	clothing_button.pressed.connect(_change_clothing)
-	equipment_page.add_child(clothing_button)
-	var hint := _equipment_label(_t("Выберите одежду в сумке или перетащите её в слот.", "Select clothing in the bag or drag it to the outfit slot."), 13, DIM)
-	equipment_page.add_child(hint)
+	_build_stats(stage)
 
-func _equipment_label(text: String, font_size: int, tint: Color) -> Label:
-	var label := _label(text, font_size, tint)
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	return label
+func _gear_slot(id: String) -> GearSlot:
+	var slot := GearSlot.new()
+	slot.name = "Gear_" + id
+	slot.gear_slot = id
+	slot.shadow = SLOT_SHADOWS[id]
+	slot.focus_mode = Control.FOCUS_NONE
+	slot.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	slot.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	skin_slot(slot)
+	slot.pressed.connect(select_gear.bind(id))
+	slot.dress_requested.connect(func(source: int, target: String) -> void: action_requested.emit("wear", [source, target]))
+	slot.undress_requested.connect(func(target: String) -> void: action_requested.emit("unwear", [target]))
+	gear_slots[id] = slot
+	return slot
+
+func _build_stats(parent: Control) -> void:
+	var plate := _plate(CELL, EDGE, Vector4(13, 10, 13, 11))
+	plate.custom_minimum_size.x = 218
+	parent.add_child(plate)
+	var column := _column(5)
+	plate.add_child(column)
+	character_name = _label("", 20, BONE, true)
+	character_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	column.add_child(character_name)
+	column.add_child(HSeparator.new())
+	for id: String in STAT_ROWS:
+		var row := _row(6)
+		column.add_child(row)
+		var title := _label(_t(STAT_ROWS[id][0], STAT_ROWS[id][1]), 14, DIM)
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(title)
+		stat_values[id] = _label("", 15, BONE)
+		row.add_child(stat_values[id])
+		stat_changes[id] = _label("", 14, BETTER)
+		row.add_child(stat_changes[id])
+	stats_hint = _label("", 12, DIM)
+	stats_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	stats_hint.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
+	column.add_child(stats_hint)
+	clothing_button = _button(_t("Надеть одежду", "Equip clothing"), true)
+	clothing_button.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
+	clothing_button.pressed.connect(_change_clothing)
+	column.add_child(clothing_button)
 
 func _refresh_equipment(player: Dictionary) -> void:
 	var held_entry := _entry(equipped)
 	var held := str(held_entry.get("item", ""))
 	character_name.text = str(player.get("name", _t("Выживший", "Survivor")))
 	garment_slot.refresh(worn_clothing, 1 if not worn_clothing.is_empty() else 0, false, false)
-	garment_caption.text = _item_name(worn_clothing) if not worn_clothing.is_empty() else _t("Пусто", "Empty")
-	garment_slot.tooltip_text = garment_caption.text
+	garment_slot.tooltip_text = _slot_caption(_t("Одежда", "Outfit"), _item_name(worn_clothing))
+	for id in gear_slots:
+		var item := str(worn_gear.get(id, ""))
+		gear_slots[id].refresh(item, 0 if item.is_empty() else 1, id == selected_gear, false)
+		gear_slots[id].tooltip_text = _slot_caption(Gear.slot_name(id, language), _slot_description({"item": item}) if not item.is_empty() else "")
 	held_slot.index = equipped
 	held_slot.refresh(held, int(held_entry.get("qty", 0)), false, not held.is_empty())
-	held_caption.text = _item_name(held) if not held.is_empty() else _t("Пусто", "Empty")
-	var durability := _weapon_durability(held_entry)
-	if not durability.is_empty():
-		held_caption.text += "\n" + durability
-	held_slot.tooltip_text = held_caption.text
+	held_slot.tooltip_text = _slot_caption(_t("В руках", "In hand"), _slot_description(held_entry))
 	if pane.visible and equipment_page.visible:
 		avatar_preview.set_equipment(player.get("appearance", {}), worn_clothing, Items.base_item(held),
-			CharacterPreview.Avatar.is_undressed(player))
+			CharacterPreview.Avatar.is_undressed(player), worn_gear)
+
+func _slot_caption(title: String, content: String) -> String:
+	return "%s · %s" % [title, content if not content.is_empty() else _t("пусто", "empty")]
+
+## The numbers of the hero with the given outfit, in the units of the panel.
+func _stats(wearer: Dictionary, garment: String) -> Dictionary:
+	var held := str(_entry(equipped).get("item", ""))
+	var base := float(Items.BOW_DAMAGE) if held == "bow" else Items.melee_damage(held)
+	return {
+		"level": Heroes.level(wearer),
+		"attack": base * Clans.bonus(clan, "damage") * (1.0 + Heroes.gain(wearer, "might") + Gear.total(wearer, "damage")),
+		"armor": minf(Gear.total(wearer, "armor"), Gear.MAX_ARMOR),
+		"health": Heroes.max_health(wearer),
+		"stamina": 100.0,
+		"speed": 100.0 * (1.0 + Heroes.gain(wearer, "stride") + Gear.total(wearer, "speed")),
+		"breath": 100.0 * (1.0 - Heroes.gain(wearer, "breath") - Gear.total(wearer, "breath")),
+		"warmth": 100.0 * float(Services.GARMENT_CHILL.get(garment, 1.0)) * (1.0 - Gear.total(wearer, "warmth")),
+	}
+
+## Shows the numbers of the hero and how the selected thing would change them.
+func _refresh_stats(item: String) -> void:
+	var now := _stats(hero, worn_clothing)
+	var trial := hero.duplicate()
+	var garment := worn_clothing
+	if Gear.ITEMS.has(item) and item not in worn_gear.values():
+		trial.gear = worn_gear.duplicate()
+		trial.gear[Gear.slot_for(item, worn_gear)] = item
+	elif item in PACK.GARMENTS:
+		garment = item
+	var then := _stats(trial, garment)
+	for id in stat_values:
+		var value := float(now[id])
+		var shown := str(roundi(value))
+		match id:
+			"attack": shown = String.num(value, 1).trim_suffix(".0")
+			"health": shown = "%d / %d" % [ceili(float(hero.get("health", value))), roundi(value)]
+			"stamina": shown = "%d / 100" % floori(float(hero.get("stamina", 100.0)))
+			"armor", "speed", "breath", "warmth": shown += "%"
+		stat_values[id].text = shown
+		var change := float(then[id]) - value
+		var label := stat_changes[id]
+		label.visible = absf(change) >= 0.05
+		if label.visible:
+			label.text = ("+" if change > 0.0 else "−") + String.num(absf(change), 1).trim_suffix(".0")
+			label.add_theme_color_override("font_color", BETTER if (change > 0.0) != (id in LESS_IS_BETTER) else WORSE)
+	stats_hint.visible = not clothing_button.visible
+	stats_hint.text = _t("Перетащите броню из сумки в слот или щёлкните по ней дважды.", "Drag armour from the bag to a slot or double-click it.")
+
+func _wear_from(index: int) -> void:
+	var item := str(_entry(index).get("item", ""))
+	if Gear.ITEMS.has(item) or item in PACK.GARMENTS:
+		action_requested.emit("wear", [index])
 
 func _change_clothing() -> void:
 	var garment := str(_entry(selected).get("item", ""))
-	if garment in PACK.GARMENTS and garment != worn_clothing:
+	if Gear.ITEMS.has(garment) or garment in PACK.GARMENTS and garment != worn_clothing:
 		action_requested.emit("wear", [selected])
+	elif worn_gear.has(selected_gear):
+		action_requested.emit("unwear", [selected_gear])
 	elif not worn_clothing.is_empty():
 		action_requested.emit("unwear", [])
 
@@ -811,6 +1010,8 @@ func open_station(id: String, frame: Dictionary, own_id: String) -> void:
 		refresh(frame, own_id)
 
 func _item_use(item: String) -> String:
+	if Gear.ITEMS.has(item):
+		return _gear_note(item)
 	match item:
 		"axe": return _t("Рубит деревья. Ветки можно заменить древесиной.", "Fells trees. Timber can replace branches in this recipe.")
 		"wood": return _t("Из бревна. Для строительства и крафта.", "From a log. Used to build and craft.")
@@ -837,7 +1038,7 @@ func _item_use(item: String) -> String:
 		"raw_chicken": return _t("Добывается с диких кур. Жарится на костре или на кухне.", "Hunted from wild chickens. Roast over a campfire or at the kitchen.")
 		"raw_venison": return _t("Добывается с оленей. Жарится на костре или на кухне.", "Hunted from deer. Roast over a campfire or at the kitchen.")
 		"eggs": return _t("Жарятся на костре или на кухне.", "Fry over a campfire or at the kitchen.")
-		"wolf_hide": return _t("Портной шьёт из двух волчьих шкур и верёвки стёганую одежду.", "The tailor makes padded clothing from two pelts and rope.")
+		"wolf_hide": return _t("Портной шьёт из шкур стёганую одежду, накидку и амулет.", "The tailor makes padded clothing, a mantle and an amulet from pelts.")
 		"pig_hide", "deer_hide": return _t("Портной выделывает шкуру с водой.", "The tailor cures the hide with water.")
 		"chicken_skin", "feather": return _t("Для стёганой одежды у портного.", "Used for padded clothing at the tailor.")
 		"animal_fat": return _t("Добывается со свиней и волков или меняется на верёвки у торговца.", "Obtain from pigs and wolves or barter for rope at the trader.")
