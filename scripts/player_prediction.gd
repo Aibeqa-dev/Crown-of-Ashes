@@ -22,7 +22,7 @@ var _world: RefCounted
 var _ice := RiverIce.new()
 var _clock := 0.0
 var _heard_at := 0.0
-var _input := {"serial": 0, "direction": Vector2.ZERO, "sprint": false, "block": false}
+var _input := {"serial": 0, "direction": Vector2.ZERO, "sprint": false, "block": false, "crouch": false}
 var _sent := {}
 var _steps: Array[Dictionary] = []
 var _pace := {}
@@ -41,8 +41,8 @@ func setup(world: RefCounted) -> void:
 	_sent.clear()
 	_steps.clear()
 
-func sent(serial: int, direction: Vector2, sprint: bool, block: bool) -> void:
-	_input = {"serial": serial, "direction": direction.limit_length(), "sprint": sprint, "block": block}
+func sent(serial: int, direction: Vector2, sprint: bool, block: bool, crouch := false) -> void:
+	_input = {"serial": serial, "direction": direction.limit_length(), "sprint": sprint, "block": block, "crouch": crouch}
 	_sent[serial] = _clock
 
 func observe(frame: Dictionary, player: Dictionary) -> void:
@@ -93,9 +93,12 @@ func _walk(input: Dictionary, delta: float) -> void:
 		gait = "swim"
 	elif input.block:
 		gait = "block"
-	elif input.sprint:
+	elif input.sprint and not input.crouch:
 		gait = "run"
-	var travel: Vector2 = direction * float(_pace[gait]) * delta
+	var pace := float(_pace[gait])
+	if input.crouch and gait != "swim":
+		pace = minf(pace, float(_pace.crouch))
+	var travel: Vector2 = direction * pace * delta
 	if gait != "swim":
 		travel *= Wind.pace(direction, Wind.at(_calendar, int(_world.get("_world_seed"))))
 	var count := maxi(1, ceili(maxf(absf(travel.x), absf(travel.y)) / Obstacles.STEP))

@@ -10,7 +10,7 @@ signal lobby_updated(state: Dictionary)
 const Simulation = preload("res://scripts/simulation.gd")
 const LanDiscovery = preload("res://scripts/lan_discovery.gd")
 const SnapshotStream = preload("res://scripts/snapshot_stream.gd")
-const WIRE_VERSION := 56
+const WIRE_VERSION := 57
 const DEFAULT_PORT := 24680
 const CHANNEL_COUNT := 3
 const RATE := 42.0
@@ -243,12 +243,12 @@ func close(save_host := true) -> void:
 	guest_limit = MAX_GUESTS
 
 ## Returns the number of this input, which comes back in the snapshots once the host has applied it.
-func send_move(direction: Vector2, sprint: bool, blocking: bool) -> int:
+func send_move(direction: Vector2, sprint: bool, blocking: bool, crouch := false) -> int:
 	move_serial += 1
 	if not local_player_id.is_empty():
-		_apply_move(1, direction, sprint, blocking, move_serial)
+		_apply_move(1, direction, sprint, blocking, move_serial, crouch)
 	elif not server_mode and _is_connected():
-		receive_move.rpc_id(1, direction, sprint, blocking, move_serial)
+		receive_move.rpc_id(1, direction, sprint, blocking, move_serial, crouch)
 	return move_serial
 
 func send_action(action: String, args: Array = []) -> void:
@@ -557,13 +557,13 @@ func _valid_profile(display_name: String, token: String, appearance: Dictionary)
 	return true
 
 @rpc("any_peer", "call_remote", "unreliable_ordered", 1)
-func receive_move(direction: Vector2, sprint: bool, blocking: bool, serial: int) -> void:
+func receive_move(direction: Vector2, sprint: bool, blocking: bool, serial: int, crouch: bool) -> void:
 	if server_mode:
-		_apply_move(multiplayer.get_remote_sender_id(), direction, sprint, blocking, serial)
+		_apply_move(multiplayer.get_remote_sender_id(), direction, sprint, blocking, serial, crouch)
 
-func _apply_move(peer: int, direction: Vector2, sprint: bool, blocking: bool, serial: int) -> void:
+func _apply_move(peer: int, direction: Vector2, sprint: bool, blocking: bool, serial: int, crouch: bool) -> void:
 	if not _pending_host_entry and direction.is_finite() and simulation.sessions.has(peer) and allow(peer, 1.0):
-		simulation.input_for(peer, direction.clamp(Vector2(-1, -1), Vector2.ONE), sprint, blocking, serial)
+		simulation.input_for(peer, direction.clamp(Vector2(-1, -1), Vector2.ONE), sprint, blocking, serial, crouch)
 
 @rpc("any_peer", "call_remote", "reliable", 0)
 func receive_action(action: String, args: Array) -> void:

@@ -13,7 +13,7 @@ const EFFECT_LEVELS := ["high", "medium", "low"]
 
 const DEFAULT_KEYS := {
 	"move_up": KEY_W, "move_down": KEY_S, "move_left": KEY_A, "move_right": KEY_D,
-	"sprint": KEY_SHIFT, "interact": KEY_E, "inventory": KEY_I, "build": KEY_B,
+	"sprint": KEY_SHIFT, "crouch": KEY_CTRL, "interact": KEY_E, "inventory": KEY_I, "build": KEY_B,
 	"settlement": KEY_O, "map": KEY_M, "mode": KEY_TAB,
 	"hotbar_1": KEY_1, "hotbar_2": KEY_2, "hotbar_3": KEY_3, "hotbar_4": KEY_4,
 	"hotbar_5": KEY_5, "hotbar_6": KEY_6, "hotbar_7": KEY_7, "hotbar_8": KEY_8,

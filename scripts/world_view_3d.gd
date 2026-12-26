@@ -112,6 +112,8 @@ const SWIM_MIDDLE := 0.44
 const LYING_ON_SNOW := 0.55
 const LYING_REACH := 0.36
 const LYING_NAME_HEIGHT := 0.78
+# How much lower the name of a crouching hero hangs.
+const CROUCH_DROP := 0.2
 const SWIM_NAME_HEIGHT := 0.65 - World.WATER_SURFACE_Y
 const ACTOR_WARP_DISTANCE_SQUARED := 36.0
 # Seconds behind the server. Fighters stay closer to their real position.
@@ -1426,7 +1428,7 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 	if group == "buildings" and spec != "site" and (fence or BUILDING_HEIGHTS.has(data.get("type"))):
 		fade = BuildingFade.new(_meshes(visual))
 	var entity := {"node": holder, "visual": visual, "spec": spec, "id": id, "group": group, "look": "", "gate_span": Placement.gate_span(data),
-		"target": target, "extent": extent, "animation": animation, "swing": false, "block": false,
+		"target": target, "extent": extent, "animation": animation, "swing": false, "block": false, "crouch": false,
 		"labor": &"", "carry": false, "health": float(data.get("health", data.get("hp", 100.0))), "fire": fire, "fade": fade,
 		"owner": str(data.get("owner", "")), "nameplate": nameplate, "site_label": site_label,
 		"motion_at": float(_frame.get("game_time", 0.0)), "running": false, "swimming": false, "move_hold": 0.0,
@@ -1640,6 +1642,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	if player:
 		_observe_hero(entity, data, target, spawned)
 	entity.block = bool(data.get("block", false))
+	entity.crouch = bool(data.get("crouch", false))
 	var work: Variant = data.get("working", "")
 	entity.labor = &""
 	if (work is String and not work.is_empty()) or bool(data.get("building_work", false)):
@@ -1977,7 +1980,7 @@ func _update_swimming_pose(entity: Dictionary, swimming: bool, moving: bool, del
 	# The body turns around its middle, not around the feet, so it does not jump ahead of its place.
 	visual.position.z = -SWIM_MIDDLE * sin(visual.rotation.x)
 	var name_height := lerpf(float(entity.get("name_height", PLAYER_NAME_HEIGHT)),
-		SWIM_NAME_HEIGHT if swimming else float(entity.stand_name_height), weight)
+		SWIM_NAME_HEIGHT if swimming else float(entity.stand_name_height) - (CROUCH_DROP if entity.crouch else 0.0), weight)
 	entity.name_height = name_height
 	var nameplate: Label3D = entity.nameplate
 	if is_instance_valid(nameplate):

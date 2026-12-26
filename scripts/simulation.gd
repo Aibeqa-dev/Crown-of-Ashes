@@ -41,6 +41,9 @@ const SHARED_TEAM := 1
 const SHARED_OWNER := "team_1"
 const RUN_SPEED := 4.4
 const BLOCK_SPEED := 1.45
+const CROUCH_SPEED := 1.6
+# A crouching hero has to come this much closer before a camp guard or an animal notices.
+const CROUCH_NOTICE := 0.5
 const SNAPSHOT_RANGE := 50
 const WORLD_SOUND_RADIUS := 14.0
 const WORLD_SOUND_LIFETIME := 1.5
@@ -632,12 +635,12 @@ func logout(peer: int) -> void:
 	combat_until.erase(id)
 	sessions.erase(peer)
 
-func input_for(peer: int, direction: Vector2, sprint: bool, block: bool, serial := 0) -> void:
+func input_for(peer: int, direction: Vector2, sprint: bool, block: bool, serial := 0, crouch := false) -> void:
 	var id: String = sessions.get(peer, "")
 	if id.is_empty():
 		return
 	intents[id].merge({
-		"direction": direction.limit_length(), "sprint": sprint, "block": block,
+		"direction": direction.limit_length(), "sprint": sprint, "block": block, "crouch": crouch,
 		"input_until": clock + 0.45, "input_serial": serial, "input_at": clock,
 	}, true)
 
@@ -653,7 +656,8 @@ func _input_summary(id: String, player: Dictionary) -> Dictionary:
 	return {
 		"serial": int(intent.get("input_serial", 0)), "age": clock - float(intent.get("input_at", clock)),
 		"pace": {"walk": walk * share, "run": (RUN_SPEED if able else walk) * share,
-			"block": (minf(walk, BLOCK_SPEED) if float(player.stamina) > 1.0 else walk) * share, "swim": swim * share},
+			"block": (minf(walk, BLOCK_SPEED) if float(player.stamina) > 1.0 else walk) * share, "swim": swim * share,
+			"crouch": (minf(walk, CROUCH_SPEED) if stage.is_empty() else walk) * share},
 	}
 
 ## The hero has just fallen through the ice and is still coming up.
@@ -684,7 +688,8 @@ func advance(delta: float) -> void:
 			intent.erase("work_on")
 			intent.erase("bow_draw")
 		var blocking: bool = not swimming and not prone and current and intent.get("block", false) and player.stamina > 1.0
-		var running: bool = not swimming and not prone and str(snow.stage).is_empty() and current and intent.get("sprint", false) and not blocking \
+		var crouching := is_crouching(id)
+		var running: bool = not swimming and not prone and str(snow.stage).is_empty() and current and intent.get("sprint", false) and not blocking and not crouching \
 			and direction.length_squared() > 0.01 and player.stamina > 8.0
 		var speed := World.SWIM_SPEED if swimming else (RUN_SPEED if running else Drifts.speed(snow.stage, depth))
 		if fallen.has(id):
@@ -693,6 +698,8 @@ func advance(delta: float) -> void:
 			speed = 0.0
 		if blocking:
 			speed = minf(speed, BLOCK_SPEED)
+		if crouching:
+			speed = minf(speed, CROUCH_SPEED)
 		speed *= _pace_share(player)
 		if swimming and _floundering(intent):
 			speed *= RiverIce.PLUNGE_PACE
@@ -808,6 +815,16 @@ func active_block(id: String) -> bool:
 	var player: Dictionary = data.players[id]
 	return intent.get("block", false) and clock < float(intent.get("input_until", 0.0)) \
 		and not is_prone(id) and player.stamina > 8.0 and not afloat(position(player))
+
+## Sneaking takes firm ground under the feet, so neither snow nor water allows it.
+func is_crouching(id: String) -> bool:
+	var intent: Dictionary = intents.get(id, {})
+	return intent.get("crouch", false) and clock < float(intent.get("input_until", 0.0)) \
+		and snow_stage(id).is_empty() and _dash_direction(intent) == Vector2.ZERO and not afloat(position(data.players[id]))
+
+## Whether somebody who sees a walking hero this far away notices this one.
+func notices(id: String, distance: float, sight: float) -> bool:
+	return distance <= sight * (CROUCH_NOTICE if is_crouching(id) else 1.0)
 
 func is_prone(id: String) -> bool:
 	return snow_stage(id) in Drifts.PRONE
@@ -3027,6 +3044,7 @@ func refresh_spatial() -> void:
 		record.combat_hits = int(intents[id].get("combat_hits", 0))
 		record.swing = clock < float(intents[id].get("swing_until", 0.0))
 		record.block = active_block(id)
+		record.crouch = is_crouching(id)
 		if intents[id].has("skill"):
 			record.skill = intents[id].skill
 		index_snapshot("players", id, record)
