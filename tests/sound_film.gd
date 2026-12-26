@@ -56,7 +56,9 @@ func _show(initial := false) -> void:
 	var frame: Dictionary = sim.snapshot(hero)
 	view.set_snapshot(frame.duplicate(true), hero)
 	audio.observe_world_sounds(frame.get("sound_events", []), _here(), initial)
-	audio.observe_attack(frame.get("raid", {}).get("state") == "active", false, float(frame.get("game_time", 0.0)))
+	var raid: Dictionary = frame.get("raid", {})
+	var active: bool = raid.get("state") == "active"
+	audio.observe_danger(active and not raid.engaged, active and raid.engaged, false, float(frame.get("game_time", 0.0)))
 
 func _tick(direction := Vector2.ZERO, sprint := false, block := false) -> void:
 	sim.input_for(1, direction, sprint, block)

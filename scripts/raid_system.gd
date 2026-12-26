@@ -44,6 +44,7 @@ func summary() -> Dictionary:
 		public.stones = raid.get("stones", [])
 		public.missiles = raid.get("missiles", [])
 		public.remaining = living.size() - public.engines.size()
+		public.engaged = raid.get("engaged", false)
 		public.bosses = []
 		for id in living:
 			var bandit: Dictionary = sim.data.bandits[id]
@@ -88,6 +89,9 @@ func advance(delta: float) -> void:
 			var facing := Vector2(float(bandit.get("facing_x", 0.0)), float(bandit.get("facing_y", 0.0)))
 			advance_bandit(sim, raid, anchor, id, bandit)
 			Warriors.turn(bandit, facing, Rules.SIM_STEP)
+		# The approach is over with the first blow of either side.
+		if float(sim.data.bandits.get(id, {}).get("swing_until", 0.0)) > 0.0:
+			raid.engaged = true
 		if not ensure_siege_target(sim, raid, anchor, attackers):
 			break
 
@@ -546,6 +550,7 @@ func hit(id: String, damage: float, attacker_position: Vector2, ranged := false)
 	var where := point(bandit)
 	if not ranged and not sim.in_melee_range(attacker_position, where, where - attacker_position):
 		return "miss"
+	raid.engaged = true
 	var blocked := Warriors.blocks(sim, id, bandit, attacker_position)
 	if blocked:
 		damage *= Warriors.SHIELD_SHARE
