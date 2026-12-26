@@ -23,6 +23,8 @@ BARK = "../../../art/ash/nature/%s.jpg"
 GOLDEN = 2.399963
 # The game shrinks everything that is wider than its cell, so the crowns stay inside this width.
 WIDTH = 1.94
+# Heights of the rings at the foot of a trunk. The ground is at 0, the rest is for slopes.
+ROOT_ROWS = np.array([-0.30, -0.04, 0.02, 0.07, 0.13, 0.21, 0.32, 0.46])
 
 
 def twig(seed, sprays, leaf_length, slim, droop=0.0):
@@ -60,6 +62,43 @@ def paint_atlas():
         x, y = (leaves.CELL * i for i in leaves.CELLS[name])
         sheet[y:y + leaves.CELL, x:x + leaves.CELL] = sprite
     Image.fromarray(sheet).save(os.path.join(OUT, "foliage.png"), optimize=True)
+
+
+def stem(wood, path, radii, sides, wrap, tone, spread, seed, stain=None):
+    """A trunk that widens into roots. They run on below the ground, so no slope uncovers their ends.
+
+    Spread is the reach of the longest root in trunk radii. Stain is the color of old bark at the foot.
+    """
+    path, radii, rng = np.asarray(path, float), np.asarray(radii, float), np.random.default_rng(seed + 900)
+    rows = np.r_[ROOT_ROWS, path[path[:, 1] > ROOT_ROWS[-1] + 0.06, 1]]
+    middle = np.c_[np.interp(rows, path[:, 1], path[:, 0]), rows, np.interp(rows, path[:, 1], path[:, 2])]
+    thick = np.interp(rows, path[:, 1], radii)
+    around = np.arange(sides) * math.tau / sides
+    count = 5  # roots
+    ridges = np.zeros(sides)
+    for k in range(count):
+        turn = (k + rng.uniform(-0.22, 0.22)) * math.tau / count
+        ridges = np.maximum(ridges, rng.uniform(0.6, 1.0) * np.maximum(0, np.cos(around - turn)) ** 8)
+    # Roots leave the trunk steeply and flatten out as they reach the soil.
+    low = np.exp(-np.maximum(rows, -0.04) / 0.14) + 2.0 * np.maximum(0, -0.04 - rows)
+    reach = thick[:, None] * (1 + spread * low[:, None] * (0.10 + 0.90 * ridges))
+    pos = middle[:, None] + reach[..., None] * np.c_[np.cos(around), np.zeros(sides), -np.sin(around)]
+    along = np.gradient(pos, axis=0)
+    across = np.roll(pos, -1, 1) - np.roll(pos, 1, 1)
+    nrm = np.cross(across, along)
+    nrm /= np.linalg.norm(nrm, axis=2, keepdims=True)
+    shade = tone * np.clip(0.66 + 1.2 * rows, 0.66, 1.0)[:, None] * (0.72 + 0.28 * np.clip(ridges + rows[:, None] / 0.25, 0, 1))
+    color = np.repeat(shade[..., None], 3, 2)
+    if stain is not None:
+        worn = np.clip(1.15 - rows[:, None] / (0.20 + 0.16 * ridges), 0, 1)[..., None]
+        color *= 1 + (np.asarray(stain) - 1) * worn
+    length = np.r_[0, np.cumsum(np.linalg.norm(np.diff(middle, axis=0), axis=1))]
+    uv = np.stack(np.broadcast_arrays(np.arange(sides + 1) / sides * wrap, -length[:, None] * 0.9), 2)
+    ring = np.arange(sides + 1) % sides
+    idx = [[i * (sides + 1) + k + a, i * (sides + 1) + k + b, i * (sides + 1) + k + c]
+           for i in range(len(rows) - 1) for k in range(sides)
+           for a, b, c in ((0, 1, sides + 1), (1, sides + 2, sides + 1))]
+    wood.add(pos[:, ring].reshape(-1, 3), nrm[:, ring].reshape(-1, 3), uv.reshape(-1, 2), color[:, ring].reshape(-1, 3), idx)
 
 
 def limb(wood, base, tip, thick, sag, sides=6, tone=0.8):
@@ -116,7 +155,7 @@ def oak(seed):
     rng = np.random.default_rng(seed)
     wood, leaf, puffs = Mesh(), Mesh(), []
     trunk = bent([[0, -0.1, 0], [0.03, 0.45, -0.02], [-0.03, 0.95, 0.03], [0.04, 1.45, 0.0]])
-    tube(wood, trunk, np.linspace(0.165, 0.060, 9), 10, 1.2, 1.0, 0.95, seed)
+    stem(wood, trunk, np.linspace(0.165, 0.060, 9), 20, 1.2, 1.0, 1.5, seed)
     for k in range(7):
         a = k * GOLDEN + 0.4
         base = trunk[4 + k % 4]
@@ -142,7 +181,7 @@ def linden(seed):
     rng = np.random.default_rng(seed)
     wood, leaf, puffs = Mesh(), Mesh(), []
     trunk = bent([[0, -0.1, 0], [-0.02, 0.8, 0.02], [0.03, 1.6, -0.02], [0.0, 2.35, 0.03]])
-    tube(wood, trunk, np.linspace(0.120, 0.030, 9), 9, 1.0, 1.0, 0.8, seed)
+    stem(wood, trunk, np.linspace(0.120, 0.030, 9), 20, 1.0, 1.0, 1.8, seed)
     for k in range(15):
         t = k / 14
         a = k * GOLDEN
@@ -161,11 +200,11 @@ def elm(seed):
     """Two leaning stems that carry separate clouds of leaves."""
     rng = np.random.default_rng(seed)
     wood, leaf, puffs = Mesh(), Mesh(), []
-    for stem, (x, z, top, thick) in enumerate(((0.42, 0.10, 1.95, 0.100), (-0.40, -0.14, 1.50, 0.082))):
+    for shoot, (x, z, top, thick) in enumerate(((0.42, 0.10, 1.95, 0.100), (-0.40, -0.14, 1.50, 0.082))):
         trunk = bent([[0.02 * x, -0.1, 0], [0.10 * x, 0.42, 0.1 * z], [0.55 * x, top * 0.6, 0.6 * z], [x, top, z]])
-        tube(wood, trunk, np.linspace(thick, 0.024, 9), 8, 1.0, 1.0, 0.8, seed + stem)
+        stem(wood, trunk, np.linspace(thick, 0.024, 9), 20, 1.0, 1.0, 1.8, seed + shoot)
         for k in range(6):
-            a = k * GOLDEN + stem
+            a = k * GOLDEN + shoot
             base = trunk[4 + k % 5]
             tip = base + [math.cos(a) * 0.38, rng.uniform(0.10, 0.28), math.sin(a) * 0.38]
             limb(wood, base, tip, 0.032, 0.03, 5)
@@ -180,17 +219,17 @@ def birch(seed, stems):
     """White slender stems with small hanging boughs and a lot of air."""
     rng = np.random.default_rng(seed)
     wood, leaf, puffs = Mesh(), Mesh(), []
-    for stem in range(stems):
-        a = stem * math.tau / stems + 0.6
+    for shoot in range(stems):
+        a = shoot * math.tau / stems + 0.6
         lean = 0.34 if stems > 1 else 0.10
-        top = 2.75 - 0.45 * stem
+        top = 2.75 - 0.45 * shoot
         far = np.array([math.cos(a) * lean, 0, math.sin(a) * lean])
         trunk = bent([far * 0.12 + [0, -0.1, 0], far * 0.3 + [0.02, top * 0.35, 0], far * 0.7 + [-0.03, top * 0.7, 0.02], far + [0, top, 0]])
-        tube(wood, trunk, np.linspace(0.066, 0.014, 9), 8, 1.0, 1.0, 0.45, seed + stem)
+        stem(wood, trunk, np.linspace(0.066, 0.014, 9), 20, 1.0, 1.0, 2.2, seed + shoot, (0.36, 0.31, 0.25))
         boughs = 13 if stems == 1 else 9
         for k in range(boughs):
             t = k / (boughs - 1)
-            turn = k * GOLDEN + stem
+            turn = k * GOLDEN + shoot
             base = trunk[3 + int(t * 5)]
             reach = (0.50 - 0.34 * t) * rng.uniform(0.85, 1.15) * (1.0 if stems == 1 else 0.85)
             tip = base + [math.cos(turn) * reach, 0.10 - 0.05 * t, math.sin(turn) * reach]
@@ -225,7 +264,7 @@ def spruce(seed, height, width, tiers, first, missing):
     trunk = lambda t: np.array([0.05 * t * t, t * height, -0.03 * t * t])
     path = [trunk(t) for t in np.linspace(0, 0.98, 8)]
     path[0][1] = -0.1
-    tube(wood, path, np.linspace(0.100, 0.008, 8), 8, 1.0, 0.95, 0.8, seed)
+    stem(wood, path, np.linspace(0.100, 0.008, 8), 20, 1.0, 0.95, 1.8, seed)
     for tier in range(tiers):
         t = tier / (tiers - 1)
         reach = (width * (1 - t) ** 0.92 + 0.10) * rng.uniform(0.86, 1.10)
@@ -252,7 +291,7 @@ def pine(seed, lean, crown_from):
     wood, leaf = Mesh(), Mesh()
     height = 3.05
     trunk = bent([[0, -0.1, 0], [lean * 0.10, height * 0.33, 0.02], [lean * 0.55, height * 0.68, -0.04], [lean, height, 0.0]], 11)
-    tube(wood, trunk, np.linspace(0.098, 0.022, 11), 8, 1.0, 1.0, 0.7, seed)
+    stem(wood, trunk, np.linspace(0.098, 0.022, 11), 20, 1.0, 1.0, 1.8, seed)
     boughs = 13
     for k in range(boughs):
         t = k / (boughs - 1)
