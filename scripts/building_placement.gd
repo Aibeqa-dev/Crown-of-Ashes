@@ -7,6 +7,7 @@ const MAX_DISTANCE := 12.0
 const MAX_BUILDINGS := 64
 const MAX_FENCE_SECTIONS := 16
 const FENCE_KINDS := ["wood_fence", "stone_fence"]
+const TRAP_KINDS := ["spike_pit", "jaw_trap", "tar_patch"]
 const GATE_COSTS := {"wood_fence": {"wood": 4, "rope": 1}, "stone_fence": {"stone": 4, "wood": 2}}
 const WIDE_GATE_SPAN := 3
 const LEDGER_OFFSET := Vector2(0.23, 0.23)
@@ -25,9 +26,9 @@ static func preview(world: RefCounted, frame: Dictionary, owner: String, kind: S
 	if not replacing_center:
 		var counts: Dictionary = frame.get("build_counts", {})
 		var total := 0
-		for count in counts.values():
-			total += int(count)
-		if total >= MAX_BUILDINGS or (int(design.limit) > 0 and int(counts.get(kind, 0)) >= int(design.limit)):
+		for built: String in counts:
+			total += 0 if is_trap(built) else int(counts[built])
+		if (total >= MAX_BUILDINGS and not is_trap(kind)) or (int(design.limit) > 0 and int(counts.get(kind, 0)) >= int(design.limit)):
 			return "limit"
 	var player_position := point(player)
 	if player_position.distance_to(Vector2(anchor)) > MAX_DISTANCE:
@@ -36,7 +37,8 @@ static func preview(world: RefCounted, frame: Dictionary, owner: String, kind: S
 	var proposed := cells(anchor, rotated_size(original_size, turns))
 	var entrance := anchor + rotated_offset(design.entrance, original_size, turns)
 	var fence := is_fence(kind)
-	if not fence and (not safe_cell(entrance) or not world.is_walkable(entrance) or entrance in proposed):
+	var trap := is_trap(kind)
+	if not fence and not trap and (not safe_cell(entrance) or not world.is_walkable(entrance) or entrance in proposed):
 		return "blocked_entrance"
 	var known: Dictionary = frame.get("known_settlements", {})
 	var buildings: Dictionary = frame.get("buildings", {})
@@ -56,12 +58,16 @@ static func preview(world: RefCounted, frame: Dictionary, owner: String, kind: S
 				return "overlap"
 	var blocked := {}
 	var doors := {}
+	var trapped := {}
 	for other in buildings.values():
+		if is_trap(other.type):
+			trapped[Vector2i(point(other))] = true
+			continue
 		for cell in building_cells(other):
 			blocked[cell] = true
 		if not is_fence(other.type):
 			doors[entrance_of(other)] = true
-	if not fence and blocked.has(entrance):
+	if not fence and not trap and (blocked.has(entrance) or trapped.has(entrance)):
 		return "blocked_entrance"
 	var before_construction := blocked.duplicate()
 	var settlement: Dictionary = frame.get("own_settlement", {})
@@ -76,7 +82,7 @@ static func preview(world: RefCounted, frame: Dictionary, owner: String, kind: S
 			return "territory"
 		if not world.is_buildable(cell):
 			return "terrain"
-		if blocked.has(cell):
+		if blocked.has(cell) or trapped.has(cell):
 			return "overlap_building"
 		if doors.has(cell):
 			return "blocked_entrance"
@@ -89,7 +95,8 @@ static func preview(world: RefCounted, frame: Dictionary, owner: String, kind: S
 			for actor in frame.get(group, {}).values():
 				if Vector2i(point(actor).round()) == cell:
 					return "occupied"
-		blocked[cell] = true
+		if not trap:
+			blocked[cell] = true
 	var origin := Vector2i(player_position.round())
 	for door: Vector2i in doors:
 		if door.distance_squared_to(anchor) <= 36 and open_neighbor(world, door, before_construction):
@@ -97,7 +104,7 @@ static func preview(world: RefCounted, frame: Dictionary, owner: String, kind: S
 				return "blocked_entrance"
 			if fence and path_to(world, origin, door, before_construction) and not path_to(world, origin, door, blocked):
 				return "blocked_entrance"
-	if fence:
+	if fence or trap:
 		var reachable := fence_neighbors(world, anchor, blocked).any(func(side: Vector2i) -> bool:
 			return open_neighbor(world, side, blocked) and path_to(world, origin, side, blocked))
 		if not reachable:
@@ -189,6 +196,14 @@ static func progression_code(frame: Dictionary, design: Resource) -> String:
 
 static func is_fence(kind: String) -> bool:
 	return kind in FENCE_KINDS
+
+## Traps lie on the ground: everybody walks over them, and they do not count as buildings of the village.
+static func is_trap(kind: String) -> bool:
+	return kind in TRAP_KINDS
+
+## Fences and traps have no door, so people work on them from any side.
+static func is_open_sided(kind: String) -> bool:
+	return is_fence(kind) or is_trap(kind)
 
 static func is_gate(building: Dictionary) -> bool:
 	return is_fence(str(building.get("type", ""))) and building.get("gate_axis") in ["x", "z"]

@@ -232,7 +232,7 @@ func siege_objectives(sim: RefCounted, owner: String, anchor: Vector2, near: Vec
 	var distances := {}
 	for id: String in sim.by_owner.get(owner, []):
 		var building: Dictionary = sim.data.buildings.get(id, {})
-		if local_structure(sim, owner, anchor, building) and not Placement.is_fence(building.type) \
+		if local_structure(sim, owner, anchor, building) and not Placement.is_fence(building.type) and not Placement.is_trap(building.type) \
 				and float(building.progress) >= 100.0:
 			objectives.append(id)
 			distances[id] = near.distance_squared_to(point(building))

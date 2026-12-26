@@ -27,7 +27,7 @@ const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
 const MAP_FOG_SHADER = preload("res://art/map_fog.gdshader")
 const BUILD_CATEGORIES := {
-	"village": ["Деревня", "Village"], "production": ["Производство", "Production"],
+	"village": ["Деревня", "Village"], "defense": ["Ловушки", "Traps"], "production": ["Производство", "Production"],
 	"farming": ["Фермерство", "Farming"], "social": ["Общественные", "Social"], "decor": ["Декор", "Decor"],
 }
 const NEED_ALERTS := [

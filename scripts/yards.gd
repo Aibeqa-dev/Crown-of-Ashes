@@ -99,7 +99,7 @@ func _furnish(buildings: Dictionary, landmarks: Dictionary) -> Dictionary[String
 		for cell in Placement.building_cells(building):
 			taken[cell] = true
 			_closed[cell] = true
-		if not Placement.is_fence(row[1]):
+		if not Placement.is_open_sided(row[1]):
 			taken[Placement.entrance_of(building)] = true
 		if Placement.is_gate(building) or row[1] in OPEN_FIRES or row[1] == "well":
 			# People gather around a fire and a well and walk through gates.

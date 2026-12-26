@@ -71,6 +71,7 @@ const BUILDINGS := {
 	"kitchen": "bakery", "herbalist": "infirmary", "tailor": "weavery", "crematorium": "smelter",
 	"trader": "market", "garden": "field", "pen": "coop", "tavern": "tavern", "church": "temple",
 	"floor_torch": "torch", "warning_sign": "warning_sign", "wood_fence": "palisade", "stone_fence": "stone_wall",
+	"spike_pit": "spike_pit", "jaw_trap": "jaw_trap", "tar_patch": "tar_patch",
 }
 const RESIDENTS := {
 	"idle": "worker", "lumberjack": "worker", "builder": "builder", "guard": "guard",

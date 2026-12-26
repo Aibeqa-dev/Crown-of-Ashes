@@ -9,9 +9,9 @@ import buildings as B
 import glb
 
 B.TEX = ("timber", "stone", "masonry", "plaster", "thatch", "cloth", "metal")
-B.NAMES = B.TEX + ("light",)
-B.TILE.update(masonry=.80, thatch=.55, timber=.36)
-B.ROUGH.update(masonry=.92, thatch=.97)
+B.NAMES = B.TEX + ("light", "tar")      # tar is plain and shiny, without textures
+B.TILE.update(masonry=.80, thatch=.55, timber=.36, tar=.5)
+B.ROUGH.update(masonry=.92, thatch=.97, tar=.16)
 B.STEP.update(masonry=.13, stone=.5, timber=.34, plaster=.13)
 B.mute = lambda c, mat, rng: c
 
@@ -45,6 +45,7 @@ class Side:
 class Kit:
     def __init__(self, name):
         self.name, self.parts = name, []
+        self.floor = 0      # nothing hangs below the ground, except in a pit
         self.rng = np.random.default_rng(zlib.crc32(name.encode()))
         self.turn, self.move = np.eye(3), np.zeros(3)
 
@@ -615,7 +616,7 @@ class Kit:
     # --- output ---------------------------------------------------------------
     def finish(self):
         for p in self.parts:
-            p["pos"][..., 1] = np.maximum(p["pos"][..., 1], 0)
+            p["pos"][..., 1] = np.maximum(p["pos"][..., 1], self.floor)
         return self.parts
 
 
@@ -648,9 +649,12 @@ def write(name, groups, clips=()):
         j["animations"].append(a)
     if not clips:
         del j["animations"]
-    files = [f"../fabric/{m}_{k}.png" for m in used if m != "light" for k in ("grain", "normal")] + ["../fabric/window_glow.png"] * ("light" in used)
+    files = [f"../fabric/{m}_{k}.png" for m in used if m not in ("light", "tar") for k in ("grain", "normal")] + ["../fabric/window_glow.png"] * ("light" in used)
     j["materials"] = []
     for m in used:
+        if m == "tar":
+            j["materials"].append({"name": m, "pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": B.ROUGH[m]}})
+            continue
         i = files.index("../fabric/window_glow.png" if m == "light" else f"../fabric/{m}_grain.png")
         d = json.loads(json.dumps(LIGHT)) if m == "light" else {"name": m, "pbrMetallicRoughness": {"metallicFactor": .6 if m == "metal" else 0, "roughnessFactor": B.ROUGH[m]},
             "normalTexture": {"index": i + 1, "scale": 1.0 if m in ("masonry", "thatch") else .8}}

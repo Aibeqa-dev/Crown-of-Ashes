@@ -24,7 +24,15 @@ static func is_wall(building: Dictionary) -> bool:
 	var progress := float(building.progress)
 	return progress >= 100.0 or (progress > 0.0 and Placement.is_fence(building.type))
 
+## An open pit and burning tar are walked around. A covered trap is not in the way.
+const OPEN_PIT := 0.5
+const BURNING_TAR := 0.6
+
 static func building_radius(building: Dictionary) -> float:
+	if building.has("sprung") and building.type == "spike_pit":
+		return OPEN_PIT
+	if building.has("alight"):
+		return BURNING_TAR
 	return BUILDINGS.get(building.type, 0.0) if float(building.progress) > 0.0 else 0.0
 
 ## Places, camp fires and cages near a point as circles. The records look the same on the host and in a snapshot.
