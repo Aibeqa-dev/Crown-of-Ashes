@@ -155,7 +155,7 @@ static func advance(sim: RefCounted, delta: float) -> void:
 		if has_nearby_heat(sim, location):
 			player.warmth = move_toward(warmth, 100.0, FIRE_WARMING * delta)
 		elif night or winter:
-			player.warmth = move_toward(warmth, 0.0, cooling * chill * float(GARMENT_CHILL.get(player.get("clothing", ""), 1.0)) * delta)
+			player.warmth = move_toward(warmth, 0.0, cooling * chill * float(GARMENT_CHILL.get(player.get("clothing", ""), 1.0)) * (1.0 - sim.Gear.total(player, "warmth")) * delta)
 		else:
 			player.warmth = move_toward(warmth, maxf(warmth, DEFAULT_WARMTH), DAY_WARMING / chill * delta)
 		var hygiene := float(player.get("hygiene", DEFAULT_HYGIENE))

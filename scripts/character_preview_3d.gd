@@ -10,6 +10,7 @@ var _appearance: Dictionary = {}
 var _clothing := ""
 var _held_item := ""
 var _undressed := false
+var _gear: Dictionary = {}
 var _avatar: Node3D
 
 func _ready() -> void:
@@ -87,21 +88,27 @@ func _ready() -> void:
 		_apply_equipment()
 		Motion.play(Motion.player_for(_avatar), &"Idle", true)
 
+## The hero fills the picture, for a narrow place between two columns.
+func come_closer() -> void:
+	var camera := find_children("*", "Camera3D", true, false)[0] as Camera3D
+	camera.size = 2.02
+
 func set_appearance(look: Dictionary) -> void:
 	set_equipment(look, "", "")
 
-func set_equipment(look: Dictionary, clothing: String, held_item: String, undressed := false) -> void:
-	if _appearance == look and _clothing == clothing and _held_item == held_item and _undressed == undressed:
+func set_equipment(look: Dictionary, clothing: String, held_item: String, undressed := false, gear := {}) -> void:
+	if _appearance == look and _clothing == clothing and _held_item == held_item and _undressed == undressed and _gear == gear:
 		return
 	_appearance = look.duplicate()
 	_clothing = clothing
 	_held_item = held_item
 	_undressed = undressed
+	_gear = gear.duplicate()
 	_apply_equipment()
 
 func _apply_equipment() -> void:
 	if is_instance_valid(_avatar):
 		# The close-up uses the imported rig at full standing height.
 		_avatar.scale = Avatar.visual_scale(_appearance) / Avatar.HEIGHT_SCALE
-		Avatar.apply(_avatar, _appearance, _clothing, "", false, _undressed)
+		Avatar.apply(_avatar, _appearance, _clothing, "", false, _undressed, "", _gear)
 		Avatar.set_held_item(_avatar, _held_item)

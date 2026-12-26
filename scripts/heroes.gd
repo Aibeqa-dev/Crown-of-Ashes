@@ -3,6 +3,7 @@ extends RefCounted
 ## A hero record keeps the experience in `xp` and the learned ranks in `skills`. Levels follow from the experience.
 
 const Clans = preload("res://scripts/clans.gd")
+const Gear = preload("res://scripts/hero_gear.gd")
 
 const MAX_LEVEL := 10
 ## Experience for the second level. Every next level costs this much more than the one before.
@@ -100,7 +101,7 @@ static func gain(actor: Dictionary, skill: String) -> float:
 	return rank(actor, skill) * float(SKILLS[skill].gain)
 
 static func max_health(hero: Dictionary) -> float:
-	return BASE_HEALTH + gain(hero, "vigor")
+	return BASE_HEALTH + gain(hero, "vigor") + Gear.total(hero, "health")
 
 ## Repairs values of a loaded world, for example skills that no longer exist.
 static func restore(hero: Dictionary) -> void:
@@ -115,6 +116,7 @@ static func restore(hero: Dictionary) -> void:
 	hero.skills = skills
 	if skills.values().reduce(func(sum: int, value: int) -> int: return sum + value, 0) > level(hero) - 1:
 		hero.skills = {}
+	hero.gear = Gear.cleaned(hero.get("gear"))
 	hero.max_health = max_health(hero)
 	hero.health = minf(float(hero.health), hero.max_health)
 

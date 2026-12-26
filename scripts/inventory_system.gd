@@ -8,6 +8,9 @@ const TYPES := [
 	"raw_meat", "pig_hide", "chicken_skin", "feather", "roast_meat", "leather", "leather_clothing", "padded_clothing",
 	"raw_chicken", "roast_chicken", "fried_eggs", "raw_venison", "roast_venison", "deer_hide", "wolf_hide",
 	"arrow", "shorts",
+	"leather_helmet", "leather_armor", "leather_gloves", "leather_greaves", "leather_boots",
+	"iron_helmet", "iron_pauldrons", "iron_armor", "iron_gloves", "iron_greaves", "iron_boots",
+	"wolf_mantle", "fang_amulet", "herb_amulet", "might_ring", "swift_ring",
 ]
 const TOOLS := [
 	"axe", "pickaxe", "iron_pickaxe", "shovel", "stone_knife", "stone_sword",
