@@ -55,7 +55,7 @@ def tube(mesh, path, radii, sides=8, wrap=1.0, tone=1.0, flare=0.0, seed=0):
             uv.append([k / sides * wrap, -length * 0.9])
     idx = [[i * (sides + 1) + k + a, i * (sides + 1) + k + b, i * (sides + 1) + k + c]
            for i in range(len(path) - 1) for k in range(sides)
-           for a, b, c in ((0, sides + 1, 1), (1, sides + 1, sides + 2))]
+           for a, b, c in ((0, 1, sides + 1), (1, sides + 2, sides + 1))]
     shade = np.repeat([[tone] * 3], len(pos), 0)
     shade *= np.clip(0.55 + 1.6 * np.asarray(pos)[:, 1:2], 0.55, 1.0)
     mesh.add(pos, nrm, uv, shade, idx)

@@ -22,10 +22,18 @@ uniform float wind = 1.0;
 // How far a fire has eaten this tree, from 0 to 1.
 instance uniform float charred : hint_range(0.0, 1.0) = 0.0;
 
+// 1 for a felled tree, whose trunk ends where the axe went through.
+instance uniform float felled : hint_range(0.0, 1.0) = 0.0;
+const float CUT_HEIGHT = 0.17;
+
 varying float upness;
 varying vec3 world_position;
 
 void vertex() {
+	if (felled > 0.5 && VERTEX.y < CUT_HEIGHT) {
+		// Everything below the cut closes the end of the log.
+		VERTEX = vec3(0.0, CUT_HEIGHT, 0.0);
+	}
 	upness = normalize(MODEL_NORMAL_MATRIX * NORMAL).y;
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	if (trunk && wind > 0.0) {

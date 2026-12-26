@@ -1094,7 +1094,7 @@ func _sync_resources(surface_changed: bool) -> void:
 		if felled:
 			var tree_asset: String = entry[1]
 			var tree := _models.instantiate_model(tree_asset)
-			_models.fit_model(tree, _resource_size("wood"))
+			_models.fit_model(tree, _resource_size("wood"), 0.0, true)
 			var stump := _models.instantiate_model("stump")
 			_models.fit_model(stump, Vector2.ONE * 0.54)
 			_remove_shadows(stump)
@@ -1126,7 +1126,7 @@ func _sync_resources(surface_changed: bool) -> void:
 		if source == "wood":
 			holder.scale = Vector3.ONE * Models.tree_growth(cell)
 		holder.add_child(visual)
-		_models.fit_model(visual, _resource_size(source))
+		_models.fit_model(visual, _resource_size(source), 0.0, source == "wood")
 		if source not in TALL_SOURCES:
 			_remove_shadows(visual)
 		add_child(holder)
