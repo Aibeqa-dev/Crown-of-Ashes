@@ -19,6 +19,7 @@ const GateNavigation = preload("res://scripts/gate_navigation_3d.gd")
 const BuildingFade = preload("res://scripts/building_fade_3d.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const TreeRemains = preload("res://scripts/tree_remains_3d.gd")
+const FallingTrunk = preload("res://scripts/falling_trunk.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const BossMarks = preload("res://scripts/boss_marks_3d.gd")
@@ -1124,7 +1125,12 @@ func _sync_resources(surface_changed: bool) -> void:
 				stump.transform = turn * stump.transform
 			# The falling tree keeps the size it had while standing.
 			remains.scale = Vector3.ONE * Models.tree_growth(cell)
-			remains.setup(stump, tree, age, _reduced_motion)
+			var trunk := FallingTrunk.new()
+			var fall := float(deposit.get("fall", PI - remains.rotation.y))
+			trunk.setup(cell, fall, FallingTrunk.length_at(_world.terrain(cell), cell), deposit.get("walls", []), _terrain.height_at)
+			remains.struck.connect(_tree_struck)
+			remains.touched.connect(_wood_landed)
+			remains.setup(stump, tree, age, _reduced_motion, trunk)
 			remains.landed.connect(motion.tree_landed)
 			remains.landed.connect(func(at: Vector3, _along: Vector3) -> void: sounds.play_at("tree-land", Vector2(at.x, at.z)))
 			add_child(remains)
@@ -1146,6 +1152,37 @@ func _sync_resources(surface_changed: bool) -> void:
 			_remove_shadows(visual)
 		add_child(holder)
 		_resources[cell] = {"node": holder, "source": source, "asset": asset, "available": available}
+
+## A trunk has met the wall or the roof of a building.
+func _tree_struck(at: Vector3, broken: bool) -> void:
+	var place := Vector2(at.x, at.z)
+	motion.tree_struck(at, broken)
+	sounds.play_at("ram-hit" if broken else "tree-land", place)
+	if broken:
+		sounds.play_at("tree-fall", place, -5.0)
+	var nearest: Dictionary = {}
+	for cell: Vector2i in _occupied:
+		var entity: Dictionary = _entities.get("buildings:" + str(_occupied[cell]), {})
+		if not entity.is_empty() and Vector2(cell).distance_to(place) < 1.3 \
+				and (nearest.is_empty() or Vector2(cell).distance_to(place) < float(nearest.gap)):
+			nearest = {"gap": Vector2(cell).distance_to(place), "visual": entity.visual}
+	if broken and not nearest.is_empty():
+		_rattle(nearest.visual)
+
+func _rattle(visual: Node3D) -> void:
+	if visual.has_meta(&"shaking"):
+		return
+	visual.set_meta(&"shaking", true)
+	var rest := visual.position
+	var tween := visual.create_tween()
+	for swing: float in [0.05, -0.04, 0.025, -0.012]:
+		tween.tween_property(visual, "position", rest + Vector3(swing, 0.0, -swing * 0.6), 0.05)
+	tween.tween_property(visual, "position", rest, 0.06)
+	tween.tween_callback(visual.remove_meta.bind(&"shaking"))
+
+func _wood_landed(at: Vector3, speed: float) -> void:
+	motion.wood_landed(at, speed)
+	sounds.play_at("tree-land", Vector2(at.x, at.z), clampf(speed * 2.0 - 14.0, -12.0, -3.0))
 
 func _remove_resource(cell: Vector2i) -> void:
 	var node: Node3D = _resources[cell].node

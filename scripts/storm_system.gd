@@ -16,12 +16,6 @@ const VISIBLE := 45.0
 const TOPPLING_WIND := 0.75
 const TOPPLE_SECONDS := 6.0
 const TOPPLE_CHANCE := 0.5
-const TRUNK_LENGTH := 2.2
-const TRUNK_WIDTH := 0.6
-## The trunk needs this long to reach the ground, as in tree_remains_3d.gd. Whoever sees it can step aside.
-const FALL_SECONDS := 1.15
-const TRUNK_DAMAGE := 22.0
-const TRUNK_WRECK := 0.12
 
 const STRIKE_CHANCE := 0.7
 const STRIKE_REACH := 4
@@ -61,7 +55,6 @@ var strikes: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
 var _fires: Dictionary[Vector2i, bool] = {}
 var _houses: Dictionary[String, bool] = {}
-var _falling: Array[Dictionary] = []
 var _burnt_trees := 0
 var _elapsed := 0.0
 var _topple_in := TOPPLE_SECONDS
@@ -81,7 +74,6 @@ func is_burning(cell: Vector2i) -> bool:
 	return _fires.has(cell)
 
 func advance(sim: RefCounted, delta: float) -> void:
-	_land_trunks(sim)
 	_elapsed += delta
 	if _elapsed < TICK:
 		return
@@ -250,7 +242,7 @@ func _burn_building(sim: RefCounted, id: String, step: float, wet: bool, share: 
 		building.scorched_until = sim.clock + HOUSE_REST
 		_houses.erase(id)
 		return
-	_scathe(building, HOUSE_WRECK * step)
+	scathe(building, HOUSE_WRECK * step)
 	if age < SPREAD_AFTER:
 		return
 	for cell: Vector2i in Placement.building_cells(building):
@@ -260,7 +252,8 @@ func _burn_building(sim: RefCounted, id: String, step: float, wet: bool, share: 
 					and _rng.randf() < HOUSE_SPREAD * share * step * maxf(0.1, 0.6 + 1.8 * sim.wind.dot(Vector2(side))):
 				ignite_building(sim, other)
 
-func _scathe(building: Dictionary, share: float) -> void:
+## Damages a building, but never brings it down.
+func scathe(building: Dictionary, share: float) -> void:
 	var design: Resource = Economy.BUILDINGS.get(building.type)
 	if design != null:
 		building.hp = minf(float(building.hp), maxf(design.hit_points * SPARED_HOUSE, float(building.hp) - design.hit_points * share))
@@ -268,41 +261,33 @@ func _scathe(building: Dictionary, share: float) -> void:
 func _fell(sim: RefCounted, cell: Vector2i, angle: float, burnt: bool) -> void:
 	var key: String = sim.cell_key(cell)
 	var cycle: int = sim.resource_cycle(sim.data.deposits.get(key, {}))
-	var entry := {"x": cell.x, "y": cell.y, "kind": "wood", "left": 0, "cycle": cycle, "felled_at": sim.clock, "fall": angle,
+	var entry := {"x": cell.x, "y": cell.y, "kind": "wood", "left": 0, "cycle": cycle,
 		"regrow_at": sim.clock + Calendar.DAY_SECONDS * sim.world.resource_respawn_days(cell, "wood", cycle)}
 	if burnt:
 		entry.burnt = true
 	sim.data.deposits[key] = entry
 	_fires.erase(cell)
-	_falling.append({"from": Vector2(cell), "to": Vector2(cell) + Vector2.from_angle(angle) * TRUNK_LENGTH, "at": sim.clock + FALL_SECONDS})
+	sim.tree_falls.fell(sim, cell, entry, angle)
 	sim.emit_world_sound("tree-fall", Vector2(cell))
-
-func _land_trunks(sim: RefCounted) -> void:
-	while not _falling.is_empty() and sim.clock >= float(_falling[0].at):
-		var trunk: Dictionary = _falling.pop_front()
-		_harm_people(sim, func(point: Vector2) -> bool:
-			return Geometry2D.get_closest_point_to_segment(point, trunk.from, trunk.to).distance_to(point) <= TRUNK_WIDTH, TRUNK_DAMAGE)
-		var hit := {}
-		for step in range(1, 5):
-			var id: String = sim.footprint.get(Vector2i(Vector2(trunk.from).lerp(trunk.to, step / 4.0).round()), "")
-			if not id.is_empty() and not hit.has(id):
-				hit[id] = true
-				if float(sim.data.buildings[id].progress) >= 100.0:
-					_scathe(sim.data.buildings[id], TRUNK_WRECK)
 
 func _harm_people(sim: RefCounted, within: Callable, damage: float) -> void:
 	for id: String in sim.intents.keys():
 		var player: Dictionary = sim.data.players[id]
 		if float(player.health) > 0.0 and sim.clock >= float(sim.intents[id].get("grace_until", 0.0)) and within.call(sim.position(player)):
 			sim._apply_player_damage(id, player, damage)
-	for npc: Dictionary in sim.data.npcs.values():
+	harm_others(sim, func(_id: String, point: Vector2) -> bool: return within.call(point), damage)
+
+## Hurts residents and raiders. `within` gets the id of each one and the place.
+func harm_others(sim: RefCounted, within: Callable, damage: float) -> void:
+	for id: String in sim.data.npcs:
+		var npc: Dictionary = sim.data.npcs[id]
 		var health := float(npc.get("health", 100.0))
-		if health > SPARED_HEALTH and npc.get("job_status") != "sheltered" and within.call(sim.position(npc)):
+		if health > SPARED_HEALTH and npc.get("job_status") != "sheltered" and within.call(id, sim.position(npc)):
 			npc.health = maxf(SPARED_HEALTH, health - damage)
 	for id: String in sim.data.bandits.keys():
 		var bandit: Dictionary = sim.data.bandits[id]
 		var place: Vector2 = sim.position(bandit)
-		if float(bandit.health) > 0.0 and within.call(place):
+		if float(bandit.health) > 0.0 and within.call(id, place):
 			var system: RefCounted = sim.rescue if bandit.has("camp_id") else sim.raid
 			system.hit(id, damage, place, true)
 
