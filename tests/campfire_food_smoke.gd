@@ -34,7 +34,7 @@ func _run() -> void:
 	player = sim.data.players[id]
 	var center := Vector2i(Sim.position(player).round())
 	Worlds.clear_glade(sim, center)
-	for kind: String in ["settlement_center"] + HEARTHS + ["tailor", "chest"]:
+	for kind: String in ["settlement_center"] + HEARTHS + ["tailor", "warehouse"]:
 		stations[kind] = Worlds.build(sim, sim.settlement_owner(id), kind, center)
 	sim.refresh_spatial()
 	check_loot()
@@ -98,13 +98,13 @@ func check_residents(owner: String) -> void:
 	var spot: Vector2i = sim.entrance_of(sim.data.buildings[stations.campfire])
 	sim.data.npcs.cook = {"owner": owner, "name": "Лада", "x": spot.x, "y": spot.y, "health": 100.0, "role": "idle",
 		"state": "idle", "carried": 0, "worked": 0, "delivered": 0, "bag": Pack.new_bag()}
-	var stock: Dictionary = sim.data.buildings[stations.chest].stock
+	var stock: Dictionary = sim.data.buildings[stations.warehouse].stock
 	stock.merge({"raw_chicken": 1, "herbs": 1}, true)
 	stand("settlement_center")
 	sim.refresh_spatial()
 	sim.clock += 1.0
 	var answer: String = sim.command(1, "resident_task", ["cook", {"kind": "craft", "item": "roast_chicken", "source": stations.campfire,
-		"destination": stations.chest, "amount": 1}])
+		"destination": stations.warehouse, "amount": 1}])
 	check(answer == "task_assigned", "ask a resident to roast a chicken: " + answer)
 	for _step in 400:
 		sim.advance(0.25)
@@ -115,7 +115,7 @@ func check_residents(owner: String) -> void:
 	stock.erase("roast_chicken")
 
 func check_stores(owner: String) -> void:
-	var stock: Dictionary = sim.data.buildings[stations.chest].stock
+	var stock: Dictionary = sim.data.buildings[stations.warehouse].stock
 	var before := int(Winter.summary(sim, owner).food)
 	stock.merge({"fried_eggs": 2, "roast_chicken": 2}, true)
 	check(int(Winter.summary(sim, owner).food) == before + 6, "winter stores count the new dishes")

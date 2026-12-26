@@ -162,7 +162,7 @@ func _check_walkers() -> void:
 func _check_building(path: String) -> void:
 	var cell: Vector2i = sim.yards.solid.keys()[0]
 	_check(sim.can_build_at(cell), "People can build where a thing stands")
-	var id: String = sim.place_building(sim.data.settlements.keys()[0], "chest", cell, {})
+	var id: String = sim.place_building(sim.data.settlements.keys()[0], "warehouse", cell, {})
 	sim.advance(STEP)
 	_check(not sim.yards.solid.has(cell), "The thing gives way to the building")
 	sim._destroy_building(id, sim.data.buildings[id])

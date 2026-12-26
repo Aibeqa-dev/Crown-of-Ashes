@@ -27,6 +27,7 @@ const Heroes = preload("res://scripts/heroes.gd")
 const Winter = preload("res://scripts/winter.gd")
 const Wind = preload("res://scripts/wind.gd")
 const Storms = preload("res://scripts/storm_system.gd")
+const Homes = preload("res://scripts/homes.gd")
 const BUILDINGS := Economy.BUILDINGS
 const REACH := 2.25
 const TERRITORY := Placement.TERRITORY
@@ -44,7 +45,7 @@ const SAVE_PERIOD := 5.0
 const GAME_DAY_SECONDS := Calendar.DAY_SECONDS
 const MAX_GROUND_PILES := 512
 const CONSTRUCTION_STOCK := 80
-const UNLIMITED_STORAGE_TYPES := ["chest", "warehouse", "player_house"]
+const UNLIMITED_STORAGE_TYPES := ["warehouse", "player_house"]
 const UNLIMITED_STOCK_CAPACITY := 1 << 40
 const MAX_STOCK_MOVE := Pack.STACK_LIMIT
 const LEGACY_RESIDENT_AXE_USES := 36
@@ -193,6 +194,7 @@ func open(seed: int, path: String) -> String:
 	footprint.clear()
 	open_gate_cells.clear()
 	by_owner.clear()
+	var old_chests := Homes.retire_chests(data)
 	for id in data.buildings:
 		index_building(id)
 	_widen_saved_gates()
@@ -213,6 +215,7 @@ func open(seed: int, path: String) -> String:
 	rescue = Rescues.new(self)
 	storms = Storms.new()
 	storms.setup(self)
+	Homes.settle(self, old_chests)
 	worker_system.resume_construction(self)
 	return ""
 
@@ -979,7 +982,7 @@ func command(peer: int, action: String, args: Array) -> String:
 				return worker_system.assign_job(owner, args[0], args[1])
 		"use_building":
 			if args.size() == 2 and args[0] is String and args[1] is String:
-				return use_building(owner, player, args[0], args[1])
+				return use_building(id, player, args[0], args[1])
 		"rescue":
 			if args.size() == 1 and args[0] is String and args[0].length() <= 80:
 				var released: String = rescue.release(owner, player, args[0])
@@ -993,7 +996,7 @@ func command(peer: int, action: String, args: Array) -> String:
 				return warehouse_transfer(owner, player, args[0], args[1], args[2])
 		"stock_move":
 			if args.size() == 3 and args[0] is String and args[0].length() <= 24 and args[1] is Array and args[2] is int:
-				return stock_move(owner, player, args[0], args[1], args[2])
+				return stock_move(id, player, args[0], args[1], args[2])
 		"attack":
 			if args.size() == 1 and args[0] is Vector2 and args[0].is_finite():
 				return attack(id, player, args[0].limit_length())
@@ -1538,6 +1541,7 @@ func found(id: String, player: Dictionary) -> String:
 func build(id: String, player: Dictionary, kind: String, cell: Vector2i, turns: int = 0) -> String:
 	var owner := settlement_owner(id)
 	var frame := _placement_frame(owner, player)
+	frame.own_houses = int(not Homes.house_of(self, id).is_empty())
 	var problem := Placement.preview(world, frame, id, kind, cell, resource_left, turns)
 	if not problem.is_empty():
 		return problem
@@ -1629,6 +1633,8 @@ func place_building(owner: String, kind: String, cell: Vector2i, paid: Dictionar
 		"entry_dx": entrance.x, "entry_dy": entrance.y,
 		"hp": design.hit_points, "progress": 0.0, "paid": paid.duplicate(), "stock": {},
 	}
+	if kind == Homes.HOUSE and not builder.is_empty():
+		data.buildings[building_id].keeper = builder
 	if kind == "settlement_center":
 		if not builder.is_empty():
 			data.buildings[building_id].founder = builder
@@ -1914,7 +1920,8 @@ func navigation_blockers() -> Dictionary:
 		_route_footprint_dirty = false
 	return _route_footprint
 
-func use_building(owner: String, player: Dictionary, id: String, verb: String) -> String:
+func use_building(actor: String, player: Dictionary, id: String, verb: String) -> String:
+	var owner := settlement_owner(actor)
 	var building: Dictionary = data.buildings.get(id, {})
 	if building.is_empty() or building.owner != owner:
 		return "denied"
@@ -1922,6 +1929,8 @@ func use_building(owner: String, player: Dictionary, id: String, verb: String) -
 		return "near_entrance"
 	if float(building.progress) < 100.0:
 		return "building_incomplete"
+	if Homes.is_house(building):
+		Homes.enter(self, building, actor)
 	return Services.use(self, owner, player, id, verb)
 
 func index_building(id: String) -> void:
@@ -2131,22 +2140,19 @@ func send_rescued_resident(owner: String, captive: Dictionary, home: String, sta
 func storage_for(id: String, point: Vector2, require_space: bool) -> String:
 	var nearest := ""
 	var distance := INF
-	var shared := false
 	for building_id in by_owner.get(id, []):
 		var building: Dictionary = data.buildings[building_id]
-		if building.type not in UNLIMITED_STORAGE_TYPES:
+		if building.type != "warehouse":
 			continue
 		var capacity := storage_capacity(building)
 		if capacity <= 0:
 			continue
-		if require_space and (building.type == "player_house" or Items.count(building.stock) >= capacity):
+		if require_space and Items.count(building.stock) >= capacity:
 			continue
 		var separation := Vector2(entrance_of(building)).distance_squared_to(point)
-		var warehouse: bool = require_space and building.type == "warehouse"
-		if (warehouse and not shared) or (warehouse == shared and separation < distance):
+		if separation < distance:
 			distance = separation
 			nearest = building_id
-			shared = warehouse
 	return nearest
 
 func storage_capacity(building: Dictionary) -> int:
@@ -2156,8 +2162,9 @@ func storage_capacity(building: Dictionary) -> int:
 		return UNLIMITED_STOCK_CAPACITY
 	return maxi(int(BUILDINGS[building.type].storage), Items.count(building.stock))
 
+## Residents and the other players have no access to a player house.
 func resident_storage_capacity(building: Dictionary) -> int:
-	if building.is_empty():
+	if building.is_empty() or Homes.is_house(building):
 		return 0
 	if float(building.progress) < 100.0:
 		return maxi(CONSTRUCTION_STOCK, Items.count(building.stock))
@@ -2188,17 +2195,19 @@ func warehouse_transfer(id: String, player: Dictionary, kind: String, deposit: b
 			remaining -= amount
 	return "stored:%d" % moved if moved > 0 else "nothing_moved"
 
-func stock_move(owner: String, player: Dictionary, id: String, entry: Array, qty: int) -> String:
+func stock_move(actor: String, player: Dictionary, id: String, entry: Array, qty: int) -> String:
 	if qty < 1 or qty > MAX_STOCK_MOVE:
 		return "invalid_amount"
 	if entry.size() != 2:
 		return "denied"
 	var building: Dictionary = data.buildings.get(id, {})
 	var capacity := storage_capacity(building)
-	if building.get("owner") != owner or capacity <= 0:
+	if building.get("owner") != settlement_owner(actor) or capacity <= 0:
 		return "denied"
 	if not near_entrance(player, building):
 		return "near_warehouse"
+	if Homes.is_house(building) and not Homes.enter(self, building, actor):
+		return "not_your_house"
 	if entry[0] is int and entry[1] is String and entry[1] in Items.STORABLE:
 		return store_bag_slot(player.bag, building.stock, capacity, entry[0], entry[1], qty)
 	if entry[0] is String and entry[0] in Items.STORABLE and entry[1] is int:
@@ -2462,10 +2471,14 @@ func _destroy_building(id: String, building: Dictionary) -> void:
 	data.buildings.erase(id)
 	if building.type == "settlement_center":
 		_update_settlement_after_destruction(owner, id, building)
+	forget_building(id, owner, building.get("fence_line", ""))
+	leave_goods(id, position(building), building.stock)
+
+## Nobody raids, serves or works at a building that is gone.
+func forget_building(id: String, owner: String, fence_line := "") -> void:
 	if data.first_raid.get("target") == id:
 		data.first_raid.target = altar_id(owner)
-	_clear_building_assignments(id, owner, building.get("fence_line", ""))
-	_queue_siege_stock(id, position(building), building.stock)
+	_clear_building_assignments(id, owner, fence_line)
 
 func _update_settlement_after_destruction(owner: String, id: String, building: Dictionary) -> void:
 	var settlement: Dictionary = data.settlements.get(owner, {})
@@ -2518,28 +2531,40 @@ func _clear_building_assignments(id: String, owner: String, fence_line: String) 
 		if npc.get("assist_target") == id:
 			npc.erase("assist_target")
 			worker_system.jobs.reset(resident_id)
-		var pending: Dictionary = npc.get("pending_task", {})
-		if _task_targets_building(pending, id):
-			npc.pending_task = {}
-		var task: Dictionary = npc.get("task", {})
-		if task.get("destination") == id:
-			if task.get("auto_destination", false) or task.has("work_anchor"):
-				task.destination = ""
-				task.auto_destination = true
-				worker_system.jobs.reset(resident_id)
-			else:
-				_return_siege_cargo(id, resident_id, npc)
-		if _task_targets_building(task, id):
-			# A pending order can take over after the resident unloads any existing cargo.
-			if npc.get("pending_task", {}).is_empty():
-				worker_system.clear_task(npc.owner, resident_id)
-			else:
-				worker_system.jobs.reset(resident_id)
-			for field: String in ["source", "target", "destination"]:
-				if task.get(field) == id:
-					task[field] = ""
+		_release_task(id, resident_id, npc)
 		if npc.get("job_detail") == id:
 			npc.job_detail = ""
+
+## Residents stop carrying things to and from a store that is closed to them.
+func release_store_tasks(id: String) -> void:
+	for resident_id: String in data.npcs:
+		var npc: Dictionary = data.npcs[resident_id]
+		for order: Dictionary in [npc.get("task", {}), npc.get("pending_task", {})]:
+			if order.get("source") == id or order.get("destination") == id:
+				_release_task(id, resident_id, npc)
+				break
+
+func _release_task(id: String, resident_id: String, npc: Dictionary) -> void:
+	var pending: Dictionary = npc.get("pending_task", {})
+	if _task_targets_building(pending, id):
+		npc.pending_task = {}
+	var task: Dictionary = npc.get("task", {})
+	if task.get("destination") == id:
+		if task.get("auto_destination", false) or task.has("work_anchor"):
+			task.destination = ""
+			task.auto_destination = true
+			worker_system.jobs.reset(resident_id)
+		else:
+			_return_siege_cargo(id, resident_id, npc)
+	if _task_targets_building(task, id):
+		# A pending order can take over after the resident unloads any existing cargo.
+		if npc.get("pending_task", {}).is_empty():
+			worker_system.clear_task(npc.owner, resident_id)
+		else:
+			worker_system.jobs.reset(resident_id)
+		for field: String in ["source", "target", "destination"]:
+			if task.get(field) == id:
+				task[field] = ""
 
 func _task_targets_building(task: Dictionary, id: String) -> bool:
 	return task.get("target") == id or task.get("source") == id or task.get("destination") == id
@@ -2552,7 +2577,7 @@ func _return_siege_cargo(building_id: String, resident_id: String, npc: Dictiona
 	var remainder: Dictionary = jobs.cargo_categories(npc).duplicate()
 	npc.cargo.clear()
 	npc.erase("cargo_durabilities")
-	_queue_siege_stock("%s:%s" % [building_id, resident_id], position(npc), remainder)
+	leave_goods("%s:%s" % [building_id, resident_id], position(npc), remainder)
 
 func _relocate_arriving_resident(id: String, npc: Dictionary) -> void:
 	var altar := altar_id(npc.owner, position(npc))
@@ -2564,7 +2589,7 @@ func _relocate_arriving_resident(id: String, npc: Dictionary) -> void:
 	npc.erase("arrival_y")
 	worker_system.jobs.status(npc, "idle")
 
-func _queue_siege_stock(id: String, point: Vector2, stock: Dictionary) -> void:
+func leave_goods(id: String, point: Vector2, stock: Dictionary) -> void:
 	_scatter_siege_stock(point, stock)
 	if Items.count(stock) > 0:
 		data.get_or_add("siege_loot", {})[id] = {"x": point.x, "y": point.y, "stock": stock}
@@ -2783,7 +2808,7 @@ func respawn(id: String, player: Dictionary) -> void:
 	var anchor: Dictionary = data.settlements.get(owner, {"x": player.spawn_x, "y": player.spawn_y})
 	var center := position(anchor)
 	var home: Dictionary = data.buildings.get(player.get("home_building", ""), {})
-	if not home.is_empty() and home.owner == owner and home.type == "player_house" and float(home.progress) >= 100.0:
+	if Homes.is_house(home) and home.owner == owner and home.get("keeper", "") == id and float(home.progress) >= 100.0:
 		center = Vector2(entrance_of(home))
 	var point := _clear_standing_cell(Vector2i(center.round()), Vector2i(int(player.spawn_x), int(player.spawn_y)))
 	player.x = point.x
@@ -2941,7 +2966,8 @@ func snapshot(id: String) -> Dictionary:
 		"inventory": Pack.summary(player.bag), "bag": player.bag.duplicate(true), "equipped": int(player.equipped),
 		"clothing": player.clothing,
 		"stock": Items.empty_stock(), "stations": {}, "craft_stations": {}, "storages": {}, "residents": {}, "resident_inventories": {}, "map_marks": {},
-		"completed": status.completed, "build_counts": status.counts, "available_materials": available_materials(owner, player),
+		"completed": status.completed, "build_counts": status.counts, "own_houses": int(not Homes.house_of(self, id).is_empty()),
+		"available_materials": available_materials(owner, player),
 		"delivered": 0, "population": 0, "own_settlement": data.settlements.get(owner, {}), "settlement_owner": owner,
 		"center_rebuild_required": center_rebuild_required(owner), "center_rebuild_placed": center_rebuild_placed(owner),
 		"resident_book": book, "manual_work": intents[id].get("work_on", ""),
@@ -2990,14 +3016,18 @@ func snapshot(id: String) -> Dictionary:
 					record = record.duplicate(false)
 					if not yards.plan.get(entry[1], []).is_empty():
 						record.yard = yards.plan[entry[1]]
-					if record.owner == owner:
+					if record.owner == owner and not Homes.is_house(record):
 						record.stock = Items.stock_totals(record.stock)
 					else:
 						record.erase("stock")
+					if record.has("keeper"):
+						record.keeper_name = data.players.get(record.keeper, {}).get("name", "")
 				result[kind][entry[1]] = record
 	for bid in by_owner.get(owner, []):
 		var building: Dictionary = data.buildings[bid]
-		var stock := Items.stock_totals(building.stock)
+		var private := Homes.is_house(building)
+		# Only the keeper learns what lies in a house.
+		var stock := Items.stock_totals(building.stock) if not private or Homes.opens_for(self, building, id) else {}
 		if Pack.is_workstation(building.type) and not reachable_station(owner, player, bid).is_empty():
 			result.craft_stations[bid] = {"type": building.type, "stock": stock, "crop": building.get("crop", {})}
 		if building.type == "warning_sign" and float(building.progress) >= 100.0 and building.get("marked", true):
@@ -3006,12 +3036,15 @@ func snapshot(id: String) -> Dictionary:
 		var capacity := resident_storage_capacity(building)
 		if book.available:
 			book.sites[bid] = {"type": building.type, "x": building.x, "y": building.y, "progress": building.progress,
-				"entry_x": entry.x, "entry_y": entry.y, "capacity": capacity, "stock": stock}
+				"entry_x": entry.x, "entry_y": entry.y, "capacity": capacity, "stock": {} if private else stock}
+		if private and Homes.opens_for(self, building, id):
+			capacity = storage_capacity(building)
 		if capacity > 0:
 			result.storages[bid] = {"type": building.type, "stock": stock, "near": near_entrance(player, building),
 				"capacity": capacity, "unlimited": capacity == UNLIMITED_STOCK_CAPACITY, "progress": building.progress}
-			for kind in Items.STORABLE:
-				result.stock[kind] += int(stock.get(kind, 0))
+			if not private:
+				for kind in Items.STORABLE:
+					result.stock[kind] += int(stock.get(kind, 0))
 	for kind in ["carpenter", "smith", "garden", "herbalist", "trader", "campfire", "bonfire", "kitchen", "tailor"]:
 		var station := station_near(owner, player, kind)
 		if not station.is_empty():

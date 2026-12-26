@@ -1,6 +1,7 @@
 extends Control
 
 signal transfer_requested(entry: Array, qty: int)
+signal rest_requested
 signal closed
 
 const Inventory = preload("res://scripts/inventory_ui.gd")
@@ -86,6 +87,7 @@ var _message: Label
 var _amount: SpinBox
 var _store: Button
 var _withdraw: Button
+var _rest: Button
 var _bag_scroll: ScrollContainer
 var _bag_grid: GridContainer
 var _bag_slots: Array[Slot] = []
@@ -153,6 +155,8 @@ func setup(language: String) -> void:
 	_amount.custom_minimum_size.x = 68
 	actions.add_child(_amount)
 	_withdraw = _button(actions, _t("← В сумку", "← Take"), func() -> void: _submit(false))
+	_rest = _button(actions, _t("Отдохнуть", "Rest"), func() -> void: rest_requested.emit())
+	_rest.tooltip_text = _t("Восстановить силы и закрепить кровать. После гибели вы вернётесь сюда.", "Recover and claim the bed. After death you return here.")
 	_message = _label("", 13, GOLD)
 	page.add_child(_message)
 	resized.connect(_fit_frame)
@@ -206,7 +210,8 @@ func _build_grids(page: VBoxContainer) -> void:
 	stock_row.add_child(_stock_bar)
 
 
-func refresh(title: String, bag: Array, stock: Dictionary, equipped: int) -> void:
+func refresh(title: String, bag: Array, stock: Dictionary, equipped: int, home := false) -> void:
+	_rest.visible = home
 	_title.text = title
 	_bag = bag
 	_equipped = equipped

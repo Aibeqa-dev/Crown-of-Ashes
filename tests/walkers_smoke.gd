@@ -47,7 +47,7 @@ func _check_world(value: int) -> void:
 	var spawn := Vector2i(Sim.position(player))
 	var altar := _build(sim, owner, "settlement_center", spawn)
 	_build(sim, owner, "house", spawn + Vector2i(5, 3))
-	_build(sim, owner, "chest", spawn + Vector2i(-5, 3))
+	_build(sim, owner, "warehouse", spawn + Vector2i(-5, 3))
 	_build(sim, owner, "watchtower", spawn + Vector2i(-5, -4))
 	var jobs := ["wood", "wood", "stone", "guard", ""]
 	for index in jobs.size():

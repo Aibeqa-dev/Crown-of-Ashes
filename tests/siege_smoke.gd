@@ -228,7 +228,7 @@ func _settlement_loss() -> bool:
 		"reuse the original settlement ownership and unlock construction after completing the replacement")
 
 func _loot_after_reload() -> bool:
-	var chest := _building(defending_owner, "chest", Vector2i(27, 7))
+	var chest := _building(defending_owner, "warehouse", Vector2i(27, 7))
 	var stock: Dictionary = sim.data.buildings[chest].stock
 	stock.wood = 7
 	stock[Items.stock_key("stone_sword", 13)] = 1
