@@ -3,6 +3,7 @@ extends RefCounted
 # The server a guest was playing on. It is forgotten when the guest leaves on
 # purpose, so a record means that the game was cut off or crashed.
 const Porthole = preload("res://scripts/porthole_tunnel.gd")
+const Steam = preload("res://scripts/steam_link.gd")
 const PATH := "user://last_server.json"
 const MAX_AGE_SECONDS := 24 * 60 * 60
 
@@ -28,6 +29,9 @@ static func recall() -> Dictionary:
 	var invite: Variant = record.get("invite")
 	if invite is String and Porthole.valid_invite(invite):
 		return {"invite": invite}
+	var lobby: Variant = record.get("steam")
+	if lobby is String and Steam.valid_lobby(lobby):
+		return {"steam": lobby}
 	var address: Variant = record.get("address")
 	var port: Variant = record.get("port")
 	if address is String and not address.is_empty() and port is float and port >= 1.0 and port <= 65535.0:
