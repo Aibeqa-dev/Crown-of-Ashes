@@ -65,6 +65,8 @@ func _open(center: Vector2i, reach: int, bare := true) -> bool:
 
 ## Walks in a straight line and returns how near the hero came to the target and where the walk ended.
 func _walk(start: Vector2, direction: Vector2, target: Vector2, seconds: float, dash := false) -> Dictionary:
+	# Calm air, so that nobody walks slower against a storm.
+	sim.calendar_offset = 20.0 - sim.clock
 	player.x = start.x
 	player.y = start.y
 	player.stamina = 100.0

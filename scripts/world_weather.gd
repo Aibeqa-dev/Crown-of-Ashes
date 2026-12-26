@@ -1,10 +1,15 @@
 extends Node3D
 
 const Calendar = preload("res://scripts/game_calendar.gd")
+const Wind = preload("res://scripts/wind.gd")
 const RAIN_AUDIO := "res://art/ash/rain.wav"
 const THUNDER_AUDIO := "res://art/ash/thunder.wav"
 const BLIZZARD_AUDIO := "res://art/audio/blizzard.wav"
 const MAX_CONTINUOUS_STEP := 1.0
+const THUNDER_DB := -10.0
+const NEAR_THUNDER_DB := -2.0
+## The pattern of gusts repeats after this many turns, so the way they have travelled can start again.
+const GUST_LOOP := 25.0
 
 var kind := "clear"
 var wet := 0.0
@@ -18,6 +23,10 @@ var cloud := 0.0
 ## The state of the leaves: how yellow they are and how many have fallen.
 var autumn := 0.0
 var bare := 0.0
+## Where the wind blows, as long as it is strong. Map axes.
+var wind := Vector2.ZERO
+var _travelled := Vector2.ZERO
+var _bolt := 0.0
 var rain: CPUParticles3D
 var flakes: CPUParticles3D
 var blizzard: CPUParticles3D
@@ -48,7 +57,7 @@ func setup(seed_value: int) -> void:
 			loop.loop_mode = AudioStreamWAV.LOOP_FORWARD
 			loop.loop_end = roundi(loop.get_length() * loop.mix_rate)
 			player.stream = loop
-	_thunder.volume_db = -10.0
+	_thunder.volume_db = THUNDER_DB
 
 func preferences(low: bool, reduce_motion: bool) -> void:
 	if _low != low:
@@ -66,6 +75,33 @@ func preferences(low: bool, reduce_motion: bool) -> void:
 
 func phase_shift(day: int) -> float:
 	return Calendar.weather_shift(day, _seed)
+
+## Follows the wind and tells the plants, flames and smoke about it.
+func blow(clock: float, delta: float) -> void:
+	var now := Wind.at(clock, _seed)
+	wind = wind.lerp(now, 1.0 - exp(-3.0 * delta)) if wind != Vector2.ZERO and wind.distance_to(now) < 0.5 else now
+	_bolt = maxf(0.0, _bolt - delta)
+	var power := wind.length()
+	_travelled += wind.normalized() * (0.018 + 0.11 * power) * delta
+	_travelled = Vector2(fposmod(_travelled.x, GUST_LOOP), fposmod(_travelled.y, GUST_LOOP))
+	RenderingServer.global_shader_parameter_set(&"wind_flow", Vector4(wind.x, wind.y, _travelled.x, _travelled.y))
+	# Drops and flakes start against the wind, so that they still come down around the player.
+	rain.direction = Vector3(wind.x * 0.62, -1.0, wind.y * 0.62)
+	rain.position = Vector3(wind.x, 0.0, wind.y) * -2.6 + Vector3(1.6, 0.0, 1.2)
+	flakes.direction = Vector3(wind.x * 2.0, -1.0, wind.y * 2.0)
+	flakes.position = Vector3(wind.x, 0.0, wind.y) * -7.0 + Vector3(1.6, 0.0, 1.2)
+	var way := wind.normalized()
+	blizzard.direction = Vector3(way.x, -0.31, way.y)
+	blizzard.position = Vector3(way.x, 0.0, way.y) * -6.5 + Vector3(1.6, -3.0, 1.2)
+
+## Lightning has struck nearby: a brighter flash, and thunder without a pause.
+func crash(distance: float) -> void:
+	if not _reduced_motion:
+		_bolt = 0.45
+	if _thunder != null:
+		_last_thunder = _strike_serial
+		_thunder.volume_db = lerpf(NEAR_THUNDER_DB, THUNDER_DB, clampf(distance / 30.0, 0.0, 1.0))
+		_thunder.play()
 
 func restart_thunder() -> void:
 	_last_thunder = -1
@@ -103,22 +139,23 @@ func update_weather(clock: float, focus: Vector2) -> void:
 		cloud = maxf(shower * lerpf(0.55, 1.0, gale), smoothstep(300.0, 345.0, phase) * (1.0 - smoothstep(392.0, 443.0, phase)))
 	_update_precipitation()
 	_update_audio(phase, storm, winter)
-	flash = 0.0
+	flash = 0.9 * _bolt / 0.45
 	if not storm:
 		return
 	# The shared clock places one flash per interval and the rumble follows it.
-	var index := floori((phase - 129.0) / 11.0)
-	var elapsed := phase - 130.0 - index * 11.0 - posmod(hash([day, _seed, index]), 4)
-	var serial := day * 10 + index
+	var strike := Wind.flash(clock, _seed)
+	var serial := int(strike.x)
+	var elapsed := strike.y
 	if continuous and elapsed >= 0.0 and elapsed < step:
 		_strike_serial = serial
 	if serial != _strike_serial:
 		return
 	if elapsed >= 0.0 and elapsed < 0.75 and not _reduced_motion:
-		flash = (1.0 - smoothstep(0.06, 0.75, elapsed)) * 0.73
+		flash = maxf(flash, (1.0 - smoothstep(0.06, 0.75, elapsed)) * 0.73)
 	if elapsed >= 0.68 and elapsed < 1.5 and _last_thunder != serial:
 		_last_thunder = serial
 		if _thunder != null:
+			_thunder.volume_db = THUNDER_DB
 			_thunder.play()
 
 func _update_precipitation() -> void:

@@ -32,6 +32,9 @@ const ForwardLook = preload("res://scripts/forward_look_3d.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
 const VillageGround = preload("res://scripts/village_ground.gd")
 const Hearths = preload("res://scripts/hearths_3d.gd")
+const Wildfire = preload("res://scripts/wildfire_3d.gd")
+const Lightning = preload("res://scripts/lightning_3d.gd")
+const FlyingLeaves = preload("res://scripts/flying_leaves_3d.gd")
 const CAMERA_OFFSET := Vector3(13.4, 15.6, 18.2)
 const START_ZOOM := 19.2
 const PICKUP_REACH := 2.25
@@ -147,6 +150,10 @@ var _sound_serial := 0
 var _calendar := 0.0
 var _village := VillageGround.new()
 var _hearths := Hearths.new()
+var _wildfire := Wildfire.new()
+var _leaves := FlyingLeaves.new()
+var _leaves_in := 0.0
+var _strike_seen := 0
 
 @onready var camera: Camera3D = $Camera3D
 @onready var _light: DirectionalLight3D = $Sun
@@ -168,6 +175,10 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	_terrain.set_quality(_quality)
 	_hearths.setup(_terrain, ForwardLook.active())
 	_hearths.preferences(_quality == "low", _reduced_motion, _entities)
+	_wildfire.setup(_hearths)
+	_wildfire.preferences(_quality == "low", _reduced_motion)
+	_leaves.preferences(_quality == "low", _reduced_motion)
+	add_child(_leaves)
 	weather.name = "Weather"
 	add_child(weather)
 	weather.setup(int(world.get("_world_seed")))
@@ -227,6 +238,8 @@ func set_display_preferences(quality: String, reduce_motion: bool, interact_key:
 	weather.preferences(quality == "low", reduce_motion)
 	motion.preferences(quality == "low", reduce_motion, _entities)
 	_hearths.preferences(quality == "low", reduce_motion, _entities)
+	_wildfire.preferences(quality == "low", reduce_motion)
+	_leaves.preferences(quality == "low", reduce_motion)
 	_boss_marks.preferences(quality == "low", reduce_motion)
 	_interact_key = interact_key
 	_light.shadow_enabled = quality != "low"
@@ -365,6 +378,8 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 	if camera_warp:
 		_update_camera()
 	_observe_casts(snapshot)
+	_wildfire.observe(snapshot, _resources, _entities)
+	_observe_lightning(snapshot.get("strikes", []), initial)
 	_prune_strategy_selection()
 	_update_gate_navigation()
 	_observe_world_sounds(snapshot.get("sound_events", []), initial)
@@ -730,7 +745,11 @@ func _process(delta: float) -> void:
 	else:
 		_camera_center = _camera_center.lerp(_focus, weight)
 	_update_camera()
+	weather.blow(_calendar, delta)
 	weather.update_weather(_calendar, _camera_center)
+	_blow_leaves(delta)
+	_wildfire.advance(delta, _camera_center, weather.wind, motion.ground_fx)
+	motion.wind = weather.wind
 	motion.climate = Vector2(weather.wet, weather.snow)
 	if motion.wake.advance(delta):
 		_terrain.set_wake(motion.wake.rings)
@@ -751,6 +770,38 @@ func _process(delta: float) -> void:
 	_selection.visible = _strategy_markers.is_empty() and not selected.is_empty()
 	if _selection.visible:
 		_place_ring(_selection, selected.node.position)
+
+func _blow_leaves(delta: float) -> void:
+	_leaves_in -= delta
+	if _leaves_in <= 0.0:
+		_leaves_in = 1.5
+		var trees := PackedVector3Array()
+		for cell: Vector2i in _resources:
+			var record: Dictionary = _resources[cell]
+			if record.source == "wood" and record.available and Models.sheds_leaves(record.asset):
+				trees.append(record.node.position)
+		_leaves.grow_on(trees)
+	_leaves.advance(weather.wind, weather.autumn, weather.bare)
+
+func _observe_lightning(strikes: Array, initial: bool) -> void:
+	for strike: Dictionary in strikes:
+		var serial := int(strike.id)
+		if serial <= _strike_seen:
+			continue
+		_strike_seen = serial
+		if initial:
+			continue
+		var place: Vector2 = strike.position
+		weather.crash(place.distance_to(_camera_center))
+		_shake(0.5, place)
+		if _reduced_motion:
+			continue
+		var bolt := Lightning.new()
+		bolt.position = _ground(place)
+		_effects.add_child(bolt)
+		bolt.strike(serial, camera.global_basis.z)
+		motion.ground_fx.puff(&"flame", bolt.position + Vector3.UP * 0.4, 14, Color("ffd9a0"), 0.3, Vector3.UP * 1.6)
+		motion.ground_fx.puff(&"dust", bolt.position, 10, Color("6b6257b0"), 0.5)
 
 func _place_ring(marker: MeshInstance3D, at: Vector3) -> void:
 	var ring := marker.mesh as ImmediateMesh
@@ -925,11 +976,19 @@ func _sync_resources(surface_changed: bool) -> void:
 			var remains := TreeRemains.new()
 			remains.position = _ground(Vector2(cell))
 			remains.rotation.y = _heading_for(cell)
+			if deposit.has("fall"):
+				# The wind chose the side. The tree itself must not turn as it starts to fall.
+				remains.rotation.y = PI - float(deposit.fall)
+				var turn := Transform3D(Basis(Vector3.UP, _heading_for(cell) - remains.rotation.y), Vector3.ZERO)
+				tree.transform = turn * tree.transform
+				stump.transform = turn * stump.transform
 			# The falling tree keeps the size it had while standing.
 			remains.scale = Vector3.ONE * Models.tree_growth(cell)
 			remains.setup(stump, tree, age, _reduced_motion)
 			remains.landed.connect(motion.tree_landed)
 			add_child(remains)
+			if deposit.has("burnt"):
+				Wildfire.char_model(remains, 0.97)
 			_resources[cell] = {"node": remains, "source": source, "asset": asset, "available": false}
 			continue
 		var visual := _models.instantiate_model(asset)

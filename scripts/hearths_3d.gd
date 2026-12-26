@@ -34,6 +34,7 @@ const GLOW_BY_DAY := 0.03
 const GLOW_AT_NIGHT := 1.15
 
 var _smoke := ShaderMaterial.new()
+var _soot := ShaderMaterial.new()
 var _flame := ShaderMaterial.new()
 var _puffs: ArrayMesh
 var _card := QuadMesh.new()
@@ -47,14 +48,18 @@ var _dusk := -1.0
 func setup(terrain: Node3D, lamps: bool) -> void:
 	_lamps_wanted = lamps
 	_smoke.shader = SMOKE_SHADER
+	_soot.shader = SMOKE_SHADER
+	_soot.set_shader_parameter(&"soot", 1.0)
+	_soot.set_shader_parameter(&"strength", 1.35)
 	_flame.shader = FLAME_SHADER
 	terrain.add_surface(_smoke)
+	terrain.add_surface(_soot)
 	terrain.add_surface(_flame)
 	_puffs = _queue_of_puffs()
 	_card.size = Vector2.ONE
 	_card.center_offset = Vector3(0.0, 0.5, 0.0)
 	# The shader bends the card toward the camera, beyond the box of the mesh.
-	_card.custom_aabb = AABB(Vector3(-1.0, -0.2, -1.0), Vector3(2.0, 1.8, 2.0))
+	_card.custom_aabb = AABB(Vector3(-2.0, -0.2, -2.0), Vector3(4.0, 1.8, 4.0))
 
 func preferences(low: bool, calm: bool, entities: Dictionary) -> void:
 	_low = low
@@ -114,6 +119,7 @@ func update(day: float, cloud: float, entities: Dictionary, fog: RefCounted) -> 
 			material.emission_energy_multiplier = own[1] * lerpf(GLOW_BY_DAY, GLOW_AT_NIGHT, dusk)
 	_smoke.set_shader_parameter(&"strength", lerpf(1.0, 0.7, dusk))
 	_smoke.set_shader_parameter(&"night", dusk)
+	_soot.set_shader_parameter(&"night", dusk)
 	for entity: Dictionary in entities.values():
 		var lamp: OmniLight3D = entity.get("lamp")
 		if lamp == null:
@@ -158,6 +164,23 @@ func _ignite(entity: Dictionary) -> void:
 	entity.node.add_child(flame)
 	entity.flame = flame
 
+## A flame and smoke of a burning tree or house, in the measures of the holder.
+func blaze(holder: Node3D, at: Vector3, size: Vector2) -> MeshInstance3D:
+	var flame := MeshInstance3D.new()
+	flame.name = "Blaze"
+	flame.mesh = _card
+	flame.material_override = _flame
+	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	flame.position = at
+	flame.scale = Vector3(size.x, size.y, size.x)
+	holder.add_child(flame)
+	return flame
+
+func smolder(holder: Node3D, at: Vector3, amount: float) -> MeshInstance3D:
+	var plume := _plume(holder, at, amount)
+	plume.material_override = _soot
+	return plume
+
 func _find_windows(visual: Node3D, spec: String) -> bool:
 	var found := false
 	for part: MeshInstance3D in visual.find_children("*", "MeshInstance3D", true, false) + ([visual] if visual is MeshInstance3D else []):
@@ -192,5 +215,5 @@ static func _queue_of_puffs() -> ArrayMesh:
 	arrays[Mesh.ARRAY_INDEX] = order
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	mesh.custom_aabb = AABB(Vector3(-0.6, -0.2, -0.6), Vector3(3.0, 3.1, 2.6))
+	mesh.custom_aabb = AABB(Vector3(-5.6, -0.2, -5.6), Vector3(11.2, 3.1, 11.2))
 	return mesh

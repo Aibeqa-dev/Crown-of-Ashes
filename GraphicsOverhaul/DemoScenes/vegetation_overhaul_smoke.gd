@@ -9,7 +9,7 @@ const VegetationOverhaul = preload("res://GraphicsOverhaul/Vegetation/vegetation
 const TOKEN := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 ## The original from which overhaul_grass.gdshader was copied. Carry its changes over before updating this.
 const ORIGINAL := "res://art/nature/grass.gdshader"
-const ORIGINAL_MD5 := "6d730fda410241e7e98c2cdefae4521c"
+const ORIGINAL_MD5 := "ae920c5d50593213f7dad3d0fbaa7ae4"
 
 var _view: Node3D
 var _frame: Dictionary

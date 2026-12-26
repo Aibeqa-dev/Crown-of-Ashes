@@ -29,10 +29,11 @@ void vertex() {
 	// Feet leave no grass on a path and only short tufts at its edge.
 	VERTEX *= 1.0 - smoothstep(0.12, 0.62, trodden_at(p) + (COLOR.b - 0.5) * 0.3);
 	if (wind > 0.0) {
-		// Gusts travel across the meadow and strengthen in the rain.
-		vec4 gust = textureLod(fields, p * 0.027 - vec2(0.041, 0.023) * TIME, 2.0);
-		float push = (gust.r - 0.32) * (0.13 + 0.12 * rain) + 0.012 * sin(TIME * 3.1 + p.x * 2.3 + p.y * 1.7);
-		vec3 sway = vec3(0.87, 0.0, 0.49) * push * wind * tip * tip;
+		// Gusts travel across the meadow with the wind.
+		vec4 gust = textureLod(fields, p * 0.027 - wind_flow.zw, 2.0);
+		float power = wind_power();
+		float push = (gust.r - 0.32) * (0.10 + 0.34 * power) + 0.14 * power * power + (0.010 + 0.022 * power) * sin(TIME * (3.1 + 4.0 * power) + p.x * 2.3 + p.y * 1.7);
+		vec3 sway = vec3(wind_way().x, -0.4 * power, wind_way().y) * push * wind * tip * tip;
 		// Tufts only turn and scale evenly, so the transpose replaces a full matrix inverse.
 		VERTEX += transpose(mat3(MODEL_MATRIX)) * sway / dot(MODEL_MATRIX[1].xyz, MODEL_MATRIX[1].xyz);
 		blade *= 1.0 + 0.55 * (gust.r - 0.5) * tip;

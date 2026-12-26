@@ -19,6 +19,8 @@ uniform float bare = 0.0;
 uniform vec3 petal = vec3(0.62, 0.56, 0.40);
 // Undergrowth is part of the ground and hides in the fog of war with it.
 uniform bool ground_plant = false;
+// How far a fire has eaten this tree, from 0 to 1.
+instance uniform float charred : hint_range(0.0, 1.0) = 0.0;
 // The place of the player, and 1 while leaves in front of it should thin out.
 uniform vec4 hero = vec4(0.0);
 
@@ -46,8 +48,13 @@ void vertex() {
 	if (wind > 0.0) {
 		float gust = sin(at.x * 0.9 + at.z * 0.5 + TIME * 1.7) + 0.4 * sin(at.z * 2.7 + TIME * 3.6);
 		float flutter = sin(TIME * 6.1 + dot(at, vec3(9.1, 6.7, 8.3)));
-		VERTEX.x += (0.020 + 0.022 * rain) * COLOR.b * gust;
-		VERTEX += NORMAL * flutter * (0.007 + 0.010 * rain) * COLOR.b;
+		float power = wind_power();
+		vec3 shift = vec3(wind_way().x, 0.0, wind_way().y) * COLOR.b * (0.05 * power * power + (0.014 + 0.050 * power) * gust);
+		if (!ground_plant) {
+			shift += tree_bend(at, root, TIME);
+		}
+		VERTEX += into_model(MODEL_MATRIX, shift);
+		VERTEX += NORMAL * flutter * (0.006 + 0.022 * power) * COLOR.b;
 	}
 }
 
@@ -59,11 +66,12 @@ void fragment() {
 	if (leaf.a * (1.0 + 0.10 * lod) < 0.5) {
 		discard;
 	}
-	if (sheds && bare > 0.0) {
+	float lost = max(sheds ? bare : 0.0, charred);
+	if (lost > 0.0) {
 		// Leaves fall in small groups. A few dry ones hang on until spring.
 		vec3 group = floor((place - NODE_POSITION_WORLD) * 9.0);
 		float hold = fract(sin(dot(group, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-		if (hold < bare * 0.94) {
+		if (hold < lost * 0.94) {
 			discard;
 		}
 	}
@@ -91,6 +99,7 @@ void fragment() {
 	// Snow lies on the outer, upper leaves and leaves the shade under them dark.
 	float frost = snow * smoothstep(0.62, 1.02, upness * 0.42 + COLOR.r * 0.46 + leaf.r * 0.42);
 	tone = mix(tone, vec3(0.62, 0.69, 0.76), frost * 0.90);
+	tone = mix(tone, vec3(0.014, 0.011, 0.009), smoothstep(0.0, 0.45, charred));
 	ALBEDO = pigment(tone) * tint.z;
 	// The bent normal must not flip on the far side of a leaf.
 	if (!FRONT_FACING) {

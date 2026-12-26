@@ -45,6 +45,8 @@ const DUST_COLORS := {
 
 ## Rain and snow on the ground, from 0 to 1.
 var climate := Vector2.ZERO
+## Where the wind blows, as long as it is strong. Map axes.
+var wind := Vector2.ZERO
 var ground_fx := GroundFx.new()
 var wake := WaterWake.new()
 var tracks := SnowTracks.new()
@@ -341,6 +343,7 @@ func animate(entity: Dictionary, delta: float, own_player: Dictionary, entities:
 		return
 	var upright: bool = not entity.get("swim_pose", false) and not prone
 	motion.held = Avatar.held_node(entity.visual)
+	motion.brace(wind, _to_local(entity, wind), bool(entity.carry))
 	motion.drive(_to_local(entity, velocity), _to_local(entity, entity.acceleration), turn_rate,
 		bool(entity.running) and velocity.length() > 2.0, upright)
 	if velocity.length_squared() < 0.04:
