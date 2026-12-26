@@ -27,7 +27,7 @@ func _run() -> void:
 	root.add_child(view)
 	view.setup(sim.world)
 	view.set_display_preferences(options.get("quality", "medium"), false, "E")
-	view.zoom_by(1.45)
+	view.zoom_by(2.4)
 	var detail := float(options.get("detail", "0.5"))
 	root.disable_3d = detail <= 0.0
 	root.scaling_3d_scale = maxf(0.1, detail)
@@ -39,6 +39,7 @@ func _run() -> void:
 	if options.get("music", "1") == "0":
 		for player: AudioStreamPlayer in audio._music:
 			player.stream = null
+	view.camera.size = view._zoom
 	view.snap_focus(_here())
 	_show(true)
 	view.follow_player()
