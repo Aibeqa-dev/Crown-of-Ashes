@@ -42,6 +42,8 @@ var _world: RefCounted
 var _closed := {}
 var _known: Array = []
 var _paths := VillageGround.new()
+## Distance from a cell to the nearest path. Only for the cells closer than PATH_FREE.
+var _path_distance: Dictionary[Vector2i, float] = {}
 var _changed := true
 var _until_search := 0.0
 
@@ -69,6 +71,7 @@ func refresh(buildings: Dictionary, landmarks: Callable) -> void:
 		return
 	_known = known
 	_paths.survey(_world, buildings)
+	_measure_paths()
 	plan = _furnish(buildings, landmarks.call())
 
 ## The solid things around some buildings of a snapshot.
@@ -172,12 +175,21 @@ func _is_free(cell: Vector2i, taken: Dictionary, path_distance: float) -> bool:
 			for y in range(-1, 2):
 				if _world.terrain(cell + Vector2i(x, y)) != "plain":
 					return false
-	var at := Vector2(cell)
+	return _path_distance.get(cell, INF) >= path_distance
+
+## A village of any size asks about many cells, so the paths mark the cells beside them once.
+func _measure_paths() -> void:
+	_path_distance.clear()
 	for path: PackedVector2Array in _paths.paths:
 		for i in path.size() - 1:
-			if at.distance_to(Geometry2D.get_closest_point_to_segment(at, path[i], path[i + 1])) < path_distance:
-				return false
-	return true
+			var area := Rect2(path[i], Vector2.ZERO).expand(path[i + 1]).grow(PATH_FREE)
+			for x in range(floori(area.position.x), ceili(area.end.x) + 1):
+				for y in range(floori(area.position.y), ceili(area.end.y) + 1):
+					var at := Vector2(x, y)
+					var distance := at.distance_to(Geometry2D.get_closest_point_to_segment(at, path[i], path[i + 1]))
+					if distance < PATH_FREE:
+						var cell := Vector2i(x, y)
+						_path_distance[cell] = minf(distance, _path_distance.get(cell, INF))
 
 ## Whether a solid thing would part the free cells around it. People then could no longer get from one side to the other.
 func _closes_way(cell: Vector2i) -> bool:

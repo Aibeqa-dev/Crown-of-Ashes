@@ -1693,7 +1693,6 @@ func found(id: String, player: Dictionary) -> String:
 func build(id: String, player: Dictionary, kind: String, cell: Vector2i, turns: int = 0) -> String:
 	var owner := settlement_owner(id)
 	var frame := _placement_frame(owner, player)
-	frame.own_houses = int(not Homes.house_of(self, id).is_empty())
 	var problem := Placement.preview(world, frame, id, kind, cell, resource_left, turns)
 	if not problem.is_empty():
 		return problem

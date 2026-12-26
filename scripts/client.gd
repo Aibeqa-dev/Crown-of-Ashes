@@ -113,7 +113,6 @@ const RESULTS := {
 	"rebuild_center_first": ["Сначала полностью восстановите главный центр.", "Finish rebuilding the main center first."],
 	"territory": ["Участок за пределами доступной территории.", "This tile is outside your available territory."],
 	"occupied": ["На участке кто-то стоит.", "Someone is standing on the tile."],
-	"limit": ["Достигнут лимит для этой постройки или поселения.", "The building or settlement limit has been reached."],
 	"cost": ["Недостаточно доступных материалов.", "You need more available materials."],
 	"fence_line_too_long": ["В одной линии может быть до 16 секций забора.", "A fence line can contain up to 16 sections."],
 	"fence_placed": ["Секций заложено: %s. Подойдите к забору и начните строительство.", "Sections placed: %s. Approach the fence and start building."],
