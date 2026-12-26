@@ -1,0 +1,244 @@
+shader_type spatial;
+// Experimental ground. A copy of art/terrain_fog.gdshader with its own shine for every layer, mud and standing water.
+// ground_overhaul_smoke.gd reports when the original changes and the copy has to follow.
+render_mode cull_disabled;
+
+#include "res://art/nature/landscape.gdshaderinc"
+
+uniform float surface_roughness = 0.94;
+uniform bool ground_cover = false;
+// Water in the soil, from 0 to 1. It rises with the rain and dries up later.
+uniform float soaked = 0.0;
+// What the sky puts into still water.
+uniform vec3 sky_tone = vec3(0.17, 0.21, 0.25);
+// Layers: meadow, forest litter, path, pebbles, rock, bare soil. Colors average 0.5; normals keep the height in B.
+uniform sampler2DArray layer_color : filter_linear_mipmap, repeat_enable;
+uniform sampler2DArray layer_shape : filter_linear_mipmap, repeat_enable;
+
+// Picks a slightly sharper mipmap, because the camera always looks down at the same angle.
+const float SHARPEN = 0.62;
+const float MEADOW = 0.0;
+const float LITTER = 1.0;
+const float PATH = 2.0;
+const float PEBBLES = 3.0;
+const float ROCK = 4.0;
+const float SOIL = 5.0;
+
+const float MOST_PUDDLES = 0.265;
+
+varying vec2 world_tile;
+varying float slope;
+varying vec3 ground_position;
+varying vec3 ground_normal;
+
+void vertex() {
+	vec3 world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_tile = world_position.xz;
+	ground_position = world_position;
+	ground_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+	slope = 1.0 - ground_normal.y;
+	if (ground_cover && UV.x > 0.5 && wind > 0.0) {
+		VERTEX.x += wind * 0.016 * sin(TIME * 2.5 + world_tile.x + 1.8 * world_tile.y);
+	}
+}
+
+// A layer wins where its own bumps stand above what lies below, so edges follow blades and stones.
+float over(float weight, float height, float softness) {
+	return smoothstep(0.0, softness, weight * (1.0 + softness) + (height - 1.0) * (1.0 - weight) * step(0.001, weight) - softness * (1.0 - weight));
+}
+
+// Rings of raindrops on still water: a slope in x and y.
+vec2 drops(vec2 p, float time) {
+	vec2 tilt = vec2(0.0);
+	for (int layer = 0; layer < 2; layer++) {
+		vec2 at = p * (3.1 + 1.7 * float(layer)) + 0.37 * float(layer);
+		vec2 cell = floor(at);
+		vec4 seed = texture(fields, cell * 0.129 + 0.31 * float(layer));
+		float age = fract(time * 1.3 + seed.r * 14.0);
+		vec2 away = fract(at) - 0.5 - (seed.gb - 0.5) * 0.4;
+		float reach = length(away);
+		float ring = exp(-pow((reach - 0.38 * age) * 22.0, 2.0)) * (1.0 - age);
+		tilt += away / max(reach, 0.02) * ring;
+	}
+	return tilt;
+}
+
+void lay(inout vec3 tone, inout vec3 relief, vec2 uv, vec2 dx, vec2 dy, float layer, vec3 paint, float weight, float bumps) {
+	if (weight < 0.004) {
+		return;
+	}
+	vec3 tex = textureGrad(layer_color, vec3(uv, layer), dx, dy).rgb * 2.0;
+	vec3 shape = textureGrad(layer_shape, vec3(uv, layer), dx, dy).rgb;
+	float share = over(weight, shape.b, 0.22);
+	tone = mix(tone, tex * paint, share);
+	relief = mix(relief, vec3((shape.rg - 0.5) * bumps, shape.b), share);
+}
+
+void fragment() {
+	vec2 fog = fog_at(world_tile);
+	float explored = fog.r;
+	float visible = fog.g;
+	float light_level = max(explored * 0.48, visible);
+	vec3 tone;
+	float roughness = surface_roughness;
+	float highlights = 0.18;
+	if (ground_cover) {
+		tone = mix(0.62 * pow(COLOR.rgb, vec3(1.35)) * (1.0 - 0.22 * rain), vec3(0.59, 0.64, 0.69), snow * 0.89);
+		highlights = 0.04;
+	} else {
+		vec2 p = world_tile;
+		vec4 broad = texture(fields, p * 0.044);
+		vec4 medium = texture(fields, MEDIUM_TURN * p * 0.143);
+		vec4 fine = detail ? texture(fields, p * 0.491) : medium;
+		float forest = COLOR.r;
+		float upland = COLOR.g;
+		float cliff = COLOR.b;
+		float wetness = UV2.x;
+		float straw = straw_at(broad, medium, fine.r, forest, upland);
+		float soil = soil_at(broad, medium, fine.r, upland);
+		vec2 dx = dFdx(p) * SHARPEN;
+		vec2 dy = dFdy(p) * SHARPEN;
+
+		vec3 meadow = textureGrad(layer_color, vec3(p * 0.21, MEADOW), dx * 0.21, dy * 0.21).rgb * 2.0;
+		vec3 shape = textureGrad(layer_shape, vec3(p * 0.21, MEADOW), dx * 0.21, dy * 0.21).rgb;
+		if (detail) {
+			// A second, turned copy hides the repeating tile.
+			vec2 q = MEDIUM_TURN * p * 0.157 + 0.37;
+			mat2 turned = MEDIUM_TURN * 0.157;
+			float mask = smoothstep(0.42, 0.58, medium.g + (shape.b - 0.5) * 0.3);
+			meadow = mix(meadow, textureGrad(layer_color, vec3(q, MEADOW), turned * dx, turned * dy).rgb * 2.0, mask);
+			shape = mix(shape, textureGrad(layer_shape, vec3(q, MEADOW), turned * dx, turned * dy).rgb, mask);
+		}
+		vec3 turf = turf_color(straw, forest);
+		tone = turf * meadow * (0.80 + 0.40 * medium.r) * (0.90 + 0.20 * COLOR.a);
+		vec3 relief = vec3((shape.rg - 0.5) * 0.9, shape.b);
+		// How rough the layer is when dry, and how much water it drinks: earth turns dark, grass and stone hardly do.
+		float dry = 0.90 - 0.10 * shape.b;
+		float thirst = 0.35;
+
+		// Fallen leaves gather under the trees, bare soil shows through a dry meadow.
+		float litter = clamp(forest * 1.15 - 0.30 + (medium.r - 0.5) * 1.1, 0.0, 0.92);
+		litter = max(litter, smoothstep(0.25, 0.85, UV2.y + (fine.r - 0.5) * 0.35) * 0.80);
+		lay(tone, relief, p * 0.24, dx * 0.24, dy * 0.24, LITTER, vec3(0.098, 0.072, 0.036), litter, 1.0);
+		thirst = mix(thirst, 0.60, litter);
+		lay(tone, relief, p * 0.19, dx * 0.19, dy * 0.19, SOIL, vec3(0.180, 0.128, 0.068), soil * 0.66 * (1.0 - forest), 0.9);
+		thirst = mix(thirst, 1.0, soil * 0.66 * (1.0 - forest));
+
+		// Yards and footpaths. Tufts reach into them, so the edge is ragged.
+		float trodden = trodden_at(p);
+		if (trodden > 0.0) {
+			// The middle of a path is packed hard and pale, a yard is darker and keeps islands of grass.
+			vec3 earth = mix(vec3(0.112, 0.082, 0.048), vec3(0.206, 0.154, 0.094), medium.r * 0.6 + fine.b * 0.4);
+			earth *= 0.88 + 0.36 * smoothstep(0.60, 1.0, trodden);
+			trodden = smoothstep(0.20, 0.72, trodden + (fine.r - 0.5) * 0.52 + (medium.g - 0.5) * 0.72 * (1.15 - trodden));
+			lay(tone, relief, p * 0.27, dx * 0.27, dy * 0.27, PATH, earth, trodden * 0.96, 0.9);
+			thirst = mix(thirst, 1.0, trodden);
+			dry = mix(dry, 0.97, trodden);
+		}
+
+		float track = 0.0;
+		float rut = 0.0;
+		if (max(UV.x, UV.y) > 0.001) {
+			// Continuous world coordinates carry both wheel tracks across chunk edges.
+			vec2 center = mod(p + vec2(11.0), vec2(22.0)) - vec2(11.0);
+			center += (broad.r - 0.5) * 0.61 + (medium.r - 0.5) * 0.094;
+			vec2 across = abs(center.yx);
+			vec2 weights = smoothstep(vec2(0.03), vec2(0.68), UV);
+			vec2 wear = weights * (1.0 - smoothstep(vec2(0.34), vec2(0.86),
+				across + (fine.b - 0.5) * 0.16 + (fine.r - 0.5) * 0.20));
+			track = max(wear.x, wear.y);
+			vec2 grooves = weights * (1.0 - smoothstep(vec2(0.02), vec2(0.13), abs(across - vec2(0.262))));
+			rut = max(grooves.x, grooves.y);
+			// Grass survives between the wheels.
+			vec2 spine = weights * (1.0 - smoothstep(vec2(0.03), vec2(0.12), across));
+			float path = track * (1.0 - 0.45 * max(spine.x, spine.y) * smoothstep(0.4, 0.6, medium.g));
+			vec3 dust = mix(vec3(0.150, 0.108, 0.062), vec3(0.262, 0.196, 0.118), medium.r) * (1.0 - 0.34 * rut);
+			lay(tone, relief, p * 0.27, dx * 0.27, dy * 0.27, PATH, dust, path, 1.3);
+			thirst = mix(thirst, 1.0, path);
+			dry = mix(dry, 0.97 - 0.12 * rut, path);
+		}
+
+		float rock = smoothstep(0.13, 0.62, cliff + 0.85 * slope + (medium.g - 0.5) * 0.18);
+		vec2 relief_bump = vec2(0.0);
+		if (rock > 0.0) {
+			// Steep faces take their texture from the side so it does not smear downhill.
+			vec3 facing = pow(abs(ground_normal), vec3(4.0));
+			facing /= facing.x + facing.y + facing.z;
+			vec3 at = ground_position * 0.23;
+			vec3 stone = texture(layer_color, vec3(at.xz, ROCK)).rgb * facing.y
+				+ texture(layer_color, vec3(at.zy, ROCK)).rgb * facing.x
+				+ texture(layer_color, vec3(at.xy, ROCK)).rgb * facing.z;
+			vec3 crag = texture(layer_shape, vec3(at.xz, ROCK)).rgb * facing.y
+				+ texture(layer_shape, vec3(at.zy, ROCK)).rgb * facing.x
+				+ texture(layer_shape, vec3(at.xy, ROCK)).rgb * facing.z;
+			vec4 crack = texture(fields, (p + ground_position.yy * 0.7) * 0.083);
+			vec3 granite = stone * 2.0 * mix(vec3(0.120, 0.112, 0.100), vec3(0.255, 0.232, 0.196), broad.r);
+			// Bedding layers tilt gently and are broken up by the noise.
+			float layer = ground_position.y * 3.4 + 0.35 * p.x + (crack.r - 0.5) * 3.2;
+			float seam = abs(fract(layer) - 0.5) * 2.0;
+			granite *= 0.80 + 0.24 * smoothstep(0.05, 0.30, seam + (crag.b - 0.5) * 0.5);
+			granite *= 0.55 + 0.85 * crag.b;
+			// Moss and turf settle on the flatter ledges.
+			float ledge = smoothstep(0.20, 0.05, slope) * smoothstep(0.42, 0.58, 0.6 * medium.r + 0.4 * crag.b);
+			granite = mix(granite, turf * meadow, 0.85 * ledge);
+			float share = over(rock, crag.b, 0.3);
+			relief_bump = (crag.rg - 0.5) * 2.6 + vec2(crack.g - 0.5, seam - 0.5) * 0.22;
+			tone = mix(tone, granite, share);
+			relief *= 1.0 - share;
+			rock = share;
+			thirst = mix(thirst, 0.45, share);
+			dry = mix(dry, 0.86 - 0.22 * crag.b, share);
+		}
+
+		float verge = smoothstep(0.015, 0.30, wetness + (medium.g - 0.5) * 0.20 + (fine.r - 0.5) * 0.08);
+		vec3 bank = mix(vec3(0.250, 0.215, 0.165), vec3(0.085, 0.080, 0.062), smoothstep(0.24, 0.51, wetness));
+		lay(tone, relief, p * 0.46, dx * 0.46, dy * 0.46, PEBBLES, bank, verge, 1.6);
+		thirst = mix(thirst, 0.5, verge);
+		dry = mix(dry, 0.80 - 0.18 * relief.b, verge);
+
+		// Deep gaps between blades and stones stay dark.
+		tone *= 0.78 + 0.34 * relief.b;
+		tone *= 1.0 - UV2.y * UV2.y * 0.30;
+		// Water gathers in ruts, on trodden earth and in the hollows of the relief, and never on a slope.
+		float hollow = medium.r * 0.50 + broad.b * 0.28 + fine.b * 0.10 + 0.20 * rut + 0.11 * trodden + 0.05 * track
+			- 0.13 * relief.b - 0.10 * litter;
+		float shore = 1.0 - MOST_PUDDLES * soaked;
+		float level = (1.0 - smoothstep(0.02, 0.10, slope)) * (1.0 - rock) * (1.0 - verge) * smoothstep(0.0, 0.25, soaked);
+		float puddle = smoothstep(shore * 0.72, shore * 0.72 + 0.045, hollow) * level;
+		float mud = max(puddle, smoothstep(shore * 0.72 - 0.14, shore * 0.72 + 0.01, hollow) * level);
+		float damp = max(soaked, 0.8 * rain);
+		tone *= 1.0 - damp * thirst * (0.36 + 0.24 * mud);
+		// Shallow water keeps the color of its bed and takes some of the sky.
+		vec3 pool = tone * vec3(0.42, 0.43, 0.42) + sky_tone * 0.30;
+		tone = mix(tone, pool, puddle);
+		roughness = mix(dry, dry * 0.72, damp * (0.4 + 0.6 * thirst));
+		roughness = mix(roughness, 0.42, mud * thirst);
+		roughness = mix(roughness, 0.06, puddle);
+		roughness -= 0.22 * smoothstep(0.24, 0.45, wetness);
+		highlights = mix(highlights + 0.12 * damp + 0.14 * mud * thirst, 0.55, puddle);
+		float frost = frost_at(broad, medium, fine.g, slope * 0.59 + 0.3 * rut + 0.36 * verge + 0.25 * trodden);
+		tone = mix(tone, SNOW_TONE * (0.86 + 0.20 * fine.g), frost * (0.90 + 0.10 * relief.b));
+		roughness = mix(roughness, 0.80, frost);
+		highlights = mix(highlights, 0.25, frost);
+		if (detail) {
+			// Texture space follows the world axes, so the bump is turned into view space directly.
+			vec2 lean = (relief.xy * 1.8 + relief_bump * rock) * (1.0 - 0.75 * frost) * (1.0 - puddle)
+				+ (vec2(fine.g, medium.b) - 0.5) * 0.10 * (1.0 - puddle);
+			if (puddle > 0.01 && rain > 0.01 && wind > 0.0) {
+				lean += drops(p, TIME) * 0.55 * rain * puddle;
+			}
+			NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(lean.x, 0.0, -lean.y, 0.0)).xyz);
+		}
+	}
+	tone = pigment(tone);
+#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
+	if (ground_cover) {
+		// Tiny blades take the light of the ground, or their far sides turn black.
+		NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+	}
+#endif
+	ALBEDO = max(tone, vec3(0.0)) * light_level * cloud_light(world_tile, TIME);
+	EMISSION = vec3(0.018, 0.023, 0.034) * (1.0 - explored);
+	SPECULAR = highlights * light_level;
+	ROUGHNESS = clamp(roughness, 0.0, 1.0);
+}

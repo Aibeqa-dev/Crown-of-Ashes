@@ -1,6 +1,7 @@
 extends Node3D
 ## Compares the look of the game with the experimental one on a ready village.
-## Graphics_Test_Lighting.tscn switches the light, Graphics_Test_Buildings.tscn the materials under the new light.
+## Graphics_Test_Lighting.tscn switches the light, Graphics_Test_Buildings.tscn the materials and
+## Graphics_Test_Terrain.tscn the ground. Earlier stages stay on while a later one is compared.
 ## Run a scene (F6 in the editor) or write pictures:
 ## godot --path . --resolution 1280x720 res://GraphicsOverhaul/DemoScenes/Graphics_Test_Lighting.tscn -- --out=/folder [--only=day,night] [--state=before,after] [--quality=high] [--time]
 
@@ -11,6 +12,7 @@ const Village = preload("res://tests/winter_worlds.gd")
 const Worlds = preload("res://tests/boss_worlds.gd")
 const LightingOverhaul = preload("res://GraphicsOverhaul/Lighting/lighting_overhaul.gd")
 const MaterialOverhaul = preload("res://GraphicsOverhaul/Materials/material_overhaul.gd")
+const GroundOverhaul = preload("res://GraphicsOverhaul/Terrain/ground_overhaul.gd")
 const DAY := Calendar.DAY_SECONDS
 const TOKEN := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 ## Caption, second of the calendar, height of the picture in cells, building in its middle.
@@ -20,6 +22,7 @@ const MOMENTS := {
 	"close": ["Вблизи", DAY * 2.0 + 12.0, 6.5, "house"],
 	"walls": ["Стены", DAY * 2.0 + 12.0, 3.6, "settlement_center"],
 	"rain": ["Дождь", DAY * 2.0 + 118.0, 13.0, "house"],
+	"mud": ["Лужи", DAY * 2.0 + 150.0, 6.5, "campfire"],
 	"night": ["Ночь", DAY * 2.0 + 290.0, 13.0, "house"],
 	"winter": ["Зима", DAY * 7.0 + 12.0, 13.0, "house"],
 }
@@ -27,12 +30,13 @@ const QUALITIES := ["high", "medium", "low"]
 const WARM_UP := 12
 const TIMED_FRAMES := 60
 
-## What the switch changes: "light" or "materials".
+## What the switch changes: "light", "materials" or "ground".
 @export var subject := "light"
 
 var view: Node3D
 var lighting: Node
 var materials: Node
+var ground: Node
 var _frame: Dictionary
 var _quality := "high"
 var _status: Label
@@ -52,8 +56,10 @@ func _ready() -> void:
 	view.setup(sim.world)
 	view.set_display_preferences(_quality, false, "E")
 	lighting = LightingOverhaul.attach(view)
-	if subject == "materials":
+	if subject != "light":
 		materials = MaterialOverhaul.attach(view)
+	if subject == "ground":
+		ground = GroundOverhaul.attach(view)
 	var options := _options()
 	if options.has("out"):
 		_shoot.call_deferred(options)
@@ -98,12 +104,12 @@ func _switch() -> void:
 
 func _name_switch() -> void:
 	var tested := _tested()
-	var caption := "Материалы" if subject == "materials" else "Свет"
+	var caption: String = {"light": "Свет", "materials": "Материалы", "ground": "Земля"}[subject]
 	_switch_button.text = " Нужен Forward+ " if tested == null \
 		else " %s: %s (пробел) " % [caption, "новое" if tested.enabled else "как в игре"]
 
 func _tested() -> Node:
-	return materials if subject == "materials" else lighting
+	return {"light": lighting, "materials": materials, "ground": ground}[subject]
 
 func _add_controls() -> void:
 	_status = Label.new()
