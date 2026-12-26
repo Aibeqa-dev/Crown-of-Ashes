@@ -206,7 +206,7 @@ static func _ratio(wanted: Color, base: Color) -> Color:
 static func _part(kind: String, source: Array, skeleton: Skeleton3D) -> Mesh:
 	var key := "%s:%s" % [kind, source[0].get_instance_id()]
 	if not _parts.has(key):
-		_parts[key] = Avatar._only_bones(source[0], source[1], skeleton, ["Head"], Avatar.NECK_WEIGHT) if kind == "head" \
+		_parts[key] = Avatar._head_only(source[0], source[1], skeleton) if kind == "head" \
 			else _tailor(source[0], source[1], kind)
 	return _parts[key]
 

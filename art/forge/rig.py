@@ -101,7 +101,9 @@ def settle(p):
     slim = smooth(.13, .09, np.abs(x)) if p.mat != "metal" else 0 * x
     up = w[:, BI["Chest"]] * smooth(1.27, 1.34, y) * slim
     w[:, BI["Chest"]] -= up
-    head = w[:, BI["Head"]] * (1 - smooth(1.35, 1.41, y)) * (p.mat != "metal")
+    # The neck ends at the jaw line, which rises from the chin to the ears. The chin and the beard turn with the head,
+    # otherwise the bent neck of a standing figure pushes them into the mouth.
+    head = w[:, BI["Head"]] * (1 - smooth(1.345, 1.395, y + .6 * z)) * (p.mat not in ("metal", "hair"))
     w[:, BI["Head"]] -= head
     w[:, BI["Neck"]] += up + head
     for s in "+-":

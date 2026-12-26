@@ -12,8 +12,10 @@ const HEIGHT_SCALE := HERO_HEIGHT / STANDING_HEIGHT
 # Paint used on the meshes. Player choices are applied as a ratio to it.
 const SKIN_BASE := Color("d6a27d")
 const HAIR_BASE := Color("493129")
-# The neck bends between chest and head, so the bare body borrows it with the head.
+# How much of a skin vertex the head must move before a villager's shirt gives it away with the head.
 const NECK_WEIGHT := 0.2
+# The borrowed head brings its neck along and overlaps the open neck of the body below.
+const HEAD_SKIN_WEIGHT := 0.97
 const PART_PREFIX := "AvatarPart_"
 const LOOK_META := &"world_avatar_look"
 const HELD_NODE_META := &"world_avatar_held_node"
@@ -152,7 +154,7 @@ static func _body(skeleton: Skeleton3D, source: Array, look: Dictionary, clothin
 	var original: Mesh = source[0]
 	if undressed:
 		if not _heads.has(original):
-			_heads[original] = _only_bones(original, source[1], skeleton, ["Head"], NECK_WEIGHT)
+			_heads[original] = _head_only(original, source[1], skeleton)
 		body.mesh = _heads[original]
 	else:
 		body.mesh = original
@@ -261,17 +263,21 @@ static func _cloth_of(source: Array) -> PackedStringArray:
 	return found
 
 
-static func _only_bones(source: Mesh, skin: Skin, skeleton: Skeleton3D, bone_names: Array, skin_weight := 0.98) -> ArrayMesh:
+## The head of a hero with the neck and every strand of hair. Beards and long hair hang on the neck and chest bones.
+static func _head_only(source: Mesh, skin: Skin, skeleton: Skeleton3D) -> ArrayMesh:
 	var result := ArrayMesh.new()
 	if skin == null:
 		return result
-	var selected_binds := {}
+	var head := {}
+	var head_and_neck := {}
 	for index in skin.get_bind_count():
 		var bone := String(skin.get_bind_name(index))
 		if bone.is_empty() and skin.get_bind_bone(index) >= 0:
 			bone = skeleton.get_bone_name(skin.get_bind_bone(index))
-		if bone in bone_names:
-			selected_binds[index] = true
+		if bone == "Head":
+			head[index] = true
+		if bone in ["Head", "Neck"]:
+			head_and_neck[index] = true
 	for surface in source.get_surface_count():
 		var arrays := source.surface_get_arrays(surface)
 		if arrays[Mesh.ARRAY_BONES] == null or arrays[Mesh.ARRAY_WEIGHTS] == null:
@@ -280,7 +286,9 @@ static func _only_bones(source: Mesh, skin: Skin, skeleton: Skeleton3D, bone_nam
 		var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
 		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var material := source.surface_get_material(surface)
-		var needed := skin_weight if material != null and material.resource_name == "skin" else 0.98
+		var paint := material.resource_name if material != null else ""
+		var selected_binds := head_and_neck if paint == "skin" else head
+		var needed := HEAD_SKIN_WEIGHT if paint == "skin" else 0.98
 		var selected_vertices := PackedByteArray()
 		selected_vertices.resize(vertices.size())
 		for vertex in vertices.size():
@@ -288,7 +296,7 @@ static func _only_bones(source: Mesh, skin: Skin, skeleton: Skeleton3D, bone_nam
 			for entry in range(vertex * 4, vertex * 4 + 4):
 				if selected_binds.has(bones[entry]):
 					selected_weight += weights[entry]
-			selected_vertices[vertex] = int(selected_weight > needed)
+			selected_vertices[vertex] = int(paint == "hair" or selected_weight > needed)
 		var selected := PackedInt32Array()
 		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
 		var length := indices.size() if not indices.is_empty() else vertices.size()

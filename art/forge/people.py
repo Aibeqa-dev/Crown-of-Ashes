@@ -58,8 +58,8 @@ def ambient(parts, rays=28, reach=.28, trim=True):
             if still and hits == rays and p.mat not in ("skin", "eye") and not getattr(p, "hang", None):
                 blind[k] = all(still.ray_cast(o, Vector(d), reach)[0] is not None for d in unit(d0 + nn * 1.02))
         occ = occ[inv.ravel()]
-        # Faces buried under other layers are never seen.
-        if p.mat not in ("skin", "eye"):
+        # Faces buried under other layers are never seen. Hair stays when the cloak comes off.
+        if p.mat not in ("skin", "eye", "hair"):
             keep = ~(blind[inv.ravel()][p.f].all(1))
             p.f = p.f[keep]
         out.append(1 - np.clip(occ * 1.15, 0, .80))
@@ -297,6 +297,11 @@ def bare(b, female):
     linen(.60, .885)
     if female:
         linen(1.015, 1.185)
+    # The head only casts its soft shadow on the neck. No material is called "shade", so it stays out of the file.
+    own = len(f.parts)
+    f.face()
+    for p in f.parts[own:]:
+        p.mat = "shade"
     return f
 
 
