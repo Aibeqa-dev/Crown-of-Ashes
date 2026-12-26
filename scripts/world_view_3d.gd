@@ -2067,7 +2067,7 @@ func _pick_entity(cursor: Vector2, group: String, owner := "", exclude := "", be
 			hit = entity.id
 	return hit if not hit.is_empty() and closest < _ground_hit_distance(ray) else ""
 
-func _nearby_id(group: String) -> String:
+func _nearby_id(group: String, foreign_packs := false) -> String:
 	var player: Dictionary = _frame.get("players", {}).get(_own_id, {})
 	if player.is_empty():
 		return ""
@@ -2079,17 +2079,25 @@ func _nearby_id(group: String) -> String:
 		var record: Dictionary = entries[id]
 		if group == "captives" and str(record.get("owner", "")) not in ["", _frame.get("settlement_owner", _own_id)]:
 			continue
+		if group == "drops" and _is_foreign_pack(record) != foreign_packs:
+			continue
 		var distance := origin.distance_squared_to(_point(record))
 		if distance < limit:
 			limit = distance
 			selected = id
 	return selected
 
+# Only the hero who died may empty the backpack, so it must not hide other things to pick up.
+func _is_foreign_pack(drop: Dictionary) -> bool:
+	return drop.get("item") == "death_backpack" and str(drop.get("owner", "")) not in ["", _own_id]
+
 func _update_hint() -> void:
 	if not is_instance_valid(_hint):
 		return
 	var captive: Dictionary = _frame.get("captives", {}).get(get_nearby_captive_id(), {})
 	var drop_id := get_nearby_drop_id()
+	if drop_id.is_empty():
+		drop_id = _nearby_id("drops", true)
 	var drop: Dictionary = _frame.get("drops", {}).get(drop_id, {})
 	var message := ""
 	var anchor := Vector3.ZERO
@@ -2099,7 +2107,10 @@ func _update_hint() -> void:
 		anchor = _ground(_point(captive)) + Vector3.UP * 1.66
 	elif not drop.is_empty():
 		var item := str(drop.get("item", ""))
-		if item == "death_backpack":
+		if _is_foreign_pack(drop):
+			var keeper := str(drop.get("owner_name", ""))
+			message = ("Чужой рюкзак · %s" if _language == "ru" else "Not your backpack · %s") % keeper
+		elif item == "death_backpack":
 			message = "Забрать вещи из рюкзака" if _language == "ru" else "Recover items from the backpack"
 		else:
 			message = ("%s %s ×%d" % ["Подобрать" if _language == "ru" else "Pick up",
@@ -2113,7 +2124,7 @@ func _update_hint() -> void:
 			message = ""
 	_hint.visible = not message.is_empty() and not quiet
 	if _hint.visible:
-		_hint.text = "%s  %s" % [_interact_key, message]
+		_hint.text = message if _is_foreign_pack(drop) and captive.is_empty() else "%s  %s" % [_interact_key, message]
 		_hint.position = anchor
 
 func _observe_world_sounds(events: Array, initial: bool) -> void:

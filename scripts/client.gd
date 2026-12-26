@@ -188,6 +188,7 @@ const RESULTS := {
 	"invalid_amount": ["Укажите допустимое количество.", "Enter a valid amount."],
 	"bag_full": ["В сумке не хватает свободных ячеек или места в стопках этого предмета.", "There is not enough room in empty slots or stacks of this item."],
 	"ground_full": ["Здесь слишком много предметов. Подберите часть и попробуйте снова.", "Too many items on the ground. Pick some up and try again."],
+	"not_your_pack": ["Это чужой рюкзак. Забрать его может только хозяин.", "This backpack belongs to someone else. Only its owner can take it."],
 	"drop_missing": ["Предмет уже подобрали.", "The item has already been picked up."],
 	"tool_required": ["Выберите лопату на панели быстрого доступа.", "Select the shovel on the hotbar."],
 	"already_dug": ["Здесь уже копали. Выберите другую клетку.", "This tile has been dug. Try another one."],

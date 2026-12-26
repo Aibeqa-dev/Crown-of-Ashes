@@ -79,6 +79,9 @@ class MapLens extends Control:
 			glass.queue_redraw()
 			rim.queue_redraw())
 
+	func _has_point(point: Vector2) -> bool:
+		return point.distance_to(size * 0.5) <= size.x * 0.5 if round else Rect2(Vector2.ZERO, size).has_point(point)
+
 	func _shape(inset: float) -> PackedVector2Array:
 		var area := map.board_rect if map.board_rect.has_area() else Rect2(Vector2.ZERO, size)
 		area = area.grow(-inset)
@@ -97,6 +100,11 @@ class MapLens extends Control:
 
 class TerrainMap extends Control:
 	signal board_changed
+	const MAX_ZOOM := 8.0
+	const CLICK_ZOOM := 1.8
+	const WHEEL_ZOOM := 1.25
+	## A press that moves less than this is a click, not a drag.
+	const DRAG_START := 5.0
 	const LAND := {
 		"plain": Color("93905f"), "forest": Color("435a3c"), "hill": Color("9c8359"),
 		"mountain": Color("777970"), "river": Color("436c70"), "water": Color("355762"),
@@ -115,6 +123,12 @@ class TerrainMap extends Control:
 	var identity := ""
 	var radius := 26
 	var show_world := false
+	var zoom := 1.0
+	# The tile in the middle of the window, in fractions of a tile.
+	var focus := Vector2.ZERO
+	var _tile_size := 0.0
+	var _pressed_at := Vector2.INF
+	var _dragged := false
 	var overview_texture: ImageTexture
 	var overview_area := Rect2i()
 	var board_rect := Rect2()
@@ -136,6 +150,54 @@ class TerrainMap extends Control:
 		fog_overlay.material = fog_material
 		add_child(fog_overlay)
 		fog_overlay.hide()
+
+	func reset_zoom() -> void:
+		zoom = 1.0
+		_pressed_at = Vector2.INF
+		queue_redraw()
+
+	## Zooms so that the tile under the point stays in place.
+	func zoom_at(point: Vector2, factor: float) -> void:
+		if _tile_size <= 0.0:
+			return
+		var next := clampf(zoom * factor, 1.0, MAX_ZOOM)
+		var from_middle := point - board_rect.get_center()
+		focus += from_middle / _tile_size
+		_tile_size *= next / zoom
+		focus -= from_middle / _tile_size
+		zoom = next
+		queue_redraw()
+
+	func zoom_step(factor: float) -> void:
+		zoom_at(board_rect.get_center(), factor)
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseMotion:
+			if not _pressed_at.is_finite():
+				return
+			_dragged = _dragged or event.position.distance_to(_pressed_at) >= DRAG_START
+			if _dragged and _tile_size > 0.0:
+				focus -= (event.position - _pressed_at) / _tile_size
+				_pressed_at = event.position
+				queue_redraw()
+			accept_event()
+		elif event is InputEventMouseButton:
+			accept_event()
+			if event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+				if _pressed_at.is_finite() and not _dragged:
+					zoom_at(event.position, CLICK_ZOOM)
+				_pressed_at = Vector2.INF
+			elif not event.pressed or not board_rect.has_point(event.position):
+				return
+			elif event.button_index == MOUSE_BUTTON_LEFT:
+				_pressed_at = event.position
+				_dragged = false
+			elif event.button_index == MOUSE_BUTTON_RIGHT:
+				zoom_at(event.position, 1.0 / CLICK_ZOOM)
+			elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
+				zoom_at(event.position, WHEEL_ZOOM)
+			elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				zoom_at(event.position, 1.0 / WHEEL_ZOOM)
 
 	func update_map(source: RefCounted, frame: Dictionary, own_id: String, visibility: Fog = null) -> void:
 		var player: Dictionary = frame.get("players", {}).get(own_id, {})
@@ -192,7 +254,13 @@ class TerrainMap extends Control:
 		if board_rect != Rect2(origin, board):
 			board_rect = Rect2(origin, board)
 			board_changed.emit()
-		var map_zero := origin + (Vector2.ONE * 0.5 - Vector2(area.position)) * cell_size
+		cell_size *= zoom
+		_tile_size = cell_size
+		var half_view := board / cell_size * 0.5
+		focus = focus.clamp(Vector2(area.position) + half_view, Vector2(area.end) - half_view)
+		# The whole map at this zoom. The window shows the part of it inside the board.
+		var sheet := Rect2(board_rect.get_center() - (focus - Vector2(area.position)) * cell_size, Vector2(area.size) * cell_size)
+		var map_zero := sheet.position + (Vector2.ONE * 0.5 - Vector2(area.position)) * cell_size
 		if overview_texture == null or overview_area != area:
 			var terrain_image := Image.create_empty(area.size.x, area.size.y, false, Image.FORMAT_RGB8)
 			var survey: bool = finite and world.layout_revision == World.LARGE_LAYOUT
@@ -204,7 +272,7 @@ class TerrainMap extends Control:
 			else:
 				overview_texture = ImageTexture.create_from_image(terrain_image)
 			overview_area = area
-		draw_texture_rect(overview_texture, board_rect, false)
+		draw_texture_rect(overview_texture, sheet, false)
 		for id in known:
 			var settlement: Dictionary = known[id]
 			var marker := map_zero + Placement.point(settlement) * cell_size
@@ -265,7 +333,7 @@ class TerrainMap extends Control:
 			draw_polyline(tip, Color("282a1d"), 1.4, true)
 		draw_arc(avatar, 7.0, 0.0, TAU, 16, Color("282a1d"), 2.4, true)
 		draw_arc(avatar, 5.6, 0.0, TAU, 16, Color("faefc8"), 1.8, true)
-		_draw_fog(area, board_rect)
+		_draw_fog(area, sheet)
 
 	func _draw_fog(area: Rect2i, board: Rect2) -> void:
 		fog_overlay.visible = fog != null and fog.texture != null
@@ -604,6 +672,7 @@ func show_panel(which: String) -> void:
 		view.visible = key == active_panel
 	_layout_panels()
 	if active_panel == "map" and map_source != null:
+		main_map.reset_zoom()
 		main_map.update_map(map_source, map_frame, map_player, map_fog)
 
 func set_starter_hint(value: String) -> void:
@@ -696,7 +765,7 @@ func _layout_notice() -> void:
 func _layout_panels() -> void:
 	var bottom := size.y - PANEL_HOTBAR_CLEARANCE
 	# The panels of the settlement and of a building are as tall as their content.
-	var panel_bottoms := {"build": construction_bottom, "map": 661.0}
+	var panel_bottoms := {"build": construction_bottom, "map": 780.0}
 	for key: String in panel_bottoms:
 		var pane: Control = panel_views[key]
 		pane.offset_bottom = minf(panel_bottoms[key], bottom)
@@ -837,6 +906,15 @@ func _build_minimap() -> void:
 	var lens := MapLens.new()
 	lens.custom_minimum_size = Vector2(208, 208)
 	lens.setup(mini_map, true)
+	# The wheel over the corner map still reaches the camera.
+	lens.mouse_filter = Control.MOUSE_FILTER_PASS
+	lens.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	lens.tooltip_text = _t("Открыть карту", "Open the map")
+	lens.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			lens.accept_event()
+			if event.pressed:
+				ui_action.emit("panel", "map"))
 	stack.add_child(lens)
 	coords = _label("", 13, BONE)
 	coords.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -966,14 +1044,24 @@ func _build_panels() -> void:
 	_build_stock_selector(interaction_stock)
 	interaction_stock.hide()
 
-	var chart := _menu("map", _t("Карта региона", "Regional map"), Rect2(-295, 95, 590, 566), true)
+	var chart := _menu("map", _t("Карта региона", "Regional map"), Rect2(-295, 95, 590, 685), true)
+	var summary_row := _row(6)
+	chart.add_child(summary_row)
 	map_summary = _label("", 15, DIM)
-	chart.add_child(map_summary)
+	map_summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	summary_row.add_child(map_summary)
+	for step: Array in [["−", 1.0 / TerrainMap.CLICK_ZOOM, _t("Отдалить", "Zoom out")], ["+", TerrainMap.CLICK_ZOOM, _t("Приблизить", "Zoom in")]]:
+		var button := _button(step[0], "", "")
+		button.custom_minimum_size = Vector2(40, 30)
+		button.tooltip_text = step[2]
+		button.pressed.connect(func() -> void: main_map.zoom_step(step[1]))
+		summary_row.add_child(button)
 	main_map = TerrainMap.new()
 	main_map.radius = 35
 	main_map.show_world = true
 	var lens := MapLens.new()
 	lens.setup(main_map, false)
+	main_map.mouse_filter = Control.MOUSE_FILTER_STOP
 	lens.custom_minimum_size = Vector2(450, 100)
 	lens.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	chart.add_child(lens)
@@ -981,6 +1069,8 @@ func _build_panels() -> void:
 		"R — ruins · M — mine · C — old camp · Grey — cache opened"), 14, GOLD))
 	chart.add_child(_label(_t("Круг — вы · Квадрат — житель · Ромб — пленные · Треугольник — опасность",
 		"Circle — you · Square — resident · Diamond — captives · Triangle — warning"), 14, DIM))
+	chart.add_child(_label(_t("Щелчок или колесо — ближе · Правая кнопка — дальше · Зажмите и ведите — сдвинуть",
+		"Click or wheel — closer · Right click — farther · Hold and drag — move"), 14, DIM))
 
 func _build_preview_info() -> void:
 	preview_info = _plate(INK, EDGE, Vector4(14, 10, 14, 10))

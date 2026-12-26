@@ -67,6 +67,8 @@ static func valid_inventories(data: Dictionary, version: int) -> bool:
 				return false
 			if not pack.clothing.is_empty() and pack.clothing not in Pack.GARMENTS:
 				return false
+			if not pack.get("owner", "") is String:
+				return false
 			for key: String in ["x", "y"]:
 				var coordinate: Variant = pack.get(key)
 				if not (coordinate is int or coordinate is float) or not is_finite(float(coordinate)):
