@@ -71,7 +71,7 @@ func _ready() -> void:
 	# smith is the ID of both a building and a profession.
 	for k: String in PEOPLE:
 		items["actor_" + k] = PEOPLE[k]
-	items.merge({"pig":"Свинья", "chicken":"Курица"})
+	items.merge({"pig":"Свинья", "chicken":"Курица", "wolf":"Волк", "deer":"Олень"})
 	var ui := CanvasLayer.new()
 	add_child(ui)
 	var bar := HBoxContainer.new()

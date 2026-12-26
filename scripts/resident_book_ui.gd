@@ -563,6 +563,8 @@ func _endpoint(id: String) -> String:
 	match id:
 		"pig": return _t("Дикая свинья", "Wild pig")
 		"chicken": return _t("Курица", "Chicken")
+		"wolf": return _t("Волк", "Wolf")
+		"deer": return _t("Олень", "Deer")
 	return _item(id)
 
 func _form_kind(kind: String) -> String:

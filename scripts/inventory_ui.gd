@@ -52,6 +52,8 @@ const ITEM_NAMES := {
 	"raw_meat": ["Сырая свинина", "Raw pork"], "pig_hide": ["Свиная шкура", "Pig hide"],
 	"raw_chicken": ["Сырая курица", "Raw chicken"], "roast_chicken": ["Жареная курица", "Roast chicken"],
 	"fried_eggs": ["Яичница", "Fried eggs"],
+	"raw_venison": ["Сырая оленина", "Raw venison"], "roast_venison": ["Жареная оленина", "Roast venison"],
+	"deer_hide": ["Оленья шкура", "Deer hide"], "wolf_hide": ["Волчья шкура", "Wolf pelt"],
 	"chicken_skin": ["Куриная кожа", "Chicken skin"], "feather": ["Перья", "Feathers"],
 	"roast_meat": ["Жареная свинина", "Roast pork"], "leather": ["Выделанная кожа", "Cured leather"],
 	"leather_clothing": ["Кожаная одежда", "Leather clothing"], "padded_clothing": ["Стёганая одежда", "Padded clothing"],
@@ -818,7 +820,7 @@ func _item_use(item: String) -> String:
 			"Select the bow on the hotbar. Each shot requires one arrow.")
 		"arrow": return _t("Боеприпас для лука.", "Ammunition for the bow.")
 		"iron_pickaxe": return _t("Металлический инструмент для камня и руды", "Metal tool for stone and ore deposits")
-		"camp_meal", "fried_eggs", "roast_chicken", "roast_meat", "meal": return _t("Утоляет голод, восстанавливает здоровье и выносливость", "Satisfies hunger and restores health and stamina")
+		"camp_meal", "fried_eggs", "roast_chicken", "roast_meat", "roast_venison", "meal": return _t("Утоляет голод, восстанавливает здоровье и выносливость", "Satisfies hunger and restores health and stamina")
 		"cloth": return _t("Ткань из хлопка", "Cotton fabric")
 		"clothing": return _t("Портной шьёт одежду из ткани", "The tailor sews clothing from cloth")
 		"metal_parts": return _t("Металлические детали из слитка", "Metal parts forged from an ingot")
@@ -833,10 +835,12 @@ func _item_use(item: String) -> String:
 		"nails": return _t("Из железного слитка", "Forge from an iron ingot")
 		"raw_meat": return _t("Добывается с диких свиней. Жарится на костре или на кухне.", "Hunted from wild pigs. Roast over a campfire or at the kitchen.")
 		"raw_chicken": return _t("Добывается с диких кур. Жарится на костре или на кухне.", "Hunted from wild chickens. Roast over a campfire or at the kitchen.")
+		"raw_venison": return _t("Добывается с оленей. Жарится на костре или на кухне.", "Hunted from deer. Roast over a campfire or at the kitchen.")
 		"eggs": return _t("Жарятся на костре или на кухне.", "Fry over a campfire or at the kitchen.")
-		"pig_hide": return _t("Портной выделывает шкуру с водой.", "The tailor cures the hide with water.")
+		"wolf_hide": return _t("Портной шьёт из двух волчьих шкур и верёвки стёганую одежду.", "The tailor makes padded clothing from two pelts and rope.")
+		"pig_hide", "deer_hide": return _t("Портной выделывает шкуру с водой.", "The tailor cures the hide with water.")
 		"chicken_skin", "feather": return _t("Для стёганой одежды у портного.", "Used for padded clothing at the tailor.")
-		"animal_fat": return _t("Добывается со свиней или меняется на верёвки у торговца.", "Obtain from pigs or barter for rope at the trader.")
+		"animal_fat": return _t("Добывается со свиней и волков или меняется на верёвки у торговца.", "Obtain from pigs and wolves or barter for rope at the trader.")
 		"remedy": return _t("Из лечебных трав", "Prepare from medicinal herbs")
 		"bandage": return _t("Восстанавливает здоровье", "Restores health")
 	return ""

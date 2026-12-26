@@ -7,6 +7,24 @@ const REGION_SWEEP := 0.65
 const REGIONS_PER_SWEEP := 4
 const FLIGHT_TIME := 2.4
 const MAX_RANGE_FROM_HOME := 10
+# A hunting pack follows a hero farther than animals wander. See the leash in the catalog.
+const FARTHEST := 16
+const HERO_SPACE := 2.5
+# Wolves do not follow anybody this close to the heart of a settlement.
+const REFUGE := 9.0
+const BITE_REACH := 1.2
+const BITE_TIME := 0.45
+const PACK_SPACE := 0.8
+# After a bite a wolf leaps back and faces its prey, still within reach of a sword. Then it lunges again.
+const STAND_OFF := 1.6
+const LEAP_PACE := 2.4
+const LUNGE_TIME := 0.3
+# The members of a pack lunge one after another.
+const TURN_TIME := 0.55
+# A wounded wolf hunts from farther away, and one close to death gives up.
+const ANGER_TIME := 10.0
+const ANGER_SIGHT := 13.0
+const COURAGE := 0.3
 const REGION_OFFSETS := [Vector2i.ZERO, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP,
 	Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]
 const NO_CELL := Vector2i(1000000, 1000000)
@@ -15,6 +33,10 @@ var _simulation: WeakRef
 var _region_members := {}
 var _active := {}
 var _routes := {}
+# Hunts and anger last for a session only, like routes.
+var _hunts := {}
+var _angry := {}
+var _turns := {}
 var _elapsed := 0.0
 var _sweep := REGION_SWEEP
 
@@ -25,6 +47,10 @@ func _init(sim: RefCounted) -> void:
 		sim.data.animals = {}
 	if not sim.data.get("wildlife_regions") is Dictionary:
 		sim.data.wildlife_regions = {}
+	if not sim.data.has("wildlife_species"):
+		sim.data.wildlife_species = Catalog.SPECIES.keys()
+		for key: String in sim.data.wildlife_regions:
+			sim.data.wildlife_regions[key] = false
 	for id in sim.data.animals:
 		var animal: Dictionary = sim.data.animals[id]
 		_index(str(id), _home(animal))
@@ -56,7 +82,7 @@ static func visible(record: Dictionary) -> bool:
 
 func nearby(point: Vector2, radius: float) -> Array[String]:
 	var sim: RefCounted = _simulation.get_ref()
-	var reach := Vector2.ONE * (radius + MAX_RANGE_FROM_HOME)
+	var reach := Vector2.ONE * (radius + FARTHEST)
 	var first := _region(Vector2i((point - reach).floor()))
 	var last := _region(Vector2i((point + reach).floor()))
 	var candidates: Array[String] = []
@@ -81,6 +107,8 @@ func hit(id: String, damage: float, attacker_pos: Vector2) -> String:
 	animal.hp = maxf(0.0, float(animal.hp) - damage)
 	_routes.erase(id)
 	if visible(animal):
+		if _provoke(sim, id, animal, damage):
+			return "animal_hit"
 		animal.state = "flee"
 		animal.flee_until = sim.clock + FLIGHT_TIME
 		animal.flee_x = attacker_pos.x
@@ -88,6 +116,7 @@ func hit(id: String, damage: float, attacker_pos: Vector2) -> String:
 		animal.decision_at = sim.clock
 		return "animal_hit"
 	var rule: Dictionary = Catalog.SPECIES[animal.species]
+	_calm(id, animal)
 	animal.state = "dead"
 	var cycle := int(animal.get("cycle", 0))
 	var salt := id.hash() + cycle
@@ -126,9 +155,10 @@ func _update_regions(sim: RefCounted) -> void:
 	var expanded := 0
 	for region: Vector2i in _active:
 		var key := "%d,%d" % [region.x, region.y]
-		if sim.data.wildlife_regions.has(key):
+		var known: bool = sim.data.wildlife_regions.has(key)
+		if known and bool(sim.data.wildlife_regions[key]):
 			continue
-		_populate(sim, region)
+		_populate(sim, region, Catalog.FIRST_SPECIES if known else [])
 		sim.data.wildlife_regions[key] = true
 		expanded += 1
 		if expanded >= REGIONS_PER_SWEEP:
@@ -141,8 +171,10 @@ func _add_active(regions: Dictionary, point: Vector2) -> void:
 		regions[center + offset] = true
 
 
-func _populate(sim: RefCounted, region: Vector2i) -> void:
+func _populate(sim: RefCounted, region: Vector2i, settled: Array) -> void:
 	for species: String in Catalog.SPECIES:
+		if species in settled:
+			continue
 		var rule: Dictionary = Catalog.SPECIES[species]
 		var salt := int(sim.data.seed) ^ species.hash()
 		if float(_roll(region, salt, 10000)) >= float(rule.chance) * 10000.0:
@@ -173,9 +205,9 @@ func _find_habitat(sim: RefCounted, region: Vector2i, rule: Dictionary, salt: in
 		var dx := _roll(region, salt + 101 + 177 * sample, range_side)
 		var dy := _roll(region, salt + 419 + 479 * sample, range_side)
 		var point := (near - Vector2i(extent, extent) if try_near else origin) + Vector2i(dx, dy)
-		if _region(point) != region or not _can_step(sim, point) or sim.is_obstacle(point) or not _natural_distance(sim, point):
+		if _region(point) != region or not _can_step(sim, point) or sim.is_obstacle(point) or not _natural_distance(sim, point, rule):
 			continue
-		if not _open_neighbor(sim, point) or _used_home(sim, point) or not _outside_player_space(sim, point):
+		if not _open_neighbor(sim, point) or _used_home(sim, point) or not _outside_player_space(sim, point, rule):
 			continue
 		var habitat := int(rule.terrain.get(sim.world.terrain(point), 0))
 		if habitat > _roll(point, salt + 359, 100):
@@ -191,20 +223,22 @@ func _used_home(sim: RefCounted, point: Vector2i) -> bool:
 	return false
 
 
-func _natural_distance(sim: RefCounted, point: Vector2i) -> bool:
+func _natural_distance(sim: RefCounted, point: Vector2i, rule: Dictionary) -> bool:
+	var apart := float(rule.get("apart", 0.0))
 	for site in sim.data.settlements.values():
-		if Vector2(point).distance_squared_to(_position(site)) < 49.0:
+		if Vector2(point).distance_squared_to(_position(site)) < maxf(49.0, apart * apart):
 			return false
 	for player in sim.data.players.values():
 		var spawn := Vector2(float(player.get("spawn_x", player.x)), float(player.get("spawn_y", player.y)))
-		if Vector2(point).distance_squared_to(spawn) < 25.0:
+		if Vector2(point).distance_squared_to(spawn) < maxf(25.0, apart * apart):
 			return false
 	return true
 
 
-func _outside_player_space(sim: RefCounted, cell: Vector2i) -> bool:
+func _outside_player_space(sim: RefCounted, cell: Vector2i, rule: Dictionary) -> bool:
+	var space := float(rule.get("apart", HERO_SPACE))
 	for owner in sim.sessions.values():
-		if Vector2(cell).distance_squared_to(_position(sim.data.players[owner])) < 6.25:
+		if Vector2(cell).distance_squared_to(_position(sim.data.players[owner])) < space * space:
 			return false
 	return true
 
@@ -254,12 +288,12 @@ func _recover(sim: RefCounted, id: String, animal: Dictionary, region: Vector2i)
 	var rule: Dictionary = Catalog.SPECIES[species]
 	var cell := _home(animal)
 	var cycle := int(animal.get("cycle", 0)) + 1
-	if not _can_step(sim, cell) or not _natural_distance(sim, cell) or not _open_neighbor(sim, cell):
+	if not _can_step(sim, cell) or not _natural_distance(sim, cell, rule) or not _open_neighbor(sim, cell):
 		cell = _find_habitat(sim, region, rule, int(sim.data.seed) ^ id.hash() ^ cycle)
 		if cell == NO_CELL:
 			animal.respawn_at = sim.clock + REGION_SWEEP
 			return
-	if not _outside_player_space(sim, cell):
+	if not _outside_player_space(sim, cell, rule):
 		animal.respawn_at = sim.clock + REGION_SWEEP
 		return
 	sim.data.animals[id] = _new_animal(sim, species, cell, cycle)
@@ -278,7 +312,11 @@ func _move(sim: RefCounted, id: String, animal: Dictionary, interval: float) -> 
 				break
 		return
 	var rule: Dictionary = Catalog.SPECIES[animal.species]
+	if rule.has("wary"):
+		_startle(sim, id, animal, point, float(rule.wary))
 	var fleeing := float(sim.clock) < float(animal.get("flee_until", 0.0))
+	if rule.has("hunt") and not fleeing and _hunt(sim, id, animal, point, rule.hunt, interval):
+		return
 	if _routes.has(id) and animal.state == "flee" and not fleeing:
 		_routes.erase(id)
 	if not _routes.has(id):
@@ -302,6 +340,160 @@ func _move(sim: RefCounted, id: String, animal: Dictionary, interval: float) -> 
 			animal.decision_at = sim.clock + (0.12 if fleeing else 1.45)
 
 
+## A hero nearby scares the animal before the first blow.
+func _startle(sim: RefCounted, id: String, animal: Dictionary, point: Vector2, distance: float) -> void:
+	for owner: String in sim.sessions.values():
+		var hero := _position(sim.data.players[owner])
+		var noticed := distance * (2.0 if bool(sim.intents[owner].get("running", false)) else 1.0)
+		if point.distance_squared_to(hero) > noticed * noticed:
+			continue
+		if animal.state != "flee":
+			_routes.erase(id)
+			animal.decision_at = sim.clock
+		animal.state = "flee"
+		animal.flee_until = sim.clock + 1.2
+		animal.flee_x = hero.x
+		animal.flee_y = hero.y
+		return
+
+
+## A wounded hunter turns on the nearest hero together with its pack. False when it runs instead.
+func _provoke(sim: RefCounted, id: String, animal: Dictionary, damage: float) -> bool:
+	var rule: Dictionary = Catalog.SPECIES[animal.species]
+	if not rule.has("hunt") or float(animal.hp) < float(animal.max_hp) * COURAGE:
+		_calm(id, animal)
+		return false
+	if _prey(sim, _position(animal), _home(animal), ANGER_SIGHT, float(rule.hunt.leash)).is_empty():
+		_calm(id, animal)
+		return false
+	for mate in _region_members.get(_region(_home(animal)), []):
+		if sim.data.animals[mate].species == animal.species and visible(sim.data.animals[mate]):
+			_angry[mate] = sim.clock + ANGER_TIME
+	return true
+
+
+func _calm(id: String, animal: Dictionary) -> void:
+	_hunts.erase(id)
+	_angry.erase(id)
+	animal.erase("facing_x")
+	animal.erase("facing_y")
+
+
+## The nearest hero that a pack may attack: on foot, away from settlements and not too far from the den.
+func _prey(sim: RefCounted, point: Vector2, home: Vector2i, sight: float, leash: float) -> String:
+	var nearest := sight * sight
+	var result := ""
+	for owner: String in sim.sessions.values():
+		var player: Dictionary = sim.data.players[owner]
+		var hero := _position(player)
+		var distance := hero.distance_squared_to(point)
+		if distance > nearest or hero.distance_squared_to(Vector2(home)) > leash * leash or float(player.health) <= 0.0:
+			continue
+		if sim.clock < float(sim.intents[owner].get("grace_until", 0.0)) or not sim.can_move(hero) \
+				or sim.data.settlements.values().any(func(site: Dictionary) -> bool: return hero.distance_to(_position(site)) < REFUGE):
+			continue
+		nearest = distance
+		result = owner
+	return result
+
+
+## Runs a hunter for one step. False when there is nobody to hunt.
+func _hunt(sim: RefCounted, id: String, animal: Dictionary, point: Vector2, rule: Dictionary, interval: float) -> bool:
+	var hunt: Dictionary = _hunts.get(id, {})
+	if sim.clock < float(hunt.get("rest_until", 0.0)):
+		return false
+	# A pack that has seen somebody keeps after them a little longer.
+	var sight := ANGER_SIGHT if sim.clock < float(_angry.get(id, 0.0)) else float(rule.sight) + (3.0 if hunt.has("prey") else 0.0)
+	var prey := _prey(sim, point, _home(animal), sight, float(rule.leash))
+	if prey.is_empty():
+		if hunt.has("prey"):
+			_give_up(sim, id, animal)
+		return false
+	if hunt.get("prey") != prey:
+		_routes.erase(id)
+		hunt = {"prey": prey, "plan_at": 0.0, "bite_at": sim.clock + 0.4}
+		_hunts[id] = hunt
+	animal.state = "hunt"
+	var hero := _position(sim.data.players[prey])
+	var offset := hero - point
+	var clear: bool = offset.length() <= 2.2 and sim.can_move(point + offset * 0.5) and not sim.is_obstacle(Vector2i((point + offset * 0.5).round()))
+	if not clear:
+		hunt.erase("lunge")
+		return _chase(sim, id, animal, point, hero, hunt, float(rule.speed) * interval)
+	_routes.erase(id)
+	hunt.plan_at = 0.0
+	animal.facing_x = offset.x
+	animal.facing_y = offset.y
+	if not hunt.has("lunge") and sim.clock >= float(hunt.bite_at) - LUNGE_TIME and sim.clock >= float(_turns.get(prey, 0.0)):
+		hunt.lunge = true
+		_turns[prey] = sim.clock + TURN_TIME
+	var lunging: bool = hunt.has("lunge") or sim.clock < float(animal.get("swing_until", 0.0))
+	# The last steps lead straight to the hero, with some room for the rest of the pack.
+	var aim: Vector2 = hero - offset.normalized() * BITE_REACH * 0.8 if lunging else hero + hunt.get("stand", -offset.normalized() * STAND_OFF)
+	for mate: String in _hunts:
+		var other: Dictionary = sim.data.animals[mate]
+		var gap := point - _position(other)
+		if mate != id and gap.length() < PACK_SPACE:
+			aim += (gap.normalized() if gap.length() > 0.05 else offset.orthogonal().normalized()) * (PACK_SPACE - gap.length())
+	var moved := point.move_toward(aim, (float(rule.speed) if lunging or not hunt.has("stand") else LEAP_PACE) * interval)
+	var cell := Vector2i(moved.round())
+	if point.distance_to(aim) > 0.12 and _can_step(sim, cell) and not sim.is_obstacle(cell):
+		animal.x = moved.x
+		animal.y = moved.y
+	if hunt.has("lunge") and offset.length() <= BITE_REACH and sim.clock >= float(hunt.bite_at):
+		# Neither the pause nor the place to leap back to repeats, so the pack never moves in step.
+		var chance := hash([id, roundi(sim.clock * 10.0)])
+		hunt.erase("lunge")
+		hunt.bite_at = sim.clock + float(rule.pause) * (0.8 + 0.1 * float(chance % 7))
+		hunt.stand = -offset.normalized().rotated(0.15 * float((chance >> 8) % 5 - 2)) * (STAND_OFF + 0.05 * float((chance >> 16) % 4))
+		animal.swing_until = sim.clock + BITE_TIME
+		sim.damage_player(prey, float(rule.damage))
+	return true
+
+
+func _chase(sim: RefCounted, id: String, animal: Dictionary, point: Vector2, hero: Vector2, hunt: Dictionary, step: float) -> bool:
+	animal.erase("facing_x")
+	animal.erase("facing_y")
+	var goal := Vector2i(hero.round())
+	if sim.clock >= float(hunt.plan_at) and (hunt.get("goal") != goal or not _routes.has(id)):
+		hunt.plan_at = sim.clock + 0.45
+		hunt.goal = goal
+		var path: Array[Vector2i] = sim.find_way(Vector2i(point.round()), goal, sim.navigation_blockers(), 240)
+		if path.is_empty() or not sim.is_clear(path.slice(0, -1)):
+			# Walls, water or a thicket are in the way, so the pack loses interest for a while.
+			_give_up(sim, id, animal)
+			return false
+		_routes[id] = path
+	if not _routes.has(id):
+		return true
+	var path: Array = _routes[id]
+	# One update may cover more than the rest of a cell.
+	while step > 0.0 and not path.is_empty():
+		var next: Vector2i = path.front()
+		if not _can_step(sim, next):
+			_routes.erase(id)
+			return true
+		var moved := point.move_toward(Vector2(next), step)
+		step -= point.distance_to(moved)
+		point = moved
+		if not point.is_equal_approx(Vector2(next)):
+			break
+		path.pop_front()
+	animal.x = point.x
+	animal.y = point.y
+	if path.is_empty():
+		_routes.erase(id)
+	return true
+
+
+func _give_up(sim: RefCounted, id: String, animal: Dictionary) -> void:
+	_calm(id, animal)
+	_routes.erase(id)
+	_hunts[id] = {"rest_until": sim.clock + 4.0}
+	animal.state = "idle"
+	animal.decision_at = sim.clock + 0.6
+
+
 func _plan(sim: RefCounted, id: String, animal: Dictionary, position: Vector2, rule: Dictionary, fleeing: bool) -> void:
 	var phase := int(animal.get("phase", 0)) + 1
 	animal.phase = phase
@@ -313,6 +505,8 @@ func _plan(sim: RefCounted, id: String, animal: Dictionary, position: Vector2, r
 	if fleeing:
 		away = position - Vector2(float(animal.get("flee_x", position.x)), float(animal.get("flee_y", position.y)))
 	animal.decision_at = sim.clock + (0.20 if fleeing else 1.20)
+	# Whoever has followed a hero too far may walk any way that leads home.
+	var astray := absi(home.x - from.x) > MAX_RANGE_FROM_HOME or absi(home.y - from.y) > MAX_RANGE_FROM_HOME
 	for attempt in range(8):
 		var dx := _roll(home, salt + 123 + 113 * attempt, radius * 2 + 1) - radius
 		var dy := _roll(home, salt + 527 + 827 * attempt, radius * 2 + 1) - radius
@@ -321,11 +515,11 @@ func _plan(sim: RefCounted, id: String, animal: Dictionary, position: Vector2, r
 			continue
 		if fleeing and not away.is_zero_approx() and (Vector2(goal) - position).dot(away) <= 0.0:
 			continue
-		var path: Array[Vector2i] = sim.find_way(from, goal, sim.navigation_blockers(), 80)
+		var path: Array[Vector2i] = sim.find_way(from, goal, sim.navigation_blockers(), 400 if astray else 80)
 		# An animal picks another goal rather than squeeze past a trunk, unless it is locked in.
 		if not sim.is_clear(path) and sim.has_room_beside(from):
 			continue
-		if path.is_empty() or path.any(func(cell: Vector2i) -> bool:
+		if path.is_empty() or not astray and path.any(func(cell: Vector2i) -> bool:
 			return absi(home.x - cell.x) > MAX_RANGE_FROM_HOME or absi(home.y - cell.y) > MAX_RANGE_FROM_HOME):
 			continue
 		_routes[id] = path

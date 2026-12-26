@@ -16,6 +16,7 @@ const FOOD_RECOVERY := {
 	"roast_chicken": {"health": 12.0, "stamina": 40.0, "satiety": 45.0},
 	"meal": {"health": 15.0, "stamina": 55.0, "satiety": 65.0},
 	"roast_meat": {"health": 18.0, "stamina": 50.0, "satiety": 60.0},
+	"roast_venison": {"health": 20.0, "stamina": 55.0, "satiety": 60.0},
 }
 
 static func plant(sim: RefCounted, owner: String, player: Dictionary, crop: String, station_id := "") -> String:

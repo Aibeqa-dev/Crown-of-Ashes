@@ -30,6 +30,7 @@ const RECIPES := {
 	"fried_eggs": {"eggs": 2},
 	"roast_chicken": {"raw_chicken": 1, "herbs": 1},
 	"roast_meat": {"raw_meat": 2, "herbs": 1},
+	"roast_venison": {"raw_venison": 2, "herbs": 1},
 	"meal": {"eggs": 2, "water": 1, "herbs": 1},
 	"cloth": {"cotton": 2},
 	"clothing": {"cloth": 3, "rope": 1},
@@ -43,19 +44,19 @@ const RECIPES := {
 	"leather_clothing": {"leather": 2, "rope": 1},
 	"padded_clothing": {"chicken_skin": 2, "feather": 4, "cloth": 1},
 }
-const ALTERNATE_RECIPES := {"axe": {"wood": 3, "stone": 2}}
+const ALTERNATE_RECIPES := {"axe": {"wood": 3, "stone": 2}, "leather": {"deer_hide": 1, "water": 1}, "padded_clothing": {"wolf_hide": 2, "rope": 1}}
 const RECIPE_YIELDS := {"wood": 4, "firewood": 3, "plank": 4, "nails": 2, "metal_parts": 2, "arrow": 5}
 const RECIPE_STATIONS := {
 	"plank": "carpenter", "iron_ingot": "smith", "nails": "smith",
 	"remedy": "herbalist", "animal_fat": "trader",
-	"camp_meal": "campfire", "fried_eggs": "campfire", "roast_chicken": "campfire", "meal": "kitchen", "cloth": "tailor", "clothing": "tailor",
+	"camp_meal": "campfire", "fried_eggs": "campfire", "roast_chicken": "campfire", "roast_venison": "campfire", "meal": "kitchen", "cloth": "tailor", "clothing": "tailor",
 	"metal_parts": "smith", "iron_pickaxe": "smith",
 	"iron_shovel": "smith", "iron_sword": "smith", "iron_knife": "smith", "iron_shield": "smith",
 	"roast_meat": "kitchen", "leather": "tailor", "leather_clothing": "tailor", "padded_clothing": "tailor",
 }
 const ALTERNATE_STATIONS := {
 	"camp_meal": ["bonfire"], "fried_eggs": ["bonfire", "kitchen"],
-	"roast_chicken": ["bonfire", "kitchen"], "roast_meat": ["campfire", "bonfire"],
+	"roast_chicken": ["bonfire", "kitchen"], "roast_meat": ["campfire", "bonfire"], "roast_venison": ["bonfire", "kitchen"],
 }
 
 static func new_bag() -> Array:

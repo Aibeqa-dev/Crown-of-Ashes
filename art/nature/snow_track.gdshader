@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, depth_draw_never;
 
-// One print per instance. INSTANCE_CUSTOM: time of birth, kind (0 boot, 1 hoof, 2 claw), random.
+// One print per instance. INSTANCE_CUSTOM: time of birth, kind (0 boot, 1 hoof, 2 claw, 3 paw), random.
 #include "res://art/nature/landscape.gdshaderinc"
 
 // Position inside a cycle, from 0 to 1. A print lives for life_share of it.
@@ -37,6 +37,11 @@ float outline(vec2 p) {
 	if (print.y < 1.5) {
 		p.x = abs(p.x);
 		return oval(p, vec2(0.33, 0.0), vec2(0.29, 0.70));
+	}
+	if (print.y > 2.5) {
+		p.x = abs(p.x);
+		float pad = oval(p, vec2(0.0, -0.36), vec2(0.42, 0.34));
+		return min(pad, min(oval(p, vec2(0.23, 0.50), vec2(0.18, 0.28)), oval(p, vec2(0.62, 0.14), vec2(0.18, 0.27))));
 	}
 	float toe = stroke(vec2(abs(p.x), p.y), vec2(0.0, -0.15), vec2(0.60, 0.50), 0.15);
 	return min(toe, stroke(p, vec2(0.0, -0.70), vec2(0.0, 0.70), 0.15));

@@ -31,6 +31,9 @@ const CLIP_PACE := {&"Walk": 0.62, &"Carry": 0.59, &"Run": 1.75}
 # Above this pace a walk would have to skate, so the legs switch to a jog.
 const JOG_PACE := 1.7
 const ANIMAL_PACE := {&"Walk": 0.62, &"Run": 1.45}
+const LONG_LEGGED_PACE := {"wolf": {&"Walk": 0.68, &"Run": 2.6}, "deer": {&"Walk": 0.66, &"Run": 3.0}}
+# Height of a body that lies on its side.
+const CARCASS := {"pig": 0.13, "chicken": 0.07, "wolf": 0.09, "deer": 0.10}
 const MAX_STRIDE := 1.35
 const MAX_CADENCE := 2.3
 const GREETING_RANGE := 3.0
@@ -129,7 +132,7 @@ func step_clip(entity: Dictionary) -> StringName:
 ## Returns the clip speed that matches the feet to the ground. Longer strides share the work with faster steps.
 func gait(entity: Dictionary, clip: StringName, speed: float) -> float:
 	var animal: bool = entity.group == "animals"
-	var ratio := speed / float((ANIMAL_PACE if animal else CLIP_PACE).get(clip, 1.0))
+	var ratio := speed / float((LONG_LEGGED_PACE.get(entity.spec, ANIMAL_PACE) if animal else CLIP_PACE).get(clip, 1.0))
 	var body: CharacterMotion = entity.get("body_motion")
 	var stride := 1.0
 	if body != null and body.active:
@@ -268,7 +271,7 @@ func fall(entity: Dictionary, double: Node3D = null) -> void:
 	add_child(body)
 	body.setup(visual, Transform3D(Basis(Vector3.UP, entity.node.rotation.y), entity.node.position),
 		blow.get("push", Vector2.ZERO) * (2.6 if animal else 2.1), float(blow.get("delay", 0.0)),
-		(0.13 if entity.spec == "pig" else 0.07) if animal else 0.0,
+		float(CARCASS[entity.spec]) if animal else 0.0,
 		_ground, _is_blocked, func(at: Vector3) -> void: _dust(at, 5 if animal else 9, 0.35),
 		Vector2.ZERO if animal else Vector2(entity.velocity), _detailed(), cloth)
 	_bodies = _bodies.filter(func(node: Variant) -> bool: return is_instance_valid(node))

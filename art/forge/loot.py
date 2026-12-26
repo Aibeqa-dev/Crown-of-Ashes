@@ -146,6 +146,34 @@ def write(name, parts):
     print(name, len(pos) // 3, "triangles", pos.min(0).round(3), pos.max(0).round(3))
 
 
+def repaint(name, source, gain):
+    """A copy of an older model in another colour."""
+    raw = open(os.path.join(OUT, source + ".glb"), "rb").read()
+    size = struct.unpack("<I", raw[12:16])[0]
+    j, blob = json.loads(raw[20:20 + size]), bytearray(raw[28 + size:])
+    a = j["accessors"][j["meshes"][0]["primitives"][0]["attributes"]["COLOR_0"]]
+    at = j["bufferViews"][a["bufferView"]]["byteOffset"]
+    c = np.frombuffer(bytes(blob[at:at + a["count"] * 12]), "<f4").reshape(-1, 3)
+    # Dark straps and bones keep their own colour.
+    red = np.clip((c[:, :1] - c[:, 2:]) * 4, 0, 1)
+    c = np.clip(c * (1 - red) + c * np.array(gain) * red, 0, 1).astype("<f4")
+    blob[at:at + a["count"] * 12] = c.tobytes()
+    a["min"], a["max"] = c.min(0).tolist(), c.max(0).tolist()
+    j["images"][0]["name"] = name + "_grain"
+    j["scenes"][0]["name"] = name
+    text = json.dumps(j, separators=(",", ":")).encode()
+    text += b" " * (-len(text) % 4)
+    with open(os.path.join(OUT, name + ".glb"), "wb") as out:
+        out.write(struct.pack("<III", 0x46546C67, 2, 28 + len(text) + len(blob)) + struct.pack("<II", len(text), 0x4E4F534A)
+            + text + struct.pack("<II", len(blob), 0x004E4942) + blob)
+    print(name, "from", source)
+
+
+COPIES = {"raw_venison": ("raw_meat", (.55, .42, .50)), "roast_venison": ("roast_meat", (.55, .55, .60)),
+    "deer_hide": ("pig_hide", (.62, 1.0, 1.1)), "wolf_hide": ("pig_hide", (.44, 1.12, 2.9))}
 ITEMS = {"raw_chicken": raw_chicken, "roast_chicken": roast_chicken, "fried_eggs": fried_eggs}
-for item in sys.argv[1:] or ITEMS:
-    write(item, ITEMS[item]())
+for item in sys.argv[1:] or [*ITEMS, *COPIES]:
+    if item in COPIES:
+        repaint(item, *COPIES[item])
+    else:
+        write(item, ITEMS[item]())
