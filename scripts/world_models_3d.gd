@@ -428,9 +428,7 @@ func _standing_clip(rig: Dictionary, poses: Array, loop: bool) -> Animation:
 	animation.length = poses.back()[0]
 	animation.loop_mode = Animation.LOOP_LINEAR if loop else Animation.LOOP_NONE
 	var tracks := _long_legged_tracks(animation)
-	for track in animation.get_track_count():
-		animation.track_set_interpolation_type(track, Animation.INTERPOLATION_CUBIC if loop else Animation.INTERPOLATION_LINEAR)
-	for pose: Array in poses:
+	for pose: Array in _eased(poses) if loop else poses:
 		var time := float(pose[0])
 		var forward := float(pose[1])
 		animation.position_track_insert_key(tracks.place, time, Vector3(0.0, 0.0, forward))
@@ -444,6 +442,20 @@ func _standing_clip(rig: Dictionary, poses: Array, loop: bool) -> Animation:
 			animation.rotation_track_insert_key(tracks.legs[index], time, Quaternion(Vector3.RIGHT, lean))
 			animation.rotation_track_insert_key(tracks.shins[index], time, Quaternion.IDENTITY)
 	return animation
+
+## Extra poses that start and stop every movement gently.
+## The cubic interpolation of the engine cannot do this: it turns an animal over between two nearly equal rotations.
+func _eased(poses: Array) -> Array:
+	var result := [poses[0]]
+	for index in range(1, poses.size()):
+		var steps := ceili((float(poses[index][0]) - float(poses[index - 1][0])) / 0.1)
+		for step in range(1, steps + 1):
+			var share := float(step) / steps
+			var pose := []
+			for value in poses[index].size():
+				pose.append(lerpf(poses[index - 1][value], poses[index][value], share if value == 0 else smoothstep(0.0, 1.0, share)))
+			result.append(pose)
+	return result
 
 func _grazing_clip(rig: Dictionary) -> Animation:
 	return _standing_clip(rig, [

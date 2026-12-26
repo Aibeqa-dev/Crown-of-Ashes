@@ -155,9 +155,26 @@ func check_models() -> void:
 		var animation: AnimationPlayer = model.find_children("*", "AnimationPlayer", true, false)[0]
 		for clip in ["Idle", "Walk", "Run"] + (["Attack"] if kind == "wolf" else []):
 			check(animation.has_animation(clip), "%s has %s" % [kind, clip])
+		root.add_child(model)
+		check_upright(kind, model, animation)
 		check(model.find_children("*", "MeshInstance3D", true, false).all(func(part: MeshInstance3D) -> bool: return part.mesh != null), kind + " has every part")
 		check(Models.ANIMAL_EXTENT.has(kind) and Models.ANIMAL_SCALE.has(kind), kind + " has a size")
 		model.free()
+
+## No clip and no change between two clips turns an animal over.
+func check_upright(kind: String, model: Node3D, animation: AnimationPlayer) -> void:
+	animation.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	var body: Node3D = model.get_node("Body")
+	for from in animation.get_animation_list():
+		for to in animation.get_animation_list():
+			animation.play(from)
+			animation.advance(animation.current_animation_length * 0.97)
+			animation.play(to, 0.12)
+			var least := 1.0
+			for _frame in ceili(animation.current_animation_length * 30.0) + 10:
+				animation.advance(1.0 / 30.0)
+				least = minf(least, body.basis.y.normalized().y)
+			check(least > 0.95, "%s stays upright from %s to %s: %.2f" % [kind, from, to, least])
 
 ## Clears the field and puts the given animals there, counted from the hero.
 func stage(animals: Array) -> void:
