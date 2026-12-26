@@ -1,4 +1,4 @@
-"""Builds the sounds of raid leaders, hero skills, the blizzard and the ice in art/audio. Usage: python3 sounds.py"""
+"""Builds the sounds of raid leaders, siege engines, hero skills, the blizzard and the ice in art/audio. Usage: python3 sounds.py"""
 import os, wave
 import numpy as np
 from scipy.signal import butter, sosfilt
@@ -108,6 +108,32 @@ def gust(seconds=.42):
     return (band(n, 260, 1100) + .7 * band(n, 900, 3600) * np.exp(-((t - .11) / .05) ** 2)) * swell
 
 
+def ram_hit(seconds=1.1):
+    # A log with an iron head against planks: a dull blow, wood that groans and a rattle of iron.
+    t = np.arange(int(RATE * seconds)) / RATE; r = np.random.default_rng(11); n = r.normal(size=len(t))
+    x = 1.5 * np.sin(2 * np.pi * np.cumsum(52 + 60 * np.exp(-t / .035)) / RATE) * np.exp(-t / .17)
+    x += 1.1 * band(n, 110, 620) * np.exp(-t / .055)
+    for f, d, g in ((178, .10, .7), (263, .07, .5), (412, .045, .35), (690, .03, .2)):
+        x += g * np.sin(2 * np.pi * f * t) * np.exp(-t / d)
+    for at, g in ((.09, .3), (.15, .2), (.23, .22), (.34, .12), (.47, .08)):
+        s = np.clip(t - at, 0, None); on = t >= at
+        x += on * g * sum(np.sin(2 * np.pi * f * s) * np.exp(-s / .028) for f in (1510, 2280, 3170)) * .4
+    return x * np.clip((seconds - t) / .1, 0, 1)
+
+
+def catapult_shot(seconds=1.5):
+    # The rope lets go, the arm rushes through the air and slams into the beam.
+    t = np.arange(int(RATE * seconds)) / RATE; r = np.random.default_rng(12); n = r.normal(size=len(t))
+    x = .9 * np.sin(2 * np.pi * np.cumsum(118 + 90 * np.exp(-t / .04)) / RATE + 2 * np.sin(2 * np.pi * 31 * t)) * np.exp(-t / .10)
+    x += 1.1 * band(n, 300, 1900) * np.exp(-((t - .10) / .05) ** 2)
+    s = np.clip(t - .19, 0, None); on = t >= .19
+    x += on * (1.5 * np.sin(2 * np.pi * np.cumsum(64 + 50 * np.exp(-s / .03)) / RATE) * np.exp(-s / .15) + .9 * band(n, 140, 800) * np.exp(-s / .05))
+    for f, d, g in ((205, .11, .5), (338, .06, .35), (520, .04, .25)):
+        x += on * g * np.sin(2 * np.pi * f * s) * np.exp(-s / d)
+    x += on * .22 * band(n, 500, 1300) * (.5 + .5 * np.sin(2 * np.pi * 27 * t)) * np.exp(-s / .3)
+    return x * np.clip((seconds - t) / .2, 0, 1)
+
+
 if __name__ == "__main__":
     save("war-horn", horn())
     save("fire-burst", fire())
@@ -116,3 +142,5 @@ if __name__ == "__main__":
     save("blizzard", blizzard())
     save("ice-crack", ice_crack())
     save("ice-break", ice_break())
+    save("ram-hit", ram_hit())
+    save("catapult-shot", catapult_shot())

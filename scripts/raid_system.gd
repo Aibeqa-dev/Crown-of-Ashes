@@ -7,6 +7,7 @@ const Placement = preload("res://scripts/building_placement.gd")
 const Items = preload("res://scripts/inventory_system.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
+const Engines = preload("res://scripts/siege_engines.gd")
 const ResidentJobs = preload("res://scripts/resident_jobs.gd")
 const STRUCTURE_DAMAGE := 4.0
 const SIEGE_RETRY := 0.75
@@ -38,7 +39,9 @@ func summary() -> Dictionary:
 			public[field] = raid[field]
 	if raid.state == "active":
 		var living := living_ids(sim, raid.id)
-		public.remaining = living.size()
+		public.engines = Engines.summary(self, sim, living)
+		public.stones = raid.get("stones", [])
+		public.remaining = living.size() - public.engines.size()
 		public.bosses = []
 		for id in living:
 			var bandit: Dictionary = sim.data.bandits[id]
@@ -69,11 +72,16 @@ func advance(delta: float) -> void:
 	if attackers.is_empty():
 		finish_raid(sim, raid, true)
 		return
+	if Engines.abandon(self, sim, raid, attackers):
+		return
 	var anchor := siege_origin(sim, raid)
+	Engines.advance_stones(self, sim, raid, anchor)
 	if not ensure_siege_target(sim, raid, anchor, attackers):
 		return
 	for id in attackers:
-		advance_bandit(sim, raid, anchor, id, sim.data.bandits[id])
+		# An engine that is left behind goes in the middle of a step.
+		if sim.data.bandits.has(id):
+			advance_bandit(sim, raid, anchor, id, sim.data.bandits[id])
 		if not ensure_siege_target(sim, raid, anchor, attackers):
 			break
 
@@ -107,6 +115,7 @@ func start_raid(sim: RefCounted, raid: Dictionary, minute: int) -> void:
 	raid.spawned_at = sim.clock
 	raid.spawned_minute = minute
 	raid.state = "active"
+	Engines.arrive(self, sim, raid)
 
 ## The oldest settlement meets the first raid, then the raids go round every settlement in turn.
 func raid_altar(sim: RefCounted, serial: int) -> String:
@@ -173,7 +182,12 @@ func advance_bandit(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: Stri
 	var position := point(bandit)
 	if sim.is_pinned(id):
 		return
+	if Engines.is_engine(bandit.get("variant", "")):
+		Engines.advance(self, sim, raid, anchor, id, bandit)
+		return
 	var targets := combat_targets(sim, position, anchor)
+	if Engines.serve(self, sim, id, bandit, targets):
+		return
 	if Bosses.is_boss(bandit.get("variant", "")) and Bosses.act(self, sim, raid, anchor, id, bandit, targets):
 		return
 	var speed: float = sim.snow_speed(id, Rules.BANDIT_SPEED * Bosses.pace(sim, bandit))
@@ -293,8 +307,15 @@ func save_siege_plan(sim: RefCounted, id: String, objective: String, plan: Dicti
 	plan.retry_at = sim.clock + SIEGE_RETRY
 	_siege_plans[id] = plan
 
-func plan_attack(sim: RefCounted, owner: String, anchor: Vector2, objective: String, position: Vector2) -> Dictionary:
-	var direct := direct_attack(sim, objective, position)
+func siege_plan(id: String) -> Dictionary:
+	return _siege_plans.get(id, {})
+
+func keep_siege_plan(id: String, plan: Dictionary) -> void:
+	_siege_plans[id] = plan
+
+## Those who are too heavy for the ice plan with `dry`.
+func plan_attack(sim: RefCounted, owner: String, anchor: Vector2, objective: String, position: Vector2, dry := false) -> Dictionary:
+	var direct := direct_attack(sim, objective, position, dry)
 	if not direct.is_empty():
 		return direct
 	var breaches := siege_blockers(sim, owner, anchor, objective)
@@ -305,7 +326,7 @@ func plan_attack(sim: RefCounted, owner: String, anchor: Vector2, objective: Str
 		blocked.erase(cell)
 	var destination: Dictionary = sim.data.buildings[objective]
 	while not breaches.is_empty():
-		var approach := path_to_structure(sim, Vector2i(position.round()), destination, blocked, true)
+		var approach := path_to_structure(sim, Vector2i(position.round()), destination, blocked, true, dry)
 		var blocker := ""
 		for cell: Vector2i in approach.get("path", []):
 			if breaches.has(cell):
@@ -313,7 +334,7 @@ func plan_attack(sim: RefCounted, owner: String, anchor: Vector2, objective: Str
 				break
 		if blocker.is_empty():
 			break
-		var plan := direct_attack(sim, blocker, position)
+		var plan := direct_attack(sim, blocker, position, dry)
 		if not plan.is_empty():
 			plan.breach = true
 			return plan
@@ -323,16 +344,16 @@ func plan_attack(sim: RefCounted, owner: String, anchor: Vector2, objective: Str
 				blocked[cell] = blocker
 	return {}
 
-func direct_attack(sim: RefCounted, target: String, position: Vector2) -> Dictionary:
+func direct_attack(sim: RefCounted, target: String, position: Vector2, dry := false) -> Dictionary:
 	var building: Dictionary = sim.data.buildings[target]
 	if can_strike_structure(sim, position, building):
 		return {"target": target, "path": []}
-	var approach := path_to_structure(sim, Vector2i(position.round()), building, sim.navigation_blockers())
+	var approach := path_to_structure(sim, Vector2i(position.round()), building, sim.navigation_blockers(), false, dry)
 	if not approach.is_empty():
 		approach.target = target
 	return approach
 
-func path_to_structure(sim: RefCounted, origin: Vector2i, building: Dictionary, blocked: Dictionary, hypothetical := false) -> Dictionary:
+func path_to_structure(sim: RefCounted, origin: Vector2i, building: Dictionary, blocked: Dictionary, hypothetical := false, dry := false) -> Dictionary:
 	var approaches: Array[Vector2i] = []
 	if Placement.is_fence(building.type):
 		approaches = Placement.fence_approaches(sim.world, building, blocked)
@@ -356,7 +377,7 @@ func path_to_structure(sim: RefCounted, origin: Vector2i, building: Dictionary, 
 			continue
 		if origin == goal:
 			return {"path": [goal]}
-		var path: Array[Vector2i] = sim.find_way(origin, goal, blocked, 650, Vector2i.ZERO, 0, sim.ice)
+		var path: Array[Vector2i] = sim.find_way(origin, goal, blocked, 650, Vector2i.ZERO, 0, null if dry else sim.ice)
 		if sim.is_clear(path) and not path.is_empty():
 			return {"path": path}
 		if squeeze.is_empty():
@@ -449,6 +470,7 @@ func tick_guard(id: String, npc: Dictionary, interval: float) -> bool:
 					jobs.equip_from_bag(npc, ResidentJobs.HUNT_TOOLS, "tool")
 				var tool: String = npc.get("tool", "")
 				var damage: float = sim.strike_damage(npc, float(sim.MELEE_DAMAGE.get(tool, Rules.GUARD_DAMAGE)))
+				damage *= Engines.factor(sim.data.bandits[target].get("variant", ""), tool)
 				if hit(target, damage, origin) != "miss" and Items.weapon_max_uses(tool) > 0:
 					jobs.wear_tool(sim, id, npc)
 					npc.state = "guard"
@@ -475,6 +497,7 @@ func fighter_strike(sim: RefCounted, npc: Dictionary, fighter: Dictionary, targe
 	var damage: float = sim.strike_damage(npc, float(fighter.damage))
 	var where := point(sim.data.bandits[target])
 	var ranged := fighter.has("reach")
+	damage *= Engines.factor(sim.data.bandits[target].get("variant", ""), "", ranged)
 	hit(target, damage, origin, ranged)
 	if fighter.has("splash"):
 		for other in living_ids(sim, sim.data.first_raid.id):
@@ -549,6 +572,7 @@ func finish_raid(sim: RefCounted, raid: Dictionary, repelled: bool) -> void:
 		sim.data.raids_repelled[raid.owner] = int(sim.data.raids_repelled.get(raid.owner, 0)) + 1
 		sim.grant_settlement_xp(raid.owner, sim.Heroes.XP.raid + sim.Heroes.XP.raid_wave * int(raid.get("wave", 1)))
 	raid.completed_at = sim.clock
+	raid.erase("stones")
 
 ## After the thaw raiders who can no longer reach the village go home.
 func leave_stranded(sim: RefCounted, ids: Array) -> void:

@@ -2,6 +2,7 @@ extends RefCounted
 
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
+const Engines = preload("res://scripts/siege_engines.gd")
 const ID := "first_raid"
 const FIRST_DAY := 4
 const LAST_DAY := 5
@@ -82,6 +83,8 @@ static func warrior(wave: int, index: int) -> Dictionary:
 		"damage": float(kind.damage) * (1.0 + DAMAGE_GROWTH * growth), "structure": kind.structure}
 
 static func loot(seed_value: int, bandit_id: String, variant := "") -> Dictionary:
+	if Engines.is_engine(variant):
+		return Engines.KINDS[variant].loot.duplicate()
 	if Bosses.is_boss(variant):
 		return Bosses.BOSSES[variant].loot.duplicate()
 	var rng := RandomNumberGenerator.new()

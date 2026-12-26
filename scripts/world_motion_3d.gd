@@ -23,6 +23,7 @@ const BOW_AIM_DOT := 0.80
 const CHEST_HEIGHT := 0.55
 const MAX_BODIES := 14
 const TURN_RATE := {"players": 17.0, "npcs": 9.0, "bandits": 11.0, "animals": 7.0}
+const ENGINE_TURN := 3.0
 const STAGGER_STIFFNESS := 120.0
 const STAGGER_DAMPING := 15.0
 const GAZE_RANGE := 5.0
@@ -115,7 +116,7 @@ func install(entity: Dictionary) -> void:
 	var animation: AnimationPlayer = entity.animation
 	if is_instance_valid(animation) and not animation.current_animation.is_empty():
 		animation.seek(float(posmod(seed_value, 1000)) * 0.001 * animation.current_animation_length, true)
-	if entity.group in HUMANOIDS:
+	if entity.group in HUMANOIDS and not entity.has("engine"):
 		var rigs: Array[Node] = entity.visual.find_children("*", "Skeleton3D", true, false)
 		if not rigs.is_empty():
 			var body := CharacterMotion.new()
@@ -198,7 +199,7 @@ func _find_blow(victim: Dictionary, swingers: Array[Dictionary]) -> void:
 	var best := -INF
 	var source: Dictionary = {}
 	for swinger in swingers:
-		if swinger.entity == victim:
+		if swinger.entity == victim or swinger.entity.has("engine"):
 			continue
 		var offset: Vector2 = victim.target - swinger.at
 		var distance := offset.length()
@@ -310,6 +311,9 @@ func animate(entity: Dictionary, delta: float, own_player: Dictionary, entities:
 		entity.last_point = node.position
 		entity.last_yaw = node.rotation.y
 		return
+	if entity.has("engine"):
+		_drive_engine(entity, delta)
+		return
 	if not _reduced:
 		node.rotation.y = lerp_angle(node.rotation.y, entity.heading, 1.0 - exp(-float(TURN_RATE[entity.group]) * delta))
 	var moved: Vector3 = node.position - entity.last_point
@@ -349,6 +353,23 @@ func animate(entity: Dictionary, delta: float, own_player: Dictionary, entities:
 	if velocity.length_squared() < 0.04:
 		motion.stride_target = 1.0
 	_live(entity, motion, velocity, delta, own_player, entities)
+
+## A siege engine turns slowly, rolls on its wheels and does not stagger.
+func _drive_engine(entity: Dictionary, delta: float) -> void:
+	var node: Node3D = entity.node
+	entity.erase("blow")
+	node.rotation.y = lerp_angle(node.rotation.y, entity.heading, 1.0 - exp(-ENGINE_TURN * delta))
+	var moved: Vector3 = node.position - entity.last_point
+	var turned := wrapf(node.rotation.y - float(entity.last_yaw), -PI, PI)
+	entity.last_point = node.position
+	entity.last_yaw = node.rotation.y
+	entity.engine.roll(Vector2(moved.x, moved.z).length(), turned)
+	entity.engine.advance(delta)
+	entity.rut = float(entity.get("rut", 0.0)) + Vector2(moved.x, moved.z).length()
+	if entity.rut > 0.35:
+		entity.rut = 0.0
+		for side: float in [-0.4, 0.4]:
+			_dust(node.position + node.basis.x * side - node.basis.z * 0.4, 2, 0.06)
 
 func _receive_blow(entity: Dictionary, delta: float) -> void:
 	if not entity.has("blow"):

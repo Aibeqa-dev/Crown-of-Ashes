@@ -12,6 +12,8 @@ const FIELDS = preload("res://art/valley_fields.png")
 const ASH_BUILDING_PATH := "res://art/ash/buildings/%s.glb"
 const ASH_NATURE_PATH := "res://art/ash/nature/%s.glb"
 const ASH_LOOT_PATH := "res://art/ash/loot/%s.glb"
+const ASH_SIEGE_PATH := "res://art/ash/siege/%s.glb"
+const SIEGE := ["ram", "catapult"]
 const NATURE_PROPS := ["pine", "spruce", "birch", "tree", "stump", "banner", "old_camp", "ruins", "old_mine"]
 const FOREST_TREES := ["pine", "spruce", "tree", "birch", "pine", "spruce"]
 # Extra shapes of the same thing. The cell picks one, so neighbors do not look copied.
@@ -290,6 +292,8 @@ func instantiate_model(id: String, animated := false) -> Node3D:
 		art_path = ASH_LOOT_PATH % id.trim_prefix("loot_")
 	elif nature:
 		art_path = ASH_NATURE_PATH % id
+	elif id in SIEGE:
+		art_path = ASH_SIEGE_PATH % id
 	var ash_scene := _ash_scene(art_path)
 	if ash_scene != null:
 		var model := ash_scene.instantiate() as Node3D
