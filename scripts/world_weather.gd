@@ -3,9 +3,19 @@ extends Node3D
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Wind = preload("res://scripts/wind.gd")
 const Rain = preload("res://scripts/rain_3d.gd")
-const RAIN_AUDIO := "res://art/ash/rain.wav"
-const THUNDER_AUDIO := "res://art/ash/thunder.wav"
-const BLIZZARD_AUDIO := "res://art/audio/blizzard.wav"
+const Library = preload("res://scripts/sound_library.gd")
+## Loudness of the endless sounds at their strongest.
+const RAIN_GAIN := 0.55
+const DOWNPOUR_GAIN := 0.65
+const BLIZZARD_GAIN := 0.8
+const WIND_GAIN := 0.75
+const BIRDS_GAIN := 0.8
+const CRICKETS_GAIN := 0.7
+## How much birds and crickets there are in every season.
+const BIRDS := {"spring": 1.0, "summer": 0.8, "autumn": 0.35, "winter": 0.0}
+const CRICKETS := {"spring": 0.4, "summer": 1.0, "autumn": 0.45, "winter": 0.0}
+## A bolt this close cracks instead of rumbling.
+const CRACK_REACH := 18.0
 const MAX_CONTINUOUS_STEP := 1.0
 const THUNDER_DB := -10.0
 const NEAR_THUNDER_DB := -2.0
@@ -32,7 +42,11 @@ var rain := Rain.new()
 var flakes: CPUParticles3D
 var blizzard: CPUParticles3D
 var _shower: AudioStreamPlayer
+var _downpour: AudioStreamPlayer
 var _howl: AudioStreamPlayer
+var _breeze: AudioStreamPlayer
+var _birds: AudioStreamPlayer
+var _crickets: AudioStreamPlayer
 var _thunder: AudioStreamPlayer
 var _last_thunder := -1
 var _strike_serial := -1
@@ -49,15 +63,14 @@ func setup(seed_value: int) -> void:
 	_drive_by_wind(blizzard)
 	if DisplayServer.get_name() == "headless":
 		return
-	_shower = _audio_player(RAIN_AUDIO)
-	_thunder = _audio_player(THUNDER_AUDIO)
-	_howl = _audio_player(BLIZZARD_AUDIO)
-	for player: AudioStreamPlayer in [_shower, _howl]:
-		if player.stream is AudioStreamWAV:
-			var loop := player.stream.duplicate() as AudioStreamWAV
-			loop.loop_mode = AudioStreamWAV.LOOP_FORWARD
-			loop.loop_end = roundi(loop.get_length() * loop.mix_rate)
-			player.stream = loop
+	_shower = _audio_player(Library.loop("rain"))
+	_downpour = _audio_player(Library.loop("storm-rain"))
+	_howl = _audio_player(Library.loop("blizzard"))
+	_breeze = _audio_player(Library.loop("wind"))
+	_birds = _audio_player(Library.loop("birds"))
+	_crickets = _audio_player(Library.loop("crickets"))
+	_thunder = _audio_player(Library.cue("thunder-far"))
+	_thunder.max_polyphony = 2
 	_thunder.volume_db = THUNDER_DB
 
 func preferences(low: bool, reduce_motion: bool) -> void:
@@ -99,8 +112,16 @@ func crash(distance: float) -> void:
 		_bolt = 0.45
 	if _thunder != null:
 		_last_thunder = _strike_serial
-		_thunder.volume_db = lerpf(NEAR_THUNDER_DB, THUNDER_DB, clampf(distance / 30.0, 0.0, 1.0))
-		_thunder.play()
+		_roll_thunder("thunder-near" if distance < CRACK_REACH else "thunder-far",
+			lerpf(NEAR_THUNDER_DB, THUNDER_DB, clampf(distance / 30.0, 0.0, 1.0)))
+
+func _roll_thunder(cue: String, level: float) -> void:
+	var stream := Library.cue(cue)
+	# Another stream cuts off the roll that still goes on, so it changes only between a rumble and a crack.
+	if _thunder.stream != stream:
+		_thunder.stream = stream
+	_thunder.volume_db = level
+	_thunder.play()
 
 func restart_thunder() -> void:
 	_last_thunder = -1
@@ -137,7 +158,7 @@ func update_weather(clock: float, focus: Vector2) -> void:
 	if winter:
 		cloud = maxf(shower * lerpf(0.55, 1.0, gale), smoothstep(300.0, 345.0, phase) * (1.0 - smoothstep(392.0, 443.0, phase)))
 	_update_precipitation()
-	_update_audio(phase, storm, winter)
+	_update_audio(clock, phase, winter)
 	flash = 0.9 * _bolt / 0.45
 	if not storm:
 		return
@@ -154,8 +175,7 @@ func update_weather(clock: float, focus: Vector2) -> void:
 	if elapsed >= 0.68 and elapsed < 1.5 and _last_thunder != serial:
 		_last_thunder = serial
 		if _thunder != null:
-			_thunder.volume_db = THUNDER_DB
-			_thunder.play()
+			_roll_thunder("thunder-far", THUNDER_DB)
 
 func _update_precipitation() -> void:
 	rain.storm = kind == "storm"
@@ -163,24 +183,35 @@ func _update_precipitation() -> void:
 	flakes.emitting = not _reduced_motion and kind in ["snow", "blizzard"]
 	blizzard.emitting = not _reduced_motion and gale > 0.35
 
-func _update_audio(phase: float, storm: bool, winter: bool) -> void:
-	var gain := 0.0 if winter else smoothstep(72.0, 78.0, phase) * (1.0 - smoothstep(209.0, 216.0, phase))
-	_play_loop(_shower, gain * (0.36 if storm else 0.22))
-	_play_loop(_howl, gale * 0.34)
+func _update_audio(clock: float, phase: float, winter: bool) -> void:
+	var fall := 0.0 if winter else smoothstep(72.0, 78.0, phase) * (1.0 - smoothstep(209.0, 216.0, phase))
+	var pour := smoothstep(Calendar.STORM.x - 10.0, Calendar.STORM.x + 4.0, phase) * (1.0 - smoothstep(Calendar.STORM.y, Calendar.STORM.y + 16.0, phase))
+	var power := wind.length()
+	var season := Calendar.season(clock)
+	var sun := Calendar.daylight(clock)
+	# Birds fall silent in the rain and in a strong wind.
+	var calm := (1.0 - 0.9 * fall) * (1.0 - smoothstep(0.35, 0.8, power)) * (1.0 - snow)
+	_play_loop(_shower, RAIN_GAIN * fall * (1.0 - 0.7 * pour))
+	_play_loop(_downpour, DOWNPOUR_GAIN * fall * pour)
+	_play_loop(_howl, BLIZZARD_GAIN * gale)
+	_play_loop(_breeze, WIND_GAIN * smoothstep(0.08, 0.8, power) * (1.0 - 0.6 * gale))
+	_play_loop(_birds, BIRDS_GAIN * float(BIRDS[season]) * smoothstep(-0.12, 0.25, sun) * calm)
+	_play_loop(_crickets, CRICKETS_GAIN * float(CRICKETS[season]) * smoothstep(0.05, -0.25, sun) * calm)
 
 func _play_loop(player: AudioStreamPlayer, gain: float) -> void:
 	if player == null or player.stream == null:
 		return
 	player.volume_db = linear_to_db(maxf(0.0001, gain))
 	if gain > 0.001 and not player.playing:
-		player.play()
+		# Another place in the recording every time.
+		player.play(randf() * player.stream.get_length())
 	elif gain <= 0.001 and player.playing:
 		player.stop()
 
-func _audio_player(path: String) -> AudioStreamPlayer:
+func _audio_player(stream: AudioStream) -> AudioStreamPlayer:
 	var player := AudioStreamPlayer.new()
 	player.bus = &"SFX" if AudioServer.get_bus_index(&"SFX") >= 0 else &"Master"
-	player.stream = load(path) as AudioStream
+	player.stream = stream
 	add_child(player)
 	return player
 

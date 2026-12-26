@@ -989,6 +989,7 @@ func _welcomed(id: String, seed: int) -> void:
 	add_child(view)
 	view.setup(world, language, not session.multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
 	audio.set_in_world(true)
+	audio.field = view.sounds
 	_build_hud()
 	_sync_preferences()
 
@@ -1093,7 +1094,8 @@ func _snapshot(next: Dictionary) -> void:
 	var took_hit := took_damage
 	if not initial and current.has("combat_hits"):
 		took_hit = int(current.combat_hits) > int(previous.get("combat_hits", current.combat_hits))
-	if took_damage:
+	# Hunger and cold hurt too, but only a blow is heard.
+	if took_hit and not (current.get("block", false) and not respawned):
 		audio.play_cue("hit")
 	if initial or respawned:
 		camera_anchor = player_position()
@@ -1402,14 +1404,15 @@ func _feedback(code: String) -> void:
 			clear_build()
 		var cue: String = {
 			"wood": "gather", "stone": "gather", "dug": "gather", "crafted": "craft", "weapon_upgraded": "craft",
-			"harvested": "gather", "harvested_crop": "gather", "planted": "ui", "healed": "ui",
+			"harvested": "gather", "harvested_crop": "gather", "planted": "gather", "healed": "eat",
 			"dropped": "drop", "picked_up": "pickup",
 			"clan_joined": "build", "skill_gained": "craft", "fighter_hired": "build", "placed": "build", "fence_placed": "build", "founded": "build", "fence_upgrade_started": "build", "gate_converted": "build",
-			"animal_hit": "hit", "animal_killed": "hit",
-			"bandit_hit": "hit", "bandit_defeated": "hit", "engine_hit": "wood-chop", "engine_broken": "tree-fall",
+			"engine_hit": "wood-chop", "engine_broken": "tree-fall",
 		}.get(action, "")
 		if cue.is_empty() and not frame.has("sound_events"):
 			cue = {"chopped": "wood-chop", "tree_felled": "tree-fall", "rock_hit": "stone-hit", "rock_broken": "stone-break"}.get(action, "")
+		if action == "crafted" and Pack.RECIPE_STATIONS.get(code.get_slice(":", 1), "") == "smith":
+			cue = "anvil"
 		if not cue.is_empty():
 			audio.play_cue(cue)
 
@@ -2433,7 +2436,7 @@ func toggle_mode() -> void:
 func toggle_panel(which: String) -> void:
 	_cancel_strategy_drag()
 	_end_bow_draw()
-	audio.play_cue("ui")
+	audio.play_cue("page" if which in ["resident_book", "hero", "clan"] else "ui")
 	if resident_zone_selecting:
 		_finish_resident_zone()
 	var was_inspecting_resident := panel == "resident_inventory"

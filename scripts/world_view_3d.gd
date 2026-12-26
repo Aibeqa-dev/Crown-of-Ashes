@@ -40,6 +40,7 @@ const Hearths = preload("res://scripts/hearths_3d.gd")
 const YardThings = preload("res://scripts/yard_things_3d.gd")
 const Wildfire = preload("res://scripts/wildfire_3d.gd")
 const Lightning = preload("res://scripts/lightning_3d.gd")
+const WorldSounds = preload("res://scripts/world_sounds_3d.gd")
 const FlyingLeaves = preload("res://scripts/flying_leaves_3d.gd")
 const CAMERA_OFFSET := Vector3(13.4, 15.6, 18.2)
 const START_ZOOM := 19.2
@@ -163,6 +164,7 @@ var _village := VillageGround.new()
 var yard_things := YardThings.new()
 var _hearths := Hearths.new()
 var _wildfire := Wildfire.new()
+var sounds := WorldSounds.new()
 var _leaves := FlyingLeaves.new()
 var _leaves_in := 0.0
 var _strike_seen := 0
@@ -201,6 +203,9 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	add_child(motion.tracks)
 	motion.drifts.setup(_terrain, world)
 	add_child(motion.drifts)
+	sounds.name = "Sounds"
+	add_child(sounds)
+	sounds.setup(world, _ground, motion, _entities, _resources, _wildfire._fires, _village.wear_at)
 	_boss_marks.setup(_ground, motion.ground_fx)
 	_boss_marks.shaken = _shake
 	_boss_marks.preferences(_quality == "low", _reduced_motion)
@@ -403,6 +408,7 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 	_observe_casts(snapshot)
 	_wildfire.observe(snapshot, _resources, _entities)
 	_observe_lightning(snapshot.get("strikes", []), initial)
+	sounds.observe(previous, snapshot, own_id, _language)
 	_prune_strategy_selection()
 	_update_gate_navigation()
 	_observe_world_sounds(snapshot.get("sound_events", []), initial)
@@ -775,6 +781,8 @@ func _process(delta: float) -> void:
 	_wildfire.advance(delta, _camera_center, weather.wind, motion.ground_fx)
 	motion.wind = weather.wind
 	motion.climate = Vector2(weather.wet, weather.snow)
+	sounds.voices.weather(weather.snow > 0.3, weather.kind == "storm")
+	sounds.advance(delta, _camera_center, _yaw)
 	if motion.wake.advance(delta):
 		_terrain.set_wake(motion.wake.rings)
 	_terrain.set_ice(weather.ice, motion.ice.cells, _camera_center)
@@ -1011,6 +1019,7 @@ func _sync_resources(surface_changed: bool) -> void:
 			remains.scale = Vector3.ONE * Models.tree_growth(cell)
 			remains.setup(stump, tree, age, _reduced_motion)
 			remains.landed.connect(motion.tree_landed)
+			remains.landed.connect(func(at: Vector3, _along: Vector3) -> void: sounds.play_at("tree-land", Vector2(at.x, at.z)))
 			add_child(remains)
 			if deposit.has("burnt"):
 				Wildfire.char_model(remains, 0.97)

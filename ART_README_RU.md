@@ -16,6 +16,7 @@
 - Модели собираются скриптами из art/forge, порядок описан в art/forge/README.md. Анатомическая основа людей взята из MakeHuman (MPFB2), лицензия CC0 1.0.
 - Растения, камни и коряги в art/ash/nature собирают art/forge/leaves.py, plants.py и scans.py. Сканы земли, коры, камня и дерева взяты с Poly Haven, лицензия CC0 1.0, список в art/forge/README.md.
 - Инструменты, оружие и ноша в руках лежат в art/ash/tools. Скелет и движения всех людей лежат в art/motion_models/player.glb. Ходьба, бег и стойка сделаны по записям CMU Graphics Lab, источник указан в art/forge/README.md.
+- Записанные звуки и голоса лежат в art/sounds, их авторы и лицензии перечислены в art/sounds/SOURCES.md.
 - Файлы art/motion_models и art/models нужны проекту. Игра подключает новые модели через scripts/world_avatar_3d.gd и scripts/world_models_3d.gd.
 
 ## Масштаб
