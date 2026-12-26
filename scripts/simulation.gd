@@ -28,6 +28,7 @@ const Gear = preload("res://scripts/hero_gear.gd")
 const Winter = preload("res://scripts/winter.gd")
 const Wind = preload("res://scripts/wind.gd")
 const Storms = preload("res://scripts/storm_system.gd")
+const TreeFalls = preload("res://scripts/tree_falls.gd")
 const Fallen = preload("res://scripts/fallen_heroes.gd")
 const Traps = preload("res://scripts/trap_system.gd")
 const Homes = preload("res://scripts/homes.gd")
@@ -140,6 +141,7 @@ var gale := false
 # The wind now, in map axes.
 var wind := Vector2.ZERO
 var storms: Storms
+var tree_falls: TreeFalls
 var traps: Traps
 var _combat_rng := RandomNumberGenerator.new()
 
@@ -231,6 +233,7 @@ func open(seed: int, path: String) -> String:
 	rescue = Rescues.new(self)
 	storms = Storms.new()
 	storms.setup(self)
+	tree_falls = TreeFalls.new()
 	traps = Traps.new(self)
 	Homes.settle(self, old_chests)
 	worker_system.resume_construction(self)
@@ -439,6 +442,26 @@ func _dash_direction(intent: Dictionary) -> Vector2:
 		intent.erase("dash")
 		return Vector2.ZERO
 	return dash.direction
+
+## A blow from something heavy: it hurts and throws the hero, at first with this velocity.
+func strike_player(id: String, damage: float, shove: Vector2) -> void:
+	var intent: Dictionary = intents[id]
+	combat_until[id] = clock + COMBAT_DISPLAY_TIME
+	intent.combat_hits = int(intent.get("combat_hits", 0)) + 1
+	if _apply_player_damage(id, data.players[id], damage):
+		return
+	for busy: String in ["dash", "work_on", "work_line", "bow_draw"]:
+		intent.erase(busy)
+	intent.shove = {"velocity": shove, "until": clock + TreeFalls.SHOVE_SECONDS}
+
+func _shove_of(id: String) -> Vector2:
+	var shove: Dictionary = intents[id].get("shove", {})
+	if shove.is_empty():
+		return Vector2.ZERO
+	if clock >= float(shove.until) or fallen.has(id):
+		intents[id].erase("shove")
+		return Vector2.ZERO
+	return shove.velocity * ((float(shove.until) - clock) / TreeFalls.SHOVE_SECONDS)
 
 func choose_clan(owner: String, clan: String) -> String:
 	if not Clans.valid(clan):
@@ -652,7 +675,8 @@ func _input_summary(id: String, player: Dictionary) -> Dictionary:
 	var snow: Dictionary = intent.get("snow", {})
 	var stage := snow_stage(id)
 	var walk := 0.0 if prologue.holds(self, id) or (fallen.has(id) and not fallen.can_crawl(id, clock)) else Drifts.speed(stage, drifts.depth_at(position(player), calendar_time(), footprint))
-	var share := _pace_share(player)
+	# A hero who is being thrown does not choose the way, so the guest waits for the host.
+	var share := _pace_share(player) if _shove_of(id) == Vector2.ZERO else 0.0
 	var able := stage.is_empty() and float(player.stamina) > 8.0
 	var swim := World.SWIM_SPEED * (RiverIce.PLUNGE_PACE if _floundering(intent) else 1.0)
 	return {
@@ -712,6 +736,11 @@ func advance(delta: float) -> void:
 		if dashing:
 			direction = dash
 			speed = float(Heroes.SKILLS.dash.speed)
+		var shove := _shove_of(id)
+		var shoved := shove != Vector2.ZERO
+		if shoved:
+			direction = shove.normalized()
+			speed = shove.length()
 		var travel := direction * speed * delta
 		# Keep each axis step shorter than a cell so a long update cannot skip a blocker.
 		var steps := maxi(1, ceili(maxf(absf(travel.x), absf(travel.y)) / Obstacles.STEP))
@@ -720,7 +749,7 @@ func advance(delta: float) -> void:
 		if step != Vector2.ZERO:
 			others = Obstacles.loose(point, _standing_sites(), rescue.overview(point), data.captives)
 		# Nobody crawls into deep water.
-		var swims := not dashing and not fallen.has(id)
+		var swims := not dashing and not shoved and not fallen.has(id)
 		for _index in steps:
 			var before := point
 			if _hero_passes(point, point + Vector2(step.x, 0.0), swims):
@@ -741,6 +770,7 @@ func advance(delta: float) -> void:
 	yards.advance(delta, data.buildings, _landmark_cells)
 	wildlife.advance(delta)
 	storms.advance(self, delta)
+	tree_falls.advance(self)
 	traps.advance(delta)
 	_advance_snowbound(delta)
 	_advance_ice(delta)
@@ -1355,7 +1385,12 @@ func strike_deposit(actor: Dictionary, cell: Vector2i, kind: String, rule: Dicti
 		updated.left = 0
 		updated.regrow_at = clock + GAME_DAY_SECONDS * world.resource_respawn_days(cell, kind, cycle)
 		if tree:
-			updated.felled_at = clock
+			var away := (Vector2(cell) - position(actor)).angle()
+			if actor.has("stamina"):
+				# A hero fells the tree away from himself, whatever stands there.
+				tree_falls.fell(self, cell, updated, away + _combat_rng.randf_range(-0.2, 0.2))
+			else:
+				tree_falls.fell(self, cell, updated, tree_falls.careful_angle(self, cell, away))
 		result = "tree_felled:%d" % quantity if tree else "rock_broken:%s:%d" % [item, quantity]
 		cue = "tree-fall" if tree else "stone-break"
 	if stamina_cost > 0.0:
@@ -3007,6 +3042,7 @@ func respawn(id: String, player: Dictionary) -> void:
 	intents[id].erase("bow_draw")
 	intents[id].erase("snow")
 	intents[id].erase("dash")
+	intents[id].erase("shove")
 	intents[id].erase("plunged_until")
 	combat_until.erase(id)
 

@@ -20,13 +20,16 @@ uniform float ore = 0.0;
 uniform bool trunk = false;
 uniform float wind = 1.0;
 // How far a fire has eaten this tree, from 0 to 1.
-instance uniform float charred : hint_range(0.0, 1.0) = 0.0;
+instance uniform float charred : instance_index(0), hint_range(0.0, 1.0) = 0.0;
+// The part of a broken trunk that this piece keeps, as heights in the model. The bark and the leaves share this slot.
+instance uniform vec2 kept : instance_index(2) = vec2(-100.0, 100.0);
 
 // 1 for a felled tree, whose trunk ends where the axe went through.
-instance uniform float felled : hint_range(0.0, 1.0) = 0.0;
+instance uniform float felled : instance_index(1), hint_range(0.0, 1.0) = 0.0;
 const float CUT_HEIGHT = 0.17;
 
 varying float upness;
+varying float rise;
 varying vec3 world_position;
 
 void vertex() {
@@ -34,6 +37,7 @@ void vertex() {
 		// Everything below the cut closes the end of the log.
 		VERTEX = vec3(0.0, CUT_HEIGHT, 0.0);
 	}
+	rise = VERTEX.y;
 	upness = normalize(MODEL_NORMAL_MATRIX * NORMAL).y;
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	if (trunk && wind > 0.0) {
@@ -42,6 +46,9 @@ void vertex() {
 }
 
 void fragment() {
+	if (rise < kept.x || rise > kept.y) {
+		discard;
+	}
 	vec3 tone = texture(grain_tex, UV).rgb * COLOR.rgb;
 	tone = mix(tone, vec3(dot(tone, vec3(0.30, 0.59, 0.11))), fade) * paint;
 	vec4 patches = texture(fields, world_position.xz * 0.31 + world_position.y * 0.23);
