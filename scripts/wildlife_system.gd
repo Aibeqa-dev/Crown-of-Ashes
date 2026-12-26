@@ -345,7 +345,7 @@ func _startle(sim: RefCounted, id: String, animal: Dictionary, point: Vector2, d
 	for owner: String in sim.sessions.values():
 		var hero := _position(sim.data.players[owner])
 		var noticed := distance * (2.0 if bool(sim.intents[owner].get("running", false)) else 1.0)
-		if point.distance_squared_to(hero) > noticed * noticed:
+		if not sim.notices(owner, point.distance_to(hero), noticed):
 			continue
 		if animal.state != "flee":
 			_routes.erase(id)
@@ -363,7 +363,7 @@ func _provoke(sim: RefCounted, id: String, animal: Dictionary, damage: float) ->
 	if not rule.has("hunt") or float(animal.hp) < float(animal.max_hp) * COURAGE:
 		_calm(id, animal)
 		return false
-	if _prey(sim, _position(animal), _home(animal), ANGER_SIGHT, float(rule.hunt.leash)).is_empty():
+	if _prey(sim, _position(animal), _home(animal), ANGER_SIGHT, float(rule.hunt.leash), true).is_empty():
 		_calm(id, animal)
 		return false
 	for mate in _region_members.get(_region(_home(animal)), []):
@@ -380,7 +380,8 @@ func _calm(id: String, animal: Dictionary) -> void:
 
 
 ## The nearest hero that a pack may attack: on foot, away from settlements and not too far from the den.
-func _prey(sim: RefCounted, point: Vector2, home: Vector2i, sight: float, leash: float) -> String:
+## A pack on the alert sees a crouching hero as well as a walking one.
+func _prey(sim: RefCounted, point: Vector2, home: Vector2i, sight: float, leash: float, alert: bool) -> String:
 	var nearest := sight * sight
 	var result := ""
 	for owner: String in sim.sessions.values():
@@ -388,6 +389,8 @@ func _prey(sim: RefCounted, point: Vector2, home: Vector2i, sight: float, leash:
 		var hero := _position(player)
 		var distance := hero.distance_squared_to(point)
 		if distance > nearest or hero.distance_squared_to(Vector2(home)) > leash * leash or float(player.health) <= 0.0:
+			continue
+		if not alert and not sim.notices(owner, sqrt(distance), sight):
 			continue
 		if sim.clock < float(sim.intents[owner].get("grace_until", 0.0)) or not sim.can_move(hero) \
 				or sim.data.settlements.values().any(func(site: Dictionary) -> bool: return hero.distance_to(_position(site)) < REFUGE):
@@ -403,8 +406,9 @@ func _hunt(sim: RefCounted, id: String, animal: Dictionary, point: Vector2, rule
 	if sim.clock < float(hunt.get("rest_until", 0.0)):
 		return false
 	# A pack that has seen somebody keeps after them a little longer.
-	var sight := ANGER_SIGHT if sim.clock < float(_angry.get(id, 0.0)) else float(rule.sight) + (3.0 if hunt.has("prey") else 0.0)
-	var prey := _prey(sim, point, _home(animal), sight, float(rule.leash))
+	var angry: bool = sim.clock < float(_angry.get(id, 0.0))
+	var sight := ANGER_SIGHT if angry else float(rule.sight) + (3.0 if hunt.has("prey") else 0.0)
+	var prey := _prey(sim, point, _home(animal), sight, float(rule.leash), angry or hunt.has("prey"))
 	if prey.is_empty():
 		if hunt.has("prey"):
 			_give_up(sim, id, animal)

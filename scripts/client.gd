@@ -1678,12 +1678,13 @@ func _physics_process(delta: float) -> void:
 	move_time += delta
 	var blocking := (not strategy and not blocked and selected_build.is_empty() and bow_started_msec < 0
 		and not bow_cancelled_right and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))
-	var move := [Vector2.ZERO if strategy else map_direction, running, blocking]
+	var crouching := (not strategy and not blocked and not get_viewport().gui_get_focus_owner() is LineEdit and _held("crouch"))
+	var move := [Vector2.ZERO if strategy else map_direction, running, blocking, crouching]
 	# A new direction leaves sooner than a repeated one, but turning the view must not use up the host's message budget.
 	if move_time >= (0.06 if move == move_sent else 0.04):
 		move_time = 0.0
 		move_sent = move
-		prediction.sent(session.send_move(move[0], running, blocking), move[0], running, blocking)
+		prediction.sent(session.send_move(move[0], running, blocking, crouching), move[0], running, blocking, crouching)
 	if not session.server_mode:
 		prediction.advance(delta)
 		if prediction.active:

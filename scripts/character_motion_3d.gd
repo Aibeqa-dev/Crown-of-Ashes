@@ -260,14 +260,15 @@ func _plant_feet(rig: Skeleton3D, delta: float) -> void:
 	var root: int = _bones["Root"]
 	rig.set_bone_pose_position(root, rig.get_bone_pose_position(root) + Vector3.UP * drop)
 	for side: String in feet:
-		_reach_foot(rig, side, feet[side], feet[side].origin + Vector3.UP * _foot_lift[side])
+		reach_foot(rig, _bones, side, feet[side], feet[side].origin + Vector3.UP * _foot_lift[side])
 
-func _reach_foot(rig: Skeleton3D, side: String, foot: Transform3D, target: Vector3) -> void:
-	var pelvis := rig.get_bone_global_pose(_bones["Pelvis"])
-	var thigh := pelvis * rig.get_bone_pose(_bones["Thigh" + side])
-	var shin := thigh * rig.get_bone_pose(_bones["Shin" + side])
+## Bends a leg so that its foot stands at the target. The foot keeps its own turn.
+static func reach_foot(rig: Skeleton3D, bones: Dictionary[String, int], side: String, foot: Transform3D, target: Vector3) -> void:
+	var pelvis := rig.get_bone_global_pose(bones["Pelvis"])
+	var thigh := pelvis * rig.get_bone_pose(bones["Thigh" + side])
+	var shin := thigh * rig.get_bone_pose(bones["Shin" + side])
 	var upper := thigh.origin.distance_to(shin.origin)
-	var lower := shin.origin.distance_to((shin * rig.get_bone_pose(_bones["Foot" + side])).origin)
+	var lower := shin.origin.distance_to((shin * rig.get_bone_pose(bones["Foot" + side])).origin)
 	var line := target - thigh.origin
 	var reach := clampf(line.length(), absf(upper - lower) + 0.01, (upper + lower) * 0.998)
 	line = line.normalized()
@@ -279,13 +280,13 @@ func _reach_foot(rig: Skeleton3D, side: String, foot: Transform3D, target: Vecto
 	var ankle := thigh.origin + line * reach
 	var turn := Quaternion((shin.origin - thigh.origin).normalized(), (knee - thigh.origin).normalized())
 	var thigh_basis := Basis(turn) * thigh.basis
-	var old_ankle := shin * rig.get_bone_pose(_bones["Foot" + side]).origin
+	var old_ankle := shin * rig.get_bone_pose(bones["Foot" + side]).origin
 	var bent := Basis(turn) * shin.basis
 	var bend := Quaternion((turn * (old_ankle - shin.origin)).normalized(), (ankle - knee).normalized())
 	var shin_basis := Basis(bend) * bent
-	rig.set_bone_pose_rotation(_bones["Thigh" + side], (pelvis.basis.inverse() * thigh_basis).get_rotation_quaternion())
-	rig.set_bone_pose_rotation(_bones["Shin" + side], (thigh_basis.inverse() * shin_basis).get_rotation_quaternion())
-	rig.set_bone_pose_rotation(_bones["Foot" + side], (shin_basis.inverse() * foot.basis).get_rotation_quaternion())
+	rig.set_bone_pose_rotation(bones["Thigh" + side], (pelvis.basis.inverse() * thigh_basis).get_rotation_quaternion())
+	rig.set_bone_pose_rotation(bones["Shin" + side], (thigh_basis.inverse() * shin_basis).get_rotation_quaternion())
+	rig.set_bone_pose_rotation(bones["Foot" + side], (shin_basis.inverse() * foot.basis).get_rotation_quaternion())
 
 func _advance(delta: float) -> void:
 	_exertion = move_toward(_exertion, _exertion_target, delta * (0.22 if _exertion_target > _exertion else 0.15))
