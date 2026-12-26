@@ -11,6 +11,8 @@ signal server_requested(name: String, bind_ip: String, port: int, world_id: Stri
 signal network_join_requested(address: String, port: int)
 signal porthole_join_requested(code: String)
 signal porthole_download_requested
+signal steam_join_requested(lobby: String)
+signal steam_invite_requested(friend: int)
 signal discovery_requested
 signal lobby_enter_requested
 signal lobby_left
@@ -21,6 +23,7 @@ signal settings_requested
 
 const Landscape = preload("res://scripts/menu_landscape.gd")
 const Editor = preload("res://scripts/character_editor.gd")
+const SteamLink = preload("res://scripts/steam_link.gd")
 const Royal = preload("res://art/royal/royal.gd")
 const GOLD := Royal.GOLD
 const IVORY := Royal.BONE
@@ -73,6 +76,10 @@ var host_addresses := PackedStringArray()
 var host_port: SpinBox
 var server_list: ItemList
 var servers: Array = []
+var local_servers: Array = []
+var steam_worlds: Array = []
+var steam_note: Label
+var steam_join_button: Button
 var address: LineEdit
 var port: SpinBox
 var porthole_available := true
@@ -84,6 +91,9 @@ var lobby_invite: LineEdit
 var lobby_invite_row: HBoxContainer
 var lobby_invite_status: Label
 var lobby_porthole_download_button: Button
+var lobby_steam_row: HBoxContainer
+var lobby_steam_friends: OptionButton
+var lobby_steam_status: Label
 var lobby_roster: ItemList
 var lobby_note: Label
 var lobby_enter: Button
@@ -222,7 +232,7 @@ func _build_network() -> void:
 	_caption(guest, "Подключение", "Join a server", 20, IVORY)
 	var server_heading := HBoxContainer.new()
 	guest.add_child(server_heading)
-	var nearby := _caption(server_heading, "Серверы в локальной сети", "Servers on the local network")
+	var nearby := _caption(server_heading, "Серверы рядом и миры друзей в Steam", "Nearby servers and Steam friends' worlds")
 	nearby.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_action(server_heading, "Обновить", "Refresh", func() -> void: discovery_requested.emit())
 	server_list = ItemList.new()
@@ -232,6 +242,11 @@ func _build_network() -> void:
 	server_list.item_activated.connect(func(index: int) -> void:
 		_server_selected(index)
 		_submit_direct())
+	steam_note = label("", 14, DIM)
+	steam_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	guest.add_child(steam_note)
+	steam_note.hide()
+	steam_join_button = _action(guest, "Войти к другу через Steam", "Join a friend through Steam", _submit_steam)
 	address = _line(120)
 	address.text = "127.0.0.1"
 	address.text_submitted.connect(func(_value: String) -> void: _submit_direct())
@@ -272,6 +287,22 @@ func _build_lobby() -> void:
 	lobby_invite_status = label("", 14, DIM)
 	lobby_invite_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	form.add_child(lobby_invite_status)
+	lobby_steam_row = HBoxContainer.new()
+	lobby_steam_row.add_theme_constant_override("separation", 8)
+	form.add_child(lobby_steam_row)
+	lobby_steam_friends = OptionButton.new()
+	lobby_steam_friends.custom_minimum_size.y = 36
+	lobby_steam_friends.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lobby_steam_friends.clip_text = true
+	lobby_steam_row.add_child(lobby_steam_friends)
+	_action(lobby_steam_row, "Пригласить через Steam", "Invite through Steam", func() -> void:
+		if lobby_steam_friends.selected >= 0:
+			steam_invite_requested.emit(int(lobby_steam_friends.get_selected_metadata())))
+	lobby_steam_status = label("", 14, DIM)
+	lobby_steam_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	form.add_child(lobby_steam_status)
+	lobby_steam_row.hide()
+	lobby_steam_status.hide()
 	lobby_porthole_download_button = _action(form, "Скачать Porthole", "Download Porthole", porthole_download_requested.emit)
 	lobby_invite_row.hide()
 	lobby_invite_status.hide()
@@ -370,19 +401,35 @@ func show_network_setup(records: Array, local_addresses: PackedStringArray, defa
 	_set_page("network")
 
 func set_discovered_servers(found: Array) -> void:
+	local_servers = found.duplicate(true)
+	_fill_servers()
+
+func set_steam_worlds(found: Array) -> void:
+	steam_worlds = found.duplicate(true)
+	_fill_servers()
+
+func set_steam_note(text: String) -> void:
+	steam_note.text = text
+	steam_note.visible = not text.is_empty()
+
+func _endpoint(server: Dictionary) -> String:
+	if server.has("lobby"):
+		return SteamLink.INVITE_PREFIX + str(server.lobby)
+	return "%s:%s" % [server.get("address", ""), server.get("port", 0)]
+
+func _fill_servers() -> void:
 	var selected := ""
 	if not server_list.get_selected_items().is_empty():
-		var previous: Dictionary = servers[server_list.get_selected_items()[0]]
-		selected = "%s:%s" % [previous.get("address", ""), previous.get("port", 0)]
-	servers = found.duplicate(true)
+		selected = _endpoint(servers[server_list.get_selected_items()[0]])
+	servers = steam_worlds + local_servers
 	server_list.clear()
 	if servers.is_empty():
 		server_list.add_item(_t("Серверы пока не найдены", "No servers found"))
 		server_list.set_item_selectable(0, false)
 	for index in range(servers.size()):
 		var server: Dictionary = servers[index]
-		var endpoint := "%s:%s" % [server.get("address", ""), server.get("port", 0)]
-		server_list.add_item("%s  ·  %s" % [server.get("name", endpoint), endpoint])
+		var endpoint := _endpoint(server)
+		server_list.add_item("%s  ·  %s" % [server.get("name", endpoint), "Steam, " + server.friend if server.has("lobby") else endpoint])
 		if endpoint == selected:
 			server_list.select(index)
 
@@ -407,8 +454,23 @@ func set_porthole_invite(invite: String, invite_status: String) -> void:
 	lobby_invite_status.text = invite_status
 	_refresh_porthole_visibility()
 
+func set_steam_friends(friends: Array, open: bool, text: String) -> void:
+	var picked: int = lobby_steam_friends.get_selected_metadata() if lobby_steam_friends.selected >= 0 else 0
+	lobby_steam_friends.clear()
+	for friend: Dictionary in friends:
+		lobby_steam_friends.add_item(str(friend.name) + (_t(" · в игре", " · in the game") if friend.playing else ""))
+		var index := lobby_steam_friends.item_count - 1
+		lobby_steam_friends.set_item_metadata(index, friend.id)
+		if friend.id == picked:
+			lobby_steam_friends.select(index)
+	lobby_steam_status.text = text
+	lobby_steam_row.set_meta("open", open and not friends.is_empty())
+	_refresh_porthole_visibility()
+
 func _refresh_porthole_visibility() -> void:
 	var is_host := page == "lobby" and bool(lobby_state.get("host", false))
+	lobby_steam_row.visible = is_host and lobby_steam_row.get_meta("open", false)
+	lobby_steam_status.visible = is_host and not lobby_steam_status.text.is_empty()
 	lobby_invite_row.visible = is_host and not lobby_invite.text.is_empty()
 	lobby_invite_status.visible = is_host and not lobby_invite_status.text.is_empty()
 	lobby_porthole_download_button.visible = is_host and not porthole_available
@@ -582,6 +644,9 @@ func _submit_direct() -> void:
 			return
 		porthole_join_requested.emit(code)
 		return
+	if endpoint.left(SteamLink.INVITE_PREFIX.length()).to_lower() == SteamLink.INVITE_PREFIX:
+		steam_join_requested.emit(endpoint.substr(SteamLink.INVITE_PREFIX.length()).strip_edges())
+		return
 	if port.get_line_edit().has_focus():
 		port.apply()
 	var target_port := int(port.value)
@@ -599,10 +664,25 @@ func _submit_direct() -> void:
 		port.value = target_port
 	network_join_requested.emit(endpoint, target_port)
 
+# Joins the selected friend, or the first one on the list. An empty number asks the client to explain what is missing.
+func _submit_steam() -> void:
+	if busy:
+		return
+	var chosen := ""
+	var picked := server_list.get_selected_items()
+	if not picked.is_empty() and picked[0] < steam_worlds.size():
+		chosen = str(steam_worlds[picked[0]].lobby)
+	elif not steam_worlds.is_empty():
+		chosen = str(steam_worlds[0].lobby)
+	steam_join_requested.emit(chosen)
+
 func _server_selected(index: int) -> void:
 	if index < 0 or index >= servers.size():
 		return
 	var server: Dictionary = servers[index]
+	if server.has("lobby"):
+		address.text = _endpoint(server)
+		return
 	address.text = str(server.get("address", ""))
 	port.value = int(server.get("port", local_port))
 
@@ -678,7 +758,7 @@ func _translate() -> void:
 		world_list.add_item(_world_label(world))
 	if not selected.is_empty():
 		world_list.select(selected[0])
-	set_discovered_servers(servers.duplicate(true))
+	_fill_servers()
 	world_heading.text = _t("Продолжить игру", "Continue game") if world_mode == "continue" else _t("Одиночные миры", "Solo worlds")
 	world_title.placeholder_text = _t("Название нового мира", "New world name")
 	address.placeholder_text = _t("IP:порт или приглашение", "IP:port or invite")

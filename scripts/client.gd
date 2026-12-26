@@ -5,6 +5,7 @@ const WorldScene = preload("res://World3D.tscn")
 const GraphicsOverhaul = preload("res://GraphicsOverhaul/graphics_overhaul.gd")
 const LaunchMenu = preload("res://scripts/launch_menu.gd")
 const PortholeTunnel = preload("res://scripts/porthole_tunnel.gd")
+const SteamLink = preload("res://scripts/steam_link.gd")
 const PlayerPrediction = preload("res://scripts/player_prediction.gd")
 const PortholeSetup = preload("res://scripts/porthole_setup.gd")
 const LastServer = preload("res://scripts/last_server.gd")
@@ -52,6 +53,17 @@ const RESULTS := {
 	"porthole_installed": ["Porthole готов. Создайте сервер или вставьте приглашение.", "Porthole is ready. Create a server or paste an invitation."],
 	"porthole_opening": ["Создаём приглашение через интернет…", "Creating the internet invitation…"],
 	"porthole_connecting": ["Подключаемся через Porthole…", "Connecting through Porthole…"],
+	"steam_unsupported": ["Вход через Steam есть только в сборке для Windows.", "Steam multiplayer is only in the Windows build."],
+	"steam_not_running": ["Запустите Steam, чтобы играть с друзьями без Porthole и IP.", "Start Steam to play with friends without Porthole or an IP address."],
+	"steam_start_failed": ["Не удалось подключиться к Steam. Перезапустите Steam и войдите в аккаунт.", "Could not connect to Steam. Restart Steam and sign in."],
+	"steam_lobby_failed": ["Steam не открыл лобби. Проверьте интернет.", "Steam did not open a lobby. Check your internet."],
+	"steam_lobby_closed": ["Этот мир уже закрыт или доступен только друзьям хоста.", "That world is closed or only open to the host's friends."],
+	"steam_no_answer": ["Хост не ответил через Steam. Проверьте, что его мир ещё открыт.", "The host did not answer through Steam. Check that their world is still open."],
+	"steam_no_worlds": ["Друзей с открытым миром пока нет. Попросите друга создать сервер при запущенном Steam.", "No friend has a world open. Ask a friend to create a server with Steam running."],
+	"steam_opening": ["Открываем лобби Steam…", "Opening the Steam lobby…"],
+	"steam_open": ["Друзья в Steam видят ваш мир на странице «Сетевая игра».", "Your Steam friends can see your world on the Multiplayer page."],
+	"steam_invited": ["Приглашение отправлено в Steam.", "The invitation was sent on Steam."],
+	"steam_connecting": ["Подключаемся через Steam…", "Connecting through Steam…"],
 	"unreachable": ["Сервер недоступен. Проверьте адрес и порт.", "Server unavailable. Check the address and port."],
 	"local_port_in_use": ["UDP-порт занят. Закройте старый сервер или выберите порт в сетевой игре.", "The UDP port is busy. Close the old server or choose a port in Multiplayer."],
 	"local_old_server": ["На локальном порту работает сервер другой версии. Закройте его и снова нажмите «Играть».", "A different version is running locally. Close the old server and select Play again."],
@@ -352,6 +364,8 @@ var porthole_bind_ip := ""
 var porthole_join_invite := ""
 var porthole_host_invite := ""
 var porthole_host_status := ""
+var steam := SteamLink.new()
+var steam_status := ""
 
 func bind(network: Node, params: Dictionary) -> void:
 	session = network
@@ -374,6 +388,12 @@ func _ready() -> void:
 	porthole.ready_to_host.connect(_porthole_host_ready)
 	porthole.ready_to_join.connect(_porthole_guest_ready)
 	porthole.failed.connect(_porthole_failed)
+	add_child(steam)
+	steam.ready_to_join.connect(_steam_guest_ready)
+	steam.failed.connect(_steam_failed)
+	steam.invited.connect(_steam_invited)
+	steam.join_asked.connect(_steam_join_asked)
+	steam.friends_changed.connect(_update_steam_menu)
 	add_child(porthole_setup)
 	porthole_setup.finished.connect(_porthole_setup_finished)
 	join_timeout = Timer.new()
@@ -471,6 +491,7 @@ func _settings_changed(prefs: Dictionary) -> void:
 		if is_instance_valid(menu):
 			menu.set_language(language)
 			_update_porthole_menu()
+			_update_steam_menu()
 		if is_instance_valid(view):
 			view.set_language(language)
 			_build_hud()
@@ -498,7 +519,7 @@ func _key_labels(keys: Dictionary) -> Dictionary:
 	return labels
 
 func show_menu(reason := "") -> void:
-	_stop_porthole()
+	_stop_tunnels()
 	_cancel_strategy_drag()
 	_end_bow_draw()
 	death_screen.dismiss()
@@ -539,6 +560,8 @@ func show_menu(reason := "") -> void:
 		menu.network_join_requested.connect(_join_from_creator)
 		menu.porthole_join_requested.connect(_join_porthole)
 		menu.porthole_download_requested.connect(_setup_porthole)
+		menu.steam_join_requested.connect(_join_steam)
+		menu.steam_invite_requested.connect(_invite_steam_friend)
 		menu.discovery_requested.connect(_refresh_discovery)
 		menu.page_changed.connect(_menu_page_changed)
 		menu.language_changed.connect(change_language)
@@ -663,6 +686,9 @@ func _menu_page_changed(page: String) -> void:
 	if page != "network" and porthole_role.is_empty():
 		porthole_join_invite = ""
 	_update_porthole_menu()
+	if page == "network" and DisplayServer.get_name() != "headless":
+		steam.start()
+	_update_steam_menu()
 	if page == "network" and not joining:
 		_refresh_discovery()
 	else:
@@ -707,6 +733,10 @@ func _reserve_server(title: String, bind_ip: String, port: int, id: String) -> v
 	pending_host = record
 	porthole_bind_ip = bind_ip
 	_start_porthole_host()
+	if steam.active():
+		steam_status = "steam_opening"
+		steam.start_host(record.title, bind_ip, port)
+	_update_steam_menu()
 
 func _update_porthole_menu() -> void:
 	if not is_instance_valid(menu):
@@ -801,6 +831,73 @@ func _porthole_failed(reason: String) -> void:
 		session.close(false)
 		_disconnected(reason)
 
+func _update_steam_menu() -> void:
+	if not is_instance_valid(menu):
+		return
+	menu.set_steam_worlds(steam.worlds())
+	menu.set_steam_note("" if steam.problem.is_empty() else message(steam.problem))
+	var open: bool = steam.role == "host" and steam.lobby != 0
+	if open and steam_status == "steam_opening":
+		steam_status = "steam_open"
+	var status: String = steam_status if not steam_status.is_empty() else steam.problem
+	menu.set_steam_friends(steam.friends(), open, "" if status.is_empty() else message(status))
+
+func _invite_steam_friend(friend: int) -> void:
+	menu.set_status(message("steam_invited" if steam.invite(friend) else "steam_lobby_failed"), false)
+
+func _join_steam(id: String) -> void:
+	if joining:
+		return
+	if not steam.start():
+		rejoining = false
+		_update_steam_menu()
+		menu.set_status(message(steam.problem), false)
+		return
+	if not SteamLink.valid_lobby(id):
+		menu.set_status(message("steam_no_worlds" if id.is_empty() else "steam_lobby_closed"), false)
+		return
+	joining = true
+	stop_discovery()
+	guest_target = {"steam": id}
+	menu.set_status(message("steam_connecting"), true)
+	steam.start_join(id.to_int())
+
+func _steam_guest_ready(port: int) -> void:
+	if steam.role != "guest":
+		return
+	joining = false
+	_join_from_creator(SteamLink.LOCAL_ADDRESS, port, "", str(steam.lobby))
+
+func _steam_failed(reason: String) -> void:
+	if quitting:
+		return
+	if session.server_mode:
+		steam_status = reason
+		_update_steam_menu()
+	else:
+		session.close(false)
+		_disconnected(reason)
+
+func _steam_invited(friend: String, id: int) -> void:
+	if is_instance_valid(menu) and menu.page == "network" and not joining:
+		menu.address.text = SteamLink.INVITE_PREFIX + str(id)
+		menu.set_status(loc("%s зовёт вас в свой мир. Нажмите «Подключиться».", "%s invites you to their world. Press Connect.") % friend, false)
+	elif is_instance_valid(hud):
+		hud.notify(loc("%s зовёт вас в свой мир через Steam.", "%s invites you to their world on Steam.") % friend)
+
+# The player has already agreed in the Steam window.
+func _steam_join_asked(id: int) -> void:
+	if is_instance_valid(menu) and menu.page != "lobby" and not joining:
+		menu.show_network_page()
+		_join_steam(str(id))
+	elif is_instance_valid(hud):
+		hud.notify(loc("Выйдите в главное меню, чтобы войти в мир друга.", "Leave to the main menu to join your friend's world."))
+
+func _stop_tunnels() -> void:
+	_stop_porthole()
+	steam.stop()
+	steam_status = ""
+
 func _stop_porthole() -> void:
 	porthole.stop()
 	porthole_role = ""
@@ -845,7 +942,7 @@ func _enter_lobby_world() -> void:
 	join_timeout.start(10.0)
 
 func _leave_lobby() -> void:
-	_stop_porthole()
+	_stop_tunnels()
 	session.close(false)
 	join_timeout.stop()
 	pending_host = {}
@@ -864,7 +961,7 @@ func save_new_world(record: Dictionary) -> bool:
 		return false
 	return true
 
-func _join_from_creator(address: String, port: int, invite := "") -> void:
+func _join_from_creator(address: String, port: int, invite := "", steam_lobby := "") -> void:
 	if joining:
 		return
 	address = address.strip_edges()
@@ -872,7 +969,10 @@ func _join_from_creator(address: String, port: int, invite := "") -> void:
 		menu.set_status(message("unreachable"), false)
 		return
 	porthole_join_invite = ""
-	if invite.is_empty():
+	if not steam_lobby.is_empty():
+		retry_guest = _join_steam.bind(steam_lobby)
+		guest_target = {"steam": steam_lobby}
+	elif invite.is_empty():
 		retry_guest = _join_from_creator.bind(address, port)
 		guest_target = {"address": address, "port": port}
 	else:
@@ -897,7 +997,9 @@ func _rejoin() -> void:
 		menu.set_rejoin_available(false)
 		return
 	rejoining = true
-	if target.has("invite"):
+	if target.has("steam"):
+		_join_steam(target.steam)
+	elif target.has("invite"):
 		_join_porthole(target.invite)
 	else:
 		_join_from_creator(target.address, target.port)
@@ -1409,7 +1511,7 @@ func _update_starter_hint() -> void:
 		hud.set_starter_hint(loc("Подойдите к веткам и камням. %s — подобрать", "Move close to branches and stones. %s — pick up") % interact_key)
 
 func _disconnected(reason: String) -> void:
-	_stop_porthole()
+	_stop_tunnels()
 	pending_host = {}
 	if connecting_after_bind_failure:
 		if reason == "unreachable":
@@ -1569,7 +1671,7 @@ func _quit_client() -> void:
 	if is_instance_valid(view):
 		LastServer.forget()
 	_end_bow_draw()
-	_stop_porthole()
+	_stop_tunnels()
 	session.close()
 	audio.stop_playback()
 	await get_tree().create_timer(0.1).timeout
