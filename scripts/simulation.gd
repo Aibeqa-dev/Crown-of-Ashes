@@ -30,6 +30,7 @@ const Storms = preload("res://scripts/storm_system.gd")
 const Fallen = preload("res://scripts/fallen_heroes.gd")
 const Traps = preload("res://scripts/trap_system.gd")
 const Homes = preload("res://scripts/homes.gd")
+const Prologue = preload("res://scripts/prologue.gd")
 const BUILDINGS := Economy.BUILDINGS
 const REACH := 2.25
 const TERRITORY := Placement.TERRITORY
@@ -86,6 +87,7 @@ const COMMAND_INTERVALS := {
 	"choose_clan": 0.5, "hire_fighter": 0.5,
 	"learn_skill": 0.2, "forget_skills": 0.5, "use_skill": 0.1,
 	"lift": 0.25, "give_up": 0.5,
+	"begin_prologue": 0.5, "wake_up": 0.2,
 	"work_stop": 0.15, "resident_task": 0.25, "resident_cancel": 0.25, "resident_gear": 0.25,
 }
 
@@ -110,6 +112,8 @@ var snowbound: Dictionary[String, Dictionary] = {}
 var sunk: Dictionary[String, Dictionary] = {}
 # Heroes without health who wait for a friend.
 var fallen := Fallen.new()
+# New heroes who still lie where they came into the world.
+var prologue := Prologue.new()
 var combat_until := {}
 var footprint := {}
 var open_gate_cells := {}
@@ -143,6 +147,7 @@ func open(seed: int, path: String) -> String:
 	world_sounds.clear()
 	combat_until.clear()
 	fallen = Fallen.new()
+	prologue = Prologue.new()
 	world_sound_serial = 0
 	recovered = loaded.get("recovered", false)
 	data = loaded.get("data", {
@@ -534,6 +539,7 @@ func login(peer: int, token: String, display_name: String, appearance: Dictionar
 		# The world was closed while this hero lay without health.
 		if float(player.health) <= 0.0:
 			respawn(id, player)
+		prologue.shelter(self, id)
 		var fallback := Vector2i(int(player.spawn_x), int(player.spawn_y))
 		var cell := Vector2i(position(player).round())
 		var building: Dictionary = data.buildings.get(footprint.get(cell, ""), {})
@@ -576,7 +582,7 @@ func login(peer: int, token: String, display_name: String, appearance: Dictionar
 		"starter_stone": STARTER_STONE,
 	}
 	sessions[peer] = id
-	intents[id] = {}
+	intents[id] = {"fresh": true}
 	rescue.ensure_near(adventure)
 	Sites.seed_near(self, adventure)
 	return id
@@ -620,6 +626,7 @@ func logout(peer: int) -> void:
 	if fallen.has(id):
 		respawn(id, data.players[id])
 	fallen.forget(id)
+	prologue.forget(id)
 	intents.erase(id)
 	combat_until.erase(id)
 	sessions.erase(peer)
@@ -638,7 +645,7 @@ func _input_summary(id: String, player: Dictionary) -> Dictionary:
 	var intent: Dictionary = intents[id]
 	var snow: Dictionary = intent.get("snow", {})
 	var stage := snow_stage(id)
-	var walk := 0.0 if fallen.has(id) and not fallen.can_crawl(id, clock) else Drifts.speed(stage, drifts.depth_at(position(player), calendar_time(), footprint))
+	var walk := 0.0 if prologue.holds(self, id) or (fallen.has(id) and not fallen.can_crawl(id, clock)) else Drifts.speed(stage, drifts.depth_at(position(player), calendar_time(), footprint))
 	var share := _pace_share(player)
 	var able := stage.is_empty() and float(player.stamina) > 8.0
 	var swim := World.SWIM_SPEED * (RiverIce.PLUNGE_PACE if _floundering(intent) else 1.0)
@@ -681,7 +688,7 @@ func advance(delta: float) -> void:
 		var speed := World.SWIM_SPEED if swimming else (RUN_SPEED if running else Drifts.speed(snow.stage, depth))
 		if fallen.has(id):
 			speed = Drifts.CRAWL_SPEED if fallen.can_crawl(id, clock) else 0.0
-		elif fallen.is_rising(id):
+		elif fallen.is_rising(id) or prologue.holds(self, id):
 			speed = 0.0
 		if blocking:
 			speed = minf(speed, BLOCK_SPEED)
@@ -729,6 +736,7 @@ func advance(delta: float) -> void:
 	_advance_ice(delta)
 	_advance_sunk(delta)
 	fallen.advance(self, delta)
+	prologue.advance(clock)
 	if thawed:
 		raid.leave_stranded(self, raid.living_ids(self, data.first_raid.id))
 	raid.advance(delta)
@@ -805,10 +813,12 @@ func is_prone(id: String) -> bool:
 
 ## Falling, getting up and keeping above the water take all of a person's attention.
 func is_pinned(id: String) -> bool:
-	return sunk.has(id) or snow_stage(id) in [Drifts.FALL, Drifts.RISE]
+	return sunk.has(id) or snow_stage(id) in [Drifts.FALL, Drifts.RISE, Drifts.SLEEP, Drifts.WAKE]
 
 func snow_stage(id: String) -> String:
 	var lying := fallen.stage(id, clock)
+	if lying.is_empty():
+		lying = prologue.stage(self, id)
 	if not lying.is_empty():
 		return lying
 	return intents.get(id, {}).get("snow", snowbound.get(id, {})).get("stage", "")
@@ -940,6 +950,8 @@ func command(peer: int, action: String, args: Array) -> String:
 	var intent: Dictionary = intents[id]
 	if fallen.has(id) and action != "give_up":
 		return "" if action in ["bow_cancel", "work_stop"] else "fallen"
+	if prologue.holds(self, id) and action != "wake_up":
+		return ""
 	if action in HAND_ACTIONS and is_prone(id):
 		return "" if fallen.is_rising(id) else "in_snow"
 	if action in HAND_ACTIONS:
@@ -1006,6 +1018,13 @@ func command(peer: int, action: String, args: Array) -> String:
 		"give_up":
 			if args.is_empty() and fallen.has(id):
 				respawn(id, player)
+				return ""
+		"begin_prologue":
+			if args.is_empty():
+				return "" if prologue.begin(self, id) else "denied"
+		"wake_up":
+			if args.is_empty():
+				prologue.wake(self, id)
 				return ""
 		"work_stop":
 			if args.is_empty():
@@ -1453,6 +1472,8 @@ func drop_item(player: Dictionary, from: int, qty: int) -> String:
 	return "dropped:%d" % qty
 
 func pickup_item(player: Dictionary, drop_id: String, maximum := 2147483647) -> String:
+	if drop_id == Prologue.DROP_ID:
+		return _pickup_shorts(player)
 	if drop_id.begins_with("starter_"):
 		var item := drop_id.trim_prefix("starter_")
 		return pickup_starter(player, item)
@@ -1495,6 +1516,22 @@ func _pickup_death_pack(player: Dictionary, pack_id: String, maximum: int) -> St
 	if not remaining and str(pack.clothing).is_empty():
 		data.death_packs.erase(pack_id)
 	return "picked_up:%d" % recovered_items if recovered_items > 0 else "bag_full"
+
+func _pickup_shorts(player: Dictionary) -> String:
+	var drop := Prologue.drop(player)
+	if drop.is_empty():
+		return "drop_missing"
+	if position(player).distance_to(position(drop)) > REACH:
+		return "too_far"
+	# A hero without clothes puts them on at once.
+	if str(player.clothing).is_empty():
+		player.clothing = Prologue.GARMENT
+		player.erase("shorts")
+		return "clothing_on"
+	if Pack.add(player.bag, Prologue.GARMENT, 1) != 1:
+		return "bag_full"
+	player.erase("shorts")
+	return "picked_up:1"
 
 func starter_drop(player: Dictionary, item: String) -> Dictionary:
 	if not STARTER_OFFSETS.has(item):
@@ -2869,6 +2906,8 @@ func _hit_bandit(actor: Dictionary, bandit_id: String, damage: float, origin: Ve
 
 func respawn(id: String, player: Dictionary) -> void:
 	fallen.forget(id)
+	prologue.forget(id)
+	player.erase("asleep")
 	player.respawn_dropped_bag = _drop_death_pack(player)
 	player.equipped = 0
 	var owner := settlement_owner(id)
@@ -2917,6 +2956,10 @@ func refresh_spatial() -> void:
 		record.erase("bag")
 		record.erase("equipped")
 		record.erase("starter_stone")
+		record.erase("shorts")
+		record.erase("asleep")
+		if intents[id].get("fresh", false):
+			record.fresh = true
 		record.erase("starter_stone_refill_at")
 		var item := equipped_item(player)
 		record.held_item = item if item in Items.TOOLS else ""
@@ -3075,6 +3118,9 @@ func snapshot(id: String) -> Dictionary:
 	var draw := _active_bow_draw(player, intents[id])
 	if not draw.is_empty():
 		result.bow_draw = {"id": draw.id, "ready_at": draw.ready_at}
+	var shorts := Prologue.drop(player)
+	if not shorts.is_empty():
+		result.drops[Prologue.DROP_ID] = shorts
 	for item: String in STARTER_OFFSETS:
 		var drop := starter_drop(player, item)
 		if not drop.is_empty() and Fog.is_in_sight(Vector2i(position(drop).round()), sight):

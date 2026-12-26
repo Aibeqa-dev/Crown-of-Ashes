@@ -234,7 +234,7 @@ func _client(label: String) -> Node:
 	session.name = "Session"
 	branch.add_child(session)
 	var client := ClientScene.instantiate()
-	client.bind(session, {"lang": "ru"})
+	client.bind(session, {"lang": "ru", "skip-prologue": true})
 	branch.add_child(client)
 	return client
 

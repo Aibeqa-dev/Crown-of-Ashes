@@ -10,6 +10,8 @@ const BANDIT_OUTFIT := "bandit"
 const OUTFITS := {
 	"clothing": {"legs": Color("514d41"), "legs_dark": Color("3b4037"),
 		"torso": Color("777052"), "torso_dark": Color("595842"), "torso_light": Color("a09872")},
+	"shorts": {"legs": Color("6a4f36"), "legs_dark": Color("4c3827"),
+		"torso": Color("dca97f"), "torso_dark": Color("b98a63"), "torso_light": Color("efc49e")},
 	"leather_clothing": {"legs": Color("65503e"), "legs_dark": Color("4c392f"),
 		"torso": Color("9c6841"), "torso_dark": Color("6b432e"), "torso_light": Color("bd8856")},
 	"padded_clothing": {"legs": Color("645f71"), "legs_dark": Color("404152"),

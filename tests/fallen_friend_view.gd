@@ -115,7 +115,7 @@ func _game(title: String) -> Dictionary:
 	session.name = "Session"
 	window.add_child(session)
 	var client: Node = load("res://Client.tscn").instantiate()
-	client.bind(session, {"lang": "ru"})
+	client.bind(session, {"lang": "ru", "skip-prologue": true})
 	window.add_child(client)
 	return {"window": window, "session": session, "client": client}
 

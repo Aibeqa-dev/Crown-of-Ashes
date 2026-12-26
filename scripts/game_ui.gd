@@ -614,6 +614,13 @@ func set_interaction_hint(value: String) -> void:
 	interaction_hint = value
 	_refresh_hint()
 
+## The card of the training stands where the tip usually is, so the tip moves below it.
+func set_tip_top(top: float) -> void:
+	if is_equal_approx(starter_tip.offset_top, top):
+		return
+	starter_tip.offset_top = top
+	starter_tip.offset_bottom = top + STARTER_TIP_HEIGHT
+
 func _refresh_hint() -> void:
 	tip_heading.text = _t("Действие","Action") if not interaction_hint.is_empty() else _t("Первые шаги","First steps")
 	var hint := interaction_hint if not interaction_hint.is_empty() else starter_hint

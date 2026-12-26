@@ -8,7 +8,8 @@ const SLOT_COUNT := HOTBAR_COUNT + BACKPACK_COUNT
 const LEGACY_SLOT_COUNT := 24
 const STACK_LIMIT := 99
 const MATERIAL_ITEMS := Materials.TYPES
-const GARMENTS := ["clothing", "leather_clothing", "padded_clothing"]
+# Shorts come last, so whoever dresses takes something warmer first.
+const GARMENTS := ["clothing", "leather_clothing", "padded_clothing", "shorts"]
 const RECIPES := {
 	"axe": {"branch": 3, "stone": 2},
 	"wood": {"log": 1},

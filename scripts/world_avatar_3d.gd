@@ -3,6 +3,7 @@ extends RefCounted
 const Looks = preload("res://art/character_sprites.gd")
 const HeldItem = preload("res://scripts/held_item_3d.gd")
 const Clans = preload("res://scripts/clans.gd")
+const Shorts = preload("res://scripts/shorts_3d.gd")
 const LIVERY = preload("res://art/ash/livery.gdshader")
 const ART := "res://art/ash/people/%s.glb"
 const HERO_HEIGHT := 0.90
@@ -39,7 +40,11 @@ static var _cloth: Dictionary[Mesh, PackedStringArray] = {}
 
 
 static func is_undressed(data: Dictionary) -> bool:
-	return int(data.get("respawns", 0)) > 0 and str(data.get("clothing", "")).is_empty()
+	return (int(data.get("respawns", 0)) > 0 or bool(data.get("bare", false))) and str(data.get("clothing", "")).is_empty()
+
+## Shorts leave the chest and the arms bare, so the hero keeps the bare body.
+static func wears_shorts(clothing: String) -> bool:
+	return clothing == "shorts"
 
 
 static func visual_scale(appearance: Dictionary = {}) -> Vector3:
@@ -84,9 +89,10 @@ static func apply(model: Node3D, appearance: Dictionary, clothing: String, role 
 			skeleton.remove_child(node)
 			node.queue_free()
 
-	_body(skeleton, source, look, clothing, hero, hero and undressed and clothing.is_empty(), livery)
+	var bare := hero and ((undressed and clothing.is_empty()) or wears_shorts(clothing))
+	_body(skeleton, source, look, clothing, hero, bare, livery)
 	model.set_meta(LOOK_META, key)
-	skeleton.set_meta(CLOTH_META, PackedStringArray() if hero and undressed and clothing.is_empty() else _cloth_of(source))
+	skeleton.set_meta(CLOTH_META, PackedStringArray() if bare else _cloth_of(source))
 	var hands: Dictionary[String, BoneAttachment3D] = {"L": _attach(skeleton, "PalmL"), "R": _attach(skeleton, "PalmR")}
 	var held := HeldItem.new()
 	held.name = PART_PREFIX + "Held"
@@ -166,7 +172,7 @@ static func _body(skeleton: Skeleton3D, source: Array, look: Dictionary, clothin
 	if outfit.is_empty() and not livery.is_empty():
 		wear_livery(body, livery)
 	if undressed:
-		_undressed_body(skeleton, look)
+		_undressed_body(skeleton, look, wears_shorts(clothing))
 
 
 ## Redyes the cloth of a person, flag or awning in the color of a clan. An empty clan restores it.
@@ -206,7 +212,7 @@ static func _dye(body: MeshInstance3D, palette: Dictionary) -> void:
 
 
 # The bare body shares the rig, so it bends with every clip.
-static func _undressed_body(skeleton: Skeleton3D, look: Dictionary) -> void:
+static func _undressed_body(skeleton: Skeleton3D, look: Dictionary, shorts: bool) -> void:
 	var source := _body_source("bare_f" if look.gender == 1 else "bare_m")
 	if source.is_empty():
 		return
@@ -217,6 +223,13 @@ static func _undressed_body(skeleton: Skeleton3D, look: Dictionary) -> void:
 	bare.skeleton = ^".."
 	skeleton.add_child(bare)
 	_dye(bare, {"skin": Color(Looks.SKIN_COLORS[look.skin]) / SKIN_BASE})
+	if shorts:
+		var cloth := MeshInstance3D.new()
+		cloth.name = PART_PREFIX + "Shorts"
+		cloth.mesh = Shorts.worn(source[0])
+		cloth.skin = source[1]
+		cloth.skeleton = ^".."
+		skeleton.add_child(cloth)
 
 
 static func _hide_rig_mesh(skeleton: Skeleton3D) -> void:

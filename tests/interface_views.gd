@@ -33,7 +33,7 @@ func _run() -> void:
 	session.name = "Session"
 	root.add_child(session)
 	client = load("res://Client.tscn").instantiate()
-	client.bind(session, {})
+	client.bind(session, {"skip-prologue": true})
 	root.add_child(client)
 	root.size = extent
 	if only.is_empty() or only.has("menu"):
