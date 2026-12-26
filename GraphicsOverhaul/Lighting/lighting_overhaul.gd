@@ -144,7 +144,7 @@ func _light() -> void:
 	var bounce := _mix(Vector3(0.022, 0.026, 0.034), Vector3(0.150, 0.115, 0.068), risen * lerpf(0.5, 1.0, day))
 	bounce = _mix(bounce, _mix(Vector3(0.05, 0.06, 0.10), Vector3(0.24, 0.27, 0.31), risen), weather.snow * 0.8)
 	# Under clouds light comes evenly from the whole sky.
-	var grey := _mix(Vector3(0.034, 0.042, 0.066), Vector3(0.370, 0.425, 0.480), risen)
+	var grey := _mix(Vector3(0.034, 0.042, 0.066), Vector3(0.325, 0.375, 0.425), risen)
 	zenith = _mix(zenith, grey * 1.15, cloud * 0.85)
 	horizon = _mix(horizon, grey, cloud * 0.85)
 	var glow := _mix(Vector3(0.05, 0.07, 0.12), Vector3(0.30, 0.24, 0.16), risen)
