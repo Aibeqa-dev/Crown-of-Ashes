@@ -778,7 +778,7 @@ func _blow_leaves(delta: float) -> void:
 		var trees := PackedVector3Array()
 		for cell: Vector2i in _resources:
 			var record: Dictionary = _resources[cell]
-			if record.source == "wood" and record.available and Models.sheds_leaves(record.asset):
+			if record.source == "wood" and record.available and Models.sheds_leaves(record.get("asset", "")):
 				trees.append(record.node.position)
 		_leaves.grow_on(trees)
 	_leaves.advance(weather.wind, weather.autumn, weather.bare)

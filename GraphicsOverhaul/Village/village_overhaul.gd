@@ -255,7 +255,8 @@ func _change(entity: Dictionary, body: MeshInstance3D, mesh: Mesh) -> void:
 
 ## Puts the things of one yard on the ground. They hang on the building, so they disappear with it.
 func _stock(id: String, entity: Dictionary) -> void:
-	var yard: Node3D = _yards.get(id)
+	# Untyped: the building may have taken its yard with it, and a freed node can't go into a typed variable.
+	var yard: Variant = _yards.get(id)
 	if is_instance_valid(yard) and yard.get_parent() == entity.node and yard.get_meta(&"plan") == _plan[id] \
 			and yard.get_meta(&"land") == _view._surface_revision:
 		return

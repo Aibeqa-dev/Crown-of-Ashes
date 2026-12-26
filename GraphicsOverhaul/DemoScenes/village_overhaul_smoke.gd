@@ -67,6 +67,11 @@ func _run() -> void:
 	_frame.buildings.erase("new")
 	await _show()
 	_check_yards(village)
+	# A yard that disappeared with its building comes back with the next one.
+	for yard: Node3D in village._yards.values():
+		yard.free()
+	village._refresh()
+	_check_yards(village)
 	# Rain and snow.
 	_check(_cloths(village) == [true], "no laundry on a dry day")
 	_frame.calendar_time = DAY * 2.0 + 118.0
