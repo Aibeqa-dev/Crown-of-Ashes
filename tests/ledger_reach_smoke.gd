@@ -32,7 +32,7 @@ func _run() -> void:
 	session = Network.new()
 	root.add_child(session)
 	client = Client.instantiate()
-	client.bind(session, {"lang": "ru"})
+	client.bind(session, {"lang": "ru", "skip-prologue": true})
 	root.add_child(client)
 	var world_path := "user://ledger-reach-%d.json" % Time.get_ticks_usec()
 	if not _expect(session.host_solo("Builder", KEY, {}, world_path).is_empty(), "open isolated solo fixture"):

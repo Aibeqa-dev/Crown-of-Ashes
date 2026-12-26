@@ -39,7 +39,7 @@ func _check_assets() -> void:
 			check(image.get_size() == Vector2i(144, 144) and image.detect_alpha() != Image.ALPHA_NONE,
 				asset + " preserves its transparent 144 × 144 canvas")
 		count += 1
-	check(count == 90, "complete icon set")
+	check(count == 91, "complete icon set")
 	for item in ["bow", "arrow"]:
 		var texture := Inventory.item_icon(item)
 		check(texture != null and texture.get_image().get_used_rect().has_area(), item + " keeps its fallback icon")

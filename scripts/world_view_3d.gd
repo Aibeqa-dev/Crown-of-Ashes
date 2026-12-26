@@ -45,6 +45,12 @@ const WorldSounds = preload("res://scripts/world_sounds_3d.gd")
 const FlyingLeaves = preload("res://scripts/flying_leaves_3d.gd")
 const CAMERA_OFFSET := Vector3(13.4, 15.6, 18.2)
 const START_ZOOM := 19.2
+# How fast the picture follows the wheel, and how slowly it backs away from a hero who has just stood up.
+const ZOOM_PACE := 11.0
+const GLIDE_PACE := 1.9
+# A soft light on the hero of the prologue, who may lie in the shade or wake up at night.
+const GLOW_RANGE := 3.4
+const GLOW_ENERGY := 1.5
 const PICKUP_REACH := 2.25
 const HEALTH_BAR_WIDTH := 56
 const BUILDING_FADE_RANGE := 8.0
@@ -140,6 +146,20 @@ var _follow_offset := Vector2.ZERO
 var _region := Vector2i.MAX
 var _radius := 0
 var _zoom := START_ZOOM
+var _gliding := false
+var _glow: OmniLight3D
+## Only the world, without the ring, the names and the tips over things.
+var quiet := false:
+	set(value):
+		quiet = value
+		_update_hint()
+		if quiet and _glow == null:
+			_glow = OmniLight3D.new()
+			_glow.omni_range = GLOW_RANGE
+			_glow.light_color = Color("ffe9cc")
+			_glow.light_energy = GLOW_ENERGY
+			_glow.light_specular = 0.1
+			add_child(_glow)
 var _entities: Dictionary = {}
 var _health_textures: Dictionary = {}
 var _sources: Dictionary = {}
@@ -322,6 +342,7 @@ func screen_direction_to_map(direction: Vector2) -> Vector2:
 		Vector2(down.x, down.z).normalized() * direction.y).normalized()
 
 func zoom_by(factor: float) -> void:
+	_gliding = false
 	_zoom = clampf(_zoom / factor, 6.5, 26.0)
 
 ## Swings the camera around its center. A positive angle moves it to its own right.
@@ -336,6 +357,40 @@ func reset_turn() -> void:
 ## Direction on the map that points up on the screen.
 func heading() -> Vector2:
 	return screen_direction_to_map(Vector2.UP)
+
+## Size of the picture and turn of the camera, as the player has asked for them.
+func camera_pose() -> Vector2:
+	return Vector2(_zoom, _turn)
+
+## A view closer than the wheel allows, for the hero who lies on the ground.
+func close_up(extent: float) -> void:
+	_zoom = extent
+	camera.size = extent
+
+func back_away() -> void:
+	_zoom = START_ZOOM
+	_gliding = true
+
+func ground_at(point: Vector2) -> Vector3:
+	return _ground(point)
+
+## The closest tree, deposit or plant of the given kinds that still has something to give and has been seen.
+func nearest_source(kinds: Array, from: Vector2) -> Dictionary:
+	var best := {}
+	var nearest := INF
+	var deposits: Dictionary = _frame.get("deposits", {})
+	for cell: Vector2i in _sources:
+		if _sources[cell][0] not in kinds:
+			continue
+		var distance := from.distance_squared_to(Vector2(cell))
+		if distance >= nearest or _occupied.has(cell) or not fog.is_explored(cell):
+			continue
+		var deposit: Variant = deposits.get("%d,%d" % [cell.x, cell.y], 1)
+		if int(deposit.get("left", 1) if deposit is Dictionary else deposit) <= 0:
+			continue
+		nearest = distance
+		best = {"place": Vector2(cell)}
+	return best
 
 func reset_zoom() -> void:
 	_zoom = START_ZOOM
@@ -781,7 +836,8 @@ func get_nearby_captive_id() -> String:
 
 func _process(delta: float) -> void:
 	var weight := 1.0 if _reduced_motion else 1.0 - exp(-11.0 * delta)
-	camera.size = lerpf(camera.size, _zoom, weight)
+	_gliding = _gliding and absf(camera.size - _zoom) > 0.05 and not _reduced_motion
+	camera.size = lerpf(camera.size, _zoom, 1.0 - exp(-GLIDE_PACE * delta) if _gliding else weight)
 	_yaw = lerpf(_yaw, _turn, weight) if absf(_turn - _yaw) > 0.0005 else _turn
 	_tremor = move_toward(_tremor, 0.0, delta * 2.2)
 	for key: String in _entities:
@@ -798,6 +854,12 @@ func _process(delta: float) -> void:
 	else:
 		_camera_center = _camera_center.lerp(_focus, weight)
 	_update_camera()
+	if _glow != null:
+		_glow.position = _ground(_camera_center) + _camera_side() * 1.1 + Vector3.UP * 1.5
+		_glow.light_energy = move_toward(_glow.light_energy, GLOW_ENERGY if quiet else 0.0, delta * 0.9)
+		if _glow.light_energy <= 0.0:
+			_glow.queue_free()
+			_glow = null
 	weather.blow(_calendar, delta)
 	weather.update_weather(_calendar, _camera_center)
 	weather.rain.frame(camera, _ground(_camera_center))
@@ -825,7 +887,7 @@ func _process(delta: float) -> void:
 	yard_things.advance(delta, _entities, _frame.get("buildings", {}), _ground, _surface_revision, _models.snow_cap())
 	_update_strategy_markers()
 	var selected: Dictionary = _entities.get("players:" + _own_id, {})
-	_selection.visible = _strategy_markers.is_empty() and not selected.is_empty()
+	_selection.visible = _strategy_markers.is_empty() and not selected.is_empty() and not quiet
 	if _selection.visible:
 		_place_ring(_selection, selected.node.position)
 
@@ -915,6 +977,9 @@ func _update_building_snow() -> void:
 		entity.snow_cap = wanted
 		for visual in _meshes(entity.visual):
 			visual.material_overlay = wanted
+
+func _camera_side() -> Vector3:
+	return Vector3(CAMERA_OFFSET.x, 0.0, CAMERA_OFFSET.z).normalized().rotated(Vector3.UP, _yaw)
 
 func _update_camera() -> void:
 	var center := _ground(_camera_center) + Vector3.UP * 0.45
@@ -1464,7 +1529,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		var livery := ""
 		if entity.group == "npcs" and data.get("role") == "guard":
 			livery = str(_frame.get("clans", {}).get(entity.owner, ""))
-		var key := Avatar.appearance_key({"appearance": appearance, "clothing": clothing, "respawns": data.get("respawns", 0)}, role) + livery
+		var key := Avatar.appearance_key({"appearance": appearance, "clothing": clothing, "respawns": data.get("respawns", 0), "bare": data.get("bare", false)}, role) + livery
 		if entity.look != key:
 			Avatar.apply(entity.visual, appearance, clothing, role, native_props, player and Avatar.is_undressed(data), livery)
 			entity.look = key
@@ -1935,7 +2000,7 @@ func _update_snow_pose(entity: Dictionary, delta: float, snap_pose: bool) -> voi
 	var stage: String = entity.snow_stage
 	var share := SnowMotion.prone_share(stage, entity.snow_age)
 	if _reduced_motion:
-		share = 0.0 if stage == Drifts.RISE else 1.0
+		share = 0.0 if stage in [Drifts.RISE, Drifts.WAKE] else 1.0
 	# The body lies along the slope, on the snow that it has pressed down.
 	var ahead := Vector2(node.global_basis.z.x, node.global_basis.z.z) * LYING_REACH
 	var point := Vector2(node.position.x, node.position.z)
@@ -1969,6 +2034,10 @@ func _play_in_snow(entity: Dictionary, moving: bool, blend: float) -> bool:
 		animation.speed_scale = 1.0
 		if stage == Drifts.FALL and entity.snow_age < Drifts.FALL_SECONDS:
 			return Motion.play(animation, SnowMotion.FALL, false, blend)
+		if stage == Drifts.SLEEP:
+			return Motion.play(animation, SnowMotion.SLEEP, true, blend)
+		if stage == Drifts.WAKE:
+			return entity.snow_age >= Drifts.WAKE_SECONDS or Motion.play(animation, SnowMotion.WAKE, false, blend)
 		if stage == Drifts.RISE:
 			# The next snapshot may be late, so the clip must not start again.
 			return entity.snow_age >= Drifts.RISE_SECONDS or Motion.play(animation, SnowMotion.RISE, false, blend)
@@ -2042,7 +2111,7 @@ func _update_hint() -> void:
 	for id: String in _frame.get("fallen", {}):
 		if id == _own_id or here.distance_to(_point(_frame.fallen[id])) <= Sim.Fallen.REACH:
 			message = ""
-	_hint.visible = not message.is_empty()
+	_hint.visible = not message.is_empty() and not quiet
 	if _hint.visible:
 		_hint.text = "%s  %s" % [_interact_key, message]
 		_hint.position = anchor

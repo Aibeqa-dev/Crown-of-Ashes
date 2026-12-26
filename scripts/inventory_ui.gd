@@ -43,7 +43,7 @@ const ITEM_NAMES := {
 	"remedy": ["Снадобье", "Remedy"], "bandage": ["Бинт", "Bandage"],
 	"water": ["Вода", "Water"], "eggs": ["Яйца", "Eggs"],
 	"camp_meal": ["Походная еда", "Camp meal"], "meal": ["Блюдо", "Meal"],
-	"cloth": ["Ткань", "Cloth"], "clothing": ["Одежда", "Clothing"],
+	"cloth": ["Ткань", "Cloth"], "clothing": ["Одежда", "Clothing"], "shorts": ["Шорты", "Shorts"],
 	"metal_parts": ["Металлические детали", "Metal parts"], "iron_pickaxe": ["Железная кирка", "Iron pickaxe"],
 	"iron_shovel": ["Железная лопата", "Iron shovel"],
 	"iron_sword": ["Железный меч", "Iron sword"],

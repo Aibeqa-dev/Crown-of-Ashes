@@ -7,7 +7,7 @@ const TYPES := [
 	"water", "eggs", "camp_meal", "meal", "cloth", "clothing", "metal_parts",
 	"raw_meat", "pig_hide", "chicken_skin", "feather", "roast_meat", "leather", "leather_clothing", "padded_clothing",
 	"raw_chicken", "roast_chicken", "fried_eggs", "raw_venison", "roast_venison", "deer_hide", "wolf_hide",
-	"arrow",
+	"arrow", "shorts",
 ]
 const TOOLS := [
 	"axe", "pickaxe", "iron_pickaxe", "shovel", "stone_knife", "stone_sword",

@@ -27,7 +27,7 @@ func _run() -> void:
 	session = Network.new()
 	root.add_child(session)
 	client = ClientScene.instantiate()
-	client.bind(session, {"lang": "ru"})
+	client.bind(session, {"lang": "ru", "skip-prologue": true})
 	root.add_child(client)
 	save_path = "user://resident-priorities-%s.json" % Time.get_ticks_usec()
 	if not open_world():

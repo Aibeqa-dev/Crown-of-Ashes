@@ -130,7 +130,7 @@ func _full_server() -> bool:
 func _client_button() -> bool:
 	var guest := _peer("Player")
 	var client := ClientScene.instantiate()
-	client.bind(guest.session, {"lang": "en"})
+	client.bind(guest.session, {"lang": "en", "skip-prologue": true})
 	guest.session.get_parent().add_child(client)
 	if not _check(not client.menu.rejoin_button.visible, "no button without an interrupted game"):
 		return false
@@ -155,7 +155,7 @@ func _client_button() -> bool:
 			and client.menu.rejoin_button.text == "Reconnect", "offer to reconnect"):
 		return false
 	var restarted := ClientScene.instantiate()
-	restarted.bind(_peer("Restarted").session, {"lang": "en"})
+	restarted.bind(_peer("Restarted").session, {"lang": "en", "skip-prologue": true})
 	root.get_node("Restarted").add_child(restarted)
 	if not _check(restarted.menu.rejoin_button.visible, "offer to reconnect after the game itself was restarted"):
 		return false

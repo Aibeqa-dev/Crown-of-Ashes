@@ -63,7 +63,7 @@ func _run() -> void:
 	var session := Network.new()
 	root.add_child(session)
 	client = ClientScene.instantiate()
-	client.bind(session, {"lang": "ru"})
+	client.bind(session, {"lang": "ru", "skip-prologue": true})
 	root.add_child(client)
 	save_path = "user://resident-work-qa-%s.json" % Time.get_ticks_usec()
 	if not check(session.host_solo("Лада", OWNER_KEY, {}, save_path).is_empty(), "open an isolated world"):

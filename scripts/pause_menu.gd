@@ -45,10 +45,10 @@ func setup(language: String) -> void:
 	content.add_child(hint)
 	content.add_child(HSeparator.new())
 
-	for action in ["resume", "settings", "menu", "desktop"]:
+	for action in ["resume", "tutorial", "settings", "menu", "desktop"]:
 		var control := Frame.primary_button(42) if action == "resume" else Frame.button("", 42)
 		control.add_theme_font_size_override("font_size", 16)
-		Royal.symbol(control, {"resume":"play","settings":"settings","menu":"game","desktop":"exit"}[action])
+		Royal.symbol(control, {"resume":"play","tutorial":"standard","settings":"settings","menu":"game","desktop":"exit"}[action])
 		Royal.button(control,action == "resume",true)
 		control.custom_minimum_size.y = 51
 		control.add_theme_font_size_override("font_size",17)
@@ -63,6 +63,7 @@ func set_language(language: String) -> void:
 	title.text = "Меню игры" if ru else "Game menu"
 	hint.text = "Сетевой мир продолжает работать." if ru else "The world keeps running online."
 	controls.resume.text = "Продолжить" if ru else "Resume"
+	controls.tutorial.text = "Обучение" if ru else "Training"
 	controls.settings.text = "Настройки" if ru else "Settings"
 	controls.menu.text = "В главное меню" if ru else "Main menu"
 	controls.desktop.text = "Выйти из игры" if ru else "Quit game"
