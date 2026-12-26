@@ -32,6 +32,7 @@ const ForwardLook = preload("res://scripts/forward_look_3d.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
 const VillageGround = preload("res://scripts/village_ground.gd")
 const Hearths = preload("res://scripts/hearths_3d.gd")
+const YardThings = preload("res://scripts/yard_things_3d.gd")
 const Wildfire = preload("res://scripts/wildfire_3d.gd")
 const Lightning = preload("res://scripts/lightning_3d.gd")
 const FlyingLeaves = preload("res://scripts/flying_leaves_3d.gd")
@@ -149,6 +150,7 @@ var _preview_line: Array[Vector2i] = []
 var _sound_serial := 0
 var _calendar := 0.0
 var _village := VillageGround.new()
+var yard_things := YardThings.new()
 var _hearths := Hearths.new()
 var _wildfire := Wildfire.new()
 var _leaves := FlyingLeaves.new()
@@ -765,6 +767,7 @@ func _process(delta: float) -> void:
 	_recenter()
 	_update_building_fades(player, delta)
 	_update_building_snow()
+	yard_things.advance(delta, _entities, _frame.get("buildings", {}), _ground, _surface_revision, _models.snow_cap())
 	_update_strategy_markers()
 	var selected: Dictionary = _entities.get("players:" + _own_id, {})
 	_selection.visible = _strategy_markers.is_empty() and not selected.is_empty()

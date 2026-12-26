@@ -22,6 +22,7 @@ const Clans = preload("res://scripts/clans.gd")
 const Drifts = preload("res://scripts/snow_drifts.gd")
 const RiverIce = preload("res://scripts/river_ice.gd")
 const Obstacles = preload("res://scripts/obstacles.gd")
+const Yards = preload("res://scripts/yards.gd")
 const Heroes = preload("res://scripts/heroes.gd")
 const Winter = preload("res://scripts/winter.gd")
 const Wind = preload("res://scripts/wind.gd")
@@ -90,6 +91,7 @@ const HAND_ACTIONS := ["gather", "mine", "attack", "bow_draw", "bow_release", "f
 var world: RefCounted
 var drifts := Drifts.new()
 var ice := RiverIce.new()
+var yards: Yards
 var worker_system: RefCounted
 var wildlife: RefCounted
 var raid: RefCounted
@@ -183,6 +185,8 @@ func open(seed: int, path: String) -> String:
 	world = World.new(int(data.seed), int(data.layout))
 	drifts.setup(world)
 	ice.setup(world)
+	yards = Yards.new()
+	yards.setup(world)
 	ice.select(calendar_time())
 	sunk.clear()
 	worker_system = Workers.new(self)
@@ -693,6 +697,7 @@ func advance(delta: float) -> void:
 		if float(player.health) > 0.0:
 			Sites.visit(self, player, point)
 
+	yards.advance(delta, data.buildings, _landmark_cells)
 	wildlife.advance(delta)
 	storms.advance(self, delta)
 	_advance_snowbound(delta)
@@ -1935,6 +1940,7 @@ func index_building(id: String) -> void:
 	if not by_owner.has(building.owner):
 		by_owner[building.owner] = []
 	by_owner[building.owner].append(id)
+	yards.touch()
 	_route_footprint_dirty = true
 
 func set_legacy_entrance(building: Dictionary) -> void:
@@ -1971,6 +1977,8 @@ func _hero_passes(from: Vector2, to: Vector2, allow_swimming: bool) -> bool:
 func _obstacle_radius(cell: Vector2i) -> float:
 	if footprint.has(cell):
 		return Obstacles.building_radius(data.buildings[footprint[cell]])
+	if yards.solid.has(cell):
+		return yards.solid[cell]
 	var kind: String = world.resource_at(cell)
 	return Obstacles.RESOURCES[kind] if Obstacles.RESOURCES.has(kind) and resource_left(cell, kind) > 0 else 0.0
 
@@ -1979,7 +1987,7 @@ func is_obstacle(cell: Vector2i) -> bool:
 	# Searches ask about the same cells again and again. A felled tree frees the way within a second.
 	if absf(clock - _obstacles_at) >= 1.0:
 		_obstacles_at = clock
-		_obstacles = Obstacles.landmarks(_standing_sites(), rescue.overview(Vector2.ZERO, INF), data.captives)
+		_obstacles = _landmark_cells()
 	if not _obstacles.has(cell):
 		_obstacles[cell] = _obstacle_radius(cell) > 0.0
 	return _obstacles[cell]
@@ -2014,6 +2022,9 @@ func _is_walled_in(goal: Vector2i, from: Vector2i, blocked: Dictionary, over_ice
 			queue.append(next)
 		head += 1
 	return true
+
+func _landmark_cells() -> Dictionary:
+	return Obstacles.landmarks(_standing_sites(), rescue.overview(Vector2.ZERO, INF), data.captives)
 
 func is_clear(way: Array[Vector2i]) -> bool:
 	return not way.any(is_obstacle)
@@ -2441,6 +2452,7 @@ func _destroy_building(id: String, building: Dictionary) -> void:
 		if footprint.get(cell) == id:
 			footprint.erase(cell)
 			open_gate_cells.erase(cell)
+	yards.touch()
 	_route_footprint_dirty = true
 	var owner: String = building.owner
 	var owned: Array = by_owner.get(owner, [])
@@ -2899,6 +2911,7 @@ func _clan_summary(owner: String) -> Dictionary:
 	return {"id": clan, "repelled": repelled, "fighters": fighter_ids(owner).size(), "limit": Clans.fighter_limit(repelled)}
 
 func snapshot(id: String) -> Dictionary:
+	yards.refresh(data.buildings, _landmark_cells)
 	var player: Dictionary = data.players[id]
 	var owner := settlement_owner(id)
 	var point := position(player)
@@ -2975,6 +2988,8 @@ func snapshot(id: String) -> Dictionary:
 					continue
 				if kind == "buildings":
 					record = record.duplicate(false)
+					if not yards.plan.get(entry[1], []).is_empty():
+						record.yard = yards.plan[entry[1]]
 					if record.owner == owner:
 						record.stock = Items.stock_totals(record.stock)
 					else:
