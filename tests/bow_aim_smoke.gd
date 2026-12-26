@@ -53,7 +53,7 @@ func _connect_world() -> bool:
 	guest = _network_peer("Guest")
 	guest.feedback.connect(func(result: String) -> void: feedback.append(result))
 	client = ClientScene.instantiate()
-	client.bind(guest, {"lang": "en"})
+	client.bind(guest, {"lang": "en", "skip-prologue": true})
 	guest.get_parent().add_child(client)
 	guest.lobby_updated.connect(func(_state: Dictionary) -> void: guest.enter_running_world(), CONNECT_ONE_SHOT)
 	if not _check(host.host_named("Bow check", "127.0.0.1", port, "Host", "a".repeat(48), {}, path).is_empty()

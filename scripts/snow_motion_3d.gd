@@ -15,11 +15,14 @@ const REST := &"snow/Rest"
 const RISE := &"snow/Rise"
 const STRIKE := &"snow/Strike"
 const TEND := &"snow/Tend"
+const SLEEP := &"snow/Sleep"
+const WAKE := &"snow/Wake"
 const WADE_SECONDS := 0.88
 const CRAWL_SECONDS := 1.20
 const REST_SECONDS := 3.6
 const STRIKE_SECONDS := 0.95
 const TEND_SECONDS := 1.5
+const SLEEP_SECONDS := 4.0
 const SAMPLES := 40
 # World units in one unit of the rig.
 const RIG_SCALE := 0.90 / 1.619
@@ -58,6 +61,8 @@ static func install(model: Node3D, player: AnimationPlayer) -> void:
 		library.add_animation(&"Rise", _clip(path, rig, Drifts.RISE_SECONDS, false, _along.bind(_rise_keys())))
 		library.add_animation(&"Strike", _clip(path, rig, STRIKE_SECONDS, false, _along.bind(_strike_keys())))
 		library.add_animation(&"Tend", _clip(path, rig, TEND_SECONDS, true, _tend))
+		library.add_animation(&"Sleep", _clip(path, rig, SLEEP_SECONDS, true, _sleep))
+		library.add_animation(&"Wake", _clip(path, rig, Drifts.WAKE_SECONDS, false, _along.bind(_wake_keys())))
 		_libraries[path] = library
 	player.add_animation_library(LIBRARY, _libraries[path])
 
@@ -70,6 +75,10 @@ static func prone_share(stage: String, age: float) -> float:
 			return 1.0
 		Drifts.RISE:
 			return 1.0 - smoothstep(0.25, STAND_UP, age)
+		Drifts.SLEEP:
+			return 1.0
+		Drifts.WAKE:
+			return 1.0 - smoothstep(2.3, 4.0, age)
 	return 0.0
 
 # Every bone gets a track, so nothing is left over from the previous clip.
@@ -216,6 +225,74 @@ static func _rest(phase: float) -> Dictionary:
 		places["knee" + side] = Vector3(out * 0.35, -1.0, 0.55)
 		places["sole" + side] = Vector3(128.0, 0.0, 0.0)
 	return places
+
+# Flat on the chest with a cheek on the ground, one arm by the head. Only the back rises and falls.
+static func _sleep(phase: float) -> Dictionary:
+	var breath := 0.5 - 0.5 * cos(TAU * phase)
+	return {
+		"hips": Vector3(0.0, 0.155, 0.0), "turn": Vector3(90, 0, 0), "hipsway": Vector3(0, 4, 3),
+		"spine": Vector3(-1.5 * breath, 0, 4), "chest": Vector3(-3.0 - 2.0 * breath, 0, 5),
+		"head": Vector3(-6.0 + 2.0 * breath, 62, 6),
+		"handL": Vector3(0.36, 0.045, 0.66), "handR": Vector3(-0.42, 0.045, 0.08),
+		"elbowL": Vector3(1, 0.05, -0.3), "elbowR": Vector3(-1, 0.1, 0.1),
+		"footL": Vector3(0.26, 0.085, -0.52), "footR": Vector3(-0.13, 0.08, -0.70),
+		"kneeL": Vector3(1, -0.5, 0.4), "kneeR": Vector3(-0.3, -1, 0.3),
+		"soleL": Vector3(142, 24, 0), "soleR": Vector3(148, -14, 0),
+	}
+
+# The head comes up and looks around, the arms push, the knees come under the body, and the legs lift it.
+static func _wake_keys() -> Array:
+	return [
+		[0.0, _sleep(0.0)],
+		[0.45, {"head": Vector3(-10, 54, 4), "handL": Vector3(0.34, 0.05, 0.64)}],
+		[0.95, {
+			"chest": Vector3(-12, 0, 3), "head": Vector3(-34, 16, 2), "handL": Vector3(0.30, 0.045, 0.62), "handR": Vector3(-0.40, 0.045, 0.22),
+		}],
+		[1.45, {
+			"spine": Vector3(-4, 0, 0), "chest": Vector3(-15, 0, 0), "head": Vector3(-38, -10, -20), "handR": Vector3(-0.32, 0.045, 0.50),
+		}],
+		[1.95, {
+			"hips": Vector3(0.0, 0.165, 0.0), "hipsway": Vector3.ZERO, "spine": Vector3(-10, 0, 0), "chest": Vector3(-20, 0, 0),
+			"head": Vector3(-24, 8, 16),
+			"handL": Vector3(0.27, 0.045, 0.52), "handR": Vector3(-0.27, 0.045, 0.50),
+			"elbowL": Vector3(1, 0.4, -0.6), "elbowR": Vector3(-1, 0.4, -0.6),
+			"footL": Vector3(0.20, 0.09, -0.58), "footR": Vector3(-0.15, 0.08, -0.68), "soleL": Vector3(140, 8, 0),
+		}],
+		[2.45, {
+			"hips": Vector3(0.0, 0.36, -0.10), "turn": Vector3(66, 0, 0), "spine": Vector3(4, 0, 0), "chest": Vector3(-4, 0, 0),
+			"head": Vector3(-14, 0, 0),
+			"handL": Vector3(0.25, 0.05, 0.56), "handR": Vector3(-0.25, 0.05, 0.54),
+			"footL": Vector3(0.16, 0.09, -0.46), "footR": Vector3(-0.15, 0.09, -0.48),
+			"kneeL": Vector3(0.3, -0.7, 1), "kneeR": Vector3(-0.2, -0.7, 1), "soleL": Vector3(110, 4, 0), "soleR": Vector3(110, -4, 0),
+		}],
+		[2.95, {
+			"hips": Vector3(-0.01, 0.50, -0.10), "turn": Vector3(34, 0, -3), "spine": Vector3(18, 0, 0), "chest": Vector3(12, -4, 0),
+			"head": Vector3(-8, 0, 0),
+			"handL": Vector3(0.24, 0.46, 0.38), "handR": Vector3(-0.28, 0.08, 0.46),
+			"footL": Vector3(0.14, ANKLE, 0.16), "footR": Vector3(-0.13, 0.12, -0.40),
+			"kneeL": Vector3(0.25, 0, 1), "kneeR": Vector3(-0.1, -0.3, 1), "soleL": Vector3(0, 6, 0), "soleR": Vector3(78, 0, 0),
+		}],
+		[3.4, {
+			"hips": Vector3(0.02, 0.56, 0.02), "turn": Vector3(24, 0, 0), "spine": Vector3(22, 0, 0), "chest": Vector3(14, 2, 0),
+			"head": Vector3(-18, 0, 0),
+			"handL": Vector3(0.23, 0.57, 0.34), "handR": Vector3(-0.30, 0.48, 0.30),
+			"elbowL": Vector3(1, 0, -0.8), "elbowR": Vector3(-1, 0, -0.8),
+			"footL": Vector3(0.13, ANKLE, 0.13), "footR": Vector3(-0.12, 0.19, -0.27), "soleR": Vector3(52, 0, 0),
+		}],
+		[3.9, {
+			"hips": Vector3(0.0, 0.79, 0.02), "turn": Vector3(9, 0, 0), "spine": Vector3(9, 0, 0), "chest": Vector3(5, 0, 0),
+			"head": Vector3(-6, 14, 0),
+			"handL": Vector3(0.38, 0.82, 0.16), "handR": Vector3(-0.42, 0.84, 0.16),
+			"footL": Vector3(0.12, ANKLE, 0.07), "footR": Vector3(-0.12, 0.13, -0.01), "soleR": Vector3(8, -5, 0),
+			"kneeR": Vector3(-0.15, 0, 1),
+		}],
+		[4.25, {"hips": Vector3(0.0, 0.825, 0.0), "turn": Vector3(2, 0, 0), "spine": Vector3(2, 0, 0), "head": Vector3(-2, -22, 0)}],
+		[Drifts.WAKE_SECONDS, {
+			"hips": Vector3(0.0, 0.832, 0.0), "turn": Vector3.ZERO, "spine": Vector3(2, 0, 0), "chest": Vector3.ZERO, "head": Vector3.ZERO,
+			"handL": Vector3(0.38, 0.83, 0.06), "handR": Vector3(-0.38, 0.83, 0.06),
+			"footL": Vector3(0.12, ANKLE, 0.03), "footR": Vector3(-0.12, ANKLE, -0.02), "soleL": Vector3(0, 5, 0), "soleR": Vector3(0, -5, 0),
+		}],
+	]
 
 # On one knee over a wounded friend, the hands pull and press by turns.
 static func _tend(phase: float) -> Dictionary:

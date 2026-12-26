@@ -25,6 +25,8 @@ const CRAWL_SPEED := 0.48
 const WADE_SECONDS := 1.5
 const FALL_SECONDS := 1.35
 const RISE_SECONDS := 1.15
+# A new hero comes to and gets up from the bare ground.
+const WAKE_SECONDS := 4.6
 # Residents and enemies move in jumps between decisions, so a short stop is still walking.
 const STEP_GAP := 0.4
 # Seconds without a step after which they give up crawling and get up.
@@ -34,7 +36,9 @@ const WADE := "wade"
 const FALL := "fall"
 const CRAWL := "crawl"
 const RISE := "rise"
-const PRONE := [FALL, CRAWL, RISE]
+const SLEEP := "sleep"
+const WAKE := "wake"
+const PRONE := [FALL, CRAWL, RISE, SLEEP, WAKE]
 
 var _world: World
 var _seed := 0

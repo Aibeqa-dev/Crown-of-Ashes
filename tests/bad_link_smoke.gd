@@ -253,7 +253,7 @@ func _client_hero() -> bool:
 	process_frame.connect(relay.poll)
 	var player := _peer("Player")
 	var client := ClientScene.instantiate()
-	client.bind(player.session, {"lang": "en"})
+	client.bind(player.session, {"lang": "en", "skip-prologue": true})
 	player.session.get_parent().add_child(client)
 	if not _check(client.profiles.remember_draft("network", Profiles.profile({"name": "Rowan"})), "prepare a character"):
 		return false

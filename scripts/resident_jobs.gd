@@ -869,7 +869,7 @@ func reachable_workshop(sim: RefCounted, npc: Dictionary, types: Array) -> Strin
 func maintain_clothing(sim: RefCounted, id: String, npc: Dictionary) -> bool:
 	if not str(npc.clothing).is_empty():
 		return false
-	equip(sim, id, npc, Pack.GARMENTS, "clothing", true)
+	equip(sim, id, npc, Pack.GARMENTS.filter(func(garment: String) -> bool: return garment != "shorts"), "clothing", true)
 	return routes.has(id) or npc.has("production")
 
 static func equipment_fits(item: String, options: Array) -> bool:

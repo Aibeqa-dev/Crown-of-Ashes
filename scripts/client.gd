@@ -12,9 +12,13 @@ const QUIET_LINK_SECONDS := 3.0
 const Settings = preload("res://scripts/settings_system.gd")
 const SettingsMenu = preload("res://scripts/settings_ui.gd")
 const PauseMenu = preload("res://scripts/pause_menu.gd")
+const PrologueUI = preload("res://scripts/prologue_ui.gd")
+const Tutorial = preload("res://scripts/tutorial.gd")
 const DeathScreen = preload("res://scripts/death_screen.gd")
 const FallenUI = preload("res://scripts/fallen_ui.gd")
 const Fallen = preload("res://scripts/fallen_heroes.gd")
+const Prologue = preload("res://scripts/prologue.gd")
+const Drifts = preload("res://scripts/snow_drifts.gd")
 const GameAudio = preload("res://scripts/game_audio.gd")
 const InventoryUI = preload("res://scripts/inventory_ui.gd")
 const ChestUI = preload("res://scripts/chest_ui.gd")
@@ -324,6 +328,8 @@ var join_timeout: Timer
 var settings: Node
 var settings_view: Control
 var pause_view: Control
+var prologue_view: Control
+var tutorial: Control
 var audio: Node
 var overlay: CanvasLayer
 var death_screen := DeathScreen.new()
@@ -421,6 +427,16 @@ func _build_overlays() -> void:
 	bow_reticle.size = BowReticle.CENTER * 2.0
 	bow_reticle.hide()
 	overlay.add_child(bow_reticle)
+	prologue_view = PrologueUI.new()
+	overlay.add_child(prologue_view)
+	prologue_view.setup(language)
+	prologue_view.answered.connect(_training_answered)
+	prologue_view.wake_requested.connect(func() -> void: session.send_action("wake_up"))
+	prologue_view.finished.connect(_prologue_finished)
+	tutorial = Tutorial.new()
+	layer.add_child(tutorial)
+	tutorial.setup(self, language)
+	tutorial.finished.connect(_update_starter_hint)
 	pause_view = PauseMenu.new()
 	overlay.add_child(pause_view)
 	pause_view.setup(language)
@@ -468,6 +484,8 @@ func _settings_changed(prefs: Dictionary) -> void:
 	if next_language != language:
 		language = next_language
 		pause_view.set_language(language)
+		prologue_view.set_language(language)
+		tutorial.set_language(language)
 		if is_instance_valid(menu):
 			menu.set_language(language)
 			_update_porthole_menu()
@@ -504,6 +522,8 @@ func show_menu(reason := "") -> void:
 	death_screen.dismiss()
 	bow_cancelled_right = false
 	pause_view.hide()
+	prologue_view.cancel()
+	tutorial.dismiss()
 	if settings_view.visible:
 		settings_view.dismiss()
 	audio.set_in_world(false)
@@ -1013,6 +1033,8 @@ func _build_hud() -> void:
 	hud = Control.new()
 	hud.set_script(hud_script)
 	layer.add_child(hud)
+	layer.move_child(tutorial, -1)
+	hud.visible = not prologue_view.active
 	hud.setup(language)
 	hud.ui_action.connect(_ui_action)
 	fallen_view = FallenUI.new()
@@ -1125,6 +1147,7 @@ func _snapshot(next: Dictionary) -> void:
 		if not initial:
 			_show_death(current)
 	view.set_snapshot(frame, own_id)
+	_observe_prologue(current, initial)
 	if not session.server_mode:
 		prediction.observe(frame, current)
 	_observe_house_fire()
@@ -1145,7 +1168,7 @@ func _snapshot(next: Dictionary) -> void:
 	if not initial and Heroes.level(current) > Heroes.level(previous):
 		hud.notify(loc("Уровень %d! Здоровье и силы восстановлены. Новое очко умений ждёт вас (%s).",
 			"Level %d! Health and stamina are restored. A new skill point is waiting (%s).") % [Heroes.level(current), OS.get_keycode_string(settings.key("hero"))])
-	if frame.has("clan") and not clan_offered:
+	if frame.has("clan") and not clan_offered and not prologue_view.active and not tutorial.active:
 		clan_offered = true
 		if frame.clan.is_empty() and panel.is_empty():
 			toggle_panel("clan")
@@ -1168,6 +1191,46 @@ func _snapshot(next: Dictionary) -> void:
 	elif not rebuilding and was_rebuilding and same_settlement:
 		hud.notify(loc("Центр восстановлен. Строительство снова доступно.",
 			"The center has been rebuilt. Construction can resume."))
+
+## A hero who has just been created falls asleep, unless the game was started for a quick look from the command line.
+func _observe_prologue(hero: Dictionary, initial: bool) -> void:
+	prologue_view.stage = str(hero.get("snow", ""))
+	if not initial:
+		return
+	var known: String = Tutorial.progress(own_id)
+	var asleep: bool = hero.get("snow", "") == Drifts.SLEEP
+	var quick := (options.has("local") or options.has("connect") or options.has("skip-prologue")) and not options.has("prologue")
+	if asleep or (hero.get("fresh", false) and not quick):
+		if not asleep:
+			session.send_action("begin_prologue")
+		prologue_view.reduced_motion = settings.values.reduce_motion
+		hud.hide()
+		view.quiet = true
+		view.close_up(prologue_view.zoom())
+		prologue_view.begin(known.is_empty())
+	else:
+		_resume_training()
+
+func _training_answered(wanted: bool) -> void:
+	Tutorial.remember(own_id, Tutorial.STEPS[0] if wanted else Tutorial.DECLINED)
+	audio.play_cue("ui")
+
+func _prologue_finished() -> void:
+	if not is_instance_valid(view) or frame.is_empty():
+		return
+	view.back_away()
+	view.quiet = false
+	hud.show()
+	_resume_training()
+
+## Goes on with the task where the hero has left it. Whoever declined only gets the way to the shorts.
+func _resume_training() -> void:
+	var known: String = Tutorial.progress(own_id)
+	if known in Tutorial.STEPS:
+		tutorial.start(known)
+	elif frame.get("drops", {}).has(Prologue.DROP_ID):
+		tutorial.point_to_shorts()
+	_update_starter_hint()
 
 func _observe_fallen(before: Dictionary, players: Dictionary, initial: bool) -> void:
 	var now: Dictionary = frame.get("fallen", {})
@@ -1363,7 +1426,7 @@ func _update_starter_hint() -> void:
 	if resident_zone_selecting:
 		hud.set_starter_hint(loc("ЛКМ — выбрать центр рабочей зоны · ПКМ или Esc — назад", "LMB — choose the work zone center · RMB or Esc — back"))
 		return
-	if not starter_hint_active or frame.is_empty():
+	if not starter_hint_active or frame.is_empty() or tutorial.active:
 		hud.set_starter_hint("")
 		return
 	var materials: Dictionary = frame.get("inventory", {})
@@ -1446,6 +1509,7 @@ func _feedback(code: String) -> void:
 		session.close()
 		_disconnected(code)
 	elif is_instance_valid(hud):
+		tutorial.observe(code)
 		var text := message(code)
 		var action := code.get_slice(":", 0)
 		if panel == "storage":
@@ -1497,6 +1561,8 @@ func _physics_process(delta: float) -> void:
 	var map_direction := Vector2.ZERO
 	if not blocked and not get_viewport().gui_get_focus_owner() is LineEdit:
 		map_direction = _movement_direction()
+	if prologue_view.active:
+		view.close_up(prologue_view.zoom())
 	fallen_view.hold_give_up(not blocked and _held("interact"), delta)
 	var running := not blocked and _held("sprint")
 	if strategy:
@@ -1540,7 +1606,7 @@ func _movement_held(action: String, arrow: Key) -> bool:
 	return _held(action) or (Input.is_physical_key_pressed(arrow) and arrow not in settings.values.get("keys", {}).values())
 
 func _modal_open() -> bool:
-	return death_screen.visible or settings_view.visible or pause_view.visible or panel == "storage"
+	return death_screen.visible or settings_view.visible or pause_view.visible or prologue_view.active or panel == "storage"
 
 func _open_settings() -> void:
 	_cancel_strategy_drag()
@@ -1557,6 +1623,12 @@ func _pause_action(action: String) -> void:
 	audio.play_cue("ui")
 	if action == "desktop":
 		_quit_client()
+	elif action == "tutorial" and not prologue_view.active:
+		_close_world_panels()
+		if strategy:
+			toggle_mode()
+		tutorial.start()
+		_update_starter_hint()
 	elif action == "menu":
 		LastServer.forget()
 		session.close()
