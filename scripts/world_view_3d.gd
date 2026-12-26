@@ -23,6 +23,7 @@ const Clans = preload("res://scripts/clans.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const BossMarks = preload("res://scripts/boss_marks_3d.gd")
 const Engines = preload("res://scripts/siege_engines.gd")
+const CampChest = preload("res://scripts/camp_chest_3d.gd")
 const SiegeEngine = preload("res://scripts/siege_engine_3d.gd")
 const SiegeStones = preload("res://scripts/siege_stones_3d.gd")
 const Warriors = preload("res://scripts/raid_warriors.gd")
@@ -62,7 +63,7 @@ const PICTURE_LOD := {"high": 1.0, "medium": 2.0, "low": 2.0}
 const MENU_LOD := 1.0
 const DAY_EXPOSURE := 1.16
 const NIGHT_EXPOSURE := 1.45
-const GROUPS := ["players", "npcs", "bandits", "animals", "buildings", "drops", "settlements", "camps", "captives", "sites"]
+const GROUPS := ["players", "npcs", "bandits", "animals", "buildings", "drops", "settlements", "camps", "chests", "captives", "sites"]
 ## With this width the pack is a little over a third of the height of a hero.
 const BACKPACK_WIDTH := 0.28
 const STRATEGY_GROUPS := ["npcs", "buildings"]
@@ -838,6 +839,18 @@ func above_fallen(id: String, record: Dictionary) -> Vector3:
 func get_nearby_captive_id() -> String:
 	return _nearby_id("captives")
 
+func get_nearby_chest_id() -> String:
+	return _nearby_id("chests")
+
+## Chests of the camps. They come with the camps in a snapshot.
+func _chests() -> Dictionary:
+	var chests := {}
+	var camps: Dictionary = _frame.get("camps", {})
+	for id: String in camps:
+		if camps[id].has("chest"):
+			chests[id] = {"x": camps[id].chest.x, "y": camps[id].chest.y, "opened": camps[id].opened, "remaining": camps[id].remaining}
+	return chests
+
 func _process(delta: float) -> void:
 	var weight := 1.0 if _reduced_motion else 1.0 - exp(-11.0 * delta)
 	_gliding = _gliding and absf(camera.size - _zoom) > 0.05 and not _reduced_motion
@@ -1144,7 +1157,7 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {})) -> void:
 	var seen: Dictionary = {}
 	var drop_slots: Dictionary = {}
 	for group: String in GROUPS:
-		var records: Dictionary = _frame.get(group, {})
+		var records: Dictionary = _chests() if group == "chests" else _frame.get(group, {})
 		for raw_id: Variant in records:
 			var id := str(raw_id)
 			var data: Dictionary = records[raw_id]
@@ -1192,6 +1205,8 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {})) -> void:
 				_update_actor_record(entity, data, target, spawned)
 			elif group == "captives":
 				entity.node.position = _ground(target)
+			elif group == "chests":
+				entity.visual.set_open(data.opened, not spawned and not _reduced_motion)
 			elif group == "camps":
 				entity.node.position = _ground(_camp_fire_position(target, data))
 			elif group in ["buildings", "settlements"]:
@@ -1275,6 +1290,7 @@ func _entity_spec(group: String, id: String, data: Dictionary) -> String:
 			return "loot_death_backpack" if item == "death_backpack" else _models.item_model(item)
 		"settlements": return "banner"
 		"camps": return "campfire"
+		"chests": return "chest"
 		"captives": return "worker" if not str(data.get("owner", "")).is_empty() else "captive_cage"
 		"sites": return str(data.kind)
 	return id
@@ -1292,6 +1308,9 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 		visual = (GATE_SCENE if spec == "gate" else FENCE_SCENE).instantiate()
 	elif group == "animals":
 		visual = _models.animal_model(spec)
+	elif group == "chests":
+		visual = CampChest.new()
+		visual.setup(_models.instantiate_model(spec))
 	elif siege:
 		visual = SiegeEngine.new()
 		visual.setup(_models.instantiate_model(spec), spec, _reduced_motion)
@@ -1356,6 +1375,9 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 			holder.rotation.y = atan2(CAMERA_OFFSET.x, CAMERA_OFFSET.z) + (holder.rotation.y / TAU - 0.5) * 1.2
 		else:
 			_remove_shadows(visual)
+	elif group == "chests":
+		holder.rotation.y = _heading_for(Vector2i(target.round())) * 0.12
+		extent = Vector3(0.74, 0.56, 0.46)
 	elif group == "captives" and spec != "captive_cage":
 		visual.scale = Avatar.visual_scale()
 		extent = Vector3(0.58, Avatar.HERO_HEIGHT + 0.06, 0.58)
@@ -2084,9 +2106,11 @@ func _nearby_id(group: String, foreign_packs := false) -> String:
 	var origin := _point(player)
 	var selected := ""
 	var limit := PICKUP_REACH * PICKUP_REACH + 0.0001
-	var entries: Dictionary = _frame.get(group, {})
+	var entries: Dictionary = _chests() if group == "chests" else _frame.get(group, {})
 	for id: String in entries:
 		var record: Dictionary = entries[id]
+		if record.get("opened", false):
+			continue
 		if group == "captives" and str(record.get("owner", "")) not in ["", _frame.get("settlement_owner", _own_id)]:
 			continue
 		if group == "drops" and _is_foreign_pack(record) != foreign_packs:
@@ -2105,6 +2129,7 @@ func _update_hint() -> void:
 	if not is_instance_valid(_hint):
 		return
 	var captive: Dictionary = _frame.get("captives", {}).get(get_nearby_captive_id(), {})
+	var chest: Dictionary = _chests().get(get_nearby_chest_id(), {})
 	var drop_id := get_nearby_drop_id()
 	if drop_id.is_empty():
 		drop_id = _nearby_id("drops", true)
@@ -2115,6 +2140,9 @@ func _update_hint() -> void:
 		var freed := not str(captive.get("owner", "")).is_empty()
 		message = ("Поговорить" if freed else "Открыть клетку") if _language == "ru" else ("Talk" if freed else "Free captive")
 		anchor = _ground(_point(captive)) + Vector3.UP * 1.66
+	elif not chest.is_empty() and int(chest.remaining) == 0:
+		message = "Открыть сундук" if _language == "ru" else "Open the chest"
+		anchor = _ground(_point(chest)) + Vector3.UP * 0.9
 	elif not drop.is_empty():
 		var item := str(drop.get("item", ""))
 		if _is_foreign_pack(drop):

@@ -346,10 +346,14 @@ class TerrainMap extends Control:
 			draw_circle(marker, 6.5, Color("262322"))
 			draw_string(ThemeDB.fallback_font, marker + Vector2(-5, 3.7), letter, HORIZONTAL_ALIGNMENT_CENTER, 10, 10, tint)
 		for camp: Dictionary in camps.values():
-			if int(camp.get("captives", 0)) <= 0:
-				continue
 			var marker := (map_zero + Placement.point(camp) * cell_size).round()
 			if not board_rect.has_point(marker):
+				continue
+			if int(camp.get("captives", 0)) <= 0:
+				var cross := Color("a3a79d") if camp.get("opened", false) else (Color("e18d74") if int(camp.get("remaining", 0)) > 0 else Color("f6d291"))
+				draw_circle(marker, 6.5, Color("2c211c"))
+				draw_line(marker + Vector2(-3.5, -3.5), marker + Vector2(3.5, 3.5), cross, 2.0, true)
+				draw_line(marker + Vector2(3.5, -3.5), marker + Vector2(-3.5, 3.5), cross, 2.0, true)
 				continue
 			var outline := PackedVector2Array([marker + Vector2.UP * 7.0, marker + Vector2.RIGHT * 7.0,
 				marker + Vector2.DOWN * 7.0, marker + Vector2.LEFT * 7.0])
@@ -1198,7 +1202,7 @@ func _build_panels() -> void:
 	settlement_status = _label("", 15, DIM)
 	settlement_controls.add_child(settlement_status)
 	rescue_option = _button(_t("Найти пленных на карте", "Find captives on the map"), "panel", "map")
-	rescue_option.tooltip_text = _t("Освободите людей в лагерях варваров. Для новых жителей понадобятся свободные дома.", "Free people at barbarian camps. New residents will need spare homes.")
+	rescue_option.tooltip_text = _t("Освободите человека в лагере варваров. Новый пленный появляется раз в 10 дней, для него нужен свободный дом.", "Free the person in a barbarian camp. A new captive appears every 10 days and needs a spare home.")
 	settlement_controls.add_child(rescue_option)
 	ledger_option = _button(_t("Открыть книгу поселения", "Open the settlement ledger"), "resident_book", "")
 	ledger_option.tooltip_text = _t("Книга находится у алтаря в центре деревни.", "The ledger is at the village altar.")
@@ -1250,6 +1254,8 @@ func _build_panels() -> void:
 	chart.add_child(lens)
 	chart.add_child(_label(_t("R — руины · M — рудник · C — старый лагерь · Серый — тайник открыт",
 		"R — ruins · M — mine · C — old camp · Grey — cache opened"), 14, GOLD))
+	chart.add_child(_label(_t("Крест — лагерь варваров с сундуком · Серый крест — сундук открыт",
+		"Cross — barbarian camp with a chest · Grey cross — chest opened"), 14, GOLD))
 	chart.add_child(_label(_t("Круг — вы · Квадрат — житель · Ромб — пленные · Треугольник — опасность",
 		"Circle — you · Square — resident · Diamond — captives · Triangle — warning"), 14, DIM))
 	chart.add_child(_label(_t("Голубой круг с именем — друг, красный — друг упал · Рыжие камни — железо",

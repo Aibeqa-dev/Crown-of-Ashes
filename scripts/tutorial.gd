@@ -295,7 +295,7 @@ func _text() -> String:
 		"fight":
 			return _t("<left> — ударить туда, куда смотрит мышь. <right> удерживайте, чтобы закрыться от удара", "<left> — strike where the mouse points. Hold <right> to block a blow")
 		"map":
-			return _t("[map] — закрыть карту. На ней видны лагеря, где держат пленных", "[map] — close the map. It shows the camps where prisoners are held") if client.panel == "map" \
+			return _t("[map] — закрыть карту. На ней видны лагеря варваров: в одном держат пленного, в других стоят сундуки", "[map] — close the map. It shows barbarian camps: one holds a prisoner, others have chests") if client.panel == "map" \
 				else _t("[map] — посмотреть, что вокруг", "[map] — see what is around")
 		"build":
 			if client.panel == "build":
@@ -303,8 +303,8 @@ func _text() -> String:
 					"Choose “%s” and press <left> on level ground. What is missing is shown under the button" % client.hud.building_name("settlement_center"))
 			return _t("[build] — открыть строительство", "[build] — open construction")
 		"advice":
-			return _t("Постройте центр и дома, освободите пленных: они станут жителями. Ешьте, грейтесь у костра и готовьтесь к набегам варваров",
-				"Build the center and houses and free the prisoners: they will become residents. Eat, warm up by a fire and get ready for barbarian raids")
+			return _t("Постройте центр и дом, освободите пленного: он станет жителем. Новый пленный появляется раз в 10 дней. Ешьте, грейтесь у костра и готовьтесь к набегам варваров",
+				"Build the center and a house and free the prisoner, who will become a resident. A new prisoner appears every 10 days. Eat, warm up by a fire and get ready for barbarian raids")
 	return ""
 
 func _amounts() -> String:

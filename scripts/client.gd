@@ -133,6 +133,9 @@ const RESULTS := {
 	"captive_guarded": ["Сначала победите охрану лагеря.", "Defeat the camp guards first."],
 	"captive_missing": ["Этот человек уже покинул лагерь.", "That person has already left the camp."],
 	"captive_claimed": ["Спасённого ждут в другом поселении.", "The rescued person is waiting for another settlement."],
+	"chest_opened": ["Сундук открыт. Соберите добычу.", "The chest is open. Gather the loot."],
+	"chest_empty": ["Этот сундук уже пуст.", "This chest is already empty."],
+	"chest_no_room": ["На земле слишком много вещей. Соберите что-нибудь и откройте сундук снова.", "Too many things lie on the ground. Pick some up and open the chest again."],
 	"rescue_found_first": ["Человек свободен. Он ждёт, когда вы достроите центр поселения.", "The person is free and will wait for your village center to be completed."],
 	"rescue_needs_home": ["Человек свободен. Достройте дом жителя, чтобы он смог поселиться.", "The person is free. Finish a resident's house to give them a home."],
 	"rescue_beds": ["Человек свободен и ждёт свободного места в поселении.", "The person is free and waiting for housing to become available."],
@@ -292,6 +295,7 @@ var clan_view: Control
 var hero_view: Control
 var clan_offered := false
 var raid_warned := ""
+var known_captive_camps: Array[String] = []
 var observed_season := ""
 # What the client last told about the ice: that it bears people or that it melts.
 var observed_ice := ""
@@ -609,6 +613,7 @@ func show_menu(reason := "") -> void:
 	observed_bosses.clear()
 	observed_engines.clear()
 	raid_warned = ""
+	known_captive_camps.clear()
 	observed_season = ""
 	observed_ice = ""
 	ice_warned_at = -INF
@@ -1271,6 +1276,7 @@ func _snapshot(next: Dictionary) -> void:
 	_observe_raid(raid)
 	_observe_season()
 	_observe_ice(current)
+	_observe_captives(initial)
 	hud.set_map(world, frame, own_id, view.fog)
 	inventory_view.refresh(frame, own_id)
 	clan_view.refresh(frame)
@@ -1459,6 +1465,20 @@ static func _kinds_of(engines: Array) -> Array[String]:
 	return kinds
 
 ## Tells when the ice bears people, when it melts, and that it cracks under the hero.
+func _captive_camps() -> Array:
+	var camps: Dictionary = frame.get("camps", {})
+	return camps.keys().filter(func(id: String) -> bool: return int(camps[id].captives) > 0)
+
+## A new captive appears every ten days, so the hero hears of a camp that was not there before.
+func _observe_captives(initial: bool) -> void:
+	for id: String in _captive_camps():
+		if id in known_captive_camps:
+			continue
+		known_captive_camps.append(id)
+		if not initial and int(frame.camps[id].remaining) > 0:
+			hud.notify(loc("Варвары держат пленного неподалёку. Лагерь отмечен на карте (%s).",
+				"Barbarians hold a captive nearby. The camp is marked on the map (%s).") % OS.get_keycode_string(settings.key("map")))
+
 func _observe_ice(hero: Dictionary) -> void:
 	var elapsed := float(frame.get("calendar_time", 0.0))
 	var ice: RefCounted = view.motion.ice
@@ -1554,10 +1574,10 @@ func _update_starter_hint() -> void:
 	if not frame.get("own_settlement", {}).is_empty() or bag.any(func(slot: Dictionary) -> bool: return slot.get("item") in ["pickaxe", "iron_pickaxe"]):
 		starter_hint_active = false
 		hud.set_starter_hint("")
-		if int(frame.get("population", 0)) == 0 and not frame.get("camps", {}).is_empty():
+		if int(frame.get("population", 0)) == 0 and not _captive_camps().is_empty():
 			var map_key := OS.get_keycode_string(settings.key("map"))
-			hud.notify(loc("Исследуйте окрестности. Разведанные лагеря с пленными отмечаются на карте (%s).",
-				"Explore nearby. Discovered prisoner camps appear on the map (%s).") % map_key)
+			hud.notify(loc("Неподалёку варвары держат пленного. Их лагерь отмечен на карте (%s).",
+				"Barbarians hold a captive nearby. Their camp is marked on the map (%s).") % map_key)
 		return
 	if Pack.can_craft(bag, "pickaxe"):
 		hud.set_starter_hint(loc("Сделайте кирку в инвентаре (%s). Ударьте по залежи ЛКМ или %s.", "Craft a pickaxe in the inventory (%s). Strike a deposit with LMB or %s.") % [inventory_key, interact_key])
@@ -2173,7 +2193,7 @@ func gather() -> void:
 	var target := _interaction_target()
 	var id := str(target.get("id", ""))
 	match target.action:
-		"rescue", "pickup", "lift": session.send_action(target.action, [id])
+		"rescue", "open_chest", "pickup", "lift": session.send_action(target.action, [id])
 		"book": _open_resident_book()
 		"work": _manual_build(id)
 		"storage": _open_storage(id)
@@ -2195,6 +2215,10 @@ func _interaction_target() -> Dictionary:
 	var captive: Dictionary = frame.get("captives", {}).get(captive_id, {})
 	if not captive.is_empty() and int(captive.get("remaining", 0)) == 0:
 		return {"action": "rescue", "id": captive_id}
+	var chest_id: String = view.get_nearby_chest_id()
+	var chest_camp: Dictionary = frame.get("camps", {}).get(chest_id, {})
+	if not chest_camp.is_empty() and int(chest_camp.remaining) == 0:
+		return {"action": "open_chest", "id": chest_id}
 	var pointer := pointer_on_map()
 	var book_available := _book_available()
 	if book_available and view.book_at_screen_point(pointer_on_screen()):
@@ -2235,7 +2259,7 @@ func _interaction_target() -> Dictionary:
 	building = _near_building()
 	if not building.is_empty():
 		return {"action": "building", "id": building}
-	if not captive.is_empty():
+	if not captive.is_empty() or not chest_camp.is_empty():
 		return {"action": "feedback", "code": "captive_guarded"}
 	var held := equipped_item()
 	if held in ["pickaxe", "iron_pickaxe"]:
@@ -2317,7 +2341,7 @@ func _update_interaction_hint() -> void:
 				hint = "%s · %s · %s %d%%" % [key, verb, hud.building_name(site.type), floori(progress)]
 			"resource": hint = _resource_hint(target, key)
 			"feedback": hint = _hover_hint()
-			# Pickups and captives already display a prompt next to their sprites.
+			# Pickups, captives and chests already display a prompt next to their sprites.
 			"storage": hint = "%s · %s" % [key, loc("Открыть склад", "Open warehouse")
 				if frame.buildings.get(target.id, {}).get("type") == "warehouse" else loc("Открыть свой дом", "Open your house")]
 			"book": hint = "%s · %s" % [key, loc("Открыть книгу поселения", "Open the settlement ledger")]

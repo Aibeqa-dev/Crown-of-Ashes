@@ -12,7 +12,7 @@ const MUSIC_LEVELS := [-10.0, -12.0, -12.0]
 ## Seconds without a blow before the music comes back.
 const FIGHT_HOLD := 10.0
 const CUES := ["ui", "page", "gather", "craft", "anvil", "drop", "pickup", "hit", "build", "eat"]
-const WORLD_CUES := ["wood-chop", "tree-fall", "stone-hit", "stone-break", "construction-work", "construction-complete", "war-horn", "fire-burst", "level-up", "gust", "ice-crack", "ice-break", "ram-hit", "catapult-shot", "arrow-shot", "shield-block", "jaws-snap", "pit-fall", "trap-set"]
+const WORLD_CUES := ["wood-chop", "tree-fall", "stone-hit", "stone-break", "construction-work", "construction-complete", "war-horn", "fire-burst", "level-up", "gust", "ice-crack", "ice-break", "ram-hit", "catapult-shot", "arrow-shot", "shield-block", "jaws-snap", "pit-fall", "trap-set", "gate-open"]
 const BREAK_IMPACTS := {"tree-fall": "wood-chop", "stone-break": "stone-hit"}
 const DEFAULT_CUE_DB := -6.0
 ## The sum of a big battle stays below this level instead of crackling.
