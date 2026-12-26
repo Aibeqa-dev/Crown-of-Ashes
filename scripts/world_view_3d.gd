@@ -1138,7 +1138,7 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 			extent *= float(Bosses.BOSSES[spec].size)
 	elif group == "animals":
 		visual.scale = Vector3.ONE * Models.ANIMAL_SCALE[spec]
-		extent = Vector3(0.68, 0.49, 0.68) if spec == "pig" else Vector3(0.34, 0.32, 0.34)
+		extent = Models.ANIMAL_EXTENT[spec]
 	elif group == "sites":
 		_models.fit_model(visual, Vector2.ONE * 2.1)
 		visual.position.z -= 0.34
@@ -1346,7 +1346,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		entity.travel_elapsed = 0.0
 		entity.running = bool(data.get("running", float(entity.motion_speed) > 3.75))
 	if entity.group == "animals":
-		entity.hurry = data.get("state") == "flee"
+		entity.hurry = data.get("state") in ["flee", "hunt"]
 	elif entity.group == "npcs":
 		entity.hurry = data.get("job_status") == "seeking_shelter"
 	entity.delay = FIGHTER_DELAY if entity.group != "npcs" or data.get("job_status") in ["defending", "recovering_guard"] else RESIDENT_DELAY

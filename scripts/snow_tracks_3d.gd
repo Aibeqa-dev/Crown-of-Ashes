@@ -19,8 +19,10 @@ const CYCLE := SECONDS * 2.0
 const BOOT := 0
 const HOOF := 1
 const CLAW := 2
+const PAW := 3
+const ANIMAL_PRINTS := {"pig": HOOF, "deer": HOOF, "chicken": CLAW, "wolf": PAW}
 # Half width and half length of each print, in world units.
-const SIZES: Array[Vector2] = [Vector2(0.078, 0.134), Vector2(0.060, 0.066), Vector2(0.062, 0.070)]
+const SIZES: Array[Vector2] = [Vector2(0.078, 0.134), Vector2(0.060, 0.066), Vector2(0.062, 0.070), Vector2(0.058, 0.066)]
 const BOOT_AHEAD := 0.03
 
 var _terrain: Terrain
@@ -95,7 +97,7 @@ func follow(entity: Dictionary, moved: Vector3, delta: float, snow: float) -> vo
 		if before.size() > index and before[index] > 0.0 and ahead <= 0.0:
 			var kind := BOOT
 			if entity.group == "animals":
-				kind = HOOF if entity.spec == "pig" else CLAW
+				kind = ANIMAL_PRINTS[entity.spec]
 			var turn := node.global_rotation.y
 			var spot := Vector2(at.x, at.z)
 			if kind == BOOT:

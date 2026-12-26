@@ -246,7 +246,8 @@ static func texture(item: String) -> Texture2D:
 		cache[item] = model
 		return model
 	item = Items.base_item(item)
-	var base: String = {"iron_pickaxe": "pickaxe", "bandage": "cloth", "roast_meat": "raw_meat", "leather": "pig_hide",
+	var base: String = {"iron_pickaxe": "pickaxe", "bandage": "cloth", "roast_meat": "raw_meat", "raw_venison": "raw_meat", "roast_venison": "raw_meat",
+		"deer_hide": "pig_hide", "wolf_hide": "pig_hide", "leather": "pig_hide",
 		"leather_clothing": "clothing", "padded_clothing": "clothing"}.get(item, item)
 	if base in ROYAL_ITEMS:
 		if not cache.has(item):

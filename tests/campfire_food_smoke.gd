@@ -15,6 +15,7 @@ const DISHES := {
 	"fried_eggs": {"eggs": 2},
 	"roast_chicken": {"raw_chicken": 1, "herbs": 1},
 	"roast_meat": {"raw_meat": 2, "herbs": 1},
+	"roast_venison": {"raw_venison": 2, "herbs": 1},
 }
 const HEARTHS := ["campfire", "bonfire", "kitchen"]
 
@@ -47,7 +48,7 @@ func _run() -> void:
 	for suffix in ["", ".bak"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
 	if not failed:
-		print("CAMPFIRE_FOOD_SMOKE_OK loot, three dishes at three hearths, meals, residents, winter stores, models and the recipe window")
+		print("CAMPFIRE_FOOD_SMOKE_OK loot, four dishes at three hearths, meals, residents, winter stores, models and the recipe window")
 	quit(1 if failed else 0)
 
 func check_loot() -> void:
@@ -70,6 +71,11 @@ func check_cooking() -> void:
 		stand("tailor")
 		check(craft(dish, "tailor") == "station_required", dish + " is not cooked at the tailor")
 		check(craft(dish, "") == "station_required", dish + " is not cooked by hand")
+	for order: Array in [["leather", {"deer_hide": 1, "water": 1}], ["padded_clothing", {"wolf_hide": 2, "rope": 1}]]:
+		empty_bag()
+		give(order[1])
+		stand("tailor")
+		check(craft(order[0], "tailor") == "crafted:" + order[0], order[0] + " from the new hides")
 	empty_bag()
 	give({"eggs": 2, "water": 1, "herbs": 1})
 	stand("campfire")
@@ -116,7 +122,7 @@ func check_stores(owner: String) -> void:
 
 func check_look() -> void:
 	var models := Models.new()
-	for item: String in ["raw_chicken", "roast_chicken", "fried_eggs"]:
+	for item: String in ["raw_chicken", "roast_chicken", "fried_eggs", "raw_venison", "roast_venison", "deer_hide", "wolf_hide"]:
 		check(models.item_model(item) == "loot_" + item, item + " has its own model")
 		check(Inventory.item_icon(item) != null, item + " has an icon")
 

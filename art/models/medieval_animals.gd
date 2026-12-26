@@ -31,6 +31,10 @@ static func chicken_leg(center: Vector3) -> ArrayMesh:
 	return _nearest_leg("chicken", center)
 
 
+static func part(kind: String, title: String) -> ArrayMesh:
+	return _part(kind, title)
+
+
 static func _part(kind: String, part: String) -> ArrayMesh:
 	if not _parts.has(kind):
 		var scene := (load(PATH % kind) as PackedScene).instantiate()

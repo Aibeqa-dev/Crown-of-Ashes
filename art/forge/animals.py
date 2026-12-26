@@ -417,18 +417,19 @@ def wolf():
         head.append(ball(eye, (.0157,) * 3, W0, "base", dark * .75, 18, 14).clip(lambda P: height(P) - .0056))
         head.append(ball(eye, (.0152,) * 3, W0, "base", black, 18, 14).clip(lambda P: -height(P) - .0075))
         head += ear((s * .058, .945, .545), (s * .086, 1.050, .532), (s * .45, .05, 1), .049, blend(grey[None], dark, np.array([.45]))[0], light * .80)
-    legs = []
+    legs, shins = [], []
     for x, z in ((-.118, .245), (.118, .245), (-.118, -.395), (.118, -.395)):
         hind = z < 0
         foot = z - .030 if hind else z + .005
+        # Both parts end in a ball around the knee, so the joint stays closed when it bends.
+        def thigh(P, x=x, z=z, hind=hind):
+            return cone(P, (x, .50, z), (x, .355, z + .052), .060, .047) if hind else cone(P, (x, .50, z), (x, .290, z - .015), .056, .034)
         def leg(P, x=x, z=z, hind=hind, foot=foot):
             if hind:
-                f = cone(P, (x, .50, z), (x, .355, z + .055), .060, .047)
-                f = join(f, cone(P, (x, .355, z + .050), (x, .215, z - .062), .045, .027), .03)
+                f = cone(P, (x, .355, z + .052), (x, .215, z - .062), .046, .027)
                 f = join(f, cone(P, (x, .220, z - .066), (x, .060, foot - .010), .027, .024), .015)
             else:
-                f = cone(P, (x, .50, z), (x, .290, z - .015), .056, .034)
-                f = join(f, cone(P, (x, .290, z - .015), (x, .075, foot - .008), .032, .025), .02)
+                f = cone(P, (x, .290, z - .015), (x, .075, foot - .008), .0335, .025)
             f = join(f, ell(P, (x, .036, foot + .014), (.040, .034, .050)), .02)
             for k, u in enumerate((-1.5, -.5, .5, 1.5)):
                 f = join(f, ell(P, (x + u * .0185, .022, foot + .052 - .010 * (abs(u) > 1)), (.0125, .021, .026)), .005)
@@ -437,12 +438,14 @@ def wolf():
             c = blend(np.tile(light, (len(P), 1)), tan, smooth(.10, .34, P[:, 1]) * .55)
             c = blend(c, grey, smooth(.34, .50, P[:, 1]) * .7)
             return c * (.92 + .08 * np.sin(P[:, 1:2] * 70))
-        shank = sculpt(leg, (x - .11, -.02, z - .14), (x + .11, .60, z + .15), .0082, 950, sock)
+        upper = sculpt(thigh, (x - .11, .22, z - .14), (x + .11, .60, z + .15), .0100, 300, sock)
+        shank = sculpt(leg, (x - .11, -.02, z - .14), (x + .11, .44, z + .15), .0082, 800, sock)
         claws = [ball((x + u * .0185, .013, foot + .078 - .010 * (abs(u) > 1)), (.0045, .0055, .011), W0, "base", black, 6, 5) for u in (-1.5, -.5, .5, 1.5)]
-        fluff = coat(shank, 70, lambda P: .030 + .040 * smooth(.25, .45, P[:, 1]), .010, lambda P, n: np.tile((0., -1., -.35), (len(P), 1)), sock, 11 + len(legs), .10,
+        fluff = coat(upper, 70, lambda P: .030 + .040 * smooth(.25, .45, P[:, 1]), .010, lambda P, n: np.tile((0., -1., -.35), (len(P), 1)), sock, 11 + len(legs), .10,
             lambda P: smooth(.24, .38, P[:, 1]), .06, .5)
-        legs.append([shank, fluff, *claws])
-    return [body, head, *legs]
+        legs.append([upper, fluff])
+        shins.append([shank, *claws])
+    return [body, head, *legs, *shins]
 
 
 def deer():
@@ -533,19 +536,19 @@ def deer():
         head.append(branch(S * [(.258, 2.050, .605), (.262, 2.120, .540), (.250, 2.200, .510)], [.0120, .0095, .003], 7))
         head.append(ball((s * .0635, 1.528, .7800), (.0185,) * 3, W0, "eye", rgb("1a0f0a"), 12, 9))
         head += ear((s * .060, 1.560, .655), (s * .225, 1.640, .625), (s * .15, -.25, 1), .042, red * .9, cream * .85, .25)
-    legs = []
+    legs, shins = [], []
     for x, z in ((-.135, .285), (.135, .285), (-.135, -.470), (.135, -.470)):
         hind = z < 0
         foot = z - .040 if hind else z + .005
+        def thigh(P, x=x, z=z, hind=hind):
+            return cone(P, (x, .80, z + .02), (x, .615, z + .070), .090, .058) if hind else cone(P, (x, .78, z), (x, .455, z + .005), .078, .037)
         def leg(P, x=x, z=z, hind=hind, foot=foot):
             if hind:
-                f = cone(P, (x, .80, z + .02), (x, .615, z + .070), .090, .062)
-                f = join(f, cone(P, (x, .615, z + .070), (x, .425, z - .070), .056, .032), .04)
+                f = cone(P, (x, .615, z + .070), (x, .425, z - .070), .0575, .032)
                 f = join(f, ell(P, (x, .430, z - .080), (.028, .045, .034)), .02)
                 f = join(f, cone(P, (x, .420, z - .074), (x, .130, foot - .022), .027, .021), .02)
             else:
-                f = cone(P, (x, .78, z), (x, .465, z + .005), .078, .036)
-                f = join(f, ell(P, (x, .450, z + .008), (.034, .046, .036)), .02)
+                f = ell(P, (x, .455, z + .005), (.0365, .046, .0375))
                 f = join(f, cone(P, (x, .450, z + .004), (x, .130, foot - .012), .027, .021), .02)
             f = join(f, ell(P, (x, .122, foot - .018), (.027, .030, .030)), .015)
             f = join(f, cone(P, (x, .120, foot - .015), (x, .060, foot + .012), .023, .025), .012)
@@ -558,8 +561,9 @@ def deer():
             c = blend(c, cream, smooth(.03, .10, np.abs(P[:, 0]) * -1 + .135) * smooth(.45, .70, P[:, 1]) * .45)
             c = blend(c, black, smooth(.072, .060, P[:, 1]))
             return c * (.95 + .05 * np.sin(P[:, 1:2] * 55))
-        legs.append([sculpt(leg, (x - .13, -.02, z - .16), (x + .13, .94, z + .18), .0088, 1100, stocking)])
-    return [body, head, *legs]
+        legs.append([sculpt(thigh, (x - .13, .36, z - .16), (x + .13, .94, z + .18), .0110, 360, stocking)])
+        shins.append([sculpt(leg, (x - .13, -.02, z - .16), (x + .13, .72, z + .18), .0088, 900, stocking)])
+    return [body, head, *legs, *shins]
 
 
 def write(name, parts, names):
@@ -585,4 +589,5 @@ def write(name, parts, names):
 if __name__ == "__main__":
     for name in sys.argv[1:] or ("pig", "chicken", "wolf", "deer"):
         parts = {"pig": pig, "chicken": chicken, "wolf": wolf, "deer": deer}[name]()
-        write(name, parts, ["Body", "Head"] + [f"Leg{i}" for i in range(len(parts) - 2)])
+        names = [f"Leg{i}" for i in range(len(parts) - 2)] if name in ("pig", "chicken") else [f"{part}{i}" for part in ("Leg", "Shin") for i in range(4)]
+        write(name, parts, ["Body", "Head"] + names)
