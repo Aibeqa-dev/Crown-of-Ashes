@@ -41,8 +41,11 @@ func setup(model: Node3D, variant: String, reduced: bool) -> void:
 		stone.owner = null
 		_parts.Arm.add_child(stone)
 		stone.position = place
-	set_process(false)
 	_pose()
+
+## Godot turns _process on when a node becomes ready, but only a wreck moves by itself.
+func _ready() -> void:
+	set_process(false)
 
 ## The blow of the ram or the throw of the catapult.
 func strike() -> void:

@@ -26,6 +26,7 @@ func _check_engine(kind: String) -> void:
 	var entity := _arrive(kind)
 	var engine: Node3D = entity.engine
 	_check(entity.spec == kind and entity.nameplate.text == Engines.text(kind, "", "ru"), kind + " has a model and a name")
+	_check(not engine.is_processing(), kind + " does not sink into the ground while it is whole")
 	var axle: Node3D = engine._parts.AxleF
 	var before := axle.basis
 	for _index in 6:
