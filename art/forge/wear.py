@@ -314,9 +314,9 @@ def locks(roots, dirs, length, width, w, col, steps=6, sides=5, flat=.45, gravit
             if guide is not None and q[1] > 1.36:
                 v = q - c
                 need = guide.outer(c, v, .5) + pad + .5 * width * (1 - t)
-                if np.linalg.norm(v) < need:
+                if np.linalg.norm(v) < need < np.linalg.norm(v) + .03:      # further out are the shoulders
                     q = c + unit(v) * need
-                elif hug and np.linalg.norm(v) > need + .010:
+                elif hug and need + .010 < np.linalg.norm(v):
                     q = c + unit(v) * (need + .010)
             elif hug:
                 o = q * (1, 0, 1) - (0, 0, .0)

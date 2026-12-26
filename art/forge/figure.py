@@ -542,21 +542,28 @@ class Figure:
         return self.add(p.rim(.009))
 
     # -- head gear --------------------------------------------------------
+    def hairline(self, q, line=0.0):
+        """How far a point lies above the lower edge of the hair."""
+        c, front = self.brow, self.brow[1] + .066 + line
+        a = np.arctan2(np.abs(q[:, 0]), q[:, 2] - self.cz)
+        return q[:, 1] - np.interp(a, [0, .55, .95, 1.25, 1.6, 2.1, 3.15], [front, front - .008, c[1] + .022 + line * .3, c[1] - .008, c[1] + .012, c[1] - .035, c[1] - .078])
+
     def scalp(self, off=.004, col=HAIR, line=0.0, mat="hair", ears=True, thick=0.0):
         """Skin-tight cap under the hair. line lowers or raises the hairline."""
         p = self.head.copy()
         c = self.brow
-        q = p.pos
-        a = np.arctan2(np.abs(q[:, 0]), q[:, 2] - self.cz)
-        front = c[1] + .066 + line
-        edge = np.interp(a, [0, .55, .95, 1.25, 1.6, 2.1, 3.15], [front, front - .008, c[1] + .022 + line * .3, c[1] - .008, c[1] + .012, c[1] - .035, c[1] - .078])
-        d = q[:, 1] - edge
-        p = p.clip(d)
+        p = p.clip(self.hairline(p.pos, line))
         n = p.normals()
         # The ears must stay out of the cap.
         p = p.clip(lambda P: .5 * (.0835 - np.abs(P[:, 0])) + 1.0 * (np.linalg.norm((P[:, 1:] - (c[1] - .012, .0)) , axis=1) > .036)) if ears else p
         p.relax(3)
         p.inflate(off + thick)
+        # Smoothing pulls the cap in, so lift it where the scalp would show through.
+        o = np.array([0, 1.50, self.cz])
+        for i, q in enumerate(p.pos):
+            d, need = np.linalg.norm(q - o), self.skull.outer(o, q - o, .4) + (off + thick) * .8
+            if d < need < d + .02:
+                p.pos[i] = o + (q - o) / d * need
         p.mat = mat
         p.paint(rgb(col) * .85)
         p.uv = np.stack([np.arctan2(p.pos[:, 0], p.pos[:, 2]) * .6, p.pos[:, 1] / .16], 1)
@@ -577,40 +584,39 @@ class Figure:
         guide = Cast([self.head, cap])
         crown = np.array([.010, 1.64, self.cz - .035])
 
-        def roots(n, lo, hi, amin=0, amax=np.pi):
-            """Even points over the scalp, el: 0 at crown."""
-            out = []
-            g = np.pi * (3 - 5 ** .5)
-            k = 0
-            while len(out) < n and k < 9000:
-                u = 1 - 2 * (k % 997 + .5) / 997
-                th = k * g; k += 1
-                d = np.array([np.sin(th) * np.sqrt(1 - u * u), u, np.cos(th) * np.sqrt(1 - u * u)])
-                el, az = np.arccos(d[1]), abs(np.arctan2(d[0], d[2]))
-                lim = np.interp(az, [0, .8, 1.3, 1.7, 3.15], [.62, .75, 1.05, 1.35, 1.9])
-                if el < min(hi, lim) and el >= lo and amin <= az <= amax:
-                    out.append(d)
+        def roots(n, lo=0, hi=np.pi, amin=0, edge=.004):
+            """n even points over the whole scalp, down to the hairline. lo and hi: angle from the crown."""
+            def spread(total):
+                k = np.arange(total)
+                u, th = 1 - 2 * (k + .5) / total, k * np.pi * (3 - 5 ** .5)
+                D = np.stack([np.sin(th) * np.sqrt(1 - u * u), u, np.cos(th) * np.sqrt(1 - u * u)], 1)
+                el, az = np.arccos(u), np.abs(np.arctan2(D[:, 0], D[:, 2]))
+                D = D[(el >= lo) & (el < hi) & (az >= amin)]
+                P = surf(D)
+                ear = np.linalg.norm(P[:, 1:] - (self.brow[1] - .012, 0), axis=1) < .042
+                return D[(self.hairline(P, .004) > edge) & ~(ear & (np.abs(P[:, 0]) > .06))]
+            out = spread(int(1000 * n / len(spread(1000))))
             r.shuffle(out)
-            return np.array(out)
+            return out
         surf = lambda D: np.array([c + d * (guide.outer(c, d, .4) - .004) for d in D])
         comb = lambda P, D, v: np.array([unit(v(p, d) - d * ((v(p, d)) @ d) + d * .18) for p, d in zip(P, D)])
         fem = self.female
         if style == 0:      # short; women get a bob
             if fem:
-                D = roots(120, 0, 1.6); P = surf(D)
+                D = roots(170); P = surf(D)
                 d = comb(P, D, lambda p, q: unit(p - crown) * (1, .3, 1) + (0, -.9, 0))
                 self.curtain(col, 1.375, 1.75, seed=1)
                 L = np.interp(P[:, 1], [1.42, 1.61], [.065, .185])
-                L = np.where((np.abs(np.arctan2(P[:, 0], P[:, 2])) < .75), .075, L)
+                L = np.where((np.abs(np.arctan2(P[:, 0], P[:, 2])) < .75), np.interp(self.hairline(P), [.01, .06], [.030, .070]), L)
                 ls = locks(P, d, L, .0145, bw, col, 7, 4, .42, .5, guide, 1, .003, hug=True)
             else:
-                D = roots(135, 0, 1.75); P = surf(D)
+                D = roots(240); P = surf(D)
                 d = comb(P, D, lambda p, q: unit(p - crown) * (1, .5, 1) + np.array([.25, -.1, .25 * (p[2] > .02)]) + r.normal(size=3) * .18)
                 ls = locks(P, d, np.interp(P[:, 1], [1.44, 1.6], [.028, .062]), .0135, bw, col, 4, 4, .5, .25, guide, 2, .002)
         elif style == 1:    # swept back, women pin it into a bun
-            D = roots(125, 0, 1.8); P = surf(D)
+            D = roots(210); P = surf(D)
             d = comb(P, D, lambda p, q: np.array([p[0] * 1.2, .10 if p[2] > .03 else -.35, -1]))
-            ls = locks(P, d, np.interp(P[:, 2], [-.08, .10], [.05, .13]), .0155, bw, col, 5, 4, .45, .30, guide, 3, .003)
+            ls = locks(P, d, np.interp(P[:, 2], [-.08, .10], [.05, .13]), .0155, bw, col, 6, 4, .45, .30, guide, 3, .003, hug=True)
             if fem:
                 b = np.array([0, 1.535, self.cz - .135])
                 self.add(*[self._uv(ball(b, (.044, .041, .038), bw, "hair", col * .9, 14, 9))])
@@ -621,8 +627,7 @@ class Figure:
                     self.add(self._uv(tube(pth, [.006, .011, .013, .013, .012, .010, .005], bw, "hair", col * r.uniform(.88, 1.15), 5, .5, (0, 0, 1))))
                 self.add(tube([b + (.024 * np.cos(x), .022 * np.sin(x), .034) for x in np.linspace(0, 6.28, 12)], .006, bw, "base", rgb("8c3b32"), 5))
         elif style == 2:    # curls
-            n = 150 if fem else 130
-            D = roots(n, 0, 1.75); P = surf(D)
+            D = roots(270 if fem else 290, edge=.010); P = surf(D)
             ls = []
             for k, (p, q) in enumerate(zip(P, D)):
                 R0 = r.uniform(.010, .0145) * (1.25 if fem else 1)
@@ -636,11 +641,11 @@ class Figure:
                 d = comb(P, D, lambda p, q: q * (1, 0, 1) + (0, -1, 0))
                 ls += locks(P, d, .12, .015, bw, col, 7, 4, .8, .5, guide, 8, .012, hug=True)
         else:               # long
-            D = roots(120, 0, 1.75); P = surf(D)
+            D = roots(170); P = surf(D)
             part = np.sign(P[:, 0] + .02)
             az = np.abs(np.arctan2(P[:, 0], P[:, 2]))
-            d = comb(P, D, lambda p, q: np.array([.40 * np.sign(p[0] + .02), -.80, -.40]) if p[2] > -.03 else np.array([p[0] * 2, -1.2, -.6]))
-            self.curtain(col, 1.245 if fem else 1.285, 1.72, .12, seed=2)
+            d = comb(P, D, lambda p, q: np.array([1.1 * np.sign(p[0] + .02), -.30, -.70]) if p[2] > -.03 else np.array([p[0] * 2, -1.2, -.6]))
+            self.curtain(col, 1.350, 1.72, .12, seed=2)      # ends above the shoulders, which would cut through it
             L = np.interp(P[:, 1], [1.42, 1.61], [.14, .30]) * (1.15 if fem else .92)
             ls = locks(P, d, L, .0150, bw, col, 9, 4, .42, .5, guide, 4, .004, hug=True)
         if ls:
@@ -650,6 +655,9 @@ class Figure:
             low = smooth(1.40, 1.28, q[:, 1])
             if low.max() > 0:
                 q[:, 2] -= low * .022 * (q[:, 2] < .0)
+                self.over_back(q, .012)
+                # The ends behind the shoulders stop with the curtain.
+                q[:, 1] = np.where((q[:, 2] < 0) & (q[:, 1] < 1.36), 1.36 - (1.36 - q[:, 1]) * .12, q[:, 1])
                 h.w = bone("Head", len(q)) * (1 - .55 * low)[:, None] + bone("Chest", len(q)) * (.55 * low)[:, None]
             self.add(h)
 
@@ -660,6 +668,11 @@ class Figure:
             if p.pos[:, 1].min() < y and p.mat not in ("hair", "eye"):
                 out.append(p.clip(lambda P: y - P[:, 1]) if p.pos[:, 1].max() > y else p)
         return Cast(out)
+
+    def over_back(self, q, off):
+        """Long hair lies on the shoulders and the back, also when the hero takes the clothes off."""
+        k = q[:, 1] < 1.36
+        q[k] = push_out(q[k], self.nude, off, .09)
 
     def curtain(self, col, low, spread, taper=.0, seed=0):
         """Solid mass of long hair behind the face, under the loose strands."""
@@ -675,6 +688,7 @@ class Figure:
                 rad = self.head_radius(max(y, 1.44), th) if y > 1.40 else 0
                 back = body.outer((0, y, self.cz - .02), (np.sin(th), 0, np.cos(th)), .3, .05) if y < 1.40 else 0
                 rad = max(min(rad, .118), min(back, .17), .098 - .010 * t) + .012
+                rad -= .016 * (1 - smooth(0, .25, t))      # the upper edge stays under the strands
                 rad += .0045 * np.sin(u * 23 + seed) + .003 * np.sin(u * 51 + 2 * seed)
                 yy = y + (.010 * np.sin(u * 17 + seed) + .012 * np.sin(u * 31)) * t ** 3
                 P[i, k] = (np.sin(th) * rad, yy, np.cos(th) * rad + self.cz)
@@ -688,7 +702,10 @@ class Figure:
         p.paint(col * .82)
         p.col *= (1 + .16 * np.sin(np.tile(a, rows) * 23 + seed))[:, None]
         p.uv = np.stack([np.tile(a, rows) * 1.6, np.repeat(np.linspace(0, 1.6, rows), n)], 1)
-        self.add(p.rim(.012))
+        # The far side of the sheet is seen from the front, past the jaw.
+        inner = p.copy()
+        inner.f = inner.f[:, ::-1]
+        self.add(p.rim(.012), inner)
 
     def _uv(self, p):
         p.uv = np.stack([np.arctan2(p.pos[:, 0], p.pos[:, 2]) * .6, p.pos[:, 1] / .16], 1)
@@ -696,6 +713,7 @@ class Figure:
 
     def beard(self, length=.05, col=HAIR, full=True, seed=1, moustache=True, braid=False):
         r = RNG(seed)
+        self.bearded = True
         m, bw = self.mouth, bone("Head")
         p = self.skin.copy()
         q = p.pos
@@ -704,6 +722,7 @@ class Figure:
         top = np.interp(az, [0, .28, .5, 1.0, 1.35], [m[1] - .014, m[1] - .010, m[1] + .010, m[1] + .030, m[1] + .055])
         d = np.minimum(top - q[:, 1], (1.22 - az) * .06)
         d = np.minimum(d, q[:, 1] - (m[1] - .075))
+        d = np.minimum(d, .076 - np.abs(q[:, 0]))       # not on the ears
         base = p.clip(d)
         base.inflate(.005).paint(rgb(col) * .8)
         base.mat = "hair"
@@ -727,11 +746,11 @@ class Figure:
         if moustache:
             for sx in (-1, 1):
                 for k in range(3):
-                    y = m[1] + .0125 - k * .002
+                    y = m[1] + .0095 - k * .002
                     path = []
                     for t in np.linspace(0, 1, 6):
-                        x = sx * (.002 + .036 * t)
-                        yy = y - .024 * t ** 1.7 - k * .001
+                        x = sx * .036 * t
+                        yy = y - .022 * t ** 2 - k * .001
                         z = self.skull.outer((x * .4, yy, 0), (x * .6, 0, .12), .4, .1)
                         path.append(np.array([x * .4, yy, 0]) + unit((x * .6, 0, .12)) * (z + .003 + .001 * k))
                     self.add(self._uv(tube(path, np.array([.6, 1, 1, .85, .6, .2]) * .0058, bw, "hair", rgb(col) * (.9 + .1 * k), 5, .7, (0, 0, 1))))
@@ -838,8 +857,15 @@ class Figure:
         for _ in range(5):
             P[1:-1] = P[1:-1] * .5 + (P[:-2] + P[2:]) * .25
             P[:, 1:-1] = P[:, 1:-1] * .5 + (P[:, :-2] + P[:, 2:]) * .25
+        # The mail goes around a shaven chin and turns with it. A beard hangs over the mail.
         q = P.reshape(-1, 3)
-        low = smooth(1.40, 1.30, q[:, 1])[:, None]
+        shaven = not getattr(self, "bearded", False)
+        for i in np.nonzero((q[:, 2] > .03) & (q[:, 1] > 1.31) & (q[:, 1] < 1.44) & shaven)[0]:
+            o = np.array([0, q[i, 1], self.cz])
+            d, need = np.linalg.norm(q[i] - o), self.skull.outer(o, q[i] - o, .3) + .013
+            if d < need:
+                q[i] = o + (q[i] - o) / d * need
+        low = smooth(1.40, 1.30, q[:, 1] + .5 * shaven * np.maximum(q[:, 2], 0))[:, None]
         w = bone("Head", len(q)) * (1 - low) + bone("Chest", len(q)) * low
         p = grid(P, w, mat, rgb(col))
         if (p.normals() * (q * (1, 0, 1))).sum() < 0:
