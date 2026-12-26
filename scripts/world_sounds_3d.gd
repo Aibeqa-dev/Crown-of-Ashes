@@ -339,7 +339,7 @@ func _follow_steps(entity: Dictionary, delta: float) -> void:
 	if swims:
 		play_at("stroke", place, -2.0 if own else -6.0, STEP)
 		return
-	var gain := float(STEP_DB[entity.group]) + (3.0 if entity.running else 0.0)
+	var gain := float(STEP_DB[entity.group]) + (3.0 if entity.running else 0.0) - (9.0 if entity.crouch else 0.0)
 	if entity.spec == "boss_gundar":
 		gain += 4.0
 	var surface := surface_at(place, float(entity.get("snow_depth", 0.0)))

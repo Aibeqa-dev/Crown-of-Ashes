@@ -199,10 +199,13 @@ func advance_enemy(sim: RefCounted, id: String, enemy: Dictionary, center: Vecto
 		return
 	var origin := point(enemy)
 	var speed: float = sim.snow_speed(id, Rules.BANDIT_SPEED)
+	# Whoever already fights does not lose a hero that sits down.
+	var alert: bool = enemy.state in ["chase", "attack"]
 	var targets := players.filter(func(player: Dictionary) -> bool:
 		return sim.clock >= float(sim.intents[player.id].get("grace_until", 0.0)) \
 			and center.distance_squared_to(player.point) <= CAMP_LEASH * CAMP_LEASH \
-			and origin.distance_squared_to(player.point) <= ALERT_RANGE * ALERT_RANGE)
+			and origin.distance_squared_to(player.point) <= ALERT_RANGE * ALERT_RANGE \
+			and (alert or sim.notices(player.id, origin.distance_to(player.point), ALERT_RANGE)))
 	targets.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return origin.distance_squared_to(a.point) < origin.distance_squared_to(b.point))
 	for target: Dictionary in targets:

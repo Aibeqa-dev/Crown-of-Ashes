@@ -3,6 +3,7 @@ extends Node3D
 ## The server still decides positions, hits and loot. Nothing here is sent back or saved.
 
 const CharacterMotion = preload("res://scripts/character_motion_3d.gd")
+const CrouchPose = preload("res://scripts/crouch_pose_3d.gd")
 const FallenBody = preload("res://scripts/fallen_body_3d.gd")
 const Arrow = preload("res://scripts/arrow_flight_3d.gd")
 const GroundFx = preload("res://scripts/ground_fx_3d.gd")
@@ -131,8 +132,14 @@ func install(entity: Dictionary) -> void:
 			if entity.get("guard", false) and is_instance_valid(animation) and animation.has_animation(&"Block"):
 				body.learn_guard(animation.get_animation(&"Block"))
 				body.guarding = true
+			if entity.group == "players":
+				entity.crouch_pose = CrouchPose.new()
+				entity.crouch_pose.setup(rigs[0])
 
 func step_clip(entity: Dictionary) -> StringName:
+	if entity.crouch:
+		entity.jog = false
+		return &"Walk"
 	if entity.carry and not entity.running:
 		return &"Carry"
 	var limit := JOG_PACE - (0.25 if entity.get("jog", false) else 0.0)
@@ -364,6 +371,9 @@ func animate(entity: Dictionary, delta: float, own_player: Dictionary, entities:
 	var turn_rate := clampf(wrapf(node.rotation.y - float(entity.last_yaw), -PI, PI) / delta, -9.0, 9.0)
 	entity.last_yaw = node.rotation.y
 	_receive_blow(entity, delta)
+	if entity.has("crouch_pose"):
+		entity.crouch_pose.drive(entity.crouch and not prone and not entity.get("swim_pose", false),
+			moved.length() / delta > 0.15, _reduced)
 	if _reduced:
 		return
 	_advance_stagger(entity, delta)
