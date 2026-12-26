@@ -143,22 +143,23 @@ func _connect(world: RefCounted, village: Array[Vector2i], blocked: Dictionary) 
 					road = cell
 			else:
 				grid.set_point_weight_scale(cell, GRASS_COST if world.resource_at(cell).is_empty() else SOURCE_COST)
-	var linked: Array[Vector2i] = [village[0]]
 	var waiting := village.slice(1)
 	if road != Vector2i.MAX and road.distance_to(village[0]) <= ROAD_REACH:
 		_tread(grid, village[0], road)
+	# For every waiting door, the linked one nearest to it.
+	var partners: Dictionary[Vector2i, Vector2i] = {}
+	for stop: Vector2i in waiting:
+		partners[stop] = village[0]
 	while not waiting.is_empty():
-		var nearest := INF
-		var pair: Array[Vector2i] = []
+		var chosen: Vector2i = waiting[0]
 		for stop: Vector2i in waiting:
-			for known in linked:
-				var distance := Vector2(stop).distance_squared_to(Vector2(known))
-				if distance < nearest:
-					nearest = distance
-					pair = [known, stop]
-		waiting.erase(pair[1])
-		linked.append(pair[1])
-		_tread(grid, pair[0], pair[1])
+			if stop.distance_squared_to(partners[stop]) < chosen.distance_squared_to(partners[chosen]):
+				chosen = stop
+		waiting.erase(chosen)
+		_tread(grid, partners[chosen], chosen)
+		for stop: Vector2i in waiting:
+			if stop.distance_squared_to(chosen) < stop.distance_squared_to(partners[stop]):
+				partners[stop] = chosen
 
 func _tread(grid: AStarGrid2D, from: Vector2i, to: Vector2i) -> void:
 	if not grid.is_in_boundsv(from) or not grid.is_in_boundsv(to) or grid.is_point_solid(from) or grid.is_point_solid(to):

@@ -4,7 +4,6 @@ const Economy = preload("res://scripts/economy_catalog.gd")
 const World = preload("res://scripts/world_system.gd")
 const TERRITORY := 8.0
 const MAX_DISTANCE := 12.0
-const MAX_BUILDINGS := 64
 const MAX_FENCE_SECTIONS := 16
 const FENCE_KINDS := ["wood_fence", "stone_fence"]
 const TRAP_KINDS := ["spike_pit", "jaw_trap", "tar_patch"]
@@ -23,15 +22,6 @@ static func preview(world: RefCounted, frame: Dictionary, owner: String, kind: S
 	if not locked.is_empty():
 		return locked
 	var replacing_center := kind == "settlement_center" and bool(frame.get("center_rebuild_required", false))
-	if not replacing_center:
-		var counts: Dictionary = frame.get("build_counts", {})
-		var total := 0
-		for built: String in counts:
-			total += 0 if is_trap(built) else int(counts[built])
-		# Every player may have a house of their own.
-		var present := int(frame.get("own_houses", 0)) if kind == "player_house" else int(counts.get(kind, 0))
-		if (total >= MAX_BUILDINGS and not is_trap(kind)) or (int(design.limit) > 0 and present >= int(design.limit)):
-			return "limit"
 	var player_position := point(player)
 	if player_position.distance_to(Vector2(anchor)) > MAX_DISTANCE:
 		return "too_far"
@@ -173,13 +163,11 @@ static func preview_fence_line(world: RefCounted, frame: Dictionary, actor: Stri
 		return "fence_line_too_long"
 	var staged := frame.duplicate(false)
 	staged.buildings = frame.get("buildings", {}).duplicate()
-	staged.build_counts = frame.get("build_counts", {}).duplicate()
 	for cell in path:
 		var problem := preview(world, staged, actor, kind, cell, live_resource)
 		if not problem.is_empty():
 			return problem
 		staged.buildings[cell] = {"type": kind, "x": cell.x, "y": cell.y}
-		staged.build_counts[kind] = int(staged.build_counts.get(kind, 0)) + 1
 	var materials: Dictionary = frame.get("available_materials", frame.get("inventory", {}))
 	var price := fence_cost(kind, path.size())
 	for item: String in price:
@@ -207,7 +195,7 @@ static func progression_code(frame: Dictionary, design: Resource) -> String:
 static func is_fence(kind: String) -> bool:
 	return kind in FENCE_KINDS
 
-## Traps lie on the ground: everybody walks over them, and they do not count as buildings of the village.
+## Traps lie on the ground: everybody walks over them.
 static func is_trap(kind: String) -> bool:
 	return kind in TRAP_KINDS
 

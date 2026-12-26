@@ -490,13 +490,13 @@ func _preview_close_replacement(sim: RefCounted, ally_id: String, ally: Dictiona
 	_stand(ally, cell + Sim.BUILDINGS.settlement_center.entrance)
 	sim.refresh_spatial()
 	var frame: Dictionary = sim.snapshot(ally_id)
-	frame.build_counts = {"warehouse": Sim.Placement.MAX_BUILDINGS, "settlement_center": 1}
+	frame.build_counts = {"warehouse": 64, "settlement_center": 1}
 	if not _check(Sim.Placement.preview(sim.world, frame, ally_id, "settlement_center", cell).is_empty(),
-			"preview allows replacement near a historical outpost even at the building cap"):
+			"preview allows replacement near a historical outpost in a large village"):
 		return false
 	frame.center_rebuild_placed = true
 	return _check(Sim.Placement.preview(sim.world, frame, ally_id, "settlement_center", cell) == "settled",
-			"preview still refuses a second replacement at the building cap")
+			"preview still refuses a second replacement in a large village")
 
 func _old_center(sim: RefCounted, owner: String, cell: Vector2i, founded_at: float) -> String:
 	var id: String = sim.place_building(owner, "settlement_center", cell, {})
