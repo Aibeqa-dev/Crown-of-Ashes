@@ -19,7 +19,11 @@ void vertex() {
 	float sway = 0.16 * sin(TIME * pace * 3.3 + phase * 30.0) * up * up + 0.10 * up * up;
 	// Leaning to the camera keeps the flame tall when it is seen from above.
 	vec3 toward = normalize(vec3(INV_VIEW_MATRIX[2].x, 0.0, INV_VIEW_MATRIX[2].z));
-	VERTEX = root + side * (VERTEX.x + sway) * wide + vec3(0.0, VERTEX.y * high, 0.0) - toward * up * high * 0.30;
+	float power = wind_power() * pace;
+	float flap = 1.0 + 0.22 * sin(TIME * 9.0 + phase * 30.0) + 0.12 * sin(TIME * 17.0 + phase * 11.0);
+	VERTEX = root + side * (VERTEX.x + sway) * wide + vec3(0.0, VERTEX.y * high * (1.0 - 0.38 * power * power), 0.0) - toward * up * high * 0.30;
+	// The wind lays the flame down, the tip most of all.
+	VERTEX += vec3(wind_way().x, 0.0, wind_way().y) * power * flap * up * (0.35 + 0.65 * up) * high * 0.95;
 	MODELVIEW_MATRIX = VIEW_MATRIX;
 	seen = fog_at(root.xz).g;
 }

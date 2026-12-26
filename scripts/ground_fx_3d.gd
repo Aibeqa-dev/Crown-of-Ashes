@@ -7,6 +7,7 @@ const WATER := &"water"
 const SNOW := &"snow"
 const LEAF := &"leaf"
 const FLAME := &"flame"
+const SPARK := &"spark"
 # rise, spread, gravity, seconds, start size, end size
 const KINDS := {
 	DUST: [0.38, 0.34, 0.4, 0.75, 0.07, 0.24],
@@ -14,6 +15,7 @@ const KINDS := {
 	SNOW: [0.8, 0.5, 3.4, 0.5, 0.05, 0.08],
 	LEAF: [1.8, 1.6, 2.2, 1.25, 0.06, 0.045],
 	FLAME: [1.5, 0.25, -0.6, 0.85, 0.20, 0.05],
+	SPARK: [1.9, 0.5, -0.4, 1.1, 0.045, 0.012],
 }
 
 var _next := 0

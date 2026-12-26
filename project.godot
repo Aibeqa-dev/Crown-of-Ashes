@@ -24,5 +24,11 @@ textures/default_filters/use_nearest_mipmap_filter=false
 environment/defaults/default_clear_color=Color(0.075, 0.083, 0.071, 1)
 
 
+[shader_globals]
+wind_flow={
+"type": "vec4",
+"value": Vector4(0.17, 0.1, 0, 0)
+}
+
 [crown]
 network/default_port=24680

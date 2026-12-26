@@ -15,8 +15,12 @@ const NEEDED_BONES := [
 	"ThighL", "ThighR", "ShinL", "ShinR", "FootL", "FootR",
 ]
 const FOOT_REACH := 0.22
+# Where the arm that shields the face points, in the axes of the chest: x to the left, z ahead.
+const SHIELD_ARM := Vector3(0.28, 0.44, 0.86)
+const SHIELD_FORE := Vector3(-0.86, 0.46, 0.20)
 const HeldItem = preload("res://scripts/held_item_3d.gd")
 const Cloth = preload("res://scripts/cloth_springs_3d.gd")
+const Wind = preload("res://scripts/wind.gd")
 # Euler degrees. "swing" is added to "bone" at the given rate.
 const GESTURES := {
 	&"wave": {"seconds": 1.9, "rate": 11.0, "bone": "ForeL", "swing": Vector3(0, 0, 22),
@@ -53,6 +57,12 @@ var _gesture_age := 0.0
 var _cloth: Cloth
 var _pole := 0.0
 var _pole_pose: Array[Quaternion] = []
+# The wind in the axes of the world and of the character, and how far the arm is raised against it.
+var _wind := Vector2.ZERO
+var _push := Vector2.ZERO
+var _shield := 0.0
+var _shield_target := 0.0
+var _shield_pose: Array[Quaternion] = []
 var _foot_lift: Dictionary[String, float] = {"L": 0.0, "R": 0.0}
 
 func setup(rig: Skeleton3D, seed_value: int) -> void:
@@ -69,6 +79,7 @@ func setup(rig: Skeleton3D, seed_value: int) -> void:
 	_cloth = Cloth.new()
 	_cloth.setup(rig)
 	_pole_pose = _shape_pole_arm(rig)
+	_shield_pose = _shape_shield_arm(rig)
 
 ## Turns the detailed movement on or off, cloth included.
 func enable(on: bool) -> void:
@@ -85,6 +96,19 @@ func drive(velocity: Vector2, acceleration: Vector2, turn_rate: float, running: 
 	if running or not standing or velocity.length_squared() > 0.25:
 		cancel_gesture()
 	_exertion_target = 1.0 if running else 0.0
+	if standing:
+		# The body leans against the wind.
+		_lean_target -= Vector2(_push.y * 0.20, -_push.x * 0.12) * _push.length()
+
+## Leans the character against the wind. Whoever faces a harsh wind holds an arm before the face.
+func brace(wind: Vector2, push: Vector2, loaded: bool) -> void:
+	_wind = wind
+	_push = push
+	var power := push.length()
+	var facing := -push.y / maxf(power, 0.001)
+	_shield_target = 0.0 if loaded else smoothstep(Wind.HARSH - 0.08, Wind.HARSH + 0.08, power) * smoothstep(-0.15, 0.45, facing)
+	if _shield_target > 0.3:
+		cancel_gesture()
 
 ## Direction is where the blow pushes the character, in the character's own axes.
 func strike(direction: Vector2, strength: float) -> void:
@@ -132,7 +156,8 @@ func _process_modification_with_delta(delta: float) -> void:
 		return
 	if _cloth != null:
 		_cloth.refresh()
-		_cloth.wind(Vector3(0.5, 0.0, 0.3) * (sin(_phase) + 0.6 * sin(_phase * 2.0 + 1.0)) * 0.4)
+		_cloth.wind(Vector3(0.5, 0.0, 0.3) * (sin(_phase) + 0.6 * sin(_phase * 2.0 + 1.0)) * 0.4
+			+ Vector3(_wind.x, 0.0, _wind.y) * _wind.length() * (2.6 + 0.8 * sin(_phase * 3.0)))
 	_advance(minf(delta, 0.05))
 	if _standing and _stride > 1.005:
 		_lengthen_stride(rig)
@@ -149,6 +174,7 @@ func _process_modification_with_delta(delta: float) -> void:
 	_turn(rig, "ClavL", Vector3(0.0, 0.0, breath * depth * 1.1))
 	_turn(rig, "ClavR", Vector3(0.0, 0.0, -breath * depth * 1.1))
 	_hold_pole(rig, delta)
+	_shield_face(rig, delta)
 	if not gesture.is_empty():
 		_apply_gesture(rig)
 	if _standing and ground.is_valid():
@@ -162,6 +188,26 @@ func _shape_pole_arm(rig: Skeleton3D) -> Array[Quaternion]:
 	var fore := Quaternion(Vector3.UP, 0.18) * Quaternion(Vector3.RIGHT, deg_to_rad(-88.0)) * Quaternion(lower, Vector3.DOWN)
 	var palm := Quaternion(Vector3.RIGHT, deg_to_rad(-88.0))
 	return [arm, arm.inverse() * fore, fore.inverse() * palm]
+
+# The upper arm points ahead and up, and the forearm lies across the brow.
+func _shape_shield_arm(rig: Skeleton3D) -> Array[Quaternion]:
+	var upper := rig.get_bone_rest(_bones["ForeL"]).origin.normalized()
+	var arm := Quaternion(upper, SHIELD_ARM.normalized())
+	var fore := Quaternion(upper, SHIELD_FORE.normalized())
+	return [arm, arm.inverse() * fore]
+
+func _shield_face(rig: Skeleton3D, delta: float) -> void:
+	var wanted := _shield_target * _calm if _standing else 0.0
+	_shield = move_toward(_shield, wanted, delta * 2.6)
+	if _shield <= 0.001:
+		return
+	var weight := smoothstep(0.0, 1.0, _shield)
+	# The gusts tug at the arm.
+	var tug := Quaternion(Vector3.RIGHT, 0.05 * sin(_phase * 5.0) * weight)
+	for step in 2:
+		var bone: int = _bones[["ArmL", "ForeL"][step]]
+		rig.set_bone_pose_rotation(bone, rig.get_bone_pose_rotation(bone).slerp(tug * _shield_pose[step], weight))
+	_turn(rig, "Head", Vector3(0.16 * weight, 0.0, 0.0))
 
 func _hold_pole(rig: Skeleton3D, delta: float) -> void:
 	var wanted := is_instance_valid(held) and held.is_pole() and held.is_calm() and _standing

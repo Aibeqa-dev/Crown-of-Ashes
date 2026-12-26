@@ -6,6 +6,8 @@ extends RefCounted
 const Placement = preload("res://scripts/building_placement.gd")
 const RiverIce = preload("res://scripts/river_ice.gd")
 const Obstacles = preload("res://scripts/obstacles.gd")
+const Yards = preload("res://scripts/yards.gd")
+const Wind = preload("res://scripts/wind.gd")
 
 const KEEP_SECONDS := 2.0
 # Buildings farther away than this cannot be reached before the next snapshots.
@@ -24,8 +26,11 @@ var _input := {"serial": 0, "direction": Vector2.ZERO, "sprint": false, "block":
 var _sent := {}
 var _steps: Array[Dictionary] = []
 var _pace := {}
+# The time of the world for the step that comes next, which the wind depends on.
+var _calendar := 0.0
 # The buildings in the cells near the hero.
 var _built := {}
+var _yards: Dictionary[Vector2i, float] = {}
 var _deposits := {}
 var _others: Array[Vector3] = []
 
@@ -46,8 +51,10 @@ func observe(frame: Dictionary, player: Dictionary) -> void:
 		return
 	var origin := Placement.point(player)
 	_pace = applied.pace
+	_calendar = float(frame.get("calendar_time", 0.0))
 	_ice.adopt(float(frame.get("calendar_time", 0.0)), frame.get("ice", {}))
 	_built = _nearby_buildings(frame.buildings, origin)
+	_yards = Yards.solid_of(_built.values())
 	_deposits = frame.get("deposits", {})
 	_others = Obstacles.loose(origin, frame.get("sites", {}), frame.get("camps", {}), frame.get("captives", {}))
 	position = origin
@@ -77,6 +84,7 @@ func advance(delta: float) -> void:
 
 # Mirrors the walking part of Simulation.advance.
 func _walk(input: Dictionary, delta: float) -> void:
+	_calendar += delta
 	var direction: Vector2 = input.direction
 	if direction == Vector2.ZERO:
 		return
@@ -88,6 +96,8 @@ func _walk(input: Dictionary, delta: float) -> void:
 	elif input.sprint:
 		gait = "run"
 	var travel: Vector2 = direction * float(_pace[gait]) * delta
+	if gait != "swim":
+		travel *= Wind.pace(direction, Wind.at(_calendar, int(_world.get("_world_seed"))))
 	var count := maxi(1, ceili(maxf(absf(travel.x), absf(travel.y)) / Obstacles.STEP))
 	var step := travel / float(count)
 	for _index in count:
@@ -103,6 +113,8 @@ func _walk(input: Dictionary, delta: float) -> void:
 func _obstacle_radius(cell: Vector2i) -> float:
 	if _built.has(cell):
 		return Obstacles.building_radius(_built[cell])
+	if _yards.has(cell):
+		return _yards[cell]
 	var radius: float = Obstacles.RESOURCES.get(_world.resource_at(cell), 0.0)
 	return radius if radius > 0.0 and int(_deposits.get("%d,%d" % [cell.x, cell.y], {}).get("left", 1)) > 0 else 0.0
 

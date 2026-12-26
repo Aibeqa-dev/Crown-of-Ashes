@@ -1,6 +1,8 @@
 shader_type spatial;
 
 // Trunks, rocks and ground finds: keeps the model paint and adds weather and moss.
+#include "res://art/nature/wind.gdshaderinc"
+
 uniform sampler2D grain_tex : source_color, filter_linear_mipmap;
 uniform sampler2D fields : filter_linear_mipmap, repeat_enable;
 uniform vec3 paint = vec3(1.0);
@@ -14,6 +16,11 @@ uniform sampler2D bump_tex : hint_normal, filter_linear_mipmap;
 uniform float bump = 0.0;
 // Rust-colored metal veins of an ore deposit.
 uniform float ore = 0.0;
+// Trunks bend with their crowns.
+uniform bool trunk = false;
+uniform float wind = 1.0;
+// How far a fire has eaten this tree, from 0 to 1.
+instance uniform float charred : hint_range(0.0, 1.0) = 0.0;
 
 varying float upness;
 varying vec3 world_position;
@@ -21,6 +28,9 @@ varying vec3 world_position;
 void vertex() {
 	upness = normalize(MODEL_NORMAL_MATRIX * NORMAL).y;
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	if (trunk && wind > 0.0) {
+		VERTEX += into_model(MODEL_MATRIX, tree_bend(world_position, MODEL_MATRIX[3].xyz, TIME));
+	}
 }
 
 void fragment() {
@@ -31,6 +41,7 @@ void fragment() {
 	float green = moss * smoothstep(0.25, 0.85, upness) * smoothstep(0.45, 0.62, patches.r);
 	tone = mix(tone, vec3(0.070, 0.098, 0.028), green);
 	tone *= 1.0 - 0.26 * rain;
+	tone *= mix(1.0, 0.10, charred);
 	float vein = 0.0;
 	if (ore > 0.0) {
 		vec4 streak = texture(fields, world_position.xy * 0.62 + world_position.zy * 0.41);

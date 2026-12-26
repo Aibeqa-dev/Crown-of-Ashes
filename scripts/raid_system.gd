@@ -594,7 +594,7 @@ func follow_path(sim: RefCounted, actor: Dictionary, path: Array, speed: float, 
 		return false
 	var waypoint: Vector2i = path[0]
 	var start := point(actor)
-	var moved := start.move_toward(Vector2(waypoint), speed * interval)
+	var moved := start.move_toward(Vector2(waypoint), speed * sim.Wind.pace(Vector2(waypoint) - start, sim.wind) * interval)
 	face(actor, moved - start)
 	actor.x = moved.x
 	actor.y = moved.y

@@ -1,4 +1,5 @@
 // Shared by the ground, grass and water so they agree on fog of war, weather and color.
+#include "res://art/nature/wind.gdshaderinc"
 uniform sampler2D visibility_mask : filter_linear, repeat_disable;
 uniform sampler2D fields : filter_linear_mipmap, repeat_enable;
 uniform bool fog_enabled = false;
@@ -41,7 +42,7 @@ float cloud_light(vec2 tile, float time) {
 	if (!detail) {
 		return 1.0;
 	}
-	float cover = textureLod(fields, tile * 0.0115 + vec2(0.0042, 0.0027) * time * wind, 2.0).r;
+	float cover = textureLod(fields, tile * 0.0115 - 0.12 * wind_flow.zw * wind, 2.0).r;
 	return 1.0 - 0.24 * smoothstep(0.50, 0.66, cover) * (1.0 - max(rain, snow));
 }
 

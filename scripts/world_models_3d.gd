@@ -178,10 +178,10 @@ func snow_cap() -> Material:
 func _update_nature(material: ShaderMaterial) -> void:
 	material.set_shader_parameter(&"rain", _wet)
 	material.set_shader_parameter(&"snow", _snow)
+	material.set_shader_parameter(&"wind", 0.0 if _calm else 1.0)
 	if material.shader != Matter:
 		material.set_shader_parameter(&"autumn", _autumn)
 		material.set_shader_parameter(&"bare", _bare)
-		material.set_shader_parameter(&"wind", 0.0 if _calm else 1.0)
 		material.set_shader_parameter(&"detail", not _low)
 
 # Leaves between the camera and the hero thin out, so tall trees never hide the player.
@@ -263,9 +263,14 @@ func _matter(id: String) -> ShaderMaterial:
 	material.set_shader_parameter(&"moss", look[2])
 	material.set_shader_parameter(&"gloss", look[3])
 	material.set_shader_parameter(&"ore", 1.0 if id == "ore_deposit" else 0.0)
+	material.set_shader_parameter(&"trunk", LEAF_PAINT.has(_family(id)) and id not in UNDERGROWTH)
 	if id in SNOW_FREE:
 		material.set_shader_parameter(&"snow_cover", 0.32)
 	return material
+
+## Whether the wind finds leaves on this tree and not needles.
+static func sheds_leaves(id: String) -> bool:
+	return _family(id) in LEAFLESS
 
 # Every tree keeps its own size. Picking and movement still use the cell.
 static func tree_growth(cell: Vector2i) -> float:

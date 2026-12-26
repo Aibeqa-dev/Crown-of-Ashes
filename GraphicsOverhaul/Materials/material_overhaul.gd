@@ -127,6 +127,9 @@ func _dress() -> void:
 	var known := _materials.size()
 	for entity in _buildings():
 		dress(entity.visual)
+	for holder: Variant in _view.yard_things.holders.values():
+		if is_instance_valid(holder):
+			dress(holder)
 	if _materials.size() > known:
 		_wet = -1.0
 
@@ -144,17 +147,23 @@ func dress(model: Node) -> void:
 func _undress() -> void:
 	if not is_instance_valid(_view):
 		return
+	for holder: Variant in _view.yard_things.holders.values():
+		if is_instance_valid(holder):
+			_strip(holder)
 	for entity in _buildings():
-		for visual in _parts(entity.visual):
-			for surface in visual.mesh.get_surface_count():
-				if _is_fresh(visual.get_surface_override_material(surface)):
-					visual.set_surface_override_material(surface, null)
+		_strip(entity.visual)
 		# The fade remembers what to put back. It must not bring the new material back later.
 		var fade: Object = entity.get("fade")
 		if fade != null:
 			for entry: Dictionary in fade._materials:
 				if _is_fresh(entry.original):
 					entry.original = null
+
+func _strip(model: Node) -> void:
+	for visual in _parts(model):
+		for surface in visual.mesh.get_surface_count():
+			if _is_fresh(visual.get_surface_override_material(surface)):
+				visual.set_surface_override_material(surface, null)
 
 func _is_fresh(material: Material) -> bool:
 	return material is StandardMaterial3D and _materials.get(material.resource_name) == material

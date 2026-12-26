@@ -263,6 +263,8 @@ var ice_warned_at := -INF
 var observed_winter := {}
 var winter_warned := -1
 var blizzard_seen := -1
+var storm_seen := -1
+var house_burning := false
 var resident_zone_selecting := false
 var strategy_before_zone := false
 var layer: CanvasLayer
@@ -546,6 +548,8 @@ func show_menu(reason := "") -> void:
 	observed_winter = {}
 	winter_warned = -1
 	blizzard_seen = -1
+	storm_seen = -1
+	house_burning = false
 	clan_offered = false
 	preview_kind = ""
 	fence_drag_start = Vector2i.MAX
@@ -1092,6 +1096,7 @@ func _snapshot(next: Dictionary) -> void:
 	view.set_snapshot(frame, own_id)
 	if not session.server_mode:
 		prediction.observe(frame, current)
+	_observe_house_fire()
 	hud.set_weather(view.weather.kind, Calendar.is_night(float(frame.get("calendar_time", 0.0))))
 	audio.observe_world_sounds(frame.get("sound_events", []), player_position(), initial)
 	hud.refresh(frame, own_id)
@@ -1246,10 +1251,21 @@ func _observe_season() -> void:
 	elif season == "winter" and blizzard_seen != day and view.weather.kind == "blizzard":
 		blizzard_seen = day
 		hud.notify(loc("Метель! Идти труднее, холод сильнее, а дров уходит вдвое больше.", "A blizzard! Walking is harder, the cold bites and fires burn twice the wood."))
+	elif storm_seen != day and view.weather.kind == "storm":
+		storm_seen = day
+		hud.notify(loc("Гроза! Против ветра идти труднее. Держитесь дальше от деревьев: их валит ветер и поджигает молния.", "A thunderstorm! Walking into the wind is harder. Keep away from trees: the wind fells them and lightning sets them on fire."))
 	elif winter.get("cold", false) and not previous.get("cold", false):
 		hud.notify(loc("Дрова кончились! Жители мёрзнут, слабеют и болеют.", "The firewood has run out! Residents are freezing, weakening and falling ill."))
 	elif winter.get("hungry", false) and not previous.get("hungry", false):
 		hud.notify(loc("Еда кончилась! Жители голодают, слабеют и болеют.", "The food has run out! Residents are starving, weakening and falling ill."))
+
+func _observe_house_fire() -> void:
+	var owner := settlement_owner()
+	var burning: bool = frame.get("buildings", {}).values().any(func(building: Dictionary) -> bool:
+		return building.has("burning") and building.get("owner") == owner)
+	if burning and not house_burning:
+		hud.notify(loc("Пожар! В поселении горит здание. После огня его нужно починить.", "Fire! A building in the settlement is burning. It will need repairs."))
+	house_burning = burning
 
 func _update_starter_hint() -> void:
 	if resident_zone_selecting:
