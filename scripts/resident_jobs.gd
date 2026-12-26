@@ -262,18 +262,17 @@ func tick(sim: RefCounted, id: String, npc: Dictionary, interval: float) -> bool
 
 func default_store_for(sim: RefCounted, npc: Dictionary, task: Dictionary) -> String:
 	var origin := cell_of(npc)
-	for kind: String in ["warehouse", "chest"]:
-		var candidates := {}
-		for key: String in sim.by_owner.get(npc.owner, []):
-			var building := building_of(sim, npc.owner, key, [kind])
-			if not building.is_empty():
-				var entrance := Vector2(sim.entrance_of(building))
-				if inside_work_area(task, entrance):
-					candidates[key] = entrance
-		for key: String in nearest(candidates, point(npc)):
-			var entrance := Vector2i(candidates[key])
-			if origin == entrance or not work_path(sim, task, origin, entrance).is_empty():
-				return key
+	var candidates := {}
+	for key: String in sim.by_owner.get(npc.owner, []):
+		var building := building_of(sim, npc.owner, key, ["warehouse"])
+		if not building.is_empty():
+			var entrance := Vector2(sim.entrance_of(building))
+			if inside_work_area(task, entrance):
+				candidates[key] = entrance
+	for key: String in nearest(candidates, point(npc)):
+		var entrance := Vector2i(candidates[key])
+		if origin == entrance or not work_path(sim, task, origin, entrance).is_empty():
+			return key
 	return ""
 
 func can_receive(sim: RefCounted, npc: Dictionary, task: Dictionary) -> bool:

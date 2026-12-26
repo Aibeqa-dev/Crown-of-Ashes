@@ -75,7 +75,7 @@ func _run() -> void:
 	player = sim.data.players[owner]
 	origin = Vector2i(player.spawn_x, player.spawn_y)
 	altar = placed("settlement_center")
-	chest = placed("chest")
+	chest = placed("warehouse")
 	kitchen = placed("kitchen")
 	tailor = placed("tailor")
 	garden = placed("garden")
@@ -169,7 +169,7 @@ func test_resident_equipment() -> bool:
 	game.last_save = INF
 	var actor := game.login(1, OWNER_KEY, "Equipment owner")
 	var center := finish_fixture(game, actor, "settlement_center", Vector2i.ZERO)
-	var storage := finish_fixture(game, actor, "chest", Vector2i(-3, 4))
+	var storage := finish_fixture(game, actor, "warehouse", Vector2i(-3, 4))
 	var entrance: Vector2i = game.entrance_of(game.data.buildings[center])
 	game.data.players[actor].merge({"x": entrance.x, "y": entrance.y}, true)
 	var start := Vector2i(2, 6)
@@ -280,7 +280,7 @@ func test_hunting_durability(game: RefCounted, id: String, resident: Dictionary)
 			40, "deliver the remaining hunt after the last reachable animal")
 
 func test_worn_stock_transfer(game: RefCounted, actor: String, id: String, resident: Dictionary, source: String) -> bool:
-	var destination := finish_fixture(game, actor, "chest", Vector2i(4, 4))
+	var destination := finish_fixture(game, actor, "warehouse", Vector2i(4, 4))
 	var source_stock: Dictionary = game.data.buildings[source].stock
 	var destination_stock: Dictionary = game.data.buildings[destination].stock
 	var worn := Items.stock_key("iron_sword", 7)
@@ -351,7 +351,7 @@ func test_resource_orders() -> bool:
 	var actor := game.login(1, OWNER_KEY, "Worker owner")
 	var village := game.settlement_owner(actor)
 	var center := finish_fixture(game, village, "settlement_center", Vector2i.ZERO)
-	var store := finish_fixture(game, village, "chest", Vector2i(-3, 4))
+	var store := finish_fixture(game, village, "warehouse", Vector2i(-3, 4))
 	finish_fixture(game, village, "watchtower", Vector2i(-5, 5))
 	var storage: Dictionary = game.data.buildings[store].stock
 	storage.merge({"axe": 1, "stone_sword": 1})
@@ -454,7 +454,7 @@ func test_resource_orders() -> bool:
 	resource_world.water.clear()
 	var outpost_cell := Vector2i(38, 0)
 	var outpost := finish_fixture(restored, village, "settlement_center", outpost_cell)
-	var outpost_store := finish_fixture(restored, village, "chest", outpost_cell + Vector2i(0, 5))
+	var outpost_store := finish_fixture(restored, village, "warehouse", outpost_cell + Vector2i(0, 5))
 	restored.data.buildings[outpost_store].stock.stone_sword = 1
 	var hunt_start := outpost_cell + Vector2i(17, 12)
 	restored.send_rescued_resident(village, {"name": "Hunter"}, "", hunt_start, hunt_start)

@@ -45,7 +45,7 @@ func _fixture(has_storage: bool) -> Dictionary:
 	var center := _built(game, owner, "settlement_center", Vector2i.ZERO)
 	var center_entry := game.entrance_of(game.data.buildings[center])
 	player.merge({"x": center_entry.x, "y": center_entry.y}, true)
-	var storage := _built(game, owner, "chest", Vector2i(-2, 5)) if has_storage else ""
+	var storage := _built(game, owner, "warehouse", Vector2i(-2, 5)) if has_storage else ""
 	var point := Vector2i(2, 8)
 	game.send_rescued_resident(game.settlement_owner(owner), {"name": "Waiting helper"}, "", point, point)
 	game.advance(0.25)
@@ -59,9 +59,9 @@ func _built(game: RefCounted, owner: String, kind: String, cell: Vector2i) -> St
 	return id
 
 func _site(game: RefCounted, fixture: Dictionary) -> String:
-	for item: String in Sim.BUILDINGS.chest.cost():
-		Pack.add(fixture.player.bag, item, int(Sim.BUILDINGS.chest.cost()[item]))
-	var result: String = game.command(1, "build", ["chest", CHEST_CELL])
+	for item: String in Sim.BUILDINGS.warehouse.cost():
+		Pack.add(fixture.player.bag, item, int(Sim.BUILDINGS.warehouse.cost()[item]))
+	var result: String = game.command(1, "build", ["warehouse", CHEST_CELL])
 	if not _expect(result == "placed", "player issues paid chest placement (%s)" % result):
 		return ""
 	return str(game.footprint[CHEST_CELL])

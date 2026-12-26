@@ -345,6 +345,9 @@ static func _land_arrow(raids: RefCounted, sim: RefCounted, missile: Dictionary)
 	var hero := ""
 	var guard := {}
 	for id: String in sim.sessions.values():
+		# The arrow passes over a hero who lies on the ground and must not spare the friend beside.
+		if sim.fallen.has(id):
+			continue
 		var distance: float = raids.point(sim.data.players[id]).distance_to(spot)
 		if distance <= best:
 			best = distance

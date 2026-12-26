@@ -469,7 +469,7 @@ func refresh(frame: Dictionary, own_id: String) -> void:
 	nearby_storage_id = _near_storage(frame, player)
 	open_storage_button.visible = not nearby_storage_id.is_empty()
 	if open_storage_button.visible:
-		open_storage_button.text = _t("Открыть склад", "Open warehouse") if frame.storages[nearby_storage_id].type == "warehouse" else _t("Открыть сундук", "Open chest")
+		open_storage_button.text = _t("Открыть склад", "Open warehouse") if frame.storages[nearby_storage_id].type == "warehouse" else _t("Открыть свой дом", "Open your house")
 	map_summary.text = _t("Позиция  %s  ·  Поселения  %d", "Position  %s  ·  Settlements  %d") % [coords.text, frame.get("known_settlements", {}).size()]
 
 func _refresh_winter_stores(frame: Dictionary, elapsed: float) -> void:
@@ -478,7 +478,7 @@ func _refresh_winter_stores(frame: Dictionary, elapsed: float) -> void:
 	if settlement_winter.visible:
 		var lasting: bool = Calendar.is_winter(elapsed) and not winter.get("mild", false)
 		var lead := _t("До весны жителям нужно", "Until spring the residents need") if lasting else _t("На зиму жителям нужно", "For winter the residents need")
-		settlement_winter.text = lead + _t("\nДрова %d / %d · Еда %d / %d\nОни берут их из сундуков и складов.", "\nFirewood %d / %d · Food %d / %d\nThey take them from chests and warehouses.") % [
+		settlement_winter.text = lead + _t("\nДрова %d / %d · Еда %d / %d\nОни берут их с общего склада.", "\nFirewood %d / %d · Food %d / %d\nThey take them from the shared warehouse.") % [
 			int(winter.firewood), int(winter.firewood_need), int(winter.food), int(winter.food_need)]
 
 func _refresh_hero(player: Dictionary, frame: Dictionary) -> void:
@@ -864,7 +864,7 @@ func _build_panels() -> void:
 	var list := _column(7)
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(list)
-	var ordered: Array[String] = ["settlement_center", "house", "player_house"]
+	var ordered: Array[String] = ["settlement_center", "house", "player_house", "warehouse"]
 	for kind: String in Economy.BUILDINGS:
 		if kind not in ordered:
 			ordered.append(kind)
@@ -944,7 +944,7 @@ func _build_panels() -> void:
 	settlement_controls.add_child(settlement_winter)
 	open_storage_button = _button(_t("Открыть хранилище", "Open storage"), "open_storage", "")
 	settlement_controls.add_child(open_storage_button)
-	settlement_controls.add_child(_label(_t("Подойдите ко входу склада или сундука.", "Approach the entrance of a warehouse or chest."), 14, DIM))
+	settlement_controls.add_child(_label(_t("Подойдите ко входу склада или своего дома.", "Approach the entrance of a warehouse or your house."), 14, DIM))
 
 	interaction_panel = _menu("building_use", _t("Постройка", "Building"), Rect2(20, 40, 413, 0))
 	interaction_title = _label("", 21, GOLD, true)
@@ -1012,7 +1012,7 @@ func _near_storage(frame: Dictionary, player: Dictionary) -> String:
 	var target := ""
 	for id: String in frame.get("storages", {}):
 		var storage: Dictionary = frame.storages[id]
-		if storage.get("type") not in ["chest", "warehouse"] or float(storage.get("progress", 0.0)) < 100.0 or not storage.get("near", false):
+		if storage.get("type") not in ["warehouse", "player_house"] or float(storage.get("progress", 0.0)) < 100.0 or not storage.get("near", false):
 			continue
 		var record: Dictionary = frame.get("buildings", {}).get(id, {})
 		var distance := Placement.point(player).distance_squared_to(Vector2(Placement.entrance_of(record)))

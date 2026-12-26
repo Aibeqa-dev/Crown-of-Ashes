@@ -106,7 +106,7 @@ func _transfer() -> bool:
 	if fixture.is_empty():
 		return false
 	var game: RefCounted = fixture.game
-	var source := _building(game, fixture.owner, "chest", Vector2i(9, 5))
+	var source := _building(game, fixture.owner, "warehouse", Vector2i(9, 5))
 	var stock: Dictionary = game.data.buildings[source].stock
 	stock.stone = 135
 	if not _check(game.command(1, "resident_task", [fixture.id, {
@@ -126,7 +126,7 @@ func _village() -> Dictionary:
 	game.last_save = INF
 	var owner := game.login(1, KEY, "Batch owner")
 	var center := _building(game, owner, "settlement_center", Vector2i.ZERO)
-	var chest := _building(game, owner, "chest", Vector2i(-2, 5))
+	var chest := _building(game, owner, "warehouse", Vector2i(-2, 5))
 	var entrance := game.entrance_of(game.data.buildings[center])
 	game.data.players[owner].merge({"x": entrance.x, "y": entrance.y}, true)
 	var start := Vector2i(4, 5)

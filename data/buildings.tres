@@ -94,25 +94,6 @@ function_id = "builder"
 build_seconds = 3.75
 hit_points = 110
 
-[sub_resource type="Resource" id="chest"]
-script = ExtResource("2")
-kind = "chest"
-name_ru = "Сундук"
-name_en = "Chest"
-category = "village"
-sprite = "chest"
-footprint = Vector2i(1, 1)
-entrance = Vector2i(0, 1)
-blocking = true
-materials = {"wood": 6, "rope": 2}
-requires = PackedStringArray("settlement_center")
-before_settlement = false
-limit = 8
-function_id = "storage"
-build_seconds = 2.25
-hit_points = 80
-storage = 60
-
 [sub_resource type="Resource" id="well"]
 script = ExtResource("2")
 kind = "well"
@@ -247,17 +228,17 @@ script = ExtResource("2")
 kind = "warehouse"
 name_ru = "Общий склад"
 name_en = "Communal warehouse"
-category = "production"
+category = "village"
 sprite = "warehouse"
 footprint = Vector2i(2, 2)
 entrance = Vector2i(0, 2)
 blocking = true
-materials = {"log": 12, "plank": 16, "nails": 6, "stone": 8}
-requires = PackedStringArray("carpenter", "smith")
+materials = {"log": 4, "wood": 10, "rope": 3}
+requires = PackedStringArray("settlement_center")
 before_settlement = false
 limit = 6
 function_id = "storage"
-build_seconds = 4.5
+build_seconds = 3.0
 hit_points = 160
 storage = 160
 
@@ -542,7 +523,6 @@ buildings = {
 "settlement_center": SubResource("settlement_center"),
 "house": SubResource("house"),
 "builder_hut": SubResource("builder_hut"),
-"chest": SubResource("chest"),
 "well": SubResource("well"),
 "washhouse": SubResource("washhouse"),
 "player_house": SubResource("player_house"),

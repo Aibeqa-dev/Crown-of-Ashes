@@ -176,7 +176,8 @@ static func serve(raids: RefCounted, sim: RefCounted, id: String, bandit: Dictio
 		return false
 	raids.forget_actor_route(id)
 	var spot := _slot(raids, sim, id, bandit, engine)
-	var next := place.move_toward(spot, CREW_SPEED * float(raids.Rules.SIM_STEP))
+	# A pit or a jaw trap keeps hold of whoever pushes, and tar slows him down.
+	var next := place.move_toward(spot, CREW_SPEED * float(sim.traps.pace(id)) * float(raids.Rules.SIM_STEP))
 	if raids.open_cell(sim, Vector2i(next.round())):
 		bandit.x = next.x
 		bandit.y = next.y
@@ -210,7 +211,7 @@ static func advance(raids: RefCounted, sim: RefCounted, raid: Dictionary, anchor
 		engine.recruit_at = sim.clock + RECRUIT_SECONDS
 		_recruit(raids, sim, raid, id, engine)
 	var hands := mates.filter(func(mate: String) -> bool:
-		return not sim.is_prone(mate) and raids.point(sim.data.bandits[mate]).distance_to(raids.point(engine)) <= CREW_REACH).size()
+		return not sim.is_prone(mate) and sim.traps.pace(mate) > 0.0 and raids.point(sim.data.bandits[mate]).distance_to(raids.point(engine)) <= CREW_REACH).size()
 	if hands == 0:
 		engine.state = "waiting"
 		# Standing without a crew is not the same as finding no way.

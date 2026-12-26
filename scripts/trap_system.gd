@@ -6,6 +6,7 @@ extends RefCounted
 const Placement = preload("res://scripts/building_placement.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
+const Engines = preload("res://scripts/siege_engines.gd")
 
 const PIT := "spike_pit"
 const JAWS := "jaw_trap"
@@ -22,7 +23,6 @@ const LEADER_HOLD := 0.35
 ## Whoever was moved this far away is no longer in the trap.
 const FREE_DISTANCE := 0.75
 ## Siege engines roll over pits and jaws. Tar catches their wheels and burns them.
-const ENGINES := ["ram", "catapult"]
 ## A trap that has gone off keeps this little of its strength, until somebody works on it again.
 const SPENT := 1.0
 
@@ -140,7 +140,7 @@ func _step_on_traps(sim: RefCounted, id: String, enemy: Dictionary) -> void:
 		_release(enemy)
 	var trap := _trap_at(sim, place)
 	if trap.is_empty() or trap.type == TAR or trap.has("sprung") or enemy.has("held_until") \
-			or enemy.get("variant", "") in ENGINES or place.distance_to(sim.position(trap)) > TRIGGER:
+			or Engines.is_engine(enemy.get("variant", "")) or place.distance_to(sim.position(trap)) > TRIGGER:
 		return
 	trap.sprung = true
 	trap.hp = SPENT
@@ -218,7 +218,8 @@ func _hurt(sim: RefCounted, id: String, damage: float) -> void:
 	if system.hit(id, damage, place, true) != "bandit_defeated":
 		return
 	# Whoever defends this place learns from it as much as from the kill of a friend.
-	var kind := "leader" if Bosses.is_boss(variant) else ("brute" if variant in ["brute", "enforcer"] else "warrior")
+	var kind := "leader" if Bosses.is_boss(variant) else ("engine" if Engines.is_engine(variant) \
+		else ("brute" if variant in ["brute", "enforcer", "shieldman"] else "warrior"))
 	for hero: String in sim.sessions.values():
 		if sim.position(sim.data.players[hero]).distance_to(place) <= sim.Heroes.SHARE_RADIUS:
 			sim.grant_xp(hero, roundi(sim.Heroes.XP[kind] * sim.Heroes.SHARE))

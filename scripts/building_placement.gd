@@ -28,7 +28,9 @@ static func preview(world: RefCounted, frame: Dictionary, owner: String, kind: S
 		var total := 0
 		for built: String in counts:
 			total += 0 if is_trap(built) else int(counts[built])
-		if (total >= MAX_BUILDINGS and not is_trap(kind)) or (int(design.limit) > 0 and int(counts.get(kind, 0)) >= int(design.limit)):
+		# Every player may have a house of their own.
+		var present := int(frame.get("own_houses", 0)) if kind == "player_house" else int(counts.get(kind, 0))
+		if (total >= MAX_BUILDINGS and not is_trap(kind)) or (int(design.limit) > 0 and present >= int(design.limit)):
 			return "limit"
 	var player_position := point(player)
 	if player_position.distance_to(Vector2(anchor)) > MAX_DISTANCE:

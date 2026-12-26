@@ -13,7 +13,7 @@ const BLIZZARD_FIRE := 2.0
 ## Every winter asks for more than the one before, up to a limit.
 const YEARLY_GROWTH := 0.25
 const LARGEST_GROWTH := 1.0
-const STORES := ["chest", "warehouse", "player_house"]
+const STORES := ["warehouse"]
 ## Portions in one piece, in the order in which residents eat.
 const PORTIONS := {"camp_meal": 1.0, "fried_eggs": 1.5, "roast_chicken": 1.5, "roast_meat": 2.0, "roast_venison": 2.0, "meal": 2.0, "eggs": 0.5}
 const GARDEN_RAIN := 0.5

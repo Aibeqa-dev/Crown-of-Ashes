@@ -42,6 +42,7 @@ func _run() -> void:
 			"pen", "tavern", "church", "crematorium"]:
 		world.data.buildings[kind] = {"type": kind, "owner": OWNER, "progress": 100.0, "x": 0, "y": 0}
 		world.by_owner[OWNER].append(kind)
+	world.data.buildings.player_house.keeper = OWNER
 	world.footprint[Vector2i.ZERO] = "campfire"
 	if not personal_services() or not swimming_hygiene() or not settlement_services() or not food_recovery() or not livestock():
 		quit(1)

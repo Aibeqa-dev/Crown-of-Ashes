@@ -5,7 +5,7 @@ const Session = preload("res://scripts/network_system.gd")
 const World = preload("res://scripts/world_system.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
-const BUILD_SITES := {"settlement_center": Vector2i.ZERO, "house": Vector2i(0, -2), "chest": Vector2i(0, 4)}
+const BUILD_SITES := {"settlement_center": Vector2i.ZERO, "house": Vector2i(0, -2), "warehouse": Vector2i(0, 4)}
 const START := Vector2i.ZERO
 const FAR_CLEARING := Vector2i(22, 0)
 const NEIGHBORS := [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.UP, Vector2i.DOWN]
@@ -200,7 +200,7 @@ func _populate(first: Client, second: Client) -> void:
 
 	if not await _build_together(first, second, "house", true):
 		return
-	if not await _build_together(first, second, "chest"):
+	if not await _build_together(first, second, "warehouse"):
 		return
 	if not await _wait_for(func() -> bool: return _completed(first) and _completed(second), "three completed buildings"):
 		return
@@ -247,7 +247,7 @@ func _populate(first: Client, second: Client) -> void:
 		return
 	print("SMOKE_STEP completed three buildings together, shared supplies and verified the worker")
 
-	if not await _walk_route(second, _route_to(second, START + Vector2i(1, 5))):
+	if not await _walk_route(second, _route_to(second, START + Vector2i(1, 6))):
 		return
 	if not await _walk_route(first, _route_beside(first, Vector2i(second.position().round()))):
 		return

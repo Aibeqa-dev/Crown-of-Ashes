@@ -127,6 +127,7 @@ const RESULTS := {
 	"task_active": ["Сначала измените или отмените поручение в книге поселения.", "Change or cancel the assignment in the settlement ledger first."],
 	"invalid_task": ["Проверьте параметры поручения и выберите доступную цель.", "Check the assignment and choose an available target."],
 	"needs_warehouse": ["Постройте склад.", "Build a warehouse first."],
+	"not_your_house": ["Это чужой дом. Вещи в нём берёт только хозяин.", "This is someone else’s house. Only its keeper can take things."],
 	"near_warehouse": ["Подойдите к своему хранилищу.", "Move closer to your storage."],
 	"nothing_moved": ["Ресурсы закончились или нет места.", "No resources available or storage is full."],
 	"tired": ["Не хватает выносливости.", "Not enough stamina."],
@@ -1033,6 +1034,7 @@ func _build_hud() -> void:
 	hud.add_child(chest_view)
 	chest_view.setup(language)
 	chest_view.transfer_requested.connect(_stock_move)
+	chest_view.rest_requested.connect(func() -> void: session.send_action("use_building", [active_storage_id, "rest"]))
 	chest_view.closed.connect(func() -> void:
 		if panel == "storage":
 			toggle_panel(""))
@@ -1327,7 +1329,7 @@ func _observe_season() -> void:
 				if not opening:
 					hud.notify(loc("Лето. Ночи тёплые и без снега.", "Summer. The nights are warm and free of snow."))
 			"autumn":
-				hud.notify(loc("Осень. Скоро зима: сложите в сундук или склад дрова и готовую еду.", "Autumn. Winter is near: put firewood and cooked food into a chest or a warehouse.") + stores)
+				hud.notify(loc("Осень. Скоро зима: сложите на общий склад дрова и готовую еду.", "Autumn. Winter is near: put firewood and cooked food into the shared warehouse.") + stores)
 			"winter":
 				if mild:
 					hud.notify(loc("Зима в этом году мягкая. Следующая потребует дров и еды.", "This winter is mild. The next one will ask for firewood and food."))
@@ -2122,7 +2124,8 @@ func _update_interaction_hint() -> void:
 			"resource": hint = _resource_hint(target, key)
 			"feedback": hint = _hover_hint()
 			# Pickups and captives already display a prompt next to their sprites.
-			"storage": hint = "%s · %s" % [key, loc("Открыть хранилище", "Open storage")]
+			"storage": hint = "%s · %s" % [key, loc("Открыть склад", "Open warehouse")
+				if frame.buildings.get(target.id, {}).get("type") == "warehouse" else loc("Открыть свой дом", "Open your house")]
 			"book": hint = "%s · %s" % [key, loc("Открыть книгу поселения", "Open the settlement ledger")]
 			"building":
 				var building: Dictionary = frame.buildings[target.id]
@@ -2290,12 +2293,19 @@ func _open_building_use(id: String) -> void:
 	_refresh_building_use()
 
 func _direct_storage(building: Dictionary) -> bool:
-	return building.get("owner") == settlement_owner() and building.get("type") in ["chest", "warehouse"] \
-		and float(building.get("progress", 0.0)) >= 100.0
+	return building.get("owner") == settlement_owner() and float(building.get("progress", 0.0)) >= 100.0 \
+		and (building.get("type") == "warehouse" or _opens_house(building))
+
+## The server lists a house among the storages only for the player who keeps it.
+func _opens_house(building: Dictionary) -> bool:
+	if building.get("type") != "player_house":
+		return false
+	var keeper := str(building.get("keeper", ""))
+	return keeper == own_id if not keeper.is_empty() else int(frame.get("own_houses", 0)) == 0
 
 func _storage_in_reach(id: String) -> bool:
 	var storage: Dictionary = frame.get("storages", {}).get(id, {})
-	return storage.get("type") in ["chest", "warehouse", "player_house"] \
+	return storage.get("type") in ["warehouse", "player_house"] \
 		and float(storage.get("progress", 0.0)) >= 100.0 and bool(storage.get("near", false))
 
 func _open_storage(id: String) -> void:
@@ -2312,8 +2322,9 @@ func _refresh_storage() -> void:
 		toggle_panel("")
 		return
 	var storage: Dictionary = frame.storages[active_storage_id]
-	var title: String = loc("Сундук в доме", "House chest") if storage.type == "player_house" else hud.building_name(storage.type)
-	chest_view.refresh(title, frame.get("bag", []), storage.get("stock", {}), int(frame.get("equipped", 0)))
+	var home: bool = storage.type == "player_house"
+	var title: String = loc("Мой дом", "My house") if home else hud.building_name(storage.type)
+	chest_view.refresh(title, frame.get("bag", []), storage.get("stock", {}), int(frame.get("equipped", 0)), home)
 
 func _stock_move(entry: Array, quantity: int) -> void:
 	if panel == "storage" and _storage_in_reach(active_storage_id):
@@ -2394,13 +2405,16 @@ func _refresh_building_use() -> void:
 					actions.append([loc("Открыть книгу поселения", "Open the settlement ledger"), "resident_book"])
 			"builder": actions.append([loc("Поселение", "Settlement"), "settlement"])
 			"storage":
-				actions.append([loc("Открыть склад", "Open warehouse") if kind == "warehouse" else loc("Открыть сундук", "Open chest"), "open_storage"])
+				actions.append([loc("Открыть склад", "Open warehouse"), "open_storage"])
 				storage = null
 			"rest", "housing", "home":
-				actions.append([loc("Отдохнуть и закрепить кровать", "Rest and claim bed") if function_id == "home" else loc("Отдохнуть", "Rest"), "rest"])
-				if function_id == "home":
-					actions.append([loc("Открыть сундук", "Open chest"), "open_storage"])
-					storage = null
+				var own_house := _opens_house(building)
+				actions.append([loc("Отдохнуть и закрепить кровать", "Rest and claim bed") if own_house else loc("Отдохнуть", "Rest"), "rest"])
+				if own_house:
+					actions.push_front([loc("Открыть свои вещи", "Open your belongings"), "open_storage"])
+				elif function_id == "home":
+					detail += "\n" + message("not_your_house")
+				storage = null
 			"water": actions.append([loc("Набрать воду", "Draw water"), "draw_water"])
 			"hygiene": actions.append([loc("Помыться", "Wash"), "wash"])
 			"hearth", "light":
@@ -2434,6 +2448,8 @@ func _refresh_building_use() -> void:
 						detail += "\n" + loc("Сначала достройте: %s", "Complete first: %s") % hud.building_name(required)
 				actions.append([loc("Улучшить до каменного забора", "Upgrade to stone fence"), "upgrade_fence"])
 	var title := ""
+	if kind == "player_house" and not str(building.get("keeper_name", "")).is_empty():
+		title = loc("Дом · %s", "House · %s") % building.keeper_name
 	if fence:
 		var level := 1 if kind == "wood_fence" else 2
 		detail = loc("Уровень %d", "Level %d") % level + "\n" + detail

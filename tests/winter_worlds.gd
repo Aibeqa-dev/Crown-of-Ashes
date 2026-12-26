@@ -11,7 +11,7 @@ const Clans = preload("res://scripts/clans.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const DAY := Calendar.DAY_SECONDS
 const WINTER := Calendar.YEAR_SECONDS - Calendar.SEASON_SECONDS
-const VILLAGE := ["campfire", "house", "warehouse", "kitchen", "house", "well", "garden", "chest", "house", "watchtower", "tailor", "carpenter", "house"]
+const VILLAGE := ["campfire", "house", "warehouse", "kitchen", "house", "well", "garden", "warehouse", "house", "watchtower", "tailor", "carpenter", "house"]
 const PEOPLE := [["Мирон", "lumberjack"], ["Савва", "idle"], ["Лада", "idle"], ["Веста", "idle"], ["Тихон", "idle"], ["Злата", "idle"]]
 const GEAR := {"axe": 1, "iron_sword": 1, "camp_meal": 4, "bandage": 4, "seeds": 20, "herbs": 14}
 ## Title, the moment at which the world opens, and what lies in the warehouse.
