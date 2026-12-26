@@ -16,7 +16,7 @@ void vertex() {
 	float tip = UV.x;
 	vec4 broad = textureLod(fields, p * 0.044, 0.0);
 	vec4 medium = textureLod(fields, MEDIUM_TURN * p * 0.143, 0.0);
-	float straw = straw_at(broad, medium, 0.5, COLOR.r, COLOR.g);
+	float straw = clamp(straw_at(broad, medium, 0.5, COLOR.r, COLOR.g) + 0.34 * smoothstep(0.35, 2.1, root.y) - 0.06, 0.0, 1.0);
 	float soil = soil_at(broad, medium, 0.5, COLOR.g);
 	// Lush islands stand knee-high, the rest of the meadow is grazed. Woods keep the grass low.
 	float lush = smoothstep(0.43, 0.64, medium.b * 0.62 + broad.b * 0.38) * (1.0 - 0.6 * COLOR.r);

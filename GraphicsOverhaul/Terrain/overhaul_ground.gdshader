@@ -95,6 +95,9 @@ void fragment() {
 		float cliff = COLOR.b;
 		float wetness = UV2.x;
 		float straw = straw_at(broad, medium, fine.r, forest, upland);
+		// Hills dry out on top and keep the green in the hollows.
+		float crest = smoothstep(0.35, 2.1, ground_position.y) * (1.0 - cliff);
+		straw = clamp(straw + 0.34 * crest - 0.06, 0.0, 1.0);
 		float soil = soil_at(broad, medium, fine.r, upland);
 		vec2 dx = dFdx(p) * SHARPEN;
 		vec2 dy = dFdy(p) * SHARPEN;
@@ -158,7 +161,7 @@ void fragment() {
 			dry = mix(dry, 0.97 - 0.12 * rut, path);
 		}
 
-		float rock = smoothstep(0.13, 0.62, cliff + 0.85 * slope + (medium.g - 0.5) * 0.18);
+		float rock = smoothstep(0.13, 0.62, cliff + 0.85 * slope * (1.0 - 0.8 * smoothstep(0.02, 0.20, wetness)) + (medium.g - 0.5) * 0.18);
 		vec2 relief_bump = vec2(0.0);
 		if (rock > 0.0) {
 			// Steep faces take their texture from the side so it does not smear downhill.
@@ -190,11 +193,16 @@ void fragment() {
 			dry = mix(dry, 0.86 - 0.22 * crag.b, share);
 		}
 
-		float verge = smoothstep(0.015, 0.30, wetness + (medium.g - 0.5) * 0.20 + (fine.r - 0.5) * 0.08);
-		vec3 bank = mix(vec3(0.250, 0.215, 0.165), vec3(0.085, 0.080, 0.062), smoothstep(0.24, 0.51, wetness));
-		lay(tone, relief, p * 0.46, dx * 0.46, dy * 0.46, PEBBLES, bank, verge, 1.6);
-		thirst = mix(thirst, 0.5, verge);
-		dry = mix(dry, 0.80 - 0.18 * relief.b, verge);
+		// The shore: turf breaks off into damp earth, then silt. Pebbles lie in drifts and not all around the water.
+		float verge = smoothstep(0.035, 0.26, wetness + (medium.g - 0.5) * 0.16 + (fine.r - 0.5) * 0.10);
+		float sunk = smoothstep(0.24, 0.51, wetness);
+		vec3 silt = mix(vec3(0.225, 0.172, 0.104), vec3(0.262, 0.216, 0.142), medium.b) * mix(1.0, 0.42, smoothstep(0.10, 0.30, wetness));
+		lay(tone, relief, p * 0.33, dx * 0.33, dy * 0.33, SOIL, silt, verge, 0.7);
+		float gravel = smoothstep(0.50, 0.62, broad.g * 0.55 + medium.b * 0.45 + 0.10 * sunk) * smoothstep(0.10, 0.34, wetness + (fine.b - 0.5) * 0.14);
+		vec3 bank = mix(vec3(0.250, 0.215, 0.165), vec3(0.085, 0.080, 0.062), sunk);
+		lay(tone, relief, p * 0.46, dx * 0.46, dy * 0.46, PEBBLES, bank, gravel, 1.6);
+		thirst = mix(thirst, 0.7, verge);
+		dry = mix(dry, 0.84 - 0.18 * relief.b, verge);
 
 		// Deep gaps between blades and stones stay dark.
 		tone *= 0.78 + 0.34 * relief.b;

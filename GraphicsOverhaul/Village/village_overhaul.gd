@@ -256,13 +256,15 @@ func _change(entity: Dictionary, body: MeshInstance3D, mesh: Mesh) -> void:
 ## Puts the things of one yard on the ground. They hang on the building, so they disappear with it.
 func _stock(id: String, entity: Dictionary) -> void:
 	var yard: Node3D = _yards.get(id)
-	if is_instance_valid(yard) and yard.get_parent() == entity.node and yard.get_meta(&"plan") == _plan[id]:
+	if is_instance_valid(yard) and yard.get_parent() == entity.node and yard.get_meta(&"plan") == _plan[id] \
+			and yard.get_meta(&"land") == _view._surface_revision:
 		return
 	if is_instance_valid(yard):
 		yard.queue_free()
 	yard = Node3D.new()
 	yard.name = "Yard"
 	yard.set_meta(&"plan", _plan[id])
+	yard.set_meta(&"land", _view._surface_revision)
 	_yards[id] = yard
 	entity.node.add_child(yard)
 	for thing: Array in _plan[id]:
