@@ -1683,7 +1683,7 @@ func build(id: String, player: Dictionary, kind: String, cell: Vector2i, turns: 
 
 func build_fence_line(actor: String, player: Dictionary, kind: String, first: Vector2i, last: Vector2i, horizontal_first: bool) -> String:
 	var owner := settlement_owner(actor)
-	var path := Placement.fence_path(first, last, horizontal_first)
+	var path := Placement.land_path(world, Placement.fence_path(first, last, horizontal_first))
 	var frame := _placement_frame(owner, player)
 	var problem := Placement.preview_fence_line(world, frame, actor, kind, path, resource_left)
 	if not problem.is_empty():

@@ -158,9 +158,9 @@ func is_swimmable(cell: Vector2i) -> bool:
 	return contains_cell(cell) and _terrain_value(cell) in [Tile.WATER, Tile.RIVER]
 
 
+## Any land a player can stand on. Marshes look like the ground around them, so they are not an exception.
 func is_buildable(cell: Vector2i) -> bool:
-	var tile := _terrain_value(cell)
-	return tile == Tile.PLAIN or tile == Tile.FOREST or tile == Tile.HILL
+	return is_walkable(cell)
 
 
 func team_start(team: int) -> Vector2i:
