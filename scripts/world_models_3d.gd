@@ -50,9 +50,9 @@ const MATTER := {
 	"ore_deposit": [Color(2.0, 1.85, 1.75), 0.60, 0.10, 0.30],
 	"rock": [Color(3.1, 3.05, 2.95), 0.60, 0.50, 0.0],
 	"stone": [Color(4.6, 4.5, 4.3), 0.65, 0.0, 0.0],
-	"birch": [Color(0.92, 0.92, 0.92), 0.0, 0.0, 0.0],
+	"birch": [Color(0.92, 0.92, 0.92), 0.0, 0.4, 0.0],
 	"tree": [Color(0.80, 0.74, 0.66), 0.0, 0.5, 0.0],
-	"pine": [Color(1.05, 0.72, 0.52), 0.0, 0.2, 0.0],
+	"pine": [Color(1.05, 0.72, 0.52), 0.0, 0.4, 0.0],
 	"spruce": [Color(0.72, 0.64, 0.58), 0.0, 0.4, 0.0],
 	"pebbles": [Color(3.8, 3.7, 3.5), 0.65, 0.0, 0.0],
 }
@@ -534,7 +534,8 @@ func _transform_track(animation: Animation, kind: Animation.TrackType, path: Nod
 	animation.track_set_path(track, path)
 	return track
 
-func fit_model(model: Node3D, footprint: Vector2, target_height := 0.0) -> void:
+## A rooted model keeps what lies below its origin under the ground. Everything else stands on its lowest point.
+func fit_model(model: Node3D, footprint: Vector2, target_height := 0.0, rooted := false) -> void:
 	var meshes := model.find_children("*", "MeshInstance3D", true, false)
 	if model is MeshInstance3D:
 		meshes.push_front(model)
@@ -557,7 +558,7 @@ func fit_model(model: Node3D, footprint: Vector2, target_height := 0.0) -> void:
 	var vertical := target_height / maxf(0.01, bounds.size.y) if target_height > 0.0 else factor
 	var center := bounds.get_center()
 	model.scale = Vector3(factor, vertical, factor)
-	model.position = -Vector3(center.x, bounds.position.y, center.z) * model.scale
+	model.position = -Vector3(center.x, 0.0 if rooted else bounds.position.y, center.z) * model.scale
 
 func _temporary_model(id: String) -> MeshInstance3D:
 	if not _meshes.has(id):

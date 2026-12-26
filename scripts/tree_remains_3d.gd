@@ -24,6 +24,10 @@ func setup(stump: Node3D, tree: Node3D, age: float, reduce_motion: bool) -> void
 	_falling = Node3D.new()
 	_falling.name = "FallingTree"
 	_falling.add_child(tree)
+	# The roots stay in the ground with the stump.
+	for part: Node in tree.find_children("*", "MeshInstance3D", true, false) + [tree]:
+		if part is MeshInstance3D:
+			part.set_instance_shader_parameter(&"felled", 1.0)
 	add_child(_falling)
 	_reported = reduce_motion or age >= FALL_SECONDS
 	sync_age(age, reduce_motion)

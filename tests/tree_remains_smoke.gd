@@ -5,6 +5,8 @@ const World = preload("res://scripts/world_system.gd")
 const Scene = preload("res://World3D.tscn")
 const Remains = preload("res://scripts/tree_remains_3d.gd")
 const Rules = preload("res://scripts/resource_rules.gd")
+const Models = preload("res://scripts/world_models_3d.gd")
+const TREE_FOLDERS := ["res://art/ash/nature/%s.glb", "res://GraphicsOverhaul/Vegetation/models/%s.glb"]
 
 var file := "user://tree-remains-smoke-%d.json" % Time.get_ticks_usec()
 var view: Node3D
@@ -14,6 +16,8 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
+	if not check_trunks():
+		return
 	var sim := Sim.new()
 	if not check(sim.open(1848, file).is_empty(), "open a fresh world"):
 		return
@@ -27,6 +31,11 @@ func _run() -> void:
 	root.add_child(viewport)
 	setup_view(sim, owner, cell)
 	if not check(view._resources[cell].available, "show the original living tree"):
+		return
+	var standing: Node3D = view._resources[cell].node
+	var lowest: float = view._meshes(standing).map(func(part: MeshInstance3D) -> float:
+		return (part.global_transform * part.get_aabb()).position.y).min()
+	if not check(lowest < standing.global_position.y - 0.05, "the foot of a trunk goes into the ground"):
 		return
 	var outcome := ""
 	for hit in range(6):
@@ -98,8 +107,32 @@ func _run() -> void:
 			has_logs = true
 	if not check(has_logs, "the independently collectible logs are still present"):
 		return
-	print("TREE_REMAINS_OK trimmed roots, fall, both timers, save reload, collectible logs and regrowth")
+	print("TREE_REMAINS_OK solid trunks, trimmed roots, fall, both timers, save reload, collectible logs and regrowth")
 	quit(0)
+
+## A trunk whose faces look inward shows its far wall and ends in a hollow edge above the ground.
+func check_trunks() -> bool:
+	for folder: String in TREE_FOLDERS:
+		for kind: String in ["tree", "birch", "pine", "spruce"]:
+			for shape: String in Models.VARIANTS[kind]:
+				var model: Node3D = load(folder % shape).instantiate()
+				var part := model as MeshInstance3D
+				if part == null:
+					part = model.find_children("*", "MeshInstance3D", true, false)[0]
+				var arrays := part.mesh.surface_get_arrays(0)
+				var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+				var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+				var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+				var outward := 0
+				for index in range(0, indices.size(), 3):
+					var a := points[indices[index]]
+					# Godot shows the side from which the corners run clockwise.
+					var face := (points[indices[index + 2]] - a).cross(points[indices[index + 1]] - a)
+					outward += int(face.dot(normals[indices[index]]) > 0.0)
+				model.free()
+				if not check(outward > indices.size() / 3 * 0.95, "the bark faces outward: " + folder % shape):
+					return false
+	return true
 
 func setup_view(sim: RefCounted, owner: String, cell: Vector2i) -> void:
 	if view != null:
