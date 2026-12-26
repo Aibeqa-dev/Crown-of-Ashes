@@ -56,7 +56,7 @@ func _run() -> void:
 	_check(not _client.settings.defaults().grim_look, "the grim look is on by default")
 	for fresh: bool in [false, true]:
 		_client.settings.apply({"new_graphics": fresh, "grim_look": false}, false)
-		await _wait()
+		await _morning(session)
 		var plain := _look(view)
 		_client.settings.apply({"grim_look": true}, false)
 		await _wait()
@@ -65,8 +65,12 @@ func _run() -> void:
 		_client.settings.load_settings()
 		_check(_client.settings.values.grim_look, "the grim look is not saved")
 		_client.settings.apply({"grim_look": false}, false)
-		await _wait()
-		_check(_look(view) == plain, "the grim look leaves something behind")
+		await _morning(session)
+		var after := _look(view)
+		_check(plain.size() == after.size(), "the grim look changes the buildings")
+		for index in mini(plain.size(), after.size()):
+			_check(_close(plain[index], after[index]), "the grim look leaves something behind: %s, %s became %s" % [
+				KEYS[index] if index < KEYS.size() else "value %d" % index, plain[index], after[index]])
 	_client.settings.apply({"new_graphics": false}, false)
 	_client.settings.load_settings()
 	_check(not _client.settings.values.new_graphics, "the choice is not saved")
@@ -109,6 +113,14 @@ func _look(view: Node3D) -> Array:
 				for surface in mesh.get_surface_override_material_count():
 					values.append(mesh.get_surface_override_material(surface))
 	return values
+
+## The same clear hour for both looks: rain, clouds and the sun change the light by themselves.
+func _morning(session: Node) -> void:
+	session.simulation.clock += DAY * 4.0 + 60.0 - session.simulation.calendar_time()
+	await _wait()
+
+func _close(one: Variant, other: Variant) -> bool:
+	return absf(one - other) < 0.02 * maxf(1.0, absf(one)) if one is float and other is float else one == other
 
 func _wait() -> void:
 	for _index in 8:

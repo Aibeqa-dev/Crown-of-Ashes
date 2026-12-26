@@ -87,7 +87,11 @@ func _look(moment: float) -> Dictionary:
 		await process_frame
 	var environment: Environment = _view._environment
 	var sun: DirectionalLight3D = _view.get_node("Sun")
-	var numbers := {}
+	var numbers := {"near": _view.camera.near}
+	# Everything else that the environment holds must stay as it is too.
+	for property: Dictionary in environment.get_property_list():
+		if property.usage & PROPERTY_USAGE_STORAGE:
+			numbers[property.name] = environment.get(property.name)
 	for key: String in Mood.KEYS:
 		numbers[key] = environment.get(key)
 	for key: String in ["light_energy", "light_color", "light_volumetric_fog_energy"]:
