@@ -103,7 +103,7 @@ const RESULTS := {
 	"full": ["Инвентарь заполнен.", "Your inventory is full."],
 	"settled": ["Поселение уже основано. Оно одно на всех игроков.", "A settlement already exists. All players share it."],
 	"overlap": ["Слишком близко к другому поселению.", "Too close to another settlement."],
-	"terrain": ["Для строительства нужна сухая пригодная поверхность.", "Buildings need appropriate dry ground."],
+	"terrain": ["На воде, льду и скалах строить нельзя.", "You cannot build on water, ice or rocks."],
 	"founded": ["Поселение основано. Теперь можно строить.", "Settlement founded. You can now build here."],
 	"found_first": ["Сначала основайте поселение (O).", "Found a settlement first (O)."],
 	"rebuild_center_first": ["Сначала полностью восстановите главный центр.", "Finish rebuilding the main center first."],
@@ -1691,7 +1691,7 @@ func _physics_process(delta: float) -> void:
 	if not selected_build.is_empty():
 		var cell := cursor_cell()
 		var dragging := fence_drag_start != Vector2i.MAX and fence_drag_start != cell
-		var path := Placement.fence_path(fence_drag_start, cell, fence_horizontal_first) if dragging else ([] as Array[Vector2i])
+		var path := _fence_drag_path(cell) if dragging else ([] as Array[Vector2i])
 		var reason := _fence_line_code(cell, path) if dragging else placement_code(cell)
 		if dragging and not path.is_empty():
 			view.set_fence_preview(path, selected_build, reason.is_empty())
@@ -2050,6 +2050,9 @@ func _cancel_unhandled_drag(id: int) -> void:
 	if id == fence_drag_id:
 		_cancel_fence_drag()
 
+func _fence_drag_path(cell: Vector2i) -> Array[Vector2i]:
+	return Placement.land_path(world, Placement.fence_path(fence_drag_start, cell, fence_horizontal_first))
+
 func _fence_line_code(cell: Vector2i, path: Array[Vector2i]) -> String:
 	var stamp := [fence_drag_start, cell, fence_horizontal_first, selected_build, frame_serial]
 	if fence_preview_stamp != stamp:
@@ -2063,7 +2066,7 @@ func _place_fence_drag(cell: Vector2i) -> void:
 		_cancel_fence_drag()
 		primary()
 		return
-	var path := Placement.fence_path(first, cell, fence_horizontal_first)
+	var path := _fence_drag_path(cell)
 	var reason := _fence_line_code(cell, path)
 	_cancel_fence_drag()
 	if not reason.is_empty():
