@@ -749,6 +749,7 @@ func _process(delta: float) -> void:
 	_update_camera()
 	weather.blow(_calendar, delta)
 	weather.update_weather(_calendar, _camera_center)
+	weather.rain.frame(camera, _ground(_camera_center))
 	_blow_leaves(delta)
 	_wildfire.advance(delta, _camera_center, weather.wind, motion.ground_fx)
 	motion.wind = weather.wind
