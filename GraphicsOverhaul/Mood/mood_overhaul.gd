@@ -1,7 +1,7 @@
 extends Node
 ## Experimental grim look for World3D: weak cold sky, strong fires, faded colors, mist, ash in the air and dark edges.
 ## It runs after the light and the air of the overhaul, changes nothing in the rules of the game
-## and puts everything back when it is switched off. The game does not use it yet.
+## and puts everything back when it is switched off. The setting "Grim look" turns it on.
 ##
 ## var mood := MoodOverhaul.attach(view)
 ## mood.enabled = false
@@ -152,7 +152,8 @@ func _dim(weather: Node3D, cloud: float, risen: float) -> void:
 	_sun.light_energy = (_sun.light_energy - flash * 2.2) * lerpf(0.95, 0.62, risen) + flash * 2.2
 	_sun.light_color = _sun.light_color.lerp(Color("7f9ac4").lerp(Color("c3cfdb"), risen), 0.75)
 	_sun.light_volumetric_fog_energy *= lerpf(0.7, 1.3, risen)
-	_environment.ambient_light_energy = lerpf(1.75, 0.50, risen) + flash * 2.0
+	# The old graphics measure this light on another scale, so it is a share and not a value.
+	_environment.ambient_light_energy *= lerpf(1.75, 0.50, risen)
 	_environment.tonemap_exposure *= lerpf(1.0, 0.86, risen)
 	_environment.adjustment_contrast *= lerpf(1.06, 1.18, risen)
 	_environment.adjustment_saturation *= 0.94

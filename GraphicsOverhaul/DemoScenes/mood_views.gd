@@ -1,7 +1,7 @@
 extends "res://tests/raid_warriors_views.gd"
 ## Draws the same moments with the new graphics of the game and with the grim look on top, from one camera.
 ## godot --path . --fixed-fps 30 --resolution 1920x1080 -s GraphicsOverhaul/DemoScenes/mood_views.gd -- --out=/folder [--only=fire,day,rain,winter,fight] [--state=before,after]
-## The grim look is not part of the game: only this script switches it on.
+## With --old the grim look lies over the old graphics of the game.
 
 const Village = preload("res://tests/winter_worlds.gd")
 const Wind = preload("res://scripts/wind.gd")
@@ -59,7 +59,7 @@ func _show_moment(id: String, states: PackedStringArray) -> void:
 	root.add_child(view)
 	view.setup(sim.world)
 	view.set_display_preferences("high", false, "E")
-	Overhaul.apply(view, true)
+	Overhaul.apply(view, not "--old" in OS.get_cmdline_user_args())
 	mood = Mood.attach(view)
 	if mood == null:
 		printerr("MOOD_VIEWS_FAILED needs Forward+")

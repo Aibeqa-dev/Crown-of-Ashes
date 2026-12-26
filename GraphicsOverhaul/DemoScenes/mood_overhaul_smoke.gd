@@ -59,6 +59,15 @@ func _run() -> void:
 	_check(_view.find_children("Embers3D", "", true, false).is_empty(), "sparks stay after the switch")
 	mood.enabled = true
 	_check(_same(await _look(NIGHT), settled), "switched on again, the look differs")
+	# The two settings of the player change in any order.
+	Overhaul.apply(_view, false, true)
+	await _look(NIGHT)
+	Overhaul.apply(_view, true, true)
+	_check(_same(await _look(NIGHT), settled), "after the old graphics the grim look differs")
+	Overhaul.apply(_view, true, false)
+	for moment: float in own:
+		_check(_same(await _look(moment), own[moment]), "the setting does not bring back the look of the game at %.0f" % moment)
+	mood.enabled = true
 	mood.queue_free()
 	for moment: float in own:
 		_check(_same(await _look(moment), own[moment]), "removed, the look of the game does not come back at %.0f" % moment)
