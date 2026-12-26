@@ -65,7 +65,7 @@ const RESOURCES := {
 }
 const BUILDINGS := {
 	"campfire": "campfire", "shelter": "tent", "settlement_center": "town_hall",
-	"house": "house", "builder_hut": "workshop", "chest": "chest", "well": "well",
+	"house": "house", "builder_hut": "workshop", "well": "well",
 	"washhouse": "hut", "player_house": "stone_house", "watchtower": "watchtower",
 	"bonfire": "bonfire", "carpenter": "sawmill", "smith": "smithy", "warehouse": "warehouse",
 	"kitchen": "bakery", "herbalist": "infirmary", "tailor": "weavery", "crematorium": "smelter",
@@ -94,7 +94,7 @@ const ITEM_SUBSTITUTES := {
 	"feather": "feather", "leather_clothing": "leather",
 }
 const TEMPORARY_MODELS := [
-	"chest", "torch", "warning_sign", "captive_cage", "grass_tuft", "cotton_bush",
+	"torch", "warning_sign", "captive_cage", "grass_tuft", "cotton_bush",
 	"ore_deposit", "fat", "eggs", "feather", "metal_fasteners", "parcel", "death_backpack",
 ]
 const ANIMAL_SCALE := {"pig": 0.5, "chicken": 0.4, "wolf": 0.6, "deer": 0.5}
@@ -563,15 +563,6 @@ func _temporary_model(id: String) -> MeshInstance3D:
 # Each part specifies a primitive, its center, size, and paint color.
 func _parts(id: String) -> Array:
 	match id:
-		"chest":
-			return [
-				[false, Vector3(0, 0.28, 0), Vector3(0.99, 0.56, 0.70), "74462d"],
-				[false, Vector3(0, 0.55, 0), Vector3(1.03, 0.13, 0.73), "ae7342"],
-				[false, Vector3(0, 0.10, 0), Vector3(1.03, 0.10, 0.73), "584337"],
-				[false, Vector3(-0.33, 0.34, 0.35), Vector3(0.09, 0.49, 0.04), "4b5350"],
-				[false, Vector3(0.33, 0.34, 0.35), Vector3(0.09, 0.49, 0.04), "4b5350"],
-				[false, Vector3(0, 0.43, 0.37), Vector3(0.18, 0.17, 0.05), "c69a49"],
-			]
 		"torch":
 			return [
 				[true, Vector3(0, 0.10, 0), Vector3(0.55, 0.22, 0.53), "727776"],

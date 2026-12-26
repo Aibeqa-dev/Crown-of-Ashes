@@ -238,7 +238,7 @@ func found(count: int) -> Dictionary:
 	Worlds.clear_glade(sim, center)
 	Worlds.build(sim, owner, "settlement_center", center)
 	Worlds.build(sim, owner, "house", center)
-	var chest: Dictionary = sim.data.buildings[Worlds.build(sim, owner, "chest", center)]
+	var chest: Dictionary = sim.data.buildings[Worlds.build(sim, owner, "warehouse", center)]
 	var garden := Worlds.build(sim, owner, "garden", center)
 	var people: Array[Dictionary] = []
 	var ids: Array[String] = []

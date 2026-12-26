@@ -162,9 +162,9 @@ func place_first_center() -> bool:
 	if not await finish(id):
 		return false
 	await frame_sync()
-	return check(rows.house.visible and rows.player_house.visible and rows.wood_fence.visible
+	return check(rows.house.visible and rows.player_house.visible and rows.warehouse.visible and rows.wood_fence.visible
 		and rows.campfire.visible and rows.shelter.visible and not rows.carpenter.visible,
-		"the completed center opens both houses and the fence while leaving later workshops locked")
+		"the completed center opens both houses, the warehouse and the fence while leaving later workshops locked")
 
 func site_materials(id: String) -> bool:
 	var site: Dictionary = sim.data.buildings[id]
@@ -187,7 +187,7 @@ func advance_village() -> bool:
 	if not await fund("house") or not await construct("house", spawn + Vector2i(0, -2)):
 		return false
 	await stand(spawn + Vector2i(0, -1))
-	if not await blueprint("chest"):
+	if not await blueprint("warehouse"):
 		return false
 	await pointer(spawn + Vector2i(0, -2))
 	if not check(client.placement_code(spawn + Vector2i(0, -2)) == "overlap_building", "overlap reason at the resident house"):
@@ -226,7 +226,7 @@ func advance_village() -> bool:
 	if not equip("axe") or not collect("wood", 2) or not await craft_until("wood", 8):
 		return false
 	await stand(spawn + Vector2i(0, 2))
-	if not check(ResidentFixture.arriving(sim, sim.settlement_owner(owner), "Вера") == "rescued", "accept a rescued resident before the late shared warehouse"):
+	if not check(ResidentFixture.arriving(sim, sim.settlement_owner(owner), "Вера") == "rescued", "accept a rescued resident before the smith"):
 		return false
 	var resident_id: String = sim.data.npcs.keys()[0]
 	if not check(action("job", [resident_id, "builder"]) == "job_assigned", "assign a builder after its hut"):

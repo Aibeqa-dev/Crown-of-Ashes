@@ -161,11 +161,11 @@ func stations() -> bool:
 	return expect("plant", ["cotton"], "planted:cotton") and expect("harvest_crop", [], "crop_growing") and start_partial_chest()
 
 func start_partial_chest() -> bool:
-	supply(Economy.BUILDINGS.chest.cost())
-	var cell := find_site("chest")
+	supply(Economy.BUILDINGS.warehouse.cost())
+	var cell := find_site("warehouse")
 	if not check(cell != NONE, "find a location for the future chest"):
 		return false
-	if not expect("build", ["chest", cell], "placed"):
+	if not expect("build", ["warehouse", cell], "placed"):
 		return false
 	var id: String = sim.footprint[cell]
 	var building: Dictionary = sim.data.buildings[id]
@@ -199,7 +199,7 @@ func ranged_recipes_and_wear(file: String) -> bool:
 			and int(player.bag[bow_slot].qty) == 2 and Pack.remaining_durability(player.bag[bow_slot]) == 74,
 			"arrows stack and the second bow preserves the first bow's wear"):
 		return false
-	var chest := find_owned("chest")
+	var chest := find_owned("warehouse")
 	var axe_slot := Pack.SLOT_COUNT - 1
 	Pack.add_stack(player.bag, {"item": "axe_2", "qty": 1, "durabilities": [12]}, 1, axe_slot)
 	move_to(sim.entrance_of(sim.data.buildings[chest]))
@@ -252,7 +252,7 @@ func save_and_regrow(file: String, stump: Vector2i) -> bool:
 		return false
 	if not check(sim.save() == OK, "save exhausted sources"):
 		return false
-	var site_id := find_owned("chest")
+	var site_id := find_owned("warehouse")
 	var site_before: Dictionary = sim.data.buildings[site_id].duplicate(true)
 	sim = Sim.new()
 	if not check(sim.open(0, file).is_empty(), "reload the world and seed"):

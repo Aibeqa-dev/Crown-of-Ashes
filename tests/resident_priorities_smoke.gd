@@ -51,7 +51,7 @@ func open_world() -> bool:
 
 func setup_village() -> bool:
 	altar = build_fixture("settlement_center")
-	chest = build_fixture("chest")
+	chest = build_fixture("warehouse")
 	if not check(not "" in [altar, chest, build_fixture("house"), build_fixture("house"), build_fixture("house"), build_fixture("watchtower")],
 			"find reachable sites for the altar, stock, homes and guard post"):
 		return false
@@ -204,7 +204,7 @@ func check_bandages() -> bool:
 	if not check(int(bag.get("fiber", 0)) == 0 and int(bag.get("herbs", 0)) == 0 and int(bag.get("bandage", 0)) == 0,
 			"one bandage consumes two fibers and one herb and is itself consumed"):
 		return false
-	var extra_chest := build_fixture("chest")
+	var extra_chest := build_fixture("warehouse")
 	if not check(not extra_chest.is_empty(), "find an accessible supply chest for the herb"):
 		return false
 	Pack.add(npc.bag, "fiber", 1)

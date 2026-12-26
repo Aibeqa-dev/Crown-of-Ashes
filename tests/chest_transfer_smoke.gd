@@ -22,7 +22,7 @@ func _run() -> void:
 	if not check(sim.open(1848, path).is_empty(), "open the chest test world"):
 		return
 	owner = sim.login(1, OWNER_KEY, "Гончар")
-	chest_id = sim.place_building(sim.settlement_owner(owner), "chest", Vector2i(4, 0), {})
+	chest_id = sim.place_building(sim.settlement_owner(owner), "warehouse", Vector2i(4, 0), {})
 	var chest: Dictionary = sim.data.buildings[chest_id]
 	chest.progress = 100.0
 	chest.stock = {"stone": 58, "reed": 2}
@@ -168,11 +168,11 @@ func test_quick_access_migration() -> bool:
 			"save a worn hotbar item moved to the last backpack slot"):
 		return false
 	var reopened := Sim.new()
-	return check(reopened.open(0, migration_path).is_empty() and int(reopened.data.version) == 14
+	return check(reopened.open(0, migration_path).is_empty() and int(reopened.data.version) == Saves.VERSION
 		and int(reopened.data.players[owner].equipped) == 7
 		and Pack.remaining_durability(reopened.data.players[owner].bag[last]) == 13
 		and Pack.remaining_durability(reopened.data.npcs.archer.bag[23]) == 9,
-		"round-trip the expanded bags through v14")
+		"round-trip the expanded bags")
 
 func test_worn_weapons(player: Dictionary) -> bool:
 	var legacy: Dictionary = sim.data.duplicate(true)

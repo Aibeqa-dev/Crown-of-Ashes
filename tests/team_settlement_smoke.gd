@@ -119,7 +119,7 @@ func _shared_village() -> bool:
 	guest.send_action("work", [house])
 	if not await _wait_for(func() -> bool: return float(building.hp) >= 120.0, "allies can repair team structures"):
 		return false
-	var chest: String = sim.place_building(owner, "chest", Vector2i(5, 0), {})
+	var chest: String = sim.place_building(owner, "warehouse", Vector2i(5, 0), {})
 	sim.data.buildings[chest].progress = 100.0
 	sim.data.buildings[chest].stock.wood = 7
 	var entrance: Vector2i = sim.entrance_of(sim.data.buildings[chest])
@@ -221,7 +221,7 @@ func _migrate_old_villages() -> bool:
 	var first_center := _old_center(sim, "team_2", Vector2i.ZERO, 20.0)
 	var second_center := _old_center(sim, "team_3", Vector2i(20, 0), 50.0)
 	var solo_center := _old_center(sim, solo, Vector2i(45, 0), 60.0)
-	var stock := sim.place_building("team_3", "chest", Vector2i(22, 0), {})
+	var stock := sim.place_building("team_3", "warehouse", Vector2i(22, 0), {})
 	sim.data.buildings[stock].progress = 100.0
 	sim.data.buildings[stock].stock.stone = 17
 	sim.data.players[first].team = 2
@@ -287,7 +287,7 @@ func _rebuild_destroyed_center() -> bool:
 	var camp_cell := Vector2i(5, 1)
 	if not _check(sim.build(defender_id, defender, "campfire", camp_cell) == "placed"
 			and sim.build(defender_id, defender, "shelter", Vector2i(6, 1)) == "placed"
-			and sim.build(defender_id, defender, "chest", Vector2i(7, 1)) == "found_first",
+			and sim.build(defender_id, defender, "warehouse", Vector2i(7, 1)) == "found_first",
 			"before the first village, permit the starter campfire and shelter"):
 		return false
 	var campfire: String = sim.footprint[camp_cell]
@@ -385,18 +385,18 @@ func _prepare_siege_work(sim: RefCounted, defender_id: String, ally_id: String) 
 	var owner: String = sim.settlement_owner(defender_id)
 	var defender: Dictionary = sim.data.players[defender_id]
 	var ally: Dictionary = sim.data.players[ally_id]
-	_supply(ally, "chest")
+	_supply(ally, "warehouse")
 	var far_cell := Vector2i(-18, 0)
-	if not _check(sim.build(ally_id, ally, "chest", far_cell) == "too_far", "placement still requires player proximity"):
+	if not _check(sim.build(ally_id, ally, "warehouse", far_cell) == "too_far", "placement still requires player proximity"):
 		return {}
-	_stand(ally, far_cell + Vector2i.DOWN)
-	if not _check(sim.build(ally_id, ally, "chest", far_cell) == "placed", "place a chest well outside the former radius"):
+	_stand(ally, far_cell + Vector2i.DOWN * 2)
+	if not _check(sim.build(ally_id, ally, "warehouse", far_cell) == "placed", "place a chest well outside the former radius"):
 		return {}
 	sim.data.buildings[sim.footprint[far_cell]].progress = 100.0
 	var chest_cell := Vector2i(-6, 0)
-	_supply(ally, "chest")
-	_stand(ally, chest_cell + Vector2i.DOWN)
-	if not _check(sim.build(ally_id, ally, "chest", chest_cell) == "placed", "queue a chest near the resident"):
+	_supply(ally, "warehouse")
+	_stand(ally, chest_cell + Vector2i.DOWN * 2)
+	if not _check(sim.build(ally_id, ally, "warehouse", chest_cell) == "placed", "queue a chest near the resident"):
 		return {}
 	var chest: String = sim.footprint[chest_cell]
 	var chest_entry: Vector2i = sim.entrance_of(sim.data.buildings[chest])
@@ -490,7 +490,7 @@ func _preview_close_replacement(sim: RefCounted, ally_id: String, ally: Dictiona
 	_stand(ally, cell + Sim.BUILDINGS.settlement_center.entrance)
 	sim.refresh_spatial()
 	var frame: Dictionary = sim.snapshot(ally_id)
-	frame.build_counts = {"chest": Sim.Placement.MAX_BUILDINGS, "settlement_center": 1}
+	frame.build_counts = {"warehouse": Sim.Placement.MAX_BUILDINGS, "settlement_center": 1}
 	if not _check(Sim.Placement.preview(sim.world, frame, ally_id, "settlement_center", cell).is_empty(),
 			"preview allows replacement near a historical outpost even at the building cap"):
 		return false

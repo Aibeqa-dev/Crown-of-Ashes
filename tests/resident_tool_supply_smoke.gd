@@ -216,7 +216,7 @@ func _village() -> Dictionary:
 	game.last_save = INF
 	var owner := game.login(1, OWNER_KEY, "Supply owner")
 	var center := _building(game, owner, "settlement_center", Vector2i.ZERO)
-	var chest := _building(game, owner, "chest", Vector2i(-2, 5))
+	var chest := _building(game, owner, "warehouse", Vector2i(-2, 5))
 	var entrance := game.entrance_of(game.data.buildings[center])
 	game.data.players[owner].merge({"x": entrance.x, "y": entrance.y}, true)
 	var start := Vector2i(4, 5)
