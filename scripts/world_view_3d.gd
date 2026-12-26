@@ -1605,7 +1605,7 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 		entity.motion_speed = trail.pace
 		# A gap between the thresholds keeps the gait from switching back and forth.
 		entity.running = bool(entity.hurry) or (not entity.carry and trail.pace > (RUN_PACE - 0.5 if entity.running else RUN_PACE))
-		if trail.moving() and not (entity.has_aim and (entity.swing or (entity.group == "players" and entity.block))):
+		if trail.moving() and not (entity.has_aim and (entity.swing or entity.group == "animals" or (entity.group == "players" and entity.block))):
 			motion.aim(entity, trail.direction)
 	elif float(entity.travel_length) > 0.0:
 		entity.travel_elapsed = minf(float(entity.travel_elapsed) + delta, float(entity.travel_length))
@@ -1653,7 +1653,14 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 		clip = motion.step_clip(entity)
 	elif entity.labor != &"":
 		clip = entity.labor
+	# A wolf that leaps back from its prey keeps facing it.
+	var backwards: bool = moving and trail != null and entity.group == "animals" and entity.has_aim \
+			and trail.direction.dot(Vector2(sin(entity.heading), cos(entity.heading))) < -0.3
+	if backwards:
+		clip = &"Walk"
 	animation.speed_scale = motion.gait(entity, clip, float(entity.motion_speed)) if moving else (float(entity.tempo) if clip == &"Idle" else 1.0)
+	if backwards:
+		animation.speed_scale *= -1.0
 	if not Motion.play(animation, clip, true, blend):
 		Motion.play(animation, &"Walk" if moving else &"Idle", true, blend)
 

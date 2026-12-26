@@ -84,24 +84,36 @@ func check_hunt() -> void:
 	var pack: Array = sim.data.animals.values()
 	var bites := 0
 	var closest := INF
-	var prowled := [0.0, 0.0, 0.0]
+	var turned := [0.0, 0.0, 0.0]
+	var nearest := [INF, INF, INF]
+	var farthest := [0.0, 0.0, 0.0]
+	var bitten_at := []
 	var health := float(player.health)
 	for index in 80:
 		var before := pack.map(func(wolf: Dictionary) -> Vector2: return Sim.position(wolf))
 		sim.advance(STEP)
 		for wolf in 3:
-			prowled[wolf] += Sim.position(pack[wolf]).distance_to(before[wolf]) if index >= 30 else 0.0
+			if index < 30:
+				continue
+			var place: Vector2 = Sim.position(pack[wolf]) - Sim.position(player)
+			turned[wolf] += (before[wolf] - Sim.position(player)).angle_to(place)
+			nearest[wolf] = minf(nearest[wolf], place.length())
+			farthest[wolf] = maxf(farthest[wolf], place.length())
 		if float(player.health) < health:
+			check(is_equal_approx(health - float(player.health), 6.0), "one wolf bites at a time")
 			bites += 1
+			bitten_at.append(sim.clock)
 			health = float(player.health)
 			check(pack.any(func(wolf: Dictionary) -> bool: return float(wolf.get("swing_until", 0.0)) > sim.clock and wolf.has("facing_x")), "a bite is shown")
 	check(pack.all(func(wolf: Dictionary) -> bool: return wolf.state == "hunt"), "the whole pack hunts")
 	check(bites >= 6 and health > 0.0, "the pack bites, but a hero lasts for eight seconds: %d bites, %.0f health" % [bites, health])
 	for first in 3:
 		check(Sim.position(pack[first]).distance_to(Sim.position(player)) < 1.8, "wolves stay around the hero")
-		check(prowled[first] > 1.5, "wolves circle the hero between bites: %.1f cells" % prowled[first])
+		check(nearest[first] < 1.2 and farthest[first] > 1.45, "a wolf leaps back and lunges again: %.2f to %.2f" % [nearest[first], farthest[first]])
+		check(absf(turned[first]) < 1.2, "wolves do not run in a ring: %.2f" % turned[first])
 		for second in range(first + 1, 3):
 			closest = minf(closest, Sim.position(pack[first]).distance_to(Sim.position(pack[second])))
+	check(range(1, bitten_at.size()).all(func(index: int) -> bool: return bitten_at[index] - bitten_at[index - 1] > 0.25), "wolves take turns")
 	check(closest > 0.35, "wolves do not stand inside each other: %.2f" % closest)
 	sim.refresh_spatial()
 	check(sim.snapshot(hero).animals.test0.state == "hunt", "guests see the hunt")
