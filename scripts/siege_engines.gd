@@ -129,12 +129,12 @@ static func _far_places(raids: RefCounted, sim: RefCounted, raid: Dictionary, fi
 				queue.append(next)
 	return found
 
-## Raiders on foot who can push an engine: everybody but the leaders.
+## Raiders on foot who can push an engine: everybody but the leaders and those with a trade of their own.
 static func warriors(raids: RefCounted, sim: RefCounted, raid: Dictionary) -> Array[String]:
 	var found: Array[String] = []
 	for id: String in raids.living_ids(sim, raid.id):
 		var variant: Variant = sim.data.bandits[id].get("variant", "")
-		if not is_engine(variant) and not raids.Bosses.is_boss(variant):
+		if not is_engine(variant) and not raids.Bosses.is_boss(variant) and not raids.Warriors.is_special(variant):
 			found.append(id)
 	return found
 

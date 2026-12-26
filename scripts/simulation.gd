@@ -2391,7 +2391,7 @@ func attack(id: String, player: Dictionary, direction: Vector2, target_id := "")
 	else:
 		result = _melee_hit(player, direction, target_id, tool)
 	match result:
-		"bandit_hit", "animal_hit", "engine_hit":
+		"bandit_hit", "bandit_blocked", "animal_hit", "engine_hit":
 			if not ranged:
 				Pack.wear_weapon(player.bag, index)
 			_adjust_morale(player, HIT_MORALE)
@@ -2772,10 +2772,10 @@ func _hit_bandit(actor: Dictionary, bandit_id: String, damage: float, origin: Ve
 	var variant := str(data.bandits[bandit_id].get("variant", ""))
 	var system: RefCounted = rescue if data.bandits[bandit_id].has("camp_id") else raid
 	var result: String = system.hit(bandit_id, damage, origin, true) if ranged else system.hit(bandit_id, damage, origin)
-	if result == "bandit_hit":
+	if result in ["bandit_hit", "bandit_blocked"]:
 		combat_until[bandit_id] = clock + COMBAT_DISPLAY_TIME
 	elif result == "bandit_defeated":
-		var kind := "leader" if Raids.Bosses.is_boss(variant) else ("brute" if variant in ["brute", "enforcer"] else "warrior")
+		var kind := "leader" if Raids.Bosses.is_boss(variant) else ("brute" if variant in ["brute", "enforcer", "shieldman"] else "warrior")
 		var engine: bool = Raids.Engines.is_engine(variant)
 		_grant_kill(actor, Heroes.XP["engine" if engine else kind])
 		if engine:
@@ -2874,6 +2874,10 @@ func refresh_spatial() -> void:
 			"held_item": bandit.get("held_item", "stone_knife"), "swing_until": bandit.get("swing_until", 0.0)}
 		if bandit.has("cast"):
 			public_bandit.cast = bandit.cast
+		if bandit.has("aim"):
+			public_bandit.aim = float(bandit.aim.wind)
+		if clock - float(bandit.get("blocked_at", -INF)) < Raids.Warriors.BLOCK_SHOWN:
+			public_bandit.blocked = true
 		if clock < float(bandit.get("frenzy_until", 0.0)):
 			public_bandit.frenzy = true
 		if snowbound.has(id):

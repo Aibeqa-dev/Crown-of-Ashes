@@ -8,6 +8,7 @@ const Items = preload("res://scripts/inventory_system.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const Engines = preload("res://scripts/siege_engines.gd")
+const Warriors = preload("res://scripts/raid_warriors.gd")
 const ResidentJobs = preload("res://scripts/resident_jobs.gd")
 const STRUCTURE_DAMAGE := 4.0
 const SIEGE_RETRY := 0.75
@@ -41,6 +42,7 @@ func summary() -> Dictionary:
 		var living := living_ids(sim, raid.id)
 		public.engines = Engines.summary(self, sim, living)
 		public.stones = raid.get("stones", [])
+		public.missiles = raid.get("missiles", [])
 		public.remaining = living.size() - public.engines.size()
 		public.bosses = []
 		for id in living:
@@ -76,12 +78,16 @@ func advance(delta: float) -> void:
 		return
 	var anchor := siege_origin(sim, raid)
 	Engines.advance_stones(self, sim, raid, anchor)
+	Warriors.advance_missiles(self, sim, raid, anchor)
 	if not ensure_siege_target(sim, raid, anchor, attackers):
 		return
 	for id in attackers:
 		# An engine that is left behind goes in the middle of a step.
 		if sim.data.bandits.has(id):
-			advance_bandit(sim, raid, anchor, id, sim.data.bandits[id])
+			var bandit: Dictionary = sim.data.bandits[id]
+			var facing := Vector2(float(bandit.get("facing_x", 0.0)), float(bandit.get("facing_y", 0.0)))
+			advance_bandit(sim, raid, anchor, id, bandit)
+			Warriors.turn(bandit, facing, Rules.SIM_STEP)
 		if not ensure_siege_target(sim, raid, anchor, attackers):
 			break
 
@@ -190,7 +196,9 @@ func advance_bandit(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: Stri
 		return
 	if Bosses.is_boss(bandit.get("variant", "")) and Bosses.act(self, sim, raid, anchor, id, bandit, targets):
 		return
-	var speed: float = sim.snow_speed(id, Rules.BANDIT_SPEED * Bosses.pace(sim, bandit))
+	if Warriors.is_special(bandit.get("variant", "")) and Warriors.act(self, sim, raid, anchor, id, bandit, targets):
+		return
+	var speed: float = sim.snow_speed(id, Rules.BANDIT_SPEED * Bosses.pace(sim, bandit) * Warriors.pace(bandit))
 	for target in targets:
 		var where: Vector2 = target.position
 		if sim.in_melee_range(position, where, where - position):
@@ -295,7 +303,7 @@ func advance_siege(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: Strin
 			if result != "building_hit":
 				_siege_plans.erase(id)
 		return
-	if plan.has("path") and follow_path(sim, bandit, plan.path, sim.snow_speed(id, Rules.BANDIT_SPEED * Bosses.pace(sim, bandit)), Rules.SIM_STEP):
+	if plan.has("path") and follow_path(sim, bandit, plan.path, sim.snow_speed(id, Rules.BANDIT_SPEED * Bosses.pace(sim, bandit) * Warriors.pace(bandit)), Rules.SIM_STEP):
 		bandit.state = "advance"
 		return
 	if plan.has("target"):
@@ -538,9 +546,15 @@ func hit(id: String, damage: float, attacker_position: Vector2, ranged := false)
 	var where := point(bandit)
 	if not ranged and not sim.in_melee_range(attacker_position, where, where - attacker_position):
 		return "miss"
+	var blocked := Warriors.blocks(sim, id, bandit, attacker_position)
+	if blocked:
+		damage *= Warriors.SHIELD_SHARE
+		bandit.blocked_at = sim.clock
+		sim.emit_world_sound("shield-block", where)
 	bandit.health = maxf(0.0, float(bandit.health) - damage)
 	if bandit.health > 0.0:
-		return "bandit_hit"
+		Warriors.hurt(sim, bandit)
+		return "bandit_blocked" if blocked else "bandit_hit"
 	var variant := str(bandit.get("variant", ""))
 	var loot := Rules.loot(int(sim.data.seed), id, variant)
 	if not sim.drop_materials(where, loot, id):
@@ -573,6 +587,7 @@ func finish_raid(sim: RefCounted, raid: Dictionary, repelled: bool) -> void:
 		sim.grant_settlement_xp(raid.owner, sim.Heroes.XP.raid + sim.Heroes.XP.raid_wave * int(raid.get("wave", 1)))
 	raid.completed_at = sim.clock
 	raid.erase("stones")
+	raid.erase("missiles")
 
 ## After the thaw raiders who can no longer reach the village go home.
 func leave_stranded(sim: RefCounted, ids: Array) -> void:

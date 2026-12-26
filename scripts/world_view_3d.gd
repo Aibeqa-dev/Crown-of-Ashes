@@ -25,6 +25,8 @@ const BossMarks = preload("res://scripts/boss_marks_3d.gd")
 const Engines = preload("res://scripts/siege_engines.gd")
 const SiegeEngine = preload("res://scripts/siege_engine_3d.gd")
 const SiegeStones = preload("res://scripts/siege_stones_3d.gd")
+const Warriors = preload("res://scripts/raid_warriors.gd")
+const RaidMissiles = preload("res://scripts/raid_missiles_3d.gd")
 const Heroes = preload("res://scripts/heroes.gd")
 const Sim = preload("res://scripts/simulation.gd")
 const Weather = preload("res://scripts/world_weather.gd")
@@ -55,6 +57,9 @@ const NIGHT_EXPOSURE := 1.45
 const GROUPS := ["players", "npcs", "bandits", "animals", "buildings", "drops", "settlements", "camps", "captives", "sites"]
 const STRATEGY_GROUPS := ["npcs", "buildings"]
 const SWING_CLIPS := {"axe": &"Chop", "pickaxe": &"Mine", "iron_pickaxe": &"Mine", "bow": &"Shoot"}
+# When the string and the torch leave the hand in the clips Shoot and Attack.
+const BOW_LOOSED := 0.55
+const TORCH_LOOSED := 0.30
 const ACTION_CLIPS := [&"Chop", &"Mine", &"Attack", &"Shoot", &"Hit", &"Howl", &"Charge", &"Slam", &"Cast"]
 const TALL_SOURCES := ["wood", "stone", "iron_ore"]
 # A standing founder is the reference. The grid, entrances and saved cells are unchanged.
@@ -110,6 +115,7 @@ var weather := Weather.new()
 var motion := WorldMotion.new()
 var _boss_marks := BossMarks.new()
 var _siege_stones := SiegeStones.new()
+var _missiles := RaidMissiles.new()
 var _tremor := 0.0
 # Set only when the game runs on the Forward+ renderer.
 var _look: ForwardLook
@@ -204,6 +210,12 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 		if not _reduced_motion and _quality != "low":
 			motion.ground_fx.puff(&"dust", at, 1, Color("b8ac94a0"), 0.06)
 	add_child(_siege_stones)
+	_missiles.setup(_ground)
+	_missiles.is_taken = _is_somebody_at
+	_missiles.trail = func(at: Vector3) -> void:
+		if not _reduced_motion and _quality != "low":
+			motion.ground_fx.puff(&"spark", at, 2, Color("ffb057"), 0.08)
+	add_child(_missiles)
 	motion.preferences(_quality == "low", _reduced_motion, _entities)
 	camera.make_current()
 	if _look == null and ForwardLook.active():
@@ -1145,7 +1157,7 @@ func _entity_spec(group: String, id: String, data: Dictionary) -> String:
 				return str(Clans.FIGHTERS[data.fighter].body)
 			return _models.resident_model(str(data.get("role", "")))
 		"bandits":
-			if Bosses.is_boss(data.get("variant", "")) or Engines.is_engine(data.get("variant", "")):
+			if Bosses.is_boss(data.get("variant", "")) or Engines.is_engine(data.get("variant", "")) or Warriors.is_special(data.get("variant", "")):
 				return str(data.variant)
 			return "commander" if data.get("variant", "") in ["leader", "enforcer", "chief"] else "rival"
 		"animals": return str(data.get("species", "pig"))
@@ -1310,6 +1322,8 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 		"stand_name_height": nameplate.position.y if nameplate != null else PLAYER_NAME_HEIGHT}
 	if group == "camps" or (group == "buildings" and spec != "site" and not fence):
 		_hearths.furnish(entity)
+	if spec == "shieldman":
+		entity.guard = true
 	if siege:
 		entity.engine = visual
 		entity.held_item = ""
@@ -1325,6 +1339,8 @@ func _barbarian_name(variant: String) -> String:
 		return Bosses.title(variant, _language)
 	if Engines.is_engine(variant):
 		return Engines.text(variant, "", _language)
+	if Warriors.is_special(variant):
+		return Warriors.text(variant, "", _language)
 	match variant:
 		"chief": return "Вождь варваров" if _language == "ru" else "Barbarian Chief"
 		"brute": return "Громила" if _language == "ru" else "Brute"
@@ -1462,6 +1478,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		entity.erase("shore_swing")
 	var can_swing: bool = not entity.swimming and not entity.prone and (not player or not snap or spawned)
 	entity.casting = data.has("cast")
+	entity.shielded = bool(data.get("blocked", false))
 	if entity.has("engine"):
 		if swinging and not bool(entity.swing) and not spawned:
 			entity.engine.strike()
@@ -1469,7 +1486,16 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 			entity.engine.hurt()
 	if boss:
 		_play_cast(entity, data, sample_at)
-	if can_swing and swinging and (snap or not bool(entity.swing)):
+	var aiming: bool = data.has("aim") and not entity.prone
+	if entity.group == "bandits" and Warriors.is_special(entity.spec):
+		_play_aim(entity, data, aiming)
+	var loosing: bool = entity.get("aiming", false) and swinging and not bool(entity.swing)
+	entity.aiming = aiming
+	if loosing:
+		# The clip already runs since the aim began. Now it finishes at full speed.
+		if is_instance_valid(animation):
+			animation.speed_scale = 1.6 / animation.get_playing_speed() * animation.speed_scale if animation.get_playing_speed() > 0.0 else 1.0
+	elif can_swing and swinging and (snap or not bool(entity.swing)):
 		if is_instance_valid(animation):
 			var clip: StringName = SWING_CLIPS.get(held, &"Attack")
 			if player and entity.get("swim_pose", false):
@@ -1481,6 +1507,8 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		if is_instance_valid(animation):
 			animation.speed_scale = 1.0
 			Motion.play(animation, SnowMotion.STRIKE, false, 0.06, 1.0, true)
+	elif entity.shielded and health < float(entity.health):
+		_ring_shield(entity)
 	elif health < float(entity.health) and not entity.has("spin") and not motion.has_pending_hit(entity):
 		motion.play_hit(entity)
 	entity.swing = swinging
@@ -1506,6 +1534,27 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		Avatar.set_held_item(entity.visual, hand)
 	if snap:
 		_move_actor(entity, 0.0, true)
+
+# The bow is drawn and the torch swung back while the server counts down, so the clip ends in step with the shot.
+func _play_aim(entity: Dictionary, data: Dictionary, aiming: bool) -> void:
+	var animation: AnimationPlayer = entity.animation
+	if not aiming or entity.get("aiming", false) or not is_instance_valid(animation):
+		return
+	animation.speed_scale = 1.0
+	var bow: bool = entity.spec == "bowman"
+	Motion.play(animation, &"Shoot" if bow else &"Attack", false, 0.10, (BOW_LOOSED if bow else TORCH_LOOSED) / maxf(0.1, float(data.aim)), true)
+
+func _ring_shield(entity: Dictionary) -> void:
+	if _reduced_motion:
+		return
+	var node: Node3D = entity.node
+	motion.ground_fx.puff(&"spark", node.position + Vector3.UP * 0.6 + node.basis.z * 0.3, 5, Color("ffd9a0"), 0.10)
+
+func _is_somebody_at(point: Vector2) -> bool:
+	for entity: Dictionary in _entities.values():
+		if entity.group in ["players", "npcs"] and Vector2(entity.target).distance_to(point) <= Warriors.HIT_RADIUS:
+			return true
+	return false
 
 # Skills and new levels of every visible hero. What happened before the hero came into view is over.
 func _observe_hero(entity: Dictionary, data: Dictionary, target: Vector2, spawned: bool) -> void:
@@ -1605,6 +1654,7 @@ func _observe_casts(snapshot: Dictionary) -> void:
 	for stone: Dictionary in stones:
 		casts[str(stone.id)] = stone
 	_siege_stones.observe(stones, float(snapshot.get("game_time", 0.0)))
+	_missiles.observe(snapshot.get("raid", {}).get("missiles", []), float(snapshot.get("game_time", 0.0)))
 	_boss_marks.observe(casts, float(snapshot.get("game_time", 0.0)))
 
 func _shake(strength: float, at: Vector2) -> void:
@@ -1759,7 +1809,7 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 			and animation.get_animation(animation.current_animation).loop_mode == Animation.LOOP_NONE):
 		return
 	var clip := &"Idle"
-	if entity.block:
+	if entity.block or (entity.get("guard", false) and not moving):
 		clip = &"Block"
 	elif moving:
 		clip = motion.step_clip(entity)

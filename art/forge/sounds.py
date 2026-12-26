@@ -134,6 +134,24 @@ def catapult_shot(seconds=1.5):
     return x * np.clip((seconds - t) / .2, 0, 1)
 
 
+def arrow_shot(seconds=.55):
+    # The string snaps back and the arrow hisses away.
+    t = np.arange(int(RATE * seconds)) / RATE; r = np.random.default_rng(13); n = r.normal(size=len(t))
+    x = 1.1 * np.sin(2 * np.pi * np.cumsum(150 + 170 * np.exp(-t / .012)) / RATE + 1.4 * np.sin(2 * np.pi * 74 * t)) * np.exp(-t / .045)
+    x += .7 * band(n, 700, 2600) * np.exp(-t / .012)
+    x += .55 * band(n, 1500, 5200) * np.exp(-((t - .10) / .07) ** 2)
+    return x * np.clip((seconds - t) / .1, 0, 1)
+
+
+def shield_block(seconds=.6):
+    # A blade on boards with an iron boss: a knock and a short ring.
+    t = np.arange(int(RATE * seconds)) / RATE; r = np.random.default_rng(14); n = r.normal(size=len(t))
+    x = 1.2 * np.sin(2 * np.pi * np.cumsum(120 + 110 * np.exp(-t / .02)) / RATE) * np.exp(-t / .06) + .9 * band(n, 240, 1300) * np.exp(-t / .022)
+    for f, d, g in ((742, .09, .32), (1267, .07, .26), (2114, .05, .18), (3320, .03, .10)):
+        x += g * np.sin(2 * np.pi * f * t) * np.exp(-t / d)
+    return x * np.clip((seconds - t) / .1, 0, 1)
+
+
 if __name__ == "__main__":
     save("war-horn", horn())
     save("fire-burst", fire())
@@ -144,3 +162,5 @@ if __name__ == "__main__":
     save("ice-break", ice_break())
     save("ram-hit", ram_hit())
     save("catapult-shot", catapult_shot())
+    save("arrow-shot", arrow_shot())
+    save("shield-block", shield_block())

@@ -3,6 +3,7 @@ extends RefCounted
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const Engines = preload("res://scripts/siege_engines.gd")
+const Warriors = preload("res://scripts/raid_warriors.gd")
 const ID := "first_raid"
 const FIRST_DAY := 4
 const LAST_DAY := 5
@@ -68,16 +69,23 @@ static func schedule_next(seed_value: int, previous: Dictionary, now_minute: int
 		"serial": serial, "wave": wave,
 	}
 
-## The first places belong to the leaders. Every fourth warrior behind them is a brute from the second raid on.
+## The first places belong to the leaders, the next ones to raiders with a trade of their own. Every fourth warrior behind them is a brute from the second raid on.
 static func warrior(wave: int, index: int) -> Dictionary:
 	var leaders := Bosses.leaders(wave)
 	var variant := ""
+	var party := Warriors.party(wave)
 	if index < leaders.size():
 		variant = leaders[index]
+	elif index < leaders.size() + party.size():
+		variant = party[index - leaders.size()]
 	elif wave >= BRUTE_WAVE and index % 4 == 1:
 		variant = "brute"
 	var growth := mini(wave, LAST_GROWING_WAVE) - 1
-	var kind: Dictionary = Bosses.BOSSES[variant] if Bosses.is_boss(variant) else WARRIORS[variant]
+	var kind: Dictionary
+	if Bosses.is_boss(variant):
+		kind = Bosses.BOSSES[variant]
+	else:
+		kind = Warriors.KINDS[variant] if Warriors.is_special(variant) else WARRIORS[variant]
 	var health := roundf(float(kind.health) * (1.0 + HEALTH_GROWTH * growth))
 	return {"variant": variant, "health": health, "max_health": health, "held_item": kind.weapon,
 		"damage": float(kind.damage) * (1.0 + DAMAGE_GROWTH * growth), "structure": kind.structure}
@@ -87,6 +95,8 @@ static func loot(seed_value: int, bandit_id: String, variant := "") -> Dictionar
 		return Engines.KINDS[variant].loot.duplicate()
 	if Bosses.is_boss(variant):
 		return Bosses.BOSSES[variant].loot.duplicate()
+	if Warriors.is_special(variant):
+		return Warriors.KINDS[variant].loot.duplicate()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value ^ bandit_id.hash()
 	var item: String = LOOT[rng.randi_range(0, LOOT.size() - 1)]

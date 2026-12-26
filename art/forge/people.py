@@ -682,8 +682,58 @@ def boss_morana(b):
     return f
 
 
+# -- raiders with a trade of their own ----------------------------------------
+def shieldman(b):
+    """Broad and slow, in mail and an iron cap."""
+    f = person(b, 41, male(1.0, .3), "square", girth=1.08)
+    f.face(brows=HAIR)
+    war_paint(f, "8f2f29", ((-.030, 1.0),))
+    f.trousers("463f39"); f.tunic("6a5a4c", hem=.50, mat="mail", off=.018, wrinkle=.002, ripples=11, amp=.007); f.boots("3f3027", top=.36)
+    jerkin(f, "5a2f28", hem=.62, trim="3a2c24", lacing=False)
+    f.belt(h=.044, metal=IRON); f.pouch(2.3, 1.0); f.knife(1.6)
+    f.hands("3d2d25"); f.bracers("6b7073", (.24, .94), "metal")
+    f.pauldrons("metal", "6b7073", 3, 1.05, trim="5a4632")
+    fur(f, "6b5a48", hem=1.185, n=150, length=.040)
+    f.beard(.070, HAIR, braid=True)
+    f.helmet("6b7073", "5a4632", True, True, None, .25)
+    return f
+
+
+def arsonist(b):
+    """Lean and quick, black with soot, with jars of pitch on the belt."""
+    f = person(b, 42, male(.35, -.3), "lean")
+    f.face(stubble=.7, brows=HAIR)
+    war_paint(f, "1c1917", ((0, 1.8), (-.050, 1.0)))
+    f.trousers("37322e"); f.tunic("4a3d34", hem=.62, sleeve="elbow", ripples=8); f.boots("3a2c23", top=.30)
+    jerkin(f, "33291f", hem=None); f.belt(h=.034, metal=IRON); f.hands("2b211b"); f.bracers("33291f", (.30, .94))
+    f.strap(0, 0, .034, "2b211b", 1)
+    for a in (-1.7, -1.05, 1.05, 1.7):      # clay jars with a rag in the neck
+        c, R = f.on_belt(a, .050, .030)
+        side = f.hang("+" if a > 0 else "-")
+        f.add(ball(c, (.032, .038, .032), side, "base", rgb("8a4f32"), 12, 9),
+              tube([c + (0, .030, 0), c + (0, .052, 0)], [.016, .019], side, "base", rgb("6e3d27"), 9),
+              tube([c + (0, .048, 0), c + (0, .072, .004), c + (.010, .086, .010)], [.012, .010, .002], side, "base", rgb("d8c9a0"), 6))
+    f.mantle("c4541f", hem=1.17, mat="base", dag=11, seed=9); f.hood("2f2824", mask="c4541f")
+    return f
+
+
+def bowman(b):
+    """A hunter from the woods in a wolf-grey hood."""
+    f = person(b, 43, male(.5, -.15), "lean")
+    f.face(stubble=.5, brows=HAIR)
+    f.trousers("4b4a40"); f.tunic("5e5a4a", hem=.58, ripples=8); f.boots("44352a", top=.38)
+    jerkin(f, "4a3b2e", hem=.70); f.belt(metal=IRON); f.pouch(.95); f.knife()
+    f.hands("3d2d25"); f.bracers("6b452d", (.20, .94))
+    f.strap(0, 0, .030, STRAP, 1)
+    f.mantle("77746e", hem=1.16, mat="base", dag=12, seed=12)
+    fur(f, "77746e", hem=1.20, n=110, length=.036)
+    f.hood("5b5a55", mask="8f2f29")
+    f.quiver("5a3a2b", 9)
+    return f
+
+
 BOSSES = ("boss_gundar", "boss_ragna", "boss_ulf", "boss_morana")
-CAST = {n: globals()[n] for n in ("worker", "lumberjack", "builder", "guard", "miner", "hunter", "farmer", "smith", "cook", "medic", "merchant", "fisher", "commander", "rival", "sentry", "enforcer", "swordsman", "archer", "captive") + BOSSES}
+CAST = {n: globals()[n] for n in ("worker", "lumberjack", "builder", "guard", "miner", "hunter", "farmer", "smith", "cook", "medic", "merchant", "fisher", "commander", "rival", "sentry", "enforcer", "swordsman", "archer", "captive", "shieldman", "arsonist", "bowman") + BOSSES}
 for g in "mf":
     CAST["bare_" + g] = lambda b, g=g: bare(b, g == "f")
     for i in range(5):

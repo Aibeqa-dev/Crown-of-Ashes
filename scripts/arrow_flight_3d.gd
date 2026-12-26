@@ -26,7 +26,7 @@ func setup(start: Vector3, finish: Vector3, target: Node3D, landed: Callable) ->
 	position = start
 	_velocity = (finish - start) / _left + Vector3.UP * GRAVITY * _left * 0.5
 	var shaft := MeshInstance3D.new()
-	shaft.mesh = _arrow_mesh()
+	shaft.mesh = arrow_mesh()
 	shaft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(shaft)
 	_aim()
@@ -58,7 +58,7 @@ func _aim() -> void:
 		var side := Vector3.UP if absf(_velocity.normalized().y) < 0.98 else Vector3.RIGHT
 		basis = Basis.looking_at(_velocity, side, true)
 
-static func _arrow_mesh() -> ArrayMesh:
+static func arrow_mesh() -> ArrayMesh:
 	if _mesh != null:
 		return _mesh
 	var tool := SurfaceTool.new()

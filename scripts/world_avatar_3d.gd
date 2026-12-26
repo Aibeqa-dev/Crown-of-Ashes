@@ -29,6 +29,8 @@ const ROLE_TOOLS := {
 	"farmer": "fork", "smith": "hammer", "cook": "ladle", "medic": "basket", "fisher": "rod", "builder": "hammer",
 	"commander": "iron_sword", "rival": "axe", "sentry": "spear", "enforcer": "iron_sword",
 }
+# What a role carries on the left arm besides the weapon.
+const OFFHAND := {"shieldman": "raid_shield"}
 
 static var _bodies: Dictionary[String, Array] = {}
 static var _dyes: Dictionary[BaseMaterial3D, Dictionary] = {}
@@ -92,6 +94,7 @@ static func apply(model: Node3D, appearance: Dictionary, clothing: String, role 
 	var players := model.find_children("*", "AnimationPlayer", true, false)
 	held.spare = str(ROLE_TOOLS.get(role, "")) if native_props else ""
 	held.item = str(model.get_meta(HELD_META, ""))
+	held.offhand = str(OFFHAND.get(role, ""))
 	held.setup(skeleton, players[0] as AnimationPlayer if not players.is_empty() else null, hands)
 	model.set_meta(HELD_NODE_META, held)
 

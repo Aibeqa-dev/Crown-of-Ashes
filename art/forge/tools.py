@@ -307,10 +307,51 @@ def seer_staff():
 
 
 STEELY = ("b2bbbf", "e4eaec")
+def raid_shield():
+    """Wide plank shield of the barbarians, bound with iron and scarred by blades."""
+    n, R0 = 48, .375
+    a = np.arange(n) / n * 2 * np.pi
+    rows = [np.stack([np.sin(a) * R0 * k, np.cos(a) * R0 * k, np.full(n, .085 - .060 * k ** 2)], 1) for k in (.001, .15, .3, .45, .6, .75, .9, 1)]
+    face = grid(np.array(rows), W, "base", rgb("5b4330"), True)
+    if face.normals()[n + 3][2] < 0:
+        face.f = face.f[:, ::-1]
+    face = face.split()
+    x, y = face.pos[:, 0], face.pos[:, 1]
+    # A black wolf's claw over dull red boards.
+    face.paint(rgb("7c2a24"), np.full(len(x), .85))
+    for k in (-1, 0, 1):
+        face.paint(rgb("1f1a18"), smooth(.034, .022, np.abs(x - k * .105 - .16 * (y + .05) ** 2 * k)) * smooth(-.27, -.20, y) * smooth(.29, .20, y))
+    face.col *= (1 - .38 * np.exp(-(((x / .094) % 1 - .5) / .06) ** 2))[:, None]
+    back = face.copy(); back.pos = back.pos - (0, 0, .014); back.f = back.f[:, ::-1]; back.paint(rgb("5b4330"))
+    ring = np.stack([np.sin(a) * R0, np.cos(a) * R0, np.full(n, .020)], 1)
+    q = np.arange(7) / 6 * 2 * np.pi
+    rim = grid(np.array([ring * (1 + .040 * np.cos(k), 1 + .040 * np.cos(k), 1) + (0, 0, .014 * np.sin(k)) for k in q]), W, "metal", rgb(IRON), True)
+    if (rim.normals() * (rim.pos - np.tile(ring, (7, 1)))).sum() < 0:
+        rim.f = rim.f[:, ::-1]
+    boss = ball((0, 0, .076), (.080, .080, .056), W, "metal", rgb(STEEL), 20, 8, 0, np.pi / 2, np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]]).T @ np.eye(3))
+    o = [face, back, rim, boss]
+    for k in a[::4]:
+        o.append(ball((np.sin(k) * R0 * .91, np.cos(k) * R0 * .91, .042), (.011, .011, .008), W, "metal", rgb(STEEL), 8, 5))
+    o.append(tube([(0, -.06, .008), (0, 0, -.004), (0, .06, .008)], [.011, .012, .011], W, "base", rgb(DARK), 6))
+    return o
+
+
+def torch():
+    """Stick wrapped in rags with pitch. The game adds the flame at the top."""
+    o = shaft(-.16, .42, .0135, wrap=[(-.05, .07)])
+    y = np.linspace(.36, .54, 8)
+    r = np.array([.020, .034, .039, .037, .040, .036, .030, .012])
+    o.append(tube([(0, k, 0) for k in y], r, W, "base", rgb("3a2a20"), 12, 1, (1, 0, 0)))
+    for k in (.39, .44, .49):
+        t = np.arange(13) / 12 * 2 * np.pi
+        o.append(tube([(.039 * np.sin(q), k + .010 * np.cos(q), .039 * np.cos(q)) for q in t], .0055, W, "base", rgb("8a6a45"), 5))
+    return o
+
+
 TOOLS = {"axe": axe, "pickaxe": pickaxe, "iron_pickaxe": lambda: pickaxe("868f94", "ccd3d6"), "stone_sword": sword, "iron_sword": lambda: sword(*STEELY, BRASS, .74, .024),
          "stone_knife": knife, "iron_knife": lambda: knife(*STEELY), "shovel": shovel, "iron_shovel": lambda: shovel("8f989d"), "hammer": hammer, "bow": bow, "arrow": arrow,
          "shield": shield, "spear": spear, "fork": fork, "rod": rod, "ladle": ladle, "basket": basket, "crate": crate,
-         "maul": maul, "war_axe": war_axe, "cleaver": cleaver, "seer_staff": seer_staff}
+         "maul": maul, "war_axe": war_axe, "cleaver": cleaver, "seer_staff": seer_staff, "raid_shield": raid_shield, "torch": torch}
 
 
 def write(name):

@@ -124,6 +124,9 @@ func install(entity: Dictionary) -> void:
 			body.enable(_detailed())
 			body.ground = _ground
 			entity.body_motion = body
+			if entity.get("guard", false) and is_instance_valid(animation) and animation.has_animation(&"Block"):
+				body.learn_guard(animation.get_animation(&"Block"))
+				body.guarding = true
 
 func step_clip(entity: Dictionary) -> StringName:
 	if entity.carry and not entity.running:
@@ -183,7 +186,7 @@ func observe(previous: Dictionary, frame: Dictionary, entities: Dictionary, occu
 			if facing.length_squared() < 0.01:
 				facing = Vector2(sin(entity.heading), cos(entity.heading))
 			var held := Items.base_item(str(data.get("held_item", data.get("tool", ""))))
-			swingers.append({"entity": entity, "at": _spot(data), "facing": facing.normalized(), "bow": held == "bow",
+			swingers.append({"entity": entity, "at": _spot(data), "facing": facing.normalized(), "bow": held == "bow" and entity.group != "bandits",
 				"fixed": data.has("facing_x") or entity.id == own_id, "victim": {}})
 	for victim in hurt:
 		_find_blow(victim, swingers)
@@ -347,7 +350,7 @@ func animate(entity: Dictionary, delta: float, own_player: Dictionary, entities:
 		return
 	var upright: bool = not entity.get("swim_pose", false) and not prone
 	motion.held = Avatar.held_node(entity.visual)
-	motion.brace(wind, _to_local(entity, wind), bool(entity.carry))
+	motion.brace(wind, _to_local(entity, wind), bool(entity.carry) or entity.get("guard", false))
 	motion.drive(_to_local(entity, velocity), _to_local(entity, entity.acceleration), turn_rate,
 		bool(entity.running) and velocity.length() > 2.0, upright)
 	if velocity.length_squared() < 0.04:
@@ -384,7 +387,7 @@ func _receive_blow(entity: Dictionary, delta: float) -> void:
 		play_hit(entity)
 	if _reduced:
 		return
-	var strength := float(blow.strength) * (0.45 if entity.block else 1.0)
+	var strength := float(blow.strength) * (0.45 if entity.block or entity.get("shielded", false) else 1.0)
 	var push := _to_local(entity, blow.push)
 	entity.stagger_speed += push * 2.6 * strength
 	var motion: CharacterMotion = entity.get("body_motion")
@@ -393,7 +396,7 @@ func _receive_blow(entity: Dictionary, delta: float) -> void:
 
 func play_hit(entity: Dictionary) -> void:
 	# A raid leader does not flinch while winding up, and the snow holds a lying body.
-	if entity.get("casting", false) or entity.get("prone", false):
+	if entity.get("casting", false) or entity.get("prone", false) or entity.get("shielded", false):
 		return
 	var animation: AnimationPlayer = entity.animation
 	if is_instance_valid(animation) and animation.has_animation(&"Hit"):
