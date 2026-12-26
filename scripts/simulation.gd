@@ -24,6 +24,8 @@ const RiverIce = preload("res://scripts/river_ice.gd")
 const Obstacles = preload("res://scripts/obstacles.gd")
 const Heroes = preload("res://scripts/heroes.gd")
 const Winter = preload("res://scripts/winter.gd")
+const Wind = preload("res://scripts/wind.gd")
+const Storms = preload("res://scripts/storm_system.gd")
 const BUILDINGS := Economy.BUILDINGS
 const REACH := 2.25
 const TERRITORY := Placement.TERRITORY
@@ -119,6 +121,9 @@ var recovered := false
 var services_elapsed := 0.0
 # A blizzard is blowing now.
 var gale := false
+# The wind now, in map axes.
+var wind := Vector2.ZERO
+var storms: Storms
 var _combat_rng := RandomNumberGenerator.new()
 
 func open(seed: int, path: String) -> String:
@@ -202,6 +207,8 @@ func open(seed: int, path: String) -> String:
 	wildlife = Wildlife.new(self)
 	raid = Raids.new(self)
 	rescue = Rescues.new(self)
+	storms = Storms.new()
+	storms.setup(self)
 	worker_system.resume_construction(self)
 	return ""
 
@@ -630,6 +637,7 @@ func advance(delta: float) -> void:
 	var last_day := floori(calendar_time() / GAME_DAY_SECONDS)
 	clock += delta
 	gale = Calendar.weather(calendar_time(), weather_seed()) == "blizzard"
+	wind = Wind.at(calendar_time(), weather_seed())
 	var thawed := ice.select(calendar_time())
 	for id in intents:
 		var player: Dictionary = data.players[id]
@@ -654,6 +662,8 @@ func advance(delta: float) -> void:
 		speed *= _pace_share(player)
 		if swimming and _floundering(intent):
 			speed *= RiverIce.PLUNGE_PACE
+		if not swimming:
+			speed *= Wind.pace(direction, wind)
 		var dash := _dash_direction(intent) if not prone else Vector2.ZERO
 		var dashing := dash != Vector2.ZERO
 		if dashing:
@@ -684,6 +694,7 @@ func advance(delta: float) -> void:
 			Sites.visit(self, player, point)
 
 	wildlife.advance(delta)
+	storms.advance(self, delta)
 	_advance_snowbound(delta)
 	_advance_ice(delta)
 	_advance_sunk(delta)
@@ -766,7 +777,7 @@ func is_pinned(id: String) -> bool:
 func snow_stage(id: String) -> String:
 	return intents.get(id, {}).get("snow", snowbound.get(id, {})).get("stage", "")
 
-## Speed of a resident or an enemy who would walk this fast on clear ground.
+## Speed of a resident or an enemy who would walk this fast on clear ground in calm air.
 func snow_speed(id: String, speed: float) -> float:
 	if gale:
 		speed *= Winter.WALKER_PACE
@@ -1220,6 +1231,9 @@ func strike_deposit(actor: Dictionary, cell: Vector2i, kind: String, rule: Dicti
 	var result: String
 	var cue: String
 	if remaining > 0:
+		for field: String in ["burning", "burns"]:
+			if entry.has(field):
+				updated[field] = entry[field]
 		result = ("chopped:%d" if tree else "rock_hit:%d") % remaining
 		cue = "wood-chop" if tree else "stone-hit"
 	else:
@@ -2927,6 +2941,9 @@ func snapshot(id: String) -> Dictionary:
 			cracks.erase(cell)
 	if not cracks.is_empty():
 		result.ice = cracks
+	var strikes := storms.visible_strikes(point)
+	if not strikes.is_empty():
+		result.strikes = strikes
 	var needs := _player_needs(player, Calendar.is_night(result.calendar_time) or Winter.is_harsh(self), true)
 	if not needs.is_empty():
 		result.needs = needs

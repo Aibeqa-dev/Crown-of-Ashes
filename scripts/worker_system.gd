@@ -315,7 +315,7 @@ func tick_worker(sim: RefCounted, id: String, npc: Dictionary, interval: float) 
 			else:
 				routes.erase(id)
 			return
-		var moved := point(npc).move_toward(waypoint, interval * sim.snow_speed(id, 3.2))
+		var moved := point(npc).move_toward(waypoint, interval * sim.snow_speed(id, 3.2) * sim.Wind.pace(waypoint - point(npc), sim.wind))
 		npc.x = moved.x
 		npc.y = moved.y
 		if moved.is_equal_approx(waypoint):
@@ -391,7 +391,7 @@ func choose_work(sim: RefCounted, id: String, npc: Dictionary) -> void:
 	for y in range(-10, 11):
 		for x in range(-10, 11):
 			var cell := center + Vector2i(x, y)
-			if sim.world.resource_at(cell) == "wood" and sim.resource_left(cell, "wood") > 0:
+			if sim.world.resource_at(cell) == "wood" and sim.resource_left(cell, "wood") > 0 and not sim.storms.is_burning(cell):
 				trees.append(cell)
 	trees.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.distance_squared_to(from) < b.distance_squared_to(from))
 	var reachable := ResidentJobs.roomy_first(sim, trees)

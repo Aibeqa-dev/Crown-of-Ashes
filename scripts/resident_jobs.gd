@@ -367,7 +367,7 @@ func gather(sim: RefCounted, id: String, npc: Dictionary, task: Dictionary) -> v
 			var kind: String = sim.world.resource_at(cell)
 			if not gather_source_matches(task.item, task.source, kind):
 				continue
-			if sim.resource_left(cell, kind) <= 0 or sim.footprint.has(cell):
+			if sim.resource_left(cell, kind) <= 0 or sim.footprint.has(cell) or sim.storms.is_burning(cell):
 				continue
 			if claimed(id, resource_claim(cell)):
 				occupied = true
@@ -400,7 +400,7 @@ func gather_target_available(sim: RefCounted, id: String, task: Dictionary, cell
 
 func local_resource_available(sim: RefCounted, id: String, task: Dictionary, cell: Vector2i, kind: String) -> bool:
 	return inside_work_area(task, Vector2(cell)) and not sim.footprint.has(cell) and Resources.RULES.has(kind) \
-		and sim.resource_left(cell, kind) > 0 and not claimed(id, resource_claim(cell))
+		and sim.resource_left(cell, kind) > 0 and not sim.storms.is_burning(cell) and not claimed(id, resource_claim(cell))
 
 func work_resource(sim: RefCounted, id: String, npc: Dictionary, task: Dictionary, cell: Vector2i, kind: String) -> bool:
 	if at(sim, id, npc, cell, "working", resource_claim(cell), true):
@@ -1334,7 +1334,7 @@ func advance_route(sim: RefCounted, id: String, npc: Dictionary, interval: float
 	if sim.navigation_blockers().has(cell) or not sim.can_move(Vector2(cell)):
 		reset(id)
 		return false
-	var moved := point(npc).move_toward(Vector2(cell), interval * sim.snow_speed(id, 3.2))
+	var moved := point(npc).move_toward(Vector2(cell), interval * sim.snow_speed(id, 3.2) * sim.Wind.pace(Vector2(cell) - point(npc), sim.wind))
 	npc.x = moved.x
 	npc.y = moved.y
 	if moved.is_equal_approx(Vector2(cell)):
