@@ -160,8 +160,10 @@ func _sorted_sites(sim: RefCounted, origin: Vector2i, depths: Dictionary, after:
 	return cells
 
 func _place_captive(sim: RefCounted, origin: Vector2i, depths: Dictionary) -> bool:
+	# The first captive is within the power of a hero with stone weapons.
+	var crew := ["sentry", "sentry" if captive_round(sim) == 0 else "enforcer"]
 	for cell: Vector2i in _sorted_sites(sim, origin, depths, 0, CAPTIVE_WALK, near_score):
-		if _is_watched(sim, cell) or not _place_camp(sim, cell, ["sentry", "enforcer"], "", CAMP_SPACING):
+		if _is_watched(sim, cell) or not _place_camp(sim, cell, crew, "", CAMP_SPACING):
 			continue
 		sim.data.captive_round = captive_round(sim)
 		return true

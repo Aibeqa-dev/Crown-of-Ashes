@@ -1,12 +1,14 @@
 extends SceneTree
 
 const Obstacles = preload("res://scripts/obstacles.gd")
+const Yards = preload("res://scripts/yards.gd")
 const Session = preload("res://scripts/network_system.gd")
 const World = preload("res://scripts/world_system.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
 const BUILD_SITES := {"settlement_center": Vector2i.ZERO, "house": Vector2i(0, -2), "warehouse": Vector2i(0, 4)}
 const START := Vector2i.ZERO
+const MEETING_PLACE := Vector2i(1, 3)
 const FAR_CLEARING := Vector2i(22, 0)
 const NEIGHBORS := [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.UP, Vector2i.DOWN]
 const MINIMUM_STORED_STONE := 3
@@ -228,6 +230,9 @@ func _populate(first: Client, second: Client) -> void:
 	await create_timer(0.18).timeout
 	if not await _action(second, "transfer", ["stone", true], "stored:%d" % stone):
 		return
+	# The warehouse door is within sight of a barbarian camp, so nobody waits there.
+	if not await _walk_route(second, _route_to(second, MEETING_PLACE)):
+		return
 	if not await _rescue_resident(first):
 		return
 	if not await _wait_for(func() -> bool: return first.frame.residents.size() == 1 and second.frame.residents.size() == 1,
@@ -247,7 +252,7 @@ func _populate(first: Client, second: Client) -> void:
 		return
 	print("SMOKE_STEP completed three buildings together, shared supplies and verified the worker")
 
-	if not await _walk_route(second, _route_to(second, START + Vector2i(1, 6))):
+	if not await _walk_route(second, _route_to(second, MEETING_PLACE)):
 		return
 	if not await _walk_route(first, _route_beside(first, Vector2i(second.position().round()))):
 		return
@@ -594,7 +599,7 @@ func _equip(client: Client, item: String) -> bool:
 func _rescue_resident(client: Client) -> bool:
 	if not await _equip(client, "stone_sword"):
 		return false
-	var home := Vector2i(client.position().round())
+	var home := MEETING_PLACE + Vector2i.LEFT
 	var camp_id := ""
 	var best: Array[Vector2i] = []
 	var camps: Dictionary = client.frame.get("camps", {})
@@ -674,7 +679,7 @@ func _route_to(client: Client, goal: Vector2i) -> Array[Vector2i]:
 	return terrain.find_path(start, goal, blocked)
 
 
-## Trees, rocks, fires, chests and cages that a hero has to walk around.
+## Trees, rocks, fires, chests, cages and things in the yards that a hero has to walk around.
 func _things_around(client: Client, center: Vector2i) -> Dictionary:
 	var things := {}
 	for y in range(-30, 31):
@@ -686,6 +691,8 @@ func _things_around(client: Client, center: Vector2i) -> Dictionary:
 	for building: Dictionary in client.frame.buildings.values():
 		if Obstacles.building_radius(building) > 0.0:
 			things[Vector2i(int(building.x), int(building.y))] = true
+	for cell: Vector2i in Yards.solid_of(client.frame.buildings.values()):
+		things[cell] = true
 	for camp: Dictionary in client.frame.get("camps", {}).values():
 		things[Vector2i(camp.fire_position.round())] = true
 		if camp.has("chest"):
