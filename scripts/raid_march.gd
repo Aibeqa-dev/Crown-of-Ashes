@@ -1,0 +1,225 @@
+extends RefCounted
+## Where a raid comes from and how it gets to the village.
+## The raiders gather where nobody of the village can see them and run in from there.
+## One search from the village serves the whole group: every cell knows how many steps are left,
+## so nobody needs a long search of his own.
+
+const World = preload("res://scripts/world_system.gd")
+const Placement = preload("res://scripts/building_placement.gd")
+const Fog = preload("res://scripts/fog_of_war_manager.gd")
+## The least distance from the center of the village and the size of the searched square.
+const NEAREST := 26.0
+const REACH := 56
+## A view reaches a little farther than its border, because people walk while the raiders gather.
+const SIGHT_MARGIN := 3
+## The search goes on for so many steps after the first hidden cell, so that raids come from different sides.
+const VARIETY := 14
+## Raiders run up to here. Closer to the center each one looks for a way of his own.
+const RUN_END := 10.0
+const SPEED := 4.0
+const RETRY := 5.0
+
+var _raid_id := ""
+var _steps := {}
+var _root := Vector2i.ZERO
+var _strides := {}
+var _search_at := 0.0
+
+## Places for a group, side by side, or nothing. When the whole neighborhood is in view,
+## the group appears as far from everybody as it can.
+func gather(raids: RefCounted, sim: RefCounted, raid_id: String, center: Dictionary, entrance: Vector2i, count: int, breaches: Dictionary) -> Array[Vector2i]:
+	var anchor := Vector2i(raids.point(center).round())
+	var viewers := watchers(sim)
+	var taken := _occupied(raids, sim)
+	var villages := _villages(sim, anchor)
+	var spare: Array[Vector2i] = []
+	var spare_steps := {}
+	# Around the trees first, then between them, at last through the walls of a closed village.
+	for attempt: Array in [[false, {}], [true, {}], [true, breaches]]:
+		if attempt[1].is_empty() and not raids.open_cell(sim, entrance):
+			continue
+		var hidden: Array[Vector2i] = []
+		var outside: Array[Vector2i] = []
+		var steps := _spread(raids, sim, anchor, entrance, attempt[1], attempt[0], func(cell: Vector2i) -> bool:
+			if taken.has(cell) or sim.is_obstacle(cell) or not raids.dry_cell(sim, cell) \
+					or Placement.within_territory(villages, Vector2(cell), sim.TERRITORY):
+				return false
+			outside.append(cell)
+			if Vector2(cell).distance_to(Vector2(anchor)) < NEAREST or Fog.is_in_sight(cell, viewers):
+				return false
+			hidden.append(cell)
+			return hidden.size() >= count)
+		if hidden.size() >= count:
+			_remember(raid_id, entrance, steps)
+			var rng := RandomNumberGenerator.new()
+			rng.seed = hash([sim.data.seed, raid_id])
+			return _around(hidden, hidden[rng.randi_range(0, hidden.size() - 1)], count)
+		if spare.is_empty() and outside.size() >= count:
+			spare = outside
+			spare_steps = steps
+	if spare.is_empty():
+		return []
+	_remember(raid_id, entrance, spare_steps)
+	var best := spare[0]
+	var room := -INF
+	for cell in spare:
+		var nearest := INF
+		for disc in viewers:
+			nearest = minf(nearest, Vector2(cell).distance_to(Vector2(disc.x, disc.y)) - disc.z)
+		if viewers.is_empty():
+			nearest = Vector2(cell).distance_to(Vector2(anchor))
+		if nearest > room:
+			room = nearest
+			best = cell
+	return _around(spare, best, count)
+
+## Everything the players and the residents can see, with a margin.
+static func watchers(sim: RefCounted) -> Array[Vector3i]:
+	var discs: Array[Vector3i] = []
+	for id: String in sim.sessions.values():
+		var hero: Dictionary = sim.data.players[id]
+		discs.append(Vector3i(roundi(hero.x), roundi(hero.y), Fog.PLAYER_RADIUS + SIGHT_MARGIN))
+	for npc: Dictionary in sim.data.npcs.values():
+		discs.append(Vector3i(roundi(npc.x), roundi(npc.y), Fog.RESIDENT_RADIUS + SIGHT_MARGIN))
+	return discs
+
+## Whether the raider still has to run to the village.
+func is_far(raids: RefCounted, anchor: Vector2, bandit: Dictionary, near := RUN_END) -> bool:
+	return raids.point(bandit).distance_squared_to(anchor) > near * near
+
+## Moves a raider along the common way. Returns false when there is none from his place.
+func advance(raids: RefCounted, sim: RefCounted, raid: Dictionary, anchor: Vector2, id: String, bandit: Dictionary, speed: float) -> bool:
+	var cell := Vector2i(raids.point(bandit).round())
+	if not _covers(raids, sim, raid, anchor, cell):
+		return false
+	var stride: Vector2i = _strides.get(id, cell)
+	if stride == cell and raids.point(bandit).is_equal_approx(Vector2(cell)) or not _steps.has(stride) \
+			or _steps[stride] > _steps[cell] or raids.point(bandit).distance_squared_to(Vector2(stride)) > 2.5 or not raids.dry_cell(sim, stride):
+		stride = _next(raids, sim, cell)
+		if stride == cell:
+			# Something new stands in the way.
+			_steps = {}
+			return false
+		_strides[id] = stride
+	return raids.follow_path(sim, bandit, [stride], speed, raids.Rules.SIM_STEP)
+
+## The cell where the run of a raider ends, to plan the rest of the way from there.
+func arrival(raids: RefCounted, sim: RefCounted, raid: Dictionary, anchor: Vector2, position: Vector2) -> Vector2:
+	var cell := Vector2i(position.round())
+	if position.distance_to(anchor) <= RUN_END or not _covers(raids, sim, raid, anchor, cell):
+		return position
+	while Vector2(cell).distance_to(anchor) > RUN_END:
+		var next := _next(raids, sim, cell)
+		if next == cell:
+			return position
+		cell = next
+	return Vector2(cell)
+
+func forget(id: String) -> void:
+	_strides.erase(id)
+
+func _remember(raid_id: String, root: Vector2i, steps: Dictionary) -> void:
+	_raid_id = raid_id
+	_root = root
+	_steps = steps
+	_strides.clear()
+
+## A loaded raid, or one that found a new wall, needs a new search.
+func _covers(raids: RefCounted, sim: RefCounted, raid: Dictionary, anchor: Vector2, cell: Vector2i) -> bool:
+	if _raid_id == raid.id and _steps.has(cell):
+		return true
+	if _raid_id == raid.id and sim.clock < _search_at:
+		return false
+	_search_at = sim.clock + RETRY
+	var target: Dictionary = sim.data.buildings.get(raid.target, {})
+	if target.is_empty():
+		return false
+	var wanted := {}
+	for id: String in raids.living_ids(sim, raid.id):
+		var bandit: Dictionary = sim.data.bandits[id]
+		var place := Vector2i(raids.point(bandit).round())
+		if is_far(raids, anchor, bandit) and raids.dry_cell(sim, place):
+			wanted[place] = true
+	var root: Vector2i = sim.entrance_of(target)
+	var breaches: Dictionary = raids.siege_blockers(sim, raid.owner, anchor, raid.target)
+	for attempt: Array in [[false, {}], [true, {}], [true, breaches]]:
+		if attempt[1].is_empty() and not raids.open_cell(sim, root):
+			continue
+		var missing := wanted.duplicate()
+		var steps := _spread(raids, sim, Vector2i(anchor.round()), root, attempt[1], attempt[0], func(place: Vector2i) -> bool:
+			missing.erase(place)
+			return missing.is_empty())
+		if steps.has(cell):
+			_remember(raid.id, root, steps)
+			return true
+	_remember(raid.id, root, {})
+	return false
+
+## Steps to `root` for the cells around it. The search ends some steps after `enough` has said yes.
+func _spread(raids: RefCounted, sim: RefCounted, anchor: Vector2i, root: Vector2i, breaches: Dictionary, through_trees: bool, enough: Callable) -> Dictionary:
+	var steps := {root: 0}
+	var queue: Array[Vector2i] = [root]
+	var area := Rect2i(anchor - Vector2i.ONE * REACH, Vector2i.ONE * (REACH * 2 + 1))
+	var last := 1 << 30
+	var head := 0
+	while head < queue.size():
+		var cell := queue[head]
+		head += 1
+		var step: int = steps[cell]
+		if step > last:
+			break
+		if enough.call(cell) and last == 1 << 30:
+			last = step + VARIETY
+		for side: Vector2i in World.DIRECTIONS:
+			var next := cell + side
+			if steps.has(next) or not area.has_point(next) or not (raids.dry_cell(sim, next) or breaches.has(next)) \
+					or (not through_trees and sim.is_obstacle(next)):
+				continue
+			steps[next] = step + 1
+			queue.append(next)
+	return steps
+
+## The neighbor that is nearer to the village and lies most directly on the way there.
+func _next(raids: RefCounted, sim: RefCounted, cell: Vector2i) -> Vector2i:
+	var here: int = _steps[cell]
+	var ahead := Vector2(_root - cell).normalized()
+	var best := cell
+	var score := -INF
+	for x in range(-1, 2):
+		for y in range(-1, 2):
+			var next := cell + Vector2i(x, y)
+			if next == cell or int(_steps.get(next, here)) >= here or not raids.dry_cell(sim, next):
+				continue
+			# Nobody cuts the corner of a tree, of the water or of a wall that has just risen.
+			if x != 0 and y != 0 and not [cell + Vector2i(x, 0), cell + Vector2i(0, y)].all(func(side: Vector2i) -> bool:
+					return _steps.has(side) and raids.dry_cell(sim, side)):
+				continue
+			var fit := Vector2(x, y).normalized().dot(ahead)
+			if fit > score:
+				score = fit
+				best = next
+	return best
+
+static func _around(cells: Array[Vector2i], rally: Vector2i, count: int) -> Array[Vector2i]:
+	cells.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		var first := a.distance_squared_to(rally)
+		var second := b.distance_squared_to(rally)
+		return first < second if first != second else a.x < b.x or (a.x == b.x and a.y < b.y))
+	return cells.slice(0, count)
+
+static func _occupied(raids: RefCounted, sim: RefCounted) -> Dictionary:
+	var taken := {}
+	for group in ["npcs", "bandits", "captives"]:
+		for actor: Dictionary in sim.data.get(group, {}).values():
+			taken[Vector2i(raids.point(actor).round())] = true
+	for id: String in sim.sessions.values():
+		taken[Vector2i(raids.point(sim.data.players[id]).round())] = true
+	return taken
+
+static func _villages(sim: RefCounted, anchor: Vector2i) -> Array[Vector2]:
+	var centers: Array[Vector2] = []
+	for site: Dictionary in sim.data.settlements.values():
+		for where in Placement.territory_centers(site):
+			if where.distance_to(Vector2(anchor)) <= REACH * 1.5 + sim.TERRITORY:
+				centers.append(where)
+	return centers

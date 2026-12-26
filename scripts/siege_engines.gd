@@ -40,6 +40,8 @@ const SWING_SECONDS := 0.5
 const RAM_REACH := 0.8
 const ARRIVAL_DISTANCE := 17.0
 const ARRIVAL_SEARCH := 1500
+## On the way to the village an engine rolls faster than among the houses.
+const ROAD_PACE := 1.8
 const CREW := 2
 const LONE_PACE := 0.6
 const CREW_REACH := 1.7
@@ -112,6 +114,8 @@ static func arrive(raids: RefCounted, sim: RefCounted, raid: Dictionary) -> void
 ## Every place has a way to the raiders that is wide enough for the wheels.
 static func _far_places(raids: RefCounted, sim: RefCounted, raid: Dictionary, first: Dictionary, count: int) -> Array[Vector2i]:
 	var center: Vector2 = raids.siege_origin(sim, raid)
+	var farthest := maxf(ARRIVAL_DISTANCE, raids.point(first).distance_to(center)) + 8.0
+	var viewers: Array[Vector3i] = raids.March.watchers(sim)
 	var start := Vector2i(raids.point(first).round())
 	var seen := {start: true}
 	var queue: Array[Vector2i] = [start]
@@ -120,11 +124,11 @@ static func _far_places(raids: RefCounted, sim: RefCounted, raid: Dictionary, fi
 	while head < queue.size() and head < ARRIVAL_SEARCH and found.size() < count:
 		var cell := queue[head]
 		head += 1
-		if Vector2(cell).distance_to(center) >= ARRIVAL_DISTANCE and found.all(func(other: Vector2i) -> bool: return other.distance_squared_to(cell) >= 9):
+		if Vector2(cell).distance_to(center) >= ARRIVAL_DISTANCE and not raids.March.Fog.is_in_sight(cell, viewers) and found.all(func(other: Vector2i) -> bool: return other.distance_squared_to(cell) >= 9):
 			found.append(cell)
 		for side: Vector2i in Placement.World.DIRECTIONS:
 			var next := cell + side
-			if not seen.has(next) and raids.dry_cell(sim, next) and not sim.is_obstacle(next) and Vector2(next).distance_to(center) <= ARRIVAL_DISTANCE + 6.0:
+			if not seen.has(next) and raids.dry_cell(sim, next) and not sim.is_obstacle(next) and Vector2(next).distance_to(center) <= farthest:
 				seen[next] = true
 				queue.append(next)
 	return found
@@ -218,6 +222,11 @@ static func advance(raids: RefCounted, sim: RefCounted, raid: Dictionary, anchor
 		engine.moved_at = sim.clock
 		return
 	var speed := float(KINDS[engine.variant].speed) * (1.0 if hands >= CREW else LONE_PACE)
+	if raids.march.is_far(raids, anchor, engine, ARRIVAL_DISTANCE) and raids.march.advance(raids, sim, raid, anchor, id, engine, sim.snow_speed(id, speed * ROAD_PACE)):
+		engine.state = "advance"
+		engine.moved_at = sim.clock
+		engine.attack_at = sim.clock + SETUP_SECONDS
+		return
 	var busy := _batter(raids, sim, raid, anchor, id, engine, speed) if engine.variant == "ram" \
 		else _shell(raids, sim, raid, anchor, id, engine, speed)
 	if busy:
