@@ -27,6 +27,9 @@ var waiting: Array = []
 var shown := {}
 var snapshot_in := 0.0
 var tick_in := 0.0
+# What the current frame spends its time on, in milliseconds, and the same for the slowest frames.
+var parts := {}
+var slowest_frames: Array[Dictionary] = []
 var lines := PackedStringArray()
 
 func _initialize() -> void:
@@ -40,6 +43,7 @@ func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(options.out)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
+	RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(), true)
 	_say("%s, %s, %dx%d, quality %s" % [RenderingServer.get_video_adapter_name(), OS.get_processor_name(),
 		root.size.x, root.size.y, options.quality])
 	for raid: Array in RAIDS:
@@ -50,7 +54,10 @@ func _run() -> void:
 		view = load("res://World3D.tscn").instantiate()
 		root.add_child(view)
 		view.setup(sim.world)
-		view.prepare_battle()
+		if view.has_method("prepare_battle"):
+			view.prepare_battle()
+		# The test moves the view itself to see how long that takes.
+		view.set_process(false)
 		view.set_display_preferences(options.quality, false, "E")
 		Overhaul.apply(view, true)
 		view.snap_focus(Sim.position(sim.data.players[hero]))
@@ -106,6 +113,9 @@ func _play(seconds: float) -> Array[float]:
 	var frames: Array[float] = []
 	var last := Time.get_ticks_usec()
 	var spent := 0.0
+	var compiled := _pipelines()
+	slowest_frames = []
+	parts = {}
 	while spent < seconds:
 		await process_frame
 		var now := Time.get_ticks_usec()
@@ -113,15 +123,51 @@ func _play(seconds: float) -> Array[float]:
 		last = now
 		spent += delta
 		frames.append(delta * 1000.0)
+		var viewport := root.get_viewport_rid()
+		parts.whole = delta * 1000.0
+		parts.at = spent
+		parts.draw_cpu = RenderingServer.viewport_get_measured_render_time_cpu(viewport) + RenderingServer.get_frame_setup_time_cpu()
+		parts.draw_gpu = RenderingServer.viewport_get_measured_render_time_gpu(viewport)
+		parts.pipelines = _pipelines() - compiled
+		compiled += parts.pipelines
+		_keep_slow(parts)
+		parts = {}
 		_host(minf(delta, 0.1))
+		var from := Time.get_ticks_usec()
+		view._process(delta)
+		_spend("view", from)
 	return frames
+
+func _spend(what: String, from: int) -> void:
+	parts[what] = float(parts.get(what, 0.0)) + (Time.get_ticks_usec() - from) / 1000.0
+
+func _keep_slow(frame: Dictionary) -> void:
+	slowest_frames.append(frame)
+	if slowest_frames.size() > 200:
+		_cut_slow()
+
+func _cut_slow() -> void:
+	slowest_frames.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.whole > b.whole)
+	slowest_frames.resize(mini(slowest_frames.size(), 10))
+
+## Shaders that the graphics driver had to build so far. A picture waits for each of them.
+func _pipelines() -> int:
+	var total := 0
+	for monitor in [Performance.PIPELINE_COMPILATIONS_CANVAS, Performance.PIPELINE_COMPILATIONS_MESH,
+			Performance.PIPELINE_COMPILATIONS_SURFACE, Performance.PIPELINE_COMPILATIONS_DRAW, Performance.PIPELINE_COMPILATIONS_SPECIALIZATION]:
+		total += int(Performance.get_monitor(monitor))
+	return total
 
 ## The same work that a host does between two pictures.
 func _host(delta: float) -> void:
 	tick_in += delta
 	while tick_in >= TICK:
 		tick_in -= TICK
+		var from := Time.get_ticks_usec()
 		_tick()
+		_spend("battle", from)
+		parts.steps = int(parts.get("steps", 0)) + 1
+		from = Time.get_ticks_usec()
 		snapshot_in += TICK
 		if snapshot_in >= TURN:
 			snapshot_in = 0.0
@@ -130,14 +176,17 @@ func _host(delta: float) -> void:
 			frame.calendar_time = Calendar.DAY_SECONDS * 2.0 + 12.0
 			shown = frame.duplicate(true)
 			waiting = senders.keys()
+			_spend("collect", from)
 		elif not shown.is_empty():
 			view.set_snapshot(shown, "")
 			shown = {}
+			_spend("show", from)
 		elif not waiting.is_empty():
 			sim.refresh_moving()
 			var guest: String = waiting.pop_front()
 			var update: Dictionary = senders[guest].pack(sim.snapshot(guest))
 			senders[guest].confirm(update.serial)
+			_spend("guest", from)
 
 func _report(raid: Array, place: String, frames: Array[float]) -> void:
 	var total := 0.0
@@ -159,6 +208,12 @@ func _report(raid: Array, place: String, frames: Array[float]) -> void:
 			detailed += int(entity.body_motion.active)
 	_say("%s %s: %d raiders, %d in the world view, %d detailed | %.0f FPS on average, %.0f FPS in the slowest 1%%, longest frame %.0f ms" % [raid[0], place,
 		sim.raid.summary().remaining, visible, detailed, frames.size() * 1000.0 / total, slow.size() * 1000.0 / slowest, frames[-1]])
+	_cut_slow()
+	for frame in slowest_frames:
+		var words := PackedStringArray()
+		for key: String in frame:
+			words.append("%s %s" % [key, frame[key] if frame[key] is int else "%.1f" % frame[key]])
+		_say("    slow frame: " + ", ".join(words))
 	if detailed > Motion.DETAILED_RAIDERS:
 		_say("ARMY_LOAD_FAILED too many detailed raiders")
 

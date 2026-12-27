@@ -63,6 +63,12 @@ const ACTORS := ["players", "npcs", "bandits", "animals"]
 ## Raiders and residents may come into view many at a time. Only so many of them appear with the snapshot itself.
 const CROWD := ["npcs", "bandits"]
 const ARRIVALS_AT_ONCE := 1
+# Raiders far from the middle of a big battle take a snapshot over this many frames, and their clips move less often.
+const LATE_FRAMES := 4
+const CLIP_FRAMES := 2
+const HIDDEN_FRAMES := 4
+# How far beyond the picture a raider still counts as seen, so that shadows and heads do not freeze at the edge.
+const SEEN_MARGIN := 2.5
 const PICTURE_MSAA := {"high": Viewport.MSAA_4X, "medium": Viewport.MSAA_2X}
 # Model simplification error allowed on screen, in pixels.
 const PICTURE_LOD := {"high": 1.0, "medium": 2.0, "low": 2.0}
@@ -174,6 +180,10 @@ var quiet := false:
 			_glow.light_specular = 0.1
 			add_child(_glow)
 var _newcomers: Array[Array] = []
+# Raiders of the crowd who have not taken over the last snapshot yet.
+var _late := {}
+var _late_at_once := 0
+var _frame_count := 0
 # Somebody has already appeared with the snapshot of this frame.
 var _admitted := false
 var _entities: Dictionary = {}
@@ -956,9 +966,14 @@ func _process(delta: float) -> void:
 	_tremor = move_toward(_tremor, 0.0, delta * 2.2)
 	_admit_newcomer()
 	motion.share_detail(_camera_center, delta, _entities)
+	_update_late()
+	_frame_count += 1
+	var planes := camera.get_frustum()
 	for key: String in _entities:
 		var entity: Dictionary = _entities[key]
-		if entity.group in ACTORS:
+		if entity.get("crowd", false):
+			_move_crowd(entity, delta, planes)
+		elif entity.group in ACTORS:
 			_move_actor(entity, delta)
 	var player: Dictionary = _entities.get("players:" + _own_id, {})
 	if _follow_player and not player.is_empty():
@@ -1354,7 +1369,12 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {}), at_once :
 				var opened := bool(data.get("opened", false)) and fog.is_visible(Vector2i(target.round()))
 				entity.site_label.modulate = Color("b1b7ae") if opened else Color("f0cf91")
 			elif group in ACTORS:
-				_update_actor_record(entity, data, target, spawned)
+				if entity.get("crowd", false) and not spawned and not at_once:
+					# Whoever still waits from the last snapshot keeps the place in the queue.
+					_late[key] = raw_id
+				else:
+					_late.erase(key)
+					_update_actor_record(entity, data, target, spawned)
 			elif group == "captives":
 				entity.node.position = _ground(target)
 			elif group == "chests":
@@ -1394,7 +1414,38 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {}), at_once :
 			_entities[key].node.hide()
 			_entities[key].node.queue_free()
 			_entities.erase(key)
+			_late.erase(key)
+	_late_at_once = ceili(_late.size() / float(LATE_FRAMES))
 	_update_building_selection()
+
+## The crowd of a battle takes over a snapshot in small groups, so that no single frame carries the whole army.
+func _update_late() -> void:
+	for _index in mini(_late_at_once, _late.size()):
+		var key: String = _late.keys()[0]
+		var raw_id: Variant = _late[key]
+		_late.erase(key)
+		var data: Dictionary = _frame.get("bandits", {}).get(raw_id, {})
+		if _entities.has(key) and not data.is_empty():
+			_update_actor_record(_entities[key], data, _point(data), false)
+
+## Moves a raider of the crowd. Out of the picture this happens only every few frames, in the picture only the clips wait.
+func _move_crowd(entity: Dictionary, delta: float, planes: Array[Plane]) -> void:
+	entity.waited = float(entity.get("waited", 0.0)) + delta
+	entity.unmoved = float(entity.get("unmoved", 0.0)) + delta
+	var turn := _frame_count + int(entity.turn)
+	var seen := _is_seen(entity.node.position, planes)
+	if seen or turn % HIDDEN_FRAMES == 0:
+		_move_actor(entity, entity.unmoved)
+		entity.unmoved = 0.0
+	if turn % (CLIP_FRAMES if seen else HIDDEN_FRAMES) == 0:
+		motion.slow_pace(entity, entity.waited)
+		entity.waited = 0.0
+
+func _is_seen(at: Vector3, planes: Array[Plane]) -> bool:
+	for plane in planes:
+		if plane.distance_to(at) > SEEN_MARGIN:
+			return false
+	return true
 
 ## Whoever did not find a place in the last snapshot comes into view one by one, so that an army does not stop the picture.
 func _admit_newcomer() -> void:

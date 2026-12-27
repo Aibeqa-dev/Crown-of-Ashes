@@ -119,6 +119,9 @@ func _show(next: String) -> void:
 	_place(0.0)
 
 func _process(delta: float) -> void:
+	follow(delta)
+
+func follow(delta: float) -> void:
 	refresh()
 	if _model != null and is_visible_in_tree():
 		_place(delta)

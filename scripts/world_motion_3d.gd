@@ -108,10 +108,10 @@ func preferences(low: bool, reduced: bool, entities: Dictionary) -> void:
 func _detailed() -> bool:
 	return not _low and not _reduced
 
-## Gives the detailed movement to the raiders nearest to the middle of the picture.
+## Gives the detailed movement to the raiders nearest to the middle of the picture. The rest are the crowd of a battle.
 func share_detail(center: Vector2, delta: float, entities: Dictionary) -> void:
 	_crowd_in -= delta
-	if _crowd_in > 0.0 or not _detailed():
+	if _crowd_in > 0.0:
 		return
 	_crowd_in = CROWD_SECONDS
 	var raiders: Array[Array] = []
@@ -123,9 +123,40 @@ func share_detail(center: Vector2, delta: float, entities: Dictionary) -> void:
 	for index in raiders.size():
 		var entity: Dictionary = raiders[index][1]
 		var plain := index >= DETAILED_RAIDERS
-		if entity.get("plain", false) != plain:
+		entity.crowd = plain
+		if not plain:
+			keep_pace(entity)
+		if _detailed() and entity.get("plain", false) != plain:
 			entity.plain = plain
 			entity.body_motion.enable(not plain)
+
+## Moves the clips of a raider in the crowd only now and then, by all the time that has passed since.
+func slow_pace(entity: Dictionary, waited: float) -> void:
+	var animation: AnimationPlayer = entity.animation
+	if not is_instance_valid(animation):
+		return
+	var held := Avatar.held_node(entity.visual)
+	if not entity.get("slowed", false):
+		entity.slowed = true
+		animation.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+		if held != null:
+			held.set_process(false)
+	animation.advance(waited)
+	if held != null:
+		held.follow(waited)
+
+## Lets the clips run by themselves again.
+func keep_pace(entity: Dictionary) -> void:
+	if not entity.get("slowed", false):
+		return
+	entity.slowed = false
+	entity.waited = 0.0
+	var animation: AnimationPlayer = entity.animation
+	if is_instance_valid(animation):
+		animation.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
+	var held := Avatar.held_node(entity.visual)
+	if held != null:
+		held.set_process(true)
 
 ## Prepares a new actor. Different phases keep a group from breathing in step.
 func install(entity: Dictionary) -> void:
@@ -139,6 +170,7 @@ func install(entity: Dictionary) -> void:
 	entity.stagger_speed = Vector2.ZERO
 	entity.tempo = 0.9 + float(posmod(seed_value >> 4, 100)) * 0.002
 	entity.step_phase = 0
+	entity.turn = posmod(seed_value, 64)
 	entity.gaze_in = _rng.randf_range(0.1, 0.8)
 	entity.gesture_in = _rng.randf_range(4.0, 20.0)
 	entity.greet_in = 0.0
@@ -319,6 +351,7 @@ func has_pending_hit(entity: Dictionary) -> bool:
 
 ## Starts the fall of an actor marked by observe(). Players keep their own model, so they pass a copy.
 func fall(entity: Dictionary, double: Node3D = null) -> void:
+	keep_pace(entity)
 	entity.erase("dying")
 	var blow: Dictionary = entity.get("blow", {})
 	entity.erase("blow")
