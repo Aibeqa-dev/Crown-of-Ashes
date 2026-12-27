@@ -158,6 +158,33 @@ static func _attach(skeleton: Skeleton3D, bone: String) -> BoneAttachment3D:
 	return attachment
 
 
+## Loads bodies and what they hold ahead of time, so that nobody waits for a file when somebody comes into view.
+static func prepare(kinds: Array, tools: Array) -> void:
+	for kind: String in kinds:
+		var source := _body_source(kind)
+		if not source.is_empty():
+			# Reading the mesh back from the graphics card stops the picture.
+			_cloth_of(source)
+	for tool: String in tools:
+		HeldItem._scene(tool)
+
+
+## A hero who falls wakes up in shorts. The bare body is cut out of the dressed one, which takes too long for a battle.
+static func prepare_heroes(skeleton: Skeleton3D) -> void:
+	for sex: String in ["m", "f"]:
+		var bare := _body_source("bare_" + sex)
+		if not bare.is_empty():
+			_cloth_of(bare)
+			Shorts.worn(bare[0])
+		for style in Looks.HAIR_STYLES:
+			var hero := _body_source("hero_%s%d" % [sex, style])
+			if hero.is_empty():
+				continue
+			_cloth_of(hero)
+			if not _heads.has(hero[0]):
+				_heads[hero[0]] = _head_only(hero[0], hero[1], skeleton)
+
+
 static func _body_source(kind: String) -> Array:
 	if _bodies.has(kind):
 		return _bodies[kind]

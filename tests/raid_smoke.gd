@@ -42,7 +42,6 @@ func _run() -> void:
 
 func check_schedules(path: String) -> bool:
 	var days := {}
-	var sizes := {}
 	var minutes := {}
 	for seed in [1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 1848, 742190]:
 		var sim := Sim.new()
@@ -53,13 +52,12 @@ func check_schedules(path: String) -> bool:
 		var minute := int(plan.minute)
 		var group := int(plan.size)
 		var scheduled_minutes := Calendar.minutes(float(plan.due_at) + 0.001)
-		if not check(day in [4, 5] and group in [7, 8] and scheduled_minutes == (day - 1) * 1440 + minute,
+		if not check(day in [4, 5] and group == 4 and scheduled_minutes == (day - 1) * 1440 + minute,
 				"schedule uses the selected displayed day, minute and group size"):
 			return false
 		days[day] = true
-		sizes[group] = true
 		minutes[minute] = true
-	return check(days.size() == 2 and sizes.size() == 2 and minutes.size() > 2, "multiple seeds produce both days, both sizes and varied times")
+	return check(days.size() == 2 and minutes.size() > 2, "multiple seeds produce both days and varied times")
 
 func check_battle(path: String) -> bool:
 	var sim := Sim.new()

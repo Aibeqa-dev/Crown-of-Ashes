@@ -16,6 +16,11 @@ const STRUCTURE_DAMAGE := 4.0
 const SIEGE_RETRY := 0.75
 const MOAT_NEAR := 12.0
 const MOAT_MEMORY := 3.0
+## So many raiders think within one tick. A larger group shares its turn out over the ticks of a step.
+const AT_ONCE := 10
+## Looking for a way is the slowest thought. After so many of them the others think within the next tick.
+const SEARCHES_AT_ONCE := 3
+const SPARE_PACE := 1.25
 
 var _simulation: WeakRef
 var _routes := {}
@@ -26,6 +31,10 @@ var _ford: RefCounted
 var _moat_at := Vector2.INF
 var _moat_seen := 0.0
 var _elapsed := 0.0
+# Those who have not had their turn yet.
+var _turns: Array[String] = []
+var _turns_in_step := 0
+var _searches := 0
 var march := March.new()
 var _retry_spawn_at := 0.0
 var _retry_loot_at := 0.0
@@ -43,7 +52,7 @@ func summary() -> Dictionary:
 	var sim: RefCounted = _simulation.get_ref()
 	var raid: Dictionary = sim.data.first_raid
 	var public := {"id": raid.id, "state": raid.state, "day": int(raid.day), "minute": int(raid.minute),
-		"due_minute": int(raid.due_minute), "due_at": float(raid.due_at), "size": int(raid.size), "remaining": 0,
+		"due_minute": int(raid.due_minute), "due_at": float(raid.due_at), "size": _group_size(sim, raid) if raid.state in ["scheduled", "awaiting_settlement"] else int(raid.size), "remaining": 0,
 		"owner": raid.owner, "target": raid.target, "wave": int(raid.get("wave", 1))}
 	for field in ["spawned_at", "spawned_minute", "completed_at", "repelled"]:
 		if raid.has(field):
@@ -68,7 +77,7 @@ func advance(delta: float) -> void:
 	retry_loot(sim, raid)
 	if raid.state == "completed":
 		if sim.clock >= float(raid.get("completed_at", 0.0)) + Rules.AFTERMATH:
-			sim.data.first_raid = Rules.schedule_next(int(sim.data.seed), raid,
+			sim.data.first_raid = Rules.schedule_next(raid,
 				Calendar.minutes(sim.calendar_time() + 0.000001), str(sim.data.get("world_id", "")))
 		return
 	if raid.state != "active":
@@ -78,23 +87,51 @@ func advance(delta: float) -> void:
 		# A time jump that triggers the raid leaves the attackers at their visible spawn.
 		return
 	_elapsed += minf(maxf(delta, 0.0), Rules.SIM_STEP)
-	if _elapsed + 0.000001 < Rules.SIM_STEP:
-		return
-	_elapsed = maxf(0.0, _elapsed - Rules.SIM_STEP)
+	if _elapsed + 0.000001 >= Rules.SIM_STEP:
+		_elapsed = maxf(0.0, _elapsed - Rules.SIM_STEP)
+		if not _begin_step(sim, raid):
+			_turns.clear()
+			return
+	# A little faster than needed, to make up for the ticks with long searches.
+	var share := ceili(_turns_in_step * SPARE_PACE * maxf(delta, 0.0) / Rules.SIM_STEP)
+	_take_turns(sim, raid, maxi(AT_ONCE, share), delta + 0.000001 < Rules.SIM_STEP)
+
+## What happens once in a step. Returns false when the raid is over.
+func _begin_step(sim: RefCounted, raid: Dictionary) -> bool:
 	var attackers := living_ids(sim, raid.id)
 	if attackers.is_empty():
 		finish_raid(sim, raid, true)
-		return
+		return false
 	if Engines.abandon(self, sim, raid, attackers):
-		return
+		return false
 	var anchor := siege_origin(sim, raid)
 	Engines.advance_stones(self, sim, raid, anchor)
 	Warriors.advance_missiles(self, sim, raid, anchor)
 	if not ensure_siege_target(sim, raid, anchor, attackers):
+		return false
+	_turns_in_step = attackers.size()
+	# Whoever is late comes first and has another turn of the new step after that. Nobody is late by more than a step.
+	_turns = _turns.slice(-attackers.size()) + attackers
+	return true
+
+func _take_turns(sim: RefCounted, raid: Dictionary, count: int, sparing := false) -> void:
+	if _turns.is_empty() or count <= 0:
 		return
-	for id in attackers:
-		# An engine that is left behind goes in the middle of a step.
-		if sim.data.bandits.has(id):
+	var attackers: Array[String] = _turns.slice(0, count)
+	_turns = _turns.slice(count)
+	var anchor := siege_origin(sim, raid)
+	_searches = 0
+	for index in attackers.size():
+		# The raid may end in the middle of a turn.
+		if raid.state != "active":
+			_turns.clear()
+			return
+		if sparing and _searches >= SEARCHES_AT_ONCE:
+			_turns = attackers.slice(index) + _turns
+			return
+		var id := attackers[index]
+		# An engine that is left behind goes in the middle of a step, and others fall between two ticks.
+		if float(sim.data.bandits.get(id, {}).get("health", 0.0)) > 0.0:
 			var bandit: Dictionary = sim.data.bandits[id]
 			var facing := Vector2(float(bandit.get("facing_x", 0.0)), float(bandit.get("facing_y", 0.0)))
 			advance_bandit(sim, raid, anchor, id, bandit)
@@ -102,7 +139,9 @@ func advance(delta: float) -> void:
 		# The approach is over with the first blow of either side.
 		if float(sim.data.bandits.get(id, {}).get("swing_until", 0.0)) > 0.0:
 			raid.engaged = true
-		if not ensure_siege_target(sim, raid, anchor, attackers):
+		if not local_structure(sim, raid.owner, anchor, sim.data.buildings.get(raid.target, {})) \
+				and not ensure_siege_target(sim, raid, anchor, living_ids(sim, raid.id)):
+			_turns.clear()
 			break
 
 func start_raid(sim: RefCounted, raid: Dictionary, minute: int) -> void:
@@ -112,6 +151,7 @@ func start_raid(sim: RefCounted, raid: Dictionary, minute: int) -> void:
 		return
 	var center: Dictionary = sim.data.buildings[altar]
 	var approach: Vector2i = sim.entrance_of(center)
+	raid.size = _group_size(sim, raid)
 	var cells: Array[Vector2i] = march.gather(self, sim, raid.id, center, approach, int(raid.size), siege_blockers(sim, center.owner, point(center), altar))
 	if cells.size() != int(raid.size):
 		raid.state = "awaiting_settlement"
@@ -122,7 +162,7 @@ func start_raid(sim: RefCounted, raid: Dictionary, minute: int) -> void:
 		var facing := Vector2(approach - cell).normalized()
 		var serial := int(raid.get("serial", 1))
 		var id := ("bandit_first_%02d" % (index + 1)) if serial == 1 else "bandit_%d_%02d" % [serial, index + 1]
-		sim.data.bandits[id] = Rules.warrior(int(raid.get("wave", 1)), index)
+		sim.data.bandits[id] = Rules.warrior(int(raid.get("wave", 1)), index, int(raid.size))
 		sim.data.bandits[id].merge({"raid_id": raid.id, "x": cell.x, "y": cell.y, "state": "advance", "swing_until": 0.0, "attack_at": sim.clock + float(index) * 0.16,
 			"facing_x": facing.x, "facing_y": facing.y})
 	raid.owner = center.owner
@@ -132,6 +172,10 @@ func start_raid(sim: RefCounted, raid: Dictionary, minute: int) -> void:
 	raid.spawned_minute = minute
 	raid.state = "active"
 	Engines.arrive(self, sim, raid)
+
+## Everybody who plays right now brings raiders of his own.
+static func _group_size(sim: RefCounted, raid: Dictionary) -> int:
+	return Rules.group_size(int(raid.get("wave", 1)), int(raid.day), sim.sessions.size())
 
 ## The oldest settlement meets the first raid, then the raids go round every settlement in turn.
 func raid_altar(sim: RefCounted, serial: int) -> String:
@@ -313,6 +357,7 @@ func plan_attack(sim: RefCounted, owner: String, anchor: Vector2, objective: Str
 	return plan
 
 func _plan_way(sim: RefCounted, owner: String, anchor: Vector2, objective: String, position: Vector2, dry: bool) -> Dictionary:
+	_searches += 1
 	var direct := direct_attack(sim, objective, position, dry)
 	if not direct.is_empty():
 		return direct
@@ -652,6 +697,7 @@ func route_to(sim: RefCounted, origin: Vector2i, goal: Vector2i, alternate: bool
 		for offset: Vector2i in World.DIRECTIONS:
 			choices.append(goal + offset)
 	var squeeze: Array[Vector2i] = []
+	_searches += 1
 	for tile in choices:
 		if tile == origin or not open_cell(sim, tile):
 			continue

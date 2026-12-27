@@ -62,6 +62,12 @@ static func clip(rig: Skeleton3D, own: Animation, armed: bool, choice: int) -> A
 		_clips[key] = _build(rig, own, list[index], armed)
 	return _clips[key]
 
+## Makes every clip ahead of time, because each one takes long enough to stop the picture for a moment.
+static func prepare(rig: Skeleton3D, own: Animation) -> void:
+	for armed: bool in [false, true]:
+		for choice in (ARMED if armed else FREE).size():
+			clip(rig, own, armed, choice)
+
 static func _build(rig: Skeleton3D, own: Animation, moments: Array, armed: bool) -> Animation:
 	var path := ""
 	for track in own.get_track_count():

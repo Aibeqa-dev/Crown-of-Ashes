@@ -97,7 +97,7 @@ static func settle(sim: RefCounted, hero: String, wave: int, clan: String) -> vo
 	var due := Calendar.minutes(sim.calendar_time()) + roundi(NOTICE_SECONDS * Calendar.MINUTES_PER_DAY / Calendar.DAY_SECONDS)
 	raid.merge({
 		"wave": wave, "serial": wave, "id": "raid-%d-%s" % [wave, sim.data.get("world_id", "")],
-		"size": mini(RaidRules.LARGEST_GROUP, RaidRules.MIN_BANDITS + (wave - 1) * RaidRules.WAVE_GROWTH),
+		"size": RaidRules.group_size(wave, 1, 1),
 		"due_minute": due, "due_at": (due - Calendar.START_MINUTE) * Calendar.DAY_SECONDS / Calendar.MINUTES_PER_DAY,
 		"day": floori(float(due) / Calendar.MINUTES_PER_DAY) + 1, "minute": due % Calendar.MINUTES_PER_DAY,
 	}, true)

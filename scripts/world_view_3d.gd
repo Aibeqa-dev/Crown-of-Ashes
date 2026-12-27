@@ -60,6 +60,18 @@ const HEALTH_BAR_WIDTH := 56
 const BUILDING_FADE_RANGE := 8.0
 const BUILDING_FADE_RAY_LENGTH := 12.0
 const ACTORS := ["players", "npcs", "bandits", "animals"]
+## Raiders and residents may come into view many at a time. Only so many of them appear with the snapshot itself.
+const CROWD := ["npcs", "bandits"]
+const ARRIVALS_AT_ONCE := 1
+# Raiders far from the middle of a big battle take a snapshot over this many frames, and their clips move less often.
+const LATE_FRAMES := 4
+const CLIP_FRAMES := 2
+const HIDDEN_FRAMES := 4
+# How far beyond the picture a raider still counts as seen, so that shadows and heads do not freeze at the edge.
+const SEEN_MARGIN := 2.5
+# Fighters that are drawn once while the world opens.
+const REHEARSAL_DEPTH := 300.0
+const REHEARSAL_FRAMES := 4
 const PICTURE_MSAA := {"high": Viewport.MSAA_4X, "medium": Viewport.MSAA_2X}
 # Model simplification error allowed on screen, in pixels.
 const PICTURE_LOD := {"high": 1.0, "medium": 2.0, "low": 2.0}
@@ -70,6 +82,8 @@ const GROUPS := ["players", "npcs", "bandits", "animals", "buildings", "drops", 
 ## With this width the pack is a little over a third of the height of a hero.
 const BACKPACK_WIDTH := 0.28
 const STRATEGY_GROUPS := ["npcs", "buildings"]
+# Work repeats these clips, a blow or a shot plays them once.
+const WORK_CLIPS := [&"Chop", &"Mine", &"Shoot"]
 const SWING_CLIPS := {"axe": &"Chop", "pickaxe": &"Mine", "iron_pickaxe": &"Mine", "bow": &"Shoot"}
 # When the string and the torch leave the hand in the clips Shoot and Attack.
 const BOW_LOOSED := 0.55
@@ -168,6 +182,15 @@ var quiet := false:
 			_glow.light_energy = GLOW_ENERGY
 			_glow.light_specular = 0.1
 			add_child(_glow)
+var _newcomers: Array[Array] = []
+# Raiders of the crowd who have not taken over the last snapshot yet.
+var _late := {}
+var _late_at_once := 0
+var _frame_count := 0
+var _rehearsal: Node3D
+var _rehearsal_frames := 0
+# Somebody has already appeared with the snapshot of this frame.
+var _admitted := false
 var _entities: Dictionary = {}
 var _health_textures: Dictionary = {}
 var _sources: Dictionary = {}
@@ -452,6 +475,70 @@ func face_target(target: Vector2) -> void:
 	if not actor.is_empty():
 		motion.aim(actor, target - _point(_frame.get("players", {}).get(_own_id, {})))
 
+## Loads the models of a fight while the world opens. Otherwise the first raider, guard or engine of each kind
+## stops the picture for a moment in the middle of the battle.
+func prepare_battle() -> void:
+	var tools: Array = ["stone_knife"] + Avatar.ROLE_TOOLS.values() + Avatar.OFFHAND.values()
+	var bodies := ["rival", "commander", "enforcer", "sentry", "guard"]
+	bodies.append_array(Bosses.BOSSES.keys())
+	bodies.append_array(Warriors.KINDS.keys())
+	for fighter: Dictionary in Clans.FIGHTERS.values():
+		bodies.append(fighter.body)
+		tools.append(fighter.weapon)
+	for body: String in Models.RESIDENTS.values():
+		if body not in bodies:
+			bodies.append(body)
+	Avatar.prepare(bodies, tools)
+	WorldSounds.Library.prepare()
+	for model in ["rival"] + Engines.KINDS.keys():
+		_models.instantiate_model(model, true).free()
+	var hero := _models.instantiate_model("player", true)
+	var rigs := hero.find_children("*", "Skeleton3D", true, false)
+	if not rigs.is_empty():
+		Avatar.prepare_heroes(rigs[0])
+	hero.free()
+	_rehearse(bodies)
+
+## Draws one fighter of every kind deep under the ground, so that the graphics driver builds their shaders now and not in battle.
+func _rehearse(bodies: Array) -> void:
+	if is_instance_valid(_rehearsal):
+		return
+	_rehearsal = Node3D.new()
+	_rehearsal.name = "Rehearsal"
+	_rehearsal.position.y = -REHEARSAL_DEPTH
+	add_child(_rehearsal)
+	_rehearsal_frames = REHEARSAL_FRAMES
+	for body: String in bodies:
+		for clan: String in ["", Clans.FIGHTERS.keys()[0]]:
+			var figure := _models.instantiate_model("rival", true)
+			_rehearsal.add_child(figure)
+			Avatar.apply(figure, _resident_look(body), "", body, true, false, clan)
+	for undressed: bool in [false, true]:
+		var hero := _models.instantiate_model("player", true)
+		_rehearsal.add_child(hero)
+		Avatar.apply(hero, {}, "", "", false, undressed)
+	_rehearsal.add_child(_models.instantiate_model("loot_death_backpack"))
+	for animal: String in Models.ANIMAL_SCALE:
+		_rehearsal.add_child(_models.animal_model(animal))
+	for cue: String in ["stone-break", "tree-fall"]:
+		var burst := Impact.new()
+		_rehearsal.add_child(burst)
+		burst.burst(cue, 0, false)
+	var arrow := WorldMotion.Arrow.new()
+	_rehearsal.add_child(arrow)
+	arrow.setup(Vector3.ZERO, Vector3.FORWARD * 20.0, null, func(_at: Vector3) -> void: pass)
+	arrow.kindle(null)
+	for engine: String in Engines.KINDS:
+		_rehearsal.add_child(_models.instantiate_model(engine, true))
+
+func _end_rehearsal() -> void:
+	if _rehearsal == null:
+		return
+	_rehearsal_frames -= 1
+	if _rehearsal_frames <= 0:
+		_rehearsal.queue_free()
+		_rehearsal = null
+
 func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 	var initial := _frame.is_empty()
 	var previous := _frame
@@ -503,7 +590,7 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 	_sync_resources(surface_changed or camera_warp)
 	motion.observe(previous, snapshot, _entities, _occupied, own_id)
 	trench_works.observe(snapshot.get("players", {}), fog.is_visible)
-	_sync_entities(previous.get("drops", {}) if not initial else snapshot.get("drops", {}))
+	_sync_entities(previous.get("drops", {}) if not initial else snapshot.get("drops", {}), initial or camera_warp)
 	if camera_warp:
 		_update_camera()
 	_observe_casts(snapshot)
@@ -932,9 +1019,17 @@ func _process(delta: float) -> void:
 	camera.size = lerpf(camera.size, _zoom, 1.0 - exp(-GLIDE_PACE * delta) if _gliding else weight)
 	_yaw = lerpf(_yaw, _turn, weight) if absf(_turn - _yaw) > 0.0005 else _turn
 	_tremor = move_toward(_tremor, 0.0, delta * 2.2)
+	_admit_newcomer()
+	motion.share_detail(_camera_center, delta, _entities)
+	_end_rehearsal()
+	_update_late()
+	_frame_count += 1
+	var planes := camera.get_frustum()
 	for key: String in _entities:
 		var entity: Dictionary = _entities[key]
-		if entity.group in ACTORS:
+		if entity.get("crowd", false):
+			_move_crowd(entity, delta, planes)
+		elif entity.group in ACTORS:
 			_move_actor(entity, delta)
 	var player: Dictionary = _entities.get("players:" + _own_id, {})
 	if _follow_player and not player.is_empty():
@@ -1273,8 +1368,10 @@ func _remove_resource(cell: Vector2i) -> void:
 	node.queue_free()
 	_resources.erase(cell)
 
-func _sync_entities(known_drops: Dictionary = _frame.get("drops", {})) -> void:
+func _sync_entities(known_drops: Dictionary = _frame.get("drops", {}), at_once := false) -> void:
 	var seen: Dictionary = {}
+	var arrivals := 0
+	_newcomers.clear()
 	var drop_slots: Dictionary = {}
 	for group: String in GROUPS:
 		var records: Dictionary = _chests() if group == "chests" else _frame.get(group, {})
@@ -1299,6 +1396,12 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {})) -> void:
 				entity = {}
 			var spawned := entity.is_empty()
 			if spawned:
+				if group in CROWD and not at_once and not _entities.has(key):
+					if arrivals >= ARRIVALS_AT_ONCE:
+						_newcomers.append([group, raw_id])
+						continue
+					arrivals += 1
+					_admitted = true
 				entity = _spawn_entity(group, id, data, spec, target, just_built)
 				if entity.is_empty():
 					continue
@@ -1322,7 +1425,12 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {})) -> void:
 				var opened := bool(data.get("opened", false)) and fog.is_visible(Vector2i(target.round()))
 				entity.site_label.modulate = Color("b1b7ae") if opened else Color("f0cf91")
 			elif group in ACTORS:
-				_update_actor_record(entity, data, target, spawned)
+				if entity.get("crowd", false) and not spawned and not at_once:
+					# Whoever still waits from the last snapshot keeps the place in the queue.
+					_late[key] = raw_id
+				else:
+					_late.erase(key)
+					_update_actor_record(entity, data, target, spawned)
 			elif group == "captives":
 				entity.node.position = _ground(target)
 			elif group == "chests":
@@ -1362,7 +1470,60 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {})) -> void:
 			_entities[key].node.hide()
 			_entities[key].node.queue_free()
 			_entities.erase(key)
+			_late.erase(key)
+	_late_at_once = ceili(_late.size() / float(LATE_FRAMES))
 	_update_building_selection()
+
+## The crowd of a battle takes over a snapshot in small groups, so that no single frame carries the whole army.
+func _update_late() -> void:
+	for _index in mini(_late_at_once, _late.size()):
+		var key: String = _late.keys()[0]
+		var raw_id: Variant = _late[key]
+		_late.erase(key)
+		var data: Dictionary = _frame.get("bandits", {}).get(raw_id, {})
+		if _entities.has(key) and not data.is_empty():
+			_update_actor_record(_entities[key], data, _point(data), false)
+
+## Moves a raider of the crowd. Out of the picture this happens only every few frames, in the picture only the clips wait.
+func _move_crowd(entity: Dictionary, delta: float, planes: Array[Plane]) -> void:
+	entity.waited = float(entity.get("waited", 0.0)) + delta
+	entity.unmoved = float(entity.get("unmoved", 0.0)) + delta
+	var turn := _frame_count + int(entity.turn)
+	var seen := _is_seen(entity.node.position, planes)
+	if seen or turn % HIDDEN_FRAMES == 0:
+		_move_actor(entity, entity.unmoved)
+		entity.unmoved = 0.0
+	if turn % (CLIP_FRAMES if seen else HIDDEN_FRAMES) == 0:
+		motion.slow_pace(entity, entity.waited)
+		entity.waited = 0.0
+
+func _is_seen(at: Vector3, planes: Array[Plane]) -> bool:
+	for plane in planes:
+		if plane.distance_to(at) > SEEN_MARGIN:
+			return false
+	return true
+
+## Whoever did not find a place in the last snapshot comes into view one by one, so that an army does not stop the picture.
+func _admit_newcomer() -> void:
+	if _admitted:
+		_admitted = false
+		return
+	while not _newcomers.is_empty():
+		var entry: Array = _newcomers.pop_front()
+		var group: String = entry[0]
+		var id := str(entry[1])
+		var data: Dictionary = _frame.get(group, {}).get(entry[1], {})
+		if data.is_empty() or _entities.has(group + ":" + id):
+			continue
+		var target := _point(data)
+		if not _entity_visible(group, id, data, target):
+			continue
+		var entity := _spawn_entity(group, id, data, _entity_spec(group, id, data), target, false)
+		if entity.is_empty():
+			continue
+		_entities[group + ":" + id] = entity
+		_update_actor_record(entity, data, target, true)
+		return
 
 func _is_gate_approach(cell: Vector2i) -> bool:
 	return not _occupied.has(cell) and _world.is_walkable(cell)
@@ -1517,11 +1678,12 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 	if fence and spec != "gate":
 		motion_visual = visual.setup(_models, spec, FENCE_HEIGHT, construct)
 	var animation := Motion.player_for(motion_visual)
-	if group in SWIMMERS and animation != null:
-		# Keep both libraries installed before playback and transitions begin.
-		Motion.local_library(animation, &"")
-		SwimMotion.install(visual, animation)
 	if humanoid and animation != null:
+		# Keep all libraries installed before playback and transitions begin.
+		# Raiders do not work, so none of their clips is played both once and in a loop.
+		Motion.share_library(animation, &"", [] if group == "bandits" else WORK_CLIPS)
+		if group in SWIMMERS:
+			SwimMotion.install(visual, animation)
 		SnowMotion.install(visual, animation)
 	var fire: OmniLight3D
 	if group == "camps" or (group == "buildings" and spec in ["campfire", "bonfire", "torch"]):
@@ -1683,7 +1845,11 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		var gear: Dictionary = data.get("gear", {}) if player else {}
 		if entity.group == "npcs" and data.get("role") == "guard":
 			livery = str(_frame.get("clans", {}).get(entity.owner, ""))
-		var key := Avatar.appearance_key({"appearance": appearance, "clothing": clothing, "respawns": data.get("respawns", 0), "bare": data.get("bare", false), "gear": gear}, role) + livery
+		# Nothing else can change the look of a raider.
+		var worn := role + clothing
+		var key: String = entity.look if entity.group == "bandits" and entity.get("worn", "") == worn \
+			else Avatar.appearance_key({"appearance": appearance, "clothing": clothing, "respawns": data.get("respawns", 0), "bare": data.get("bare", false), "gear": gear}, role) + livery
+		entity.worn = worn
 		if entity.look != key:
 			Avatar.apply(entity.visual, appearance, clothing, role, native_props, player and Avatar.is_undressed(data), livery, gear)
 			entity.look = key

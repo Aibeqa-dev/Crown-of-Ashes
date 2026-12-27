@@ -23,6 +23,9 @@ const BOW_RANGE := Items.BOW_REACH + 1.0
 const BOW_AIM_DOT := 0.80
 const CHEST_HEIGHT := 0.55
 const MAX_BODIES := 14
+# Of an army only the nearest raiders sway, breathe and have clothes that swing. In a crowd nobody can tell.
+const DETAILED_RAIDERS := 24
+const CROWD_SECONDS := 0.5
 const TURN_RATE := {"players": 17.0, "npcs": 9.0, "bandits": 11.0, "animals": 7.0}
 const ENGINE_TURN := 3.0
 const STAGGER_STIFFNESS := 120.0
@@ -64,6 +67,7 @@ var flat: Dictionary[Vector2i, bool] = {}
 var _now := 0.0
 var _reduced := false
 var _low := false
+var _crowd_in := 0.0
 var _bodies: Array[Node3D] = []
 var _tosses: Array[ItemToss] = []
 var _rng := RandomNumberGenerator.new()
@@ -93,6 +97,7 @@ func preferences(low: bool, reduced: bool, entities: Dictionary) -> void:
 	for entity: Dictionary in entities.values():
 		var body: CharacterMotion = entity.get("body_motion")
 		if body != null:
+			entity.plain = false
 			body.enable(_detailed())
 			body.settle()
 		if reduced and entity.has("stagger"):
@@ -102,6 +107,56 @@ func preferences(low: bool, reduced: bool, entities: Dictionary) -> void:
 
 func _detailed() -> bool:
 	return not _low and not _reduced
+
+## Gives the detailed movement to the raiders nearest to the middle of the picture. The rest are the crowd of a battle.
+func share_detail(center: Vector2, delta: float, entities: Dictionary) -> void:
+	_crowd_in -= delta
+	if _crowd_in > 0.0:
+		return
+	_crowd_in = CROWD_SECONDS
+	var raiders: Array[Array] = []
+	for entity: Dictionary in entities.values():
+		if entity.group == "bandits" and entity.has("body_motion"):
+			var at: Vector3 = entity.node.position
+			raiders.append([Vector2(at.x, at.z).distance_squared_to(center), entity])
+	raiders.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	for index in raiders.size():
+		var entity: Dictionary = raiders[index][1]
+		var plain := index >= DETAILED_RAIDERS
+		entity.crowd = plain
+		if not plain:
+			keep_pace(entity)
+		if _detailed() and entity.get("plain", false) != plain:
+			entity.plain = plain
+			entity.body_motion.enable(not plain)
+
+## Moves the clips of a raider in the crowd only now and then, by all the time that has passed since.
+func slow_pace(entity: Dictionary, waited: float) -> void:
+	var animation: AnimationPlayer = entity.animation
+	if not is_instance_valid(animation):
+		return
+	var held := Avatar.held_node(entity.visual)
+	if not entity.get("slowed", false):
+		entity.slowed = true
+		animation.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+		if held != null:
+			held.set_process(false)
+	animation.advance(waited)
+	if held != null:
+		held.follow(waited)
+
+## Lets the clips run by themselves again.
+func keep_pace(entity: Dictionary) -> void:
+	if not entity.get("slowed", false):
+		return
+	entity.slowed = false
+	entity.waited = 0.0
+	var animation: AnimationPlayer = entity.animation
+	if is_instance_valid(animation):
+		animation.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
+	var held := Avatar.held_node(entity.visual)
+	if held != null:
+		held.set_process(true)
 
 ## Prepares a new actor. Different phases keep a group from breathing in step.
 func install(entity: Dictionary) -> void:
@@ -115,6 +170,7 @@ func install(entity: Dictionary) -> void:
 	entity.stagger_speed = Vector2.ZERO
 	entity.tempo = 0.9 + float(posmod(seed_value >> 4, 100)) * 0.002
 	entity.step_phase = 0
+	entity.turn = posmod(seed_value, 64)
 	entity.gaze_in = _rng.randf_range(0.1, 0.8)
 	entity.gesture_in = _rng.randf_range(4.0, 20.0)
 	entity.greet_in = 0.0
@@ -295,6 +351,7 @@ func has_pending_hit(entity: Dictionary) -> bool:
 
 ## Starts the fall of an actor marked by observe(). Players keep their own model, so they pass a copy.
 func fall(entity: Dictionary, double: Node3D = null) -> void:
+	keep_pace(entity)
 	entity.erase("dying")
 	var blow: Dictionary = entity.get("blow", {})
 	entity.erase("blow")
@@ -402,7 +459,7 @@ func animate(entity: Dictionary, delta: float, own_player: Dictionary, entities:
 	_leave_steps(entity, velocity)
 	_leave_wake(entity, velocity, delta)
 	var motion: CharacterMotion = entity.get("body_motion")
-	if motion == null:
+	if motion == null or entity.get("plain", false):
 		return
 	var upright: bool = not entity.get("swim_pose", false) and not prone
 	motion.held = Avatar.held_node(entity.visual)
