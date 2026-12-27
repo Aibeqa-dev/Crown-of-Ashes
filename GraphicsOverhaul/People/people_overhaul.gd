@@ -60,6 +60,12 @@ static func attach(view: Node3D) -> Node:
 	node._view = view
 	node.process_priority = view.process_priority + 70
 	view.add_child(node)
+	var model: Node3D = view._models.instantiate_model("worker", true)
+	var player := Motion.player_for(model)
+	var rigs := model.find_children("*", "Skeleton3D", true, false)
+	if player != null and player.has_animation(&"Idle") and not rigs.is_empty():
+		StandingPoses.prepare(rigs[0], player.get_animation(&"Idle"))
+	model.free()
 	return node
 
 func _exit_tree() -> void:

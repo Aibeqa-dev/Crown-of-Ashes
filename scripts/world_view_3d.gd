@@ -60,6 +60,9 @@ const HEALTH_BAR_WIDTH := 56
 const BUILDING_FADE_RANGE := 8.0
 const BUILDING_FADE_RAY_LENGTH := 12.0
 const ACTORS := ["players", "npcs", "bandits", "animals"]
+## Raiders and residents may come into view many at a time. Only so many of them appear with the snapshot itself.
+const CROWD := ["npcs", "bandits"]
+const ARRIVALS_AT_ONCE := 1
 const PICTURE_MSAA := {"high": Viewport.MSAA_4X, "medium": Viewport.MSAA_2X}
 # Model simplification error allowed on screen, in pixels.
 const PICTURE_LOD := {"high": 1.0, "medium": 2.0, "low": 2.0}
@@ -70,6 +73,8 @@ const GROUPS := ["players", "npcs", "bandits", "animals", "buildings", "drops", 
 ## With this width the pack is a little over a third of the height of a hero.
 const BACKPACK_WIDTH := 0.28
 const STRATEGY_GROUPS := ["npcs", "buildings"]
+# Work repeats these clips, a blow or a shot plays them once.
+const WORK_CLIPS := [&"Chop", &"Mine", &"Shoot"]
 const SWING_CLIPS := {"axe": &"Chop", "pickaxe": &"Mine", "iron_pickaxe": &"Mine", "bow": &"Shoot"}
 # When the string and the torch leave the hand in the clips Shoot and Attack.
 const BOW_LOOSED := 0.55
@@ -168,6 +173,9 @@ var quiet := false:
 			_glow.light_energy = GLOW_ENERGY
 			_glow.light_specular = 0.1
 			add_child(_glow)
+var _newcomers: Array[Array] = []
+# Somebody has already appeared with the snapshot of this frame.
+var _admitted := false
 var _entities: Dictionary = {}
 var _health_textures: Dictionary = {}
 var _sources: Dictionary = {}
@@ -452,6 +460,20 @@ func face_target(target: Vector2) -> void:
 	if not actor.is_empty():
 		motion.aim(actor, target - _point(_frame.get("players", {}).get(_own_id, {})))
 
+## Loads the models of a fight while the world opens. Otherwise the first raider, guard or engine of each kind
+## stops the picture for a moment in the middle of the battle.
+func prepare_battle() -> void:
+	var tools: Array = ["stone_knife"] + Avatar.ROLE_TOOLS.values() + Avatar.OFFHAND.values()
+	var bodies := ["rival", "commander", "enforcer", "sentry", "guard"]
+	bodies.append_array(Bosses.BOSSES.keys())
+	bodies.append_array(Warriors.KINDS.keys())
+	for fighter: Dictionary in Clans.FIGHTERS.values():
+		bodies.append(fighter.body)
+		tools.append(fighter.weapon)
+	Avatar.prepare(bodies, tools)
+	for model in ["rival"] + Engines.KINDS.keys():
+		_models.instantiate_model(model, true).free()
+
 func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 	var initial := _frame.is_empty()
 	var previous := _frame
@@ -503,7 +525,7 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 	_sync_resources(surface_changed or camera_warp)
 	motion.observe(previous, snapshot, _entities, _occupied, own_id)
 	trench_works.observe(snapshot.get("players", {}), fog.is_visible)
-	_sync_entities(previous.get("drops", {}) if not initial else snapshot.get("drops", {}))
+	_sync_entities(previous.get("drops", {}) if not initial else snapshot.get("drops", {}), initial or camera_warp)
 	if camera_warp:
 		_update_camera()
 	_observe_casts(snapshot)
@@ -932,6 +954,7 @@ func _process(delta: float) -> void:
 	camera.size = lerpf(camera.size, _zoom, 1.0 - exp(-GLIDE_PACE * delta) if _gliding else weight)
 	_yaw = lerpf(_yaw, _turn, weight) if absf(_turn - _yaw) > 0.0005 else _turn
 	_tremor = move_toward(_tremor, 0.0, delta * 2.2)
+	_admit_newcomer()
 	motion.share_detail(_camera_center, delta, _entities)
 	for key: String in _entities:
 		var entity: Dictionary = _entities[key]
@@ -1274,8 +1297,10 @@ func _remove_resource(cell: Vector2i) -> void:
 	node.queue_free()
 	_resources.erase(cell)
 
-func _sync_entities(known_drops: Dictionary = _frame.get("drops", {})) -> void:
+func _sync_entities(known_drops: Dictionary = _frame.get("drops", {}), at_once := false) -> void:
 	var seen: Dictionary = {}
+	var arrivals := 0
+	_newcomers.clear()
 	var drop_slots: Dictionary = {}
 	for group: String in GROUPS:
 		var records: Dictionary = _chests() if group == "chests" else _frame.get(group, {})
@@ -1300,6 +1325,12 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {})) -> void:
 				entity = {}
 			var spawned := entity.is_empty()
 			if spawned:
+				if group in CROWD and not at_once and not _entities.has(key):
+					if arrivals >= ARRIVALS_AT_ONCE:
+						_newcomers.append([group, raw_id])
+						continue
+					arrivals += 1
+					_admitted = true
 				entity = _spawn_entity(group, id, data, spec, target, just_built)
 				if entity.is_empty():
 					continue
@@ -1364,6 +1395,28 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {})) -> void:
 			_entities[key].node.queue_free()
 			_entities.erase(key)
 	_update_building_selection()
+
+## Whoever did not find a place in the last snapshot comes into view one by one, so that an army does not stop the picture.
+func _admit_newcomer() -> void:
+	if _admitted:
+		_admitted = false
+		return
+	while not _newcomers.is_empty():
+		var entry: Array = _newcomers.pop_front()
+		var group: String = entry[0]
+		var id := str(entry[1])
+		var data: Dictionary = _frame.get(group, {}).get(entry[1], {})
+		if data.is_empty() or _entities.has(group + ":" + id):
+			continue
+		var target := _point(data)
+		if not _entity_visible(group, id, data, target):
+			continue
+		var entity := _spawn_entity(group, id, data, _entity_spec(group, id, data), target, false)
+		if entity.is_empty():
+			continue
+		_entities[group + ":" + id] = entity
+		_update_actor_record(entity, data, target, true)
+		return
 
 func _is_gate_approach(cell: Vector2i) -> bool:
 	return not _occupied.has(cell) and _world.is_walkable(cell)
@@ -1518,11 +1571,12 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 	if fence and spec != "gate":
 		motion_visual = visual.setup(_models, spec, FENCE_HEIGHT, construct)
 	var animation := Motion.player_for(motion_visual)
-	if group in SWIMMERS and animation != null:
-		# Keep both libraries installed before playback and transitions begin.
-		Motion.local_library(animation, &"")
-		SwimMotion.install(visual, animation)
 	if humanoid and animation != null:
+		# Keep all libraries installed before playback and transitions begin.
+		# Raiders do not work, so none of their clips is played both once and in a loop.
+		Motion.share_library(animation, &"", [] if group == "bandits" else WORK_CLIPS)
+		if group in SWIMMERS:
+			SwimMotion.install(visual, animation)
 		SnowMotion.install(visual, animation)
 	var fire: OmniLight3D
 	if group == "camps" or (group == "buildings" and spec in ["campfire", "bonfire", "torch"]):
@@ -1684,7 +1738,11 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		var gear: Dictionary = data.get("gear", {}) if player else {}
 		if entity.group == "npcs" and data.get("role") == "guard":
 			livery = str(_frame.get("clans", {}).get(entity.owner, ""))
-		var key := Avatar.appearance_key({"appearance": appearance, "clothing": clothing, "respawns": data.get("respawns", 0), "bare": data.get("bare", false), "gear": gear}, role) + livery
+		# Nothing else can change the look of a raider.
+		var worn := role + clothing
+		var key: String = entity.look if entity.group == "bandits" and entity.get("worn", "") == worn \
+			else Avatar.appearance_key({"appearance": appearance, "clothing": clothing, "respawns": data.get("respawns", 0), "bare": data.get("bare", false), "gear": gear}, role) + livery
+		entity.worn = worn
 		if entity.look != key:
 			Avatar.apply(entity.visual, appearance, clothing, role, native_props, player and Avatar.is_undressed(data), livery, gear)
 			entity.look = key

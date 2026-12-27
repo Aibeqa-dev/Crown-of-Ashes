@@ -1153,6 +1153,7 @@ func _welcomed(id: String, seed: int) -> void:
 	view = WorldScene.instantiate() as Node3D
 	add_child(view)
 	view.setup(world, language, not session.multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
+	view.prepare_battle()
 	audio.set_in_world(true)
 	audio.field = view.sounds
 	_build_hud()

@@ -30,6 +30,9 @@ const SCULL := [
 	[0.75, Vector3(0.27, -0.25, 0.33), Vector3(0.8, -0.8, -0.4)],
 ]
 
+# The clips depend only on the rig, and all people share one.
+static var _libraries := {}
+
 static func install(model: Node3D, player: AnimationPlayer) -> void:
 	if player == null or player.has_animation_library(LIBRARY):
 		return
@@ -39,10 +42,12 @@ static func install(model: Node3D, player: AnimationPlayer) -> void:
 		return
 	var rig: Skeleton3D = rigs[0]
 	var path := animation_root.get_path_to(rig)
-	var library := AnimationLibrary.new()
-	library.add_animation(&"Swim", _clip(path, rig, SWIM_SECONDS, _crawl_pose))
-	library.add_animation(&"Tread", _clip(path, rig, TREAD_SECONDS, _tread_pose))
-	player.add_animation_library(LIBRARY, library)
+	if not _libraries.has(path):
+		var library := AnimationLibrary.new()
+		library.add_animation(&"Swim", _clip(path, rig, SWIM_SECONDS, _crawl_pose))
+		library.add_animation(&"Tread", _clip(path, rig, TREAD_SECONDS, _tread_pose))
+		_libraries[path] = library
+	player.add_animation_library(LIBRARY, _libraries[path])
 
 static func _clip(path: NodePath, rig: Skeleton3D, seconds: float, pose: Callable) -> Animation:
 	var clip := Animation.new()
