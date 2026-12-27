@@ -27,7 +27,9 @@ func _check_turns(raid: Dictionary, army: Array[String]) -> void:
 		_tick()
 		var after: Array = sim.raid._turns
 		var begun: bool = after.size() > before.size()
-		var queue: Array = before + sim.raid.living_ids(sim, raid.id) if begun else before
+		var living: Array = sim.raid.living_ids(sim, raid.id)
+		# Turns that are late by more than a step are dropped, not taken.
+		var queue: Array = before.slice(-living.size()) + living if begun else before
 		var done: int = queue.size() - after.size()
 		most = maxi(most, done)
 		for id: String in queue.slice(0, done):
