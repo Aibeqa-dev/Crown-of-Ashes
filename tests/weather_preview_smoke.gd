@@ -12,7 +12,7 @@ func _run() -> void:
 	var preview := Preview.instantiate()
 	root.add_child(preview)
 	preview.view.set_display_preferences("high", false, "E")
-	for shader: Shader in [preload("res://art/terrain_fog.gdshader"), preload("res://art/ash/canopy.gdshader")]:
+	for shader: Shader in [preload("res://GraphicsOverhaul/Terrain/overhaul_ground.gdshader"), preload("res://art/ash/canopy.gdshader")]:
 		_check(not shader.get_shader_uniform_list().is_empty(), "Shader uniforms are missing: " + shader.resource_path)
 	_check_picture(preview.view, "high", Viewport.MSAA_4X, true, true)
 	_check_picture(preview.view, "medium", Viewport.MSAA_2X, false, true)

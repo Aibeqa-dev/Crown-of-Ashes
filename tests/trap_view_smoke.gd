@@ -36,7 +36,7 @@ func _run() -> void:
 	root.add_child(view)
 	view.setup(sim.world)
 	view.set_display_preferences(options.get("quality", "high"), false, "E")
-	Overhaul.apply(view, true)
+	Overhaul.apply(view)
 	_calendar(2 * Calendar.DAY_SECONDS + 12.0)
 	ground = _open_ground()
 	sim.data.bandits.clear()

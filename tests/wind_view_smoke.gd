@@ -32,7 +32,7 @@ func _run() -> void:
 	root.add_child(view)
 	view.setup(sim.world)
 	view.set_display_preferences(options.get("quality", "high"), false, "E")
-	Overhaul.apply(view, true)
+	Overhaul.apply(view)
 	for state: String in options.get("only", ",".join(PackedStringArray(STATES))).split(","):
 		print("%.0f s, %s" % [Time.get_ticks_msec() * 0.001, state])
 		if state != "calm":

@@ -1,8 +1,11 @@
 shader_type spatial;
+#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 render_mode cull_disabled;
+#else
+render_mode cull_disabled, shadows_disabled;
+#endif
 
-// A copy of art/nature/grass.gdshader for the thicker tuft of vegetation_overhaul.gd.
-// New: tall and short parts of the meadow, seed heads, dark roots and gusts that can be seen from afar.
+// Tall and short parts of the meadow, seed heads, dark roots and gusts that can be seen from afar.
 // One tuft per instance. COLOR: forest, upland, random, 1. UV: height on the blade, tone of the blade.
 #include "res://art/nature/landscape.gdshaderinc"
 
@@ -59,7 +62,9 @@ void fragment() {
 	// Blades take the light of the ground they stand on.
 	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 	ALBEDO = pigment(blade);
+#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 	BACKLIGHT = ALBEDO * vec3(0.42, 0.46, 0.20);
+#endif
 	EMISSION = vec3(0.018, 0.023, 0.034) * unexplored;
 	SPECULAR = 0.10 + 0.12 * shine;
 	ROUGHNESS = mix(0.88, 0.62, rain);

@@ -1,10 +1,7 @@
 extends Node
-## Experimental life of the villages in World3D: cottages that differ, and firewood, carts, laundry and beds in the yards.
+## Life of the villages in World3D: cottages that differ, and firewood, carts, laundry and beds in the yards.
 ## The host chooses the places, see scripts/yards.gd. Carts, haystacks and firewood have to be walked around, so the game
 ## itself draws them, see scripts/yard_things_3d.gd. The rest is a part of the picture.
-## Removing the node gives every house its own model back and clears the yards.
-##
-## var village := VillageOverhaul.attach(view)
 
 const VillageOverhaul = preload("res://GraphicsOverhaul/Village/village_overhaul.gd")
 const Placement = preload("res://scripts/building_placement.gd")
@@ -20,18 +17,6 @@ const SEARCH_SECONDS := 0.25
 const BARE := 0.35
 const OWN_MESH := &"village_overhaul_mesh"
 const RAIN := 0.08
-
-var enabled := true:
-	set(value):
-		if enabled == value:
-			return
-		enabled = value
-		if _view == null:
-			return
-		if enabled:
-			_refresh()
-		else:
-			_restore()
 
 var _view: Node3D
 var _until_search := 0.0
@@ -60,13 +45,7 @@ static func attach(view: Node3D) -> Node:
 	node._refresh()
 	return node
 
-func _exit_tree() -> void:
-	if enabled:
-		_restore()
-
 func _process(delta: float) -> void:
-	if not enabled:
-		return
 	_until_search -= delta
 	if _until_search <= 0.0:
 		_until_search = SEARCH_SECONDS
@@ -140,8 +119,7 @@ func _change(entity: Dictionary, body: MeshInstance3D, mesh: Mesh) -> void:
 	if entity.fade != null:
 		var meshes: Array[MeshInstance3D] = [body]
 		entity.fade = BuildingFade.new(meshes)
-	if enabled:
-		_dress(entity.visual)
+	_dress(entity.visual)
 
 ## Puts the things of one yard on the ground. They hang on the building, so they disappear with it.
 func _stock(id: String, entity: Dictionary) -> void:
@@ -183,7 +161,7 @@ func _add(holder: Node3D, part: String, mesh: Mesh) -> MeshInstance3D:
 
 func _dress(model: Node) -> void:
 	var materials := _view.get_node_or_null(^"MaterialOverhaul")
-	if materials != null and materials.enabled:
+	if materials != null:
 		materials.dress(model)
 
 ## Grass must not grow through a bed or a cart. The game forgets these places when it draws its yards again.
@@ -220,25 +198,6 @@ func _cover(yard: Node3D) -> void:
 				visual.visible = _dry
 			else:
 				visual.material_overlay = cap
-
-func _restore() -> void:
-	for id in _yards:
-		if is_instance_valid(_yards[id]):
-			_yards[id].queue_free()
-	_yards.clear()
-	_known = []
-	_plan = {}
-	if not is_instance_valid(_view):
-		return
-	_grow_over()
-	for entity: Dictionary in _view._entities.values():
-		if entity.group != "buildings" or not is_instance_valid(entity.get("visual")):
-			continue
-		var body := _body(entity.visual)
-		if body != null and body.has_meta(OWN_MESH):
-			var own: Mesh = body.get_meta(OWN_MESH)
-			body.remove_meta(OWN_MESH)
-			_change(entity, body, own)
 
 static func _body(model: Node) -> MeshInstance3D:
 	if model is MeshInstance3D:

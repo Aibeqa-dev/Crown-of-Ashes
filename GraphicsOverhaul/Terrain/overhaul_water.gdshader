@@ -1,8 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, depth_draw_never;
 
-// Experimental water. A copy of art/nature/water.gdshader: the edge fades over the wet silt, the foam breaks up into
-// patches and the shallows are clear. relief_overhaul_smoke.gd reports when the original changes.
+// The edge of the water fades over the wet silt, the foam breaks up into patches and the shallows are clear.
 
 #include "res://art/nature/landscape.gdshaderinc"
 

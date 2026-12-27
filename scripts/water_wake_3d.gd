@@ -1,7 +1,7 @@
 extends RefCounted
 ## Rings and foam that swimmers leave on the water. The water shader draws them from this short list.
 
-# Keep in step with the array in art/nature/water.gdshader.
+# Keep in step with the array in overhaul_water.gdshader.
 const CAPACITY := 24
 const SECONDS := 2.4
 

@@ -1,5 +1,5 @@
 extends RefCounted
-## Draws the carts, haystacks and firewood that stop people, with the new graphics and without them.
+## Draws the carts, haystacks and firewood that stop people.
 ## The host chooses the places, see yards.gd. The things hang on their building, so they disappear with it.
 
 const Yards = preload("res://scripts/yards.gd")
