@@ -3,10 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
+uid="uid://bpcsyxlcvpws4"
+path="res://.godot/imported/merchant.glb-1be785fdba5a554426cb99e4175f8b21.scn"
 
 [deps]
 
 source_file="res://art/ash/people_old/merchant.glb"
+dest_files=["res://.godot/imported/merchant.glb-1be785fdba5a554426cb99e4175f8b21.scn"]
 
 [params]
 

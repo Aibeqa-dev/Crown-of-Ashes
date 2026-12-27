@@ -3,10 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
+uid="uid://xyd6j3ktlmnc"
+path="res://.godot/imported/hunter.glb-e5d9e3fa1d56324cf5868592e6906650.scn"
 
 [deps]
 
 source_file="res://art/ash/people_old/hunter.glb"
+dest_files=["res://.godot/imported/hunter.glb-e5d9e3fa1d56324cf5868592e6906650.scn"]
 
 [params]
 

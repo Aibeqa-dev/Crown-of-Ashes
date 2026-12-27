@@ -3,10 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
+uid="uid://b1cdc12q50wca"
+path="res://.godot/imported/rival.glb-9051ea40763062e233c87566dfd70faf.scn"
 
 [deps]
 
 source_file="res://art/ash/people_old/rival.glb"
+dest_files=["res://.godot/imported/rival.glb-9051ea40763062e233c87566dfd70faf.scn"]
 
 [params]
 

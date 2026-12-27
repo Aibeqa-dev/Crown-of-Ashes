@@ -3,10 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
+uid="uid://bhpyhu8xi82ks"
+path="res://.godot/imported/arsonist.glb-e9cc03070865f52e6761a15b8494bfb2.scn"
 
 [deps]
 
 source_file="res://art/ash/people_old/arsonist.glb"
+dest_files=["res://.godot/imported/arsonist.glb-e9cc03070865f52e6761a15b8494bfb2.scn"]
 
 [params]
 

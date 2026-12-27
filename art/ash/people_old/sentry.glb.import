@@ -3,10 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
+uid="uid://c30mcrx1aivtf"
+path="res://.godot/imported/sentry.glb-8502c6bb0f47f06abe67321a7b4efad2.scn"
 
 [deps]
 
 source_file="res://art/ash/people_old/sentry.glb"
+dest_files=["res://.godot/imported/sentry.glb-8502c6bb0f47f06abe67321a7b4efad2.scn"]
 
 [params]
 

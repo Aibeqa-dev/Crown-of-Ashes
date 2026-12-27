@@ -3,10 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
+uid="uid://cm4t73ctdibnw"
+path="res://.godot/imported/guard.glb-8b9ef306f4a52967b1d7cf55202183ff.scn"
 
 [deps]
 
 source_file="res://art/ash/people_old/guard.glb"
+dest_files=["res://.godot/imported/guard.glb-8b9ef306f4a52967b1d7cf55202183ff.scn"]
 
 [params]
 

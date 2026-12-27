@@ -3,10 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
+uid="uid://caspit5avsyg8"
+path="res://.godot/imported/swordsman.glb-e4c0aa8a6d3379746256da530e653581.scn"
 
 [deps]
 
 source_file="res://art/ash/people_old/swordsman.glb"
+dest_files=["res://.godot/imported/swordsman.glb-e4c0aa8a6d3379746256da530e653581.scn"]
 
 [params]
 

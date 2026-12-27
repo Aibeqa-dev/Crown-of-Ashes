@@ -3,10 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
+uid="uid://utwibdb8pj57"
+path="res://.godot/imported/bare_f.glb-49f9914cab73782518b9e148a0233f8d.scn"
 
 [deps]
 
 source_file="res://art/ash/people_old/bare_f.glb"
+dest_files=["res://.godot/imported/bare_f.glb-49f9914cab73782518b9e148a0233f8d.scn"]
 
 [params]
 

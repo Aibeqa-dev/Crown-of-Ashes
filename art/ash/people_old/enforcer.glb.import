@@ -3,10 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
+uid="uid://owjkrc78uxfk"
+path="res://.godot/imported/enforcer.glb-f1d5d40539fea64a198da807e44a900c.scn"
 
 [deps]
 
 source_file="res://art/ash/people_old/enforcer.glb"
+dest_files=["res://.godot/imported/enforcer.glb-f1d5d40539fea64a198da807e44a900c.scn"]
 
 [params]
 

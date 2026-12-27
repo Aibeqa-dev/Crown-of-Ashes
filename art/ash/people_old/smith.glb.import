@@ -3,10 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
+uid="uid://dln42l8q5ofkx"
+path="res://.godot/imported/smith.glb-9133df66ab45e2e750231ab1958055d1.scn"
 
 [deps]
 
 source_file="res://art/ash/people_old/smith.glb"
+dest_files=["res://.godot/imported/smith.glb-9133df66ab45e2e750231ab1958055d1.scn"]
 
 [params]
 

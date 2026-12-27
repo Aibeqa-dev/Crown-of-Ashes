@@ -3,10 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
+uid="uid://gdiv5x6mud0v"
+path="res://.godot/imported/farmer.glb-b9f8e03817b958d3cd2b4950e3487036.scn"
 
 [deps]
 
 source_file="res://art/ash/people_old/farmer.glb"
+dest_files=["res://.godot/imported/farmer.glb-b9f8e03817b958d3cd2b4950e3487036.scn"]
 
 [params]
 

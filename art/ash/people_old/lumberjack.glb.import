@@ -3,10 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
+uid="uid://c3kaaya4gguoj"
+path="res://.godot/imported/lumberjack.glb-54804b077b943b4994bf3873b1f513cd.scn"
 
 [deps]
 
 source_file="res://art/ash/people_old/lumberjack.glb"
+dest_files=["res://.godot/imported/lumberjack.glb-54804b077b943b4994bf3873b1f513cd.scn"]
 
 [params]
 

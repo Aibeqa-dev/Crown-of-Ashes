@@ -3,10 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
+uid="uid://cod05p7yaidns"
+path="res://.godot/imported/captive.glb-94ada0eafffaf49396cfb9c657b76cb0.scn"
 
 [deps]
 
 source_file="res://art/ash/people_old/captive.glb"
+dest_files=["res://.godot/imported/captive.glb-94ada0eafffaf49396cfb9c657b76cb0.scn"]
 
 [params]
 

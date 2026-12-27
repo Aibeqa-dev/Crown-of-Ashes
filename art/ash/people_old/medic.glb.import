@@ -3,10 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
+uid="uid://d1itfyre1qkkt"
+path="res://.godot/imported/medic.glb-593de8973441d8a8e44a9327f963392d.scn"
 
 [deps]
 
 source_file="res://art/ash/people_old/medic.glb"
+dest_files=["res://.godot/imported/medic.glb-593de8973441d8a8e44a9327f963392d.scn"]
 
 [params]
 

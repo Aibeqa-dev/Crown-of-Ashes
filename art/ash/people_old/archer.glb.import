@@ -3,10 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
+uid="uid://cgvearxfx5nve"
+path="res://.godot/imported/archer.glb-a0c8ac1485b491dac8a363f10253635e.scn"
 
 [deps]
 
 source_file="res://art/ash/people_old/archer.glb"
+dest_files=["res://.godot/imported/archer.glb-a0c8ac1485b491dac8a363f10253635e.scn"]
 
 [params]
 

@@ -3,10 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
+uid="uid://wx2o41s8aaae"
+path="res://.godot/imported/boss_gundar.glb-d624066b0c7ab584906d40efa7450cae.scn"
 
 [deps]
 
 source_file="res://art/ash/people_old/boss_gundar.glb"
+dest_files=["res://.godot/imported/boss_gundar.glb-d624066b0c7ab584906d40efa7450cae.scn"]
 
 [params]
 

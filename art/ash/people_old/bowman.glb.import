@@ -3,10 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
+uid="uid://bmor8g17bors4"
+path="res://.godot/imported/bowman.glb-8c20f4e759443ec42de0e31d00b8a4e1.scn"
 
 [deps]
 
 source_file="res://art/ash/people_old/bowman.glb"
+dest_files=["res://.godot/imported/bowman.glb-8c20f4e759443ec42de0e31d00b8a4e1.scn"]
 
 [params]
 

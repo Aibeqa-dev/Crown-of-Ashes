@@ -3,10 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
+uid="uid://mdrakti8b7vh"
+path="res://.godot/imported/worker.glb-ca82037649eb2828f1b0990851eed3c2.scn"
 
 [deps]
 
 source_file="res://art/ash/people_old/worker.glb"
+dest_files=["res://.godot/imported/worker.glb-ca82037649eb2828f1b0990851eed3c2.scn"]
 
 [params]
 

@@ -3,10 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
+uid="uid://bsi8iyrvuvo1w"
+path="res://.godot/imported/miner.glb-a60b895750cbd9e6de064af8ce468d66.scn"
 
 [deps]
 
 source_file="res://art/ash/people_old/miner.glb"
+dest_files=["res://.godot/imported/miner.glb-a60b895750cbd9e6de064af8ce468d66.scn"]
 
 [params]
 

@@ -3,10 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
+uid="uid://esdg3206wkak"
+path="res://.godot/imported/shieldman.glb-8b975a43a48771af020725f100770e80.scn"
 
 [deps]
 
 source_file="res://art/ash/people_old/shieldman.glb"
+dest_files=["res://.godot/imported/shieldman.glb-8b975a43a48771af020725f100770e80.scn"]
 
 [params]
 

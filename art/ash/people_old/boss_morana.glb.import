@@ -3,10 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
+uid="uid://d534xyrrlp5"
+path="res://.godot/imported/boss_morana.glb-b810907186929c39031d787c6c02d0ab.scn"
 
 [deps]
 
 source_file="res://art/ash/people_old/boss_morana.glb"
+dest_files=["res://.godot/imported/boss_morana.glb-b810907186929c39031d787c6c02d0ab.scn"]
 
 [params]
 

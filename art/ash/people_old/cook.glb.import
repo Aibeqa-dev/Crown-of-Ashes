@@ -3,10 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
+uid="uid://dgchvogn28l65"
+path="res://.godot/imported/cook.glb-faf29eb8c63a6e0d562d83642c4a78f5.scn"
 
 [deps]
 
 source_file="res://art/ash/people_old/cook.glb"
+dest_files=["res://.godot/imported/cook.glb-faf29eb8c63a6e0d562d83642c4a78f5.scn"]
 
 [params]
 

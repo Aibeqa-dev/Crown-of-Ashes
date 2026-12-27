@@ -3,10 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
+uid="uid://7bw44wkq415h"
+path="res://.godot/imported/commander.glb-a95547ae708e5044375479e4c22c4fea.scn"
 
 [deps]
 
 source_file="res://art/ash/people_old/commander.glb"
+dest_files=["res://.godot/imported/commander.glb-a95547ae708e5044375479e4c22c4fea.scn"]
 
 [params]
 

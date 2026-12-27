@@ -3,10 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
+uid="uid://cmkmd5n4pf2m5"
+path="res://.godot/imported/boss_ulf.glb-eba7ed77371a475f00735942515f592a.scn"
 
 [deps]
 
 source_file="res://art/ash/people_old/boss_ulf.glb"
+dest_files=["res://.godot/imported/boss_ulf.glb-eba7ed77371a475f00735942515f592a.scn"]
 
 [params]
 

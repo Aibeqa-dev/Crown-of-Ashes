@@ -3,10 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
+uid="uid://cs78ta680w3fc"
+path="res://.godot/imported/hero_m1.glb-7105a664052d360fe6d7fe1117dbc8b5.scn"
 
 [deps]
 
 source_file="res://art/ash/people_old/hero_m1.glb"
+dest_files=["res://.godot/imported/hero_m1.glb-7105a664052d360fe6d7fe1117dbc8b5.scn"]
 
 [params]
 
