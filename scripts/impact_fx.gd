@@ -2,6 +2,13 @@ extends Node3D
 
 const CUES := ["wood-chop", "tree-fall", "stone-hit", "stone-break", "construction-work", "construction-complete"]
 
+# Every burst shares these. When the last material of a kind goes, its shader goes too,
+# and the graphics driver has to build it again for the next blow.
+static var _cube: BoxMesh
+static var _chips: StandardMaterial3D
+static var _grit: StandardMaterial3D
+static var _ember: StandardMaterial3D
+
 var _age := 0.0
 var _life := 0.0
 var _speeds: Array[Vector3] = []
@@ -17,22 +24,13 @@ func burst(cue: String, serial: int, low: bool, ground := Callable()) -> void:
 	rng.seed = serial * 17713
 	name = "Impact_%d" % serial
 	_life = 0.80 if heavy else 0.50
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3.ONE
-	var debris := StandardMaterial3D.new()
-	debris.albedo_color = Color("89847c") if hot else Color("ce9357")
-	var ember: StandardMaterial3D
-	if hot:
-		ember = StandardMaterial3D.new()
-		ember.albedo_color = Color("ffc462")
-		ember.emission_enabled = true
-		ember.emission = Color("ffb243")
-		ember.emission_energy_multiplier = 3.0
+	_mix_paints()
+	var debris := _grit if hot else _chips
 	for i in range(5 if low else (20 if heavy else 12)):
 		var spark := hot and i % 4 != 0
 		var bit := MeshInstance3D.new()
-		bit.mesh = mesh
-		bit.material_override = ember if spark else debris
+		bit.mesh = _cube
+		bit.material_override = _ember if spark else debris
 		bit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var angle := rng.randf_range(0.0, TAU)
 		var speed := rng.randf_range(1.0, 3.0) * (1.26 if heavy else 1.0)
@@ -49,6 +47,21 @@ func burst(cue: String, serial: int, low: bool, ground := Callable()) -> void:
 		pulse.omni_range = 1.18
 		add_child(pulse)
 		create_tween().tween_property(pulse, "light_energy", 0.0, 0.17)
+
+static func _mix_paints() -> void:
+	if _cube != null:
+		return
+	_cube = BoxMesh.new()
+	_cube.size = Vector3.ONE
+	_chips = StandardMaterial3D.new()
+	_chips.albedo_color = Color("ce9357")
+	_grit = StandardMaterial3D.new()
+	_grit.albedo_color = Color("89847c")
+	_ember = StandardMaterial3D.new()
+	_ember.albedo_color = Color("ffc462")
+	_ember.emission_enabled = true
+	_ember.emission = Color("ffb243")
+	_ember.emission_energy_multiplier = 3.0
 
 func _process(delta: float) -> void:
 	_age += delta

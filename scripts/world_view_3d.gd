@@ -69,6 +69,9 @@ const CLIP_FRAMES := 2
 const HIDDEN_FRAMES := 4
 # How far beyond the picture a raider still counts as seen, so that shadows and heads do not freeze at the edge.
 const SEEN_MARGIN := 2.5
+# Fighters that are drawn once while the world opens.
+const REHEARSAL_DEPTH := 300.0
+const REHEARSAL_FRAMES := 4
 const PICTURE_MSAA := {"high": Viewport.MSAA_4X, "medium": Viewport.MSAA_2X}
 # Model simplification error allowed on screen, in pixels.
 const PICTURE_LOD := {"high": 1.0, "medium": 2.0, "low": 2.0}
@@ -184,6 +187,8 @@ var _newcomers: Array[Array] = []
 var _late := {}
 var _late_at_once := 0
 var _frame_count := 0
+var _rehearsal: Node3D
+var _rehearsal_frames := 0
 # Somebody has already appeared with the snapshot of this frame.
 var _admitted := false
 var _entities: Dictionary = {}
@@ -480,9 +485,49 @@ func prepare_battle() -> void:
 	for fighter: Dictionary in Clans.FIGHTERS.values():
 		bodies.append(fighter.body)
 		tools.append(fighter.weapon)
+	for body: String in Models.RESIDENTS.values():
+		if body not in bodies:
+			bodies.append(body)
 	Avatar.prepare(bodies, tools)
+	WorldSounds.Library.prepare()
 	for model in ["rival"] + Engines.KINDS.keys():
 		_models.instantiate_model(model, true).free()
+	_rehearse(bodies)
+
+## Draws one fighter of every kind deep under the ground, so that the graphics driver builds their shaders now and not in battle.
+func _rehearse(bodies: Array) -> void:
+	if is_instance_valid(_rehearsal):
+		return
+	_rehearsal = Node3D.new()
+	_rehearsal.name = "Rehearsal"
+	_rehearsal.position.y = -REHEARSAL_DEPTH
+	add_child(_rehearsal)
+	_rehearsal_frames = REHEARSAL_FRAMES
+	for body: String in bodies:
+		for clan: String in ["", Clans.FIGHTERS.keys()[0]]:
+			var figure := _models.instantiate_model("rival", true)
+			_rehearsal.add_child(figure)
+			Avatar.apply(figure, _resident_look(body), "", body, true, false, clan)
+	for animal: String in Models.ANIMAL_SCALE:
+		_rehearsal.add_child(_models.animal_model(animal))
+	for cue: String in ["stone-break", "tree-fall"]:
+		var burst := Impact.new()
+		_rehearsal.add_child(burst)
+		burst.burst(cue, 0, false)
+	var arrow := WorldMotion.Arrow.new()
+	_rehearsal.add_child(arrow)
+	arrow.setup(Vector3.ZERO, Vector3.FORWARD * 20.0, null, func(_at: Vector3) -> void: pass)
+	arrow.kindle(null)
+	for engine: String in Engines.KINDS:
+		_rehearsal.add_child(_models.instantiate_model(engine, true))
+
+func _end_rehearsal() -> void:
+	if _rehearsal == null:
+		return
+	_rehearsal_frames -= 1
+	if _rehearsal_frames <= 0:
+		_rehearsal.queue_free()
+		_rehearsal = null
 
 func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 	var initial := _frame.is_empty()
@@ -966,6 +1011,7 @@ func _process(delta: float) -> void:
 	_tremor = move_toward(_tremor, 0.0, delta * 2.2)
 	_admit_newcomer()
 	motion.share_detail(_camera_center, delta, _entities)
+	_end_rehearsal()
 	_update_late()
 	_frame_count += 1
 	var planes := camera.get_frustum()

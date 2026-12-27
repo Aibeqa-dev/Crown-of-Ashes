@@ -30,6 +30,13 @@ static func cue(name: String) -> AudioStream:
 	_shelf[name] = takes if takes.streams_count > 0 else null
 	return _shelf[name]
 
+## Loads every cue ahead of time, about seven megabytes, so that the first cry of a battle does not wait for the disk.
+static func prepare() -> void:
+	for folder: String in ["", VOICES]:
+		for file in ResourceLoader.list_directory(PATH + folder):
+			if file.ends_with("-1.ogg"):
+				cue(folder + file.trim_suffix("-1.ogg"))
+
 static func has_cue(name: String) -> bool:
 	return ResourceLoader.exists(_take(name, 1))
 

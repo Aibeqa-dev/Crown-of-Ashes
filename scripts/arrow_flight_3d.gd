@@ -6,6 +6,7 @@ const GRAVITY := 9.8
 const STUCK_SECONDS := 3.2
 
 static var _mesh: ArrayMesh
+static var _tow: SphereMesh
 
 var _velocity := Vector3.ZERO
 var _finish := Vector3.ZERO
@@ -43,16 +44,7 @@ func kindle(effects: Node) -> void:
 	_lamp.omni_range = 2.4
 	add_child(_lamp)
 	var ember := MeshInstance3D.new()
-	var ball := SphereMesh.new()
-	ball.radius = 0.038
-	ball.height = 0.11
-	ball.radial_segments = 8
-	ball.rings = 4
-	var glow := StandardMaterial3D.new()
-	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	glow.albedo_color = Color(2.6, 1.15, 0.30)
-	ball.material = glow
-	ember.mesh = ball
+	ember.mesh = _tow_mesh()
 	ember.rotation.x = PI * 0.5
 	ember.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ember)
@@ -90,6 +82,20 @@ func _aim() -> void:
 	if _velocity.length_squared() > 0.001:
 		var side := Vector3.UP if absf(_velocity.normalized().y) < 0.98 else Vector3.RIGHT
 		basis = Basis.looking_at(_velocity, side, true)
+
+# All burning arrows share the tow, so that its shader is built only once.
+static func _tow_mesh() -> SphereMesh:
+	if _tow == null:
+		_tow = SphereMesh.new()
+		_tow.radius = 0.038
+		_tow.height = 0.11
+		_tow.radial_segments = 8
+		_tow.rings = 4
+		var glow := StandardMaterial3D.new()
+		glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		glow.albedo_color = Color(2.6, 1.15, 0.30)
+		_tow.material = glow
+	return _tow
 
 static func arrow_mesh() -> ArrayMesh:
 	if _mesh != null:
