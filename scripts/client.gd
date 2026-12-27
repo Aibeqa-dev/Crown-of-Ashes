@@ -1770,7 +1770,7 @@ func _physics_process(delta: float) -> void:
 			view.lead_player(prediction.position)
 	_mark_trench(blocked)
 	if not selected_build.is_empty():
-		var cell := cursor_cell()
+		var cell := build_cell()
 		var dragging := fence_drag_start != Vector2i.MAX and fence_drag_start != cell
 		var path := _fence_drag_path(cell) if dragging else ([] as Array[Vector2i])
 		var reason := _fence_line_code(cell, path) if dragging else placement_code(cell)
@@ -2168,7 +2168,7 @@ func primary() -> void:
 		_finish_resident_zone()
 		return
 	if not selected_build.is_empty():
-		var cell := cursor_cell()
+		var cell := build_cell()
 		var reason := placement_code(cell)
 		if not reason.is_empty():
 			hud.notify(_placement_description(reason))
@@ -2848,6 +2848,11 @@ func _building_action(action: String) -> void:
 
 func cursor_cell() -> Vector2i:
 	return Vector2i(pointer_on_map().round())
+
+## The corner of the plot when the pointer holds a building by its middle.
+func build_cell() -> Vector2i:
+	var size := Placement.rotated_size(Economy.BUILDINGS[selected_build].footprint, build_turns)
+	return cursor_cell() - (size - Vector2i.ONE) / 2
 
 func pointer_on_map() -> Vector2:
 	return view.pick_map(pointer_on_screen())

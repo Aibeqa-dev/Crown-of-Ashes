@@ -77,7 +77,7 @@ func _begin() -> void:
 	for x in range(-REACH, REACH + 1):
 		for y in range(-REACH, REACH + 1):
 			var cell := middle + Vector2i(x, y)
-			if maxi(absi(x), absi(y)) == REACH and sim.can_build_at(cell):
+			if maxi(absi(x), absi(y)) == REACH and sim.can_build_at(cell, false):
 				var id: String = sim.place_building(owner, "wood_fence", cell, {})
 				sim.data.buildings[id].progress = 100.0
 				sim.building_finished(sim.data.buildings[id])

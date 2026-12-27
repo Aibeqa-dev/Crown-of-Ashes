@@ -95,7 +95,7 @@ func fence_corner() -> Vector2i:
 			var cells := [candidate, candidate + Vector2i.DOWN, candidate + Vector2i.RIGHT]
 			if Placement.entrance_of(sim.data.buildings[sim.footprint[center]]) in cells:
 				continue
-			if cells.all(func(cell: Vector2i) -> bool: return sim.can_build_at(cell)) \
+			if cells.all(func(cell: Vector2i) -> bool: return sim.can_build_at(cell, false)) \
 					and sim.can_move(Vector2(candidate + Vector2i.LEFT)) and sim.can_move(Vector2(candidate + Vector2i.UP)):
 				return candidate
 	return NONE

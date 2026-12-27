@@ -358,7 +358,7 @@ func test_resource_orders() -> bool:
 	var payer: Dictionary = game.data.players[actor]
 	var entrance: Vector2i = game.entrance_of(game.data.buildings[center])
 	payer.merge({"x": entrance.x, "y": entrance.y}, true)
-	var start := Vector2i(-2, 5)
+	var start := Vector2i(1, 8)
 	game.send_rescued_resident(village, {"name": "Resource worker"}, "", start, start)
 	var worker: String = game.data.npcs.keys()[0]
 	var site_cell := Vector2i(2, 4)
@@ -580,13 +580,13 @@ func test_automatic_construction() -> bool:
 	var village := build_sim.settlement_owner(builder)
 	var payer: Dictionary = build_sim.data.players[builder]
 	var companion: Dictionary = build_sim.data.players[helper]
-	payer.merge({"x": 0, "y": 5}, true)
-	companion.merge({"x": 2, "y": 5}, true)
+	payer.merge({"x": 0, "y": 8}, true)
+	companion.merge({"x": 2, "y": 8}, true)
 	var center := build_sim.place_building(village, "settlement_center", Vector2i.ZERO, {})
 	build_sim.data.buildings[center].progress = 100.0
 	build_sim.building_finished(build_sim.data.buildings[center])
-	var first_cell := Vector2i(0, 4)
-	var second_cell := Vector2i(4, 0)
+	var first_cell := Vector2i(0, 6)
+	var second_cell := Vector2i(5, 0)
 	if not check(build_sim.command(1, "build", ["house", first_cell]) == "cost"
 			and not build_sim.footprint.has(first_cell) and build_sim.worker_system.construction_sites.is_empty(),
 			"reject unpaid construction without offering it to residents"):
@@ -608,9 +608,9 @@ func test_automatic_construction() -> bool:
 			"record two zero-percent sites, pay each once and let another player help"):
 		return false
 	var cut_off := Vector2i(0, 3)
-	var ordered := Vector2i(-1, 4)
-	var near := Vector2i(0, 6)
-	var far := Vector2i(4, 3)
+	var ordered := Vector2i(-1, 7)
+	var near := Vector2i(0, 9)
+	var far := Vector2i(5, 4)
 	build_sim.send_rescued_resident(village, {"name": "Cut off"}, "", cut_off, cut_off)
 	build_sim.send_rescued_resident(village, {"name": "Ordered"}, "", ordered, ordered)
 	build_sim.send_rescued_resident(village, {"name": "Near"}, "", near, near)
@@ -625,7 +625,7 @@ func test_automatic_construction() -> bool:
 			and not build_sim.intents[builder].has("work_on") and not build_sim.has_completed_building(village, "builder_hut"),
 			"choose the nearest reachable foreign resident, keep the explicit order and give the other site to a different resident"):
 		return false
-	payer.merge({"x": 4, "y": 1}, true)
+	payer.merge({"x": 5, "y": 2}, true)
 	if not check(build_sim.command(1, "work", [second]) == "working", "join the resident on the second site"):
 		return false
 	for step in 8:

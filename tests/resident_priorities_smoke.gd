@@ -319,7 +319,7 @@ func build_fixture(kind: String) -> String:
 				if not sim.can_move(Vector2(entrance)) or sim.footprint.has(entrance):
 					continue
 				var cells := Placement.cells(anchor, design.footprint)
-				if cells.any(func(cell: Vector2i) -> bool: return not sim.can_build_at(cell)):
+				if cells.any(func(cell: Vector2i) -> bool: return not sim.can_build_at(cell, false)):
 					continue
 				if sim.data.buildings.values().any(func(building: Dictionary) -> bool: return sim.entrance_of(building) in cells):
 					continue

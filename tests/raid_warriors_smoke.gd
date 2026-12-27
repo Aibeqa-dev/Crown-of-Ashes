@@ -170,7 +170,7 @@ func check_bowman() -> void:
 	add_companion()
 	var foe: Dictionary = sim.data.bandits[id]
 	move_to(foe, Vector2(0, 9))
-	var stand := Vector2(0, 3)
+	var stand := Vector2(0, 4)
 	var shot := {}
 	hero_at(stand)
 	for _i in 60:

@@ -34,6 +34,7 @@ const TreeFalls = preload("res://scripts/tree_falls.gd")
 const Fallen = preload("res://scripts/fallen_heroes.gd")
 const Traps = preload("res://scripts/trap_system.gd")
 const Homes = preload("res://scripts/homes.gd")
+const Growth = preload("res://scripts/village_growth.gd")
 const Trenches = preload("res://scripts/trench_system.gd")
 const Prologue = preload("res://scripts/prologue.gd")
 const BUILDINGS := Economy.BUILDINGS
@@ -174,7 +175,7 @@ func open(seed: int, path: String) -> String:
 	data = loaded.get("data", {
 		"version": Saves.VERSION, "layout": World.CURRENT_LAYOUT, "seed": seed, "next_id": 1, "clock": 0.0,
 		"players": {}, "settlements": {}, "buildings": {}, "npcs": {}, "deposits": {},
-		"drops": {}, "death_packs": {}, "excavations": {},
+		"drops": {}, "death_packs": {}, "excavations": {}, Growth.MARK: true,
 	})
 	var save_version := int(data.version)
 	data.erase("match_winner_team")
@@ -249,6 +250,7 @@ func open(seed: int, path: String) -> String:
 	wildlife = Wildlife.new(self)
 	raid = Raids.new(self)
 	rescue = Rescues.new(self)
+	Growth.grow(self)
 	storms = Storms.new()
 	storms.setup(self)
 	tree_falls = TreeFalls.new()
@@ -1906,11 +1908,12 @@ func pay_repair(building: Dictionary, points: float, player: Dictionary) -> bool
 	commit_payment(payer, payment)
 	return true
 
-func can_build_at(cell: Vector2i) -> bool:
+## `covers` is for buildings, which stand over grass and branches. Fences and traps need the cell itself clear.
+func can_build_at(cell: Vector2i, covers := true) -> bool:
 	if not world.is_buildable(cell) or footprint.has(cell):
 		return false
 	var kind: String = world.resource_at(cell)
-	return kind.is_empty() or resource_left(cell, kind) == 0
+	return kind.is_empty() or (covers and kind in Placement.COVERED_SOURCES) or resource_left(cell, kind) == 0
 
 func place_building(owner: String, kind: String, cell: Vector2i, paid: Dictionary, turns: int = 0, builder := "") -> String:
 	var building_id := next_id("b")
@@ -2250,7 +2253,7 @@ func index_building(id: String) -> void:
 			open_gate_cells[cell] = true
 		var key := cell_key(cell)
 		var source: String = world.resource_at(cell)
-		if not source.is_empty() and not data.deposits.has(key):
+		if not source.is_empty() and int(data.deposits.get(key, {}).get("left", 1)) > 0:
 			data.deposits[key] = {"x": cell.x, "y": cell.y, "kind": source, "left": 0, "regrow_at": clock}
 	if not by_owner.has(building.owner):
 		by_owner[building.owner] = []

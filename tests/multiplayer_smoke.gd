@@ -6,9 +6,9 @@ const Session = preload("res://scripts/network_system.gd")
 const World = preload("res://scripts/world_system.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
-const BUILD_SITES := {"settlement_center": Vector2i.ZERO, "house": Vector2i(0, -2), "warehouse": Vector2i(0, 4)}
+const BUILD_SITES := {"settlement_center": Vector2i(5, 1), "house": Vector2i(0, -3), "warehouse": Vector2i(0, 3)}
 const START := Vector2i.ZERO
-const MEETING_PLACE := Vector2i(1, 3)
+const MEETING_PLACE := Vector2i(4, 2)
 const FAR_CLEARING := Vector2i(22, 0)
 const NEIGHBORS := [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.UP, Vector2i.DOWN]
 const MINIMUM_STORED_STONE := 3
@@ -170,10 +170,10 @@ func _populate(first: Client, second: Client) -> void:
 		return
 	if not _check(_has_amount(clients, "stone", 0), "bare hands cannot mine stone"):
 		return
-	var entrance: Vector2i = START + Economy.BUILDINGS.settlement_center.entrance
+	var entrance: Vector2i = START + BUILD_SITES.settlement_center + Economy.BUILDINGS.settlement_center.entrance
 	if not await _walk_route(first, _route_to(first, entrance)):
 		return
-	if not await _action(first, "build", ["settlement_center", START], "cost"):
+	if not await _action(first, "build", ["settlement_center", START + BUILD_SITES.settlement_center], "cost"):
 		return
 	if not await _walk_route(first, _route_to(first, START)):
 		return

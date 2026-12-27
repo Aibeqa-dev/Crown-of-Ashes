@@ -92,20 +92,21 @@ const BOW_LOOSED := 0.55
 const TORCH_LOOSED := 0.30
 const ACTION_CLIPS := [&"Chop", &"Mine", &"Attack", &"Shoot", &"Hit", &"Howl", &"Charge", &"Slam", &"Cast"]
 const TALL_SOURCES := ["wood", "stone", "iron_ore"]
-# A standing founder is the reference. The grid, entrances and saved cells are unchanged.
-const STRUCTURE_HEIGHT := 2.0 * Avatar.HERO_HEIGHT
-const FENCE_HEIGHT := STRUCTURE_HEIGHT
-const WIDE_GATE_HEIGHT := STRUCTURE_HEIGHT
+# A standing founder is the reference: a door is a little higher than a person and a floor holds one easily.
+const FENCE_HEIGHT := 2.0 * Avatar.HERO_HEIGHT
+const WIDE_GATE_HEIGHT := FENCE_HEIGHT
+const STRUCTURE_HEIGHT := 4.3 * Avatar.HERO_HEIGHT
 const SPRUNG := {"spike_pit": "spike_pit_open", "jaw_trap": "jaw_trap_shut"}
 const TRAP_HEIGHT := 0.14
+## Heights of buildings of the full size. A building of an older world that had no room to grow is lower.
 const BUILDING_HEIGHTS := {
-	"shelter": STRUCTURE_HEIGHT,
+	"shelter": 2.9 * Avatar.HERO_HEIGHT,
 	"house": STRUCTURE_HEIGHT,
 	"builder_hut": STRUCTURE_HEIGHT,
-	"settlement_center": STRUCTURE_HEIGHT,
+	"settlement_center": 4.7 * Avatar.HERO_HEIGHT,
 	"washhouse": STRUCTURE_HEIGHT,
 	"player_house": STRUCTURE_HEIGHT,
-	"watchtower": STRUCTURE_HEIGHT,
+	"watchtower": 5.4 * Avatar.HERO_HEIGHT,
 	"carpenter": STRUCTURE_HEIGHT,
 	"smith": STRUCTURE_HEIGHT,
 	"warehouse": STRUCTURE_HEIGHT,
@@ -115,10 +116,16 @@ const BUILDING_HEIGHTS := {
 	"crematorium": STRUCTURE_HEIGHT,
 	"trader": STRUCTURE_HEIGHT,
 	"tavern": STRUCTURE_HEIGHT,
-	"church": STRUCTURE_HEIGHT,
-	"wood_fence": STRUCTURE_HEIGHT,
-	"stone_fence": STRUCTURE_HEIGHT,
+	"church": 5.0 * Avatar.HERO_HEIGHT,
+	"wood_fence": FENCE_HEIGHT,
+	"stone_fence": FENCE_HEIGHT,
 }
+## A guard on the deck of any watchtower looks over the fence, even when the tower stands on one cell.
+const LOWEST_TOWER := 4.3 * Avatar.HERO_HEIGHT
+## Other buildings on their old plot become narrow, but no lower than this share of the full height.
+const LOWEST_SHARE := 0.65
+const LARGEST_MODEL := 2.2
+const SITE_MODEL := 3.0
 const PLAYER_NAME_HEIGHT := 1.32
 const RESIDENT_NAME_HEIGHT := 1.22
 const BOSS_NAME := Color("ffb347")
@@ -825,7 +832,7 @@ func set_preview(cell: Vector2i, kind: String, valid: bool, turns: int = 0) -> v
 		ghost = _models.instantiate_model(model_id)
 		if ghost == null:
 			return
-		_models.fit_model(ghost, Vector2(original_size) * 0.97, float(BUILDING_HEIGHTS.get(kind, 0.0)))
+		_models.fit_model(ghost, Vector2(original_size) * 0.97, _building_height(kind, footprint), false, _largest_model(kind, model_id))
 		holder.rotation.y = Placement.building_yaw(turns)
 		holder.add_child(ghost)
 	var material := _flat_material(tint.lightened(0.16))
@@ -1628,14 +1635,14 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 	if group == "buildings":
 		var footprint := Placement.size_of(data)
 		var kind := str(data.get("type", ""))
-		var height := 0.0 if spec == "site" else float(BUILDING_HEIGHTS.get(kind, 0.0))
+		var height := 0.0 if spec == "site" else _building_height(kind, footprint)
 		holder.position = _surface(target if spec == "gate" else _foundation(target, footprint))
 		if trap:
 			holder.rotation.y = Placement.building_yaw(Placement.turns_of(data))
 		elif not fence:
 			var turns := Placement.turns_of(data)
 			var original_size := Placement.rotated_size(footprint, turns)
-			_models.fit_model(visual, Vector2(original_size) * 0.97, height)
+			_models.fit_model(visual, Vector2(original_size) * 0.97, height, false, _largest_model(kind, spec))
 			holder.rotation.y = Placement.building_yaw(turns)
 		extent = Vector3(footprint.x, height if height > 0.0 else maxf(0.52, Vector2(footprint).length() * 0.88), footprint.y)
 		if spec == "gate" and Placement.gate_span(data) > 1:
@@ -1645,7 +1652,7 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 			else:
 				extent.x = 1.26
 		if spec == "site":
-			extent.y = 0.43
+			extent.y = 0.43 * visual.scale.y
 		elif trap:
 			extent.y = TRAP_HEIGHT
 	elif siege:
@@ -2762,6 +2769,19 @@ func _surface(point: Vector2) -> Vector3:
 
 static func _point(record: Dictionary) -> Vector2:
 	return Vector2(float(record.get("x", 0.0)), float(record.get("y", 0.0)))
+
+static func _building_height(kind: String, size: Vector2i) -> float:
+	var full := float(BUILDING_HEIGHTS.get(kind, 0.0))
+	if full == 0.0 or Placement.is_fence(kind):
+		return full
+	var design: Vector2i = Economy.BUILDINGS[kind].footprint
+	var height := full * clampf(float(mini(size.x, size.y)) / mini(design.x, design.y), LOWEST_SHARE, 1.0)
+	return maxf(height, LOWEST_TOWER) if kind == "watchtower" else height
+
+static func _largest_model(kind: String, spec: String) -> float:
+	if spec == "site":
+		return SITE_MODEL
+	return LARGEST_MODEL if BUILDING_HEIGHTS.has(kind) else 1.0
 
 static func _foundation(anchor: Vector2, footprint: Vector2i) -> Vector2:
 	return anchor + (Vector2(footprint) - Vector2.ONE) * 0.5

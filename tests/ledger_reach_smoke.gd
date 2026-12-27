@@ -4,8 +4,8 @@ const Client = preload("res://Client.tscn")
 const Network = preload("res://scripts/network_system.gd")
 const World = preload("res://scripts/world_system.gd")
 const KEY := "abababababababababababababababababababababababab"
-const CAMP := Vector2i(2, 2)
-const BRANCH := Vector2i(-2, 2)
+const CAMP := Vector2i(3, 4)
+const BRANCH := Vector2i(-1, 4)
 
 class FlatWorld extends World:
 	func _terrain_value(_cell: Vector2i) -> int:
@@ -53,7 +53,7 @@ func _run() -> void:
 	var center := _place("settlement_center", Vector2i.ZERO)
 	var camp := _place("campfire", CAMP)
 	var entry: Vector2i = sim.entrance_of(sim.data.buildings[center])
-	var spawn := Vector2i(1, 4)
+	var spawn := Vector2i(1, 6)
 	sim.send_rescued_resident(sim.settlement_owner(owner), {"name": "Resident"}, "", spawn, spawn)
 	sim.advance(0.25)
 	resident_id = sim.data.npcs.keys()[0]

@@ -72,7 +72,7 @@ func free_line(cell: Vector2i, length: int) -> bool:
 	if not sim.can_move(Vector2(cell + Vector2i.LEFT)):
 		return false
 	return range(length).all(func(step: int) -> bool:
-		return sim.can_build_at(cell + Vector2i.RIGHT * step) and sim.can_move(Vector2(cell + Vector2i.RIGHT * step)))
+		return sim.can_build_at(cell + Vector2i.RIGHT * step, false) and sim.can_move(Vector2(cell + Vector2i.RIGHT * step)))
 
 func stand(cell: Vector2i) -> void:
 	player.x = float(cell.x)

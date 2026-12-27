@@ -536,7 +536,8 @@ func _transform_track(animation: Animation, kind: Animation.TrackType, path: Nod
 	return track
 
 ## A rooted model keeps what lies below its origin under the ground. Everything else stands on its lowest point.
-func fit_model(model: Node3D, footprint: Vector2, target_height := 0.0, rooted := false) -> void:
+## With `largest` above 1 a small model also grows to fill the footprint, up to that many times.
+func fit_model(model: Node3D, footprint: Vector2, target_height := 0.0, rooted := false, largest := 1.0) -> void:
 	var meshes := model.find_children("*", "MeshInstance3D", true, false)
 	if model is MeshInstance3D:
 		meshes.push_front(model)
@@ -555,7 +556,7 @@ func fit_model(model: Node3D, footprint: Vector2, target_height := 0.0, rooted :
 		found = true
 	if not found:
 		return
-	var factor := minf(1.0, minf(footprint.x / maxf(0.01, bounds.size.x), footprint.y / maxf(0.01, bounds.size.z)))
+	var factor := minf(largest, minf(footprint.x / maxf(0.01, bounds.size.x), footprint.y / maxf(0.01, bounds.size.z)))
 	var vertical := target_height / maxf(0.01, bounds.size.y) if target_height > 0.0 else factor
 	var center := bounds.get_center()
 	model.scale = Vector3(factor, vertical, factor)

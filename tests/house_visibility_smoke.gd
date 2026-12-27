@@ -56,8 +56,8 @@ func _run() -> void:
 	var mesh: MeshInstance3D = view._meshes(house.visual)[0]
 	var other_mesh: MeshInstance3D = view._meshes(side.visual)[0]
 	var home: Node3D = view._entities["buildings:home"].visual
-	if not check(is_equal_approx(model_height(house.visual), view.STRUCTURE_HEIGHT)
-			and is_equal_approx(model_height(home), view.STRUCTURE_HEIGHT)
+	if not check(is_equal_approx(model_height(house.visual), view._building_height("house", Vector2i.ONE))
+			and is_equal_approx(model_height(home), view._building_height("player_house", Vector2i(2, 2)))
 			and view._occupied.get(Vector2i(4, -3)) == "home"
 			and not view._occupied.has(Vector2i(5, -3)), "both new house models keep their intended height and occupied plots"):
 		return

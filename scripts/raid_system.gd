@@ -13,6 +13,8 @@ const March = preload("res://scripts/raid_march.gd")
 const ResidentJobs = preload("res://scripts/resident_jobs.gd")
 const Trenches = preload("res://scripts/trench_system.gd")
 const STRUCTURE_DAMAGE := 4.0
+## Raiders tear down what stands so near to the town hall. Larger buildings make a village wider than its TERRITORY.
+const VILLAGE_REACH := 12.0
 const SIEGE_RETRY := 0.75
 const MOAT_NEAR := 12.0
 const MOAT_MEMORY := 3.0
@@ -285,7 +287,7 @@ func siege_objectives(sim: RefCounted, owner: String, anchor: Vector2, near: Vec
 
 static func local_structure(sim: RefCounted, owner: String, anchor: Vector2, building: Dictionary) -> bool:
 	return not owner.is_empty() and building.get("owner") == owner and float(building.get("hp", 0.0)) > 0.0 \
-		and anchor.distance_squared_to(point(building)) <= float(sim.TERRITORY) * float(sim.TERRITORY)
+		and anchor.distance_squared_to(sim.building_attack_point(anchor, building)) <= VILLAGE_REACH * VILLAGE_REACH
 
 func siege_blockers(sim: RefCounted, owner: String, anchor: Vector2, objective: String) -> Dictionary:
 	var breaches := {}

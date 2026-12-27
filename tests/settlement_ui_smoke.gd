@@ -91,7 +91,8 @@ func check_3d_camera() -> bool:
 
 func place_first_center() -> bool:
 	var kind := "settlement_center"
-	var center := spawn
+	# A rock lies by the start.
+	var center := spawn + Vector2i(5, 1)
 	var rows: Dictionary = client.hud.build_rows
 	if not check(rows[kind].visible and rows.campfire.visible and rows.shelter.visible
 			and not rows.house.visible and not rows.player_house.visible and not rows.carpenter.visible,
@@ -115,13 +116,13 @@ func place_first_center() -> bool:
 		return false
 	if not await blueprint(kind):
 		return false
-	await pointer(center)
+	await pointer(middle(kind, center))
 	if not await wait_for(func() -> bool:
-		return (client.cursor_cell() == center and client.placement_code(center) == "cost"
+		return (client.build_cell() == center and client.placement_code(center) == "cost"
 			and client.hud.preview_cost.text.contains("0 / 10")),
 			"placement displays missing material as have / need"):
 		return false
-	await click(world_pixel(center))
+	await click(world_pixel(middle(kind, center)))
 	if not check(sim.data.buildings.is_empty(), "unaffordable world click does not place a site"):
 		return false
 	key(KEY_ESCAPE)
@@ -184,16 +185,16 @@ func site_materials(id: String) -> bool:
 	return check(int(site.stock.get("stone", 0)) == 0, "stored stone can be withdrawn from the site")
 
 func advance_village() -> bool:
-	if not await fund("house") or not await construct("house", spawn + Vector2i(0, -2)):
+	if not await fund("house") or not await construct("house", spawn + Vector2i(0, -3)):
 		return false
 	await stand(spawn + Vector2i(0, -1))
 	if not await blueprint("warehouse"):
 		return false
-	await pointer(spawn + Vector2i(0, -2))
-	if not check(client.placement_code(spawn + Vector2i(0, -2)) == "overlap_building", "overlap reason at the resident house"):
+	await pointer(middle("warehouse", spawn + Vector2i(0, -3)))
+	if not check(client.placement_code(spawn + Vector2i(0, -3)) == "overlap_building", "overlap reason at the resident house"):
 		return false
 	var count: int = sim.data.buildings.size()
-	await click(world_pixel(spawn + Vector2i(0, -2)))
+	await click(world_pixel(middle("warehouse", spawn + Vector2i(0, -3))))
 	if not check(sim.data.buildings.size() == count, "overlap click does not create a second building"):
 		return false
 	key(KEY_ESCAPE)
@@ -503,13 +504,13 @@ func blueprint(kind: String) -> bool:
 	return check(client.selected_build == kind, "pick catalog blueprint " + kind)
 
 func confirm_site(kind: String, anchor: Vector2i) -> bool:
-	await pointer(anchor)
+	await pointer(middle(kind, anchor))
 	var reason: String = client.placement_code(anchor)
-	if not check(reason.is_empty() and client.hud.preview_info.visible and client.cursor_cell() == anchor,
-			"valid visible ghost for %s (%s at %s)" % [kind, reason, client.cursor_cell()]):
+	if not check(reason.is_empty() and client.hud.preview_info.visible and client.build_cell() == anchor,
+			"valid visible ghost for %s (%s at %s)" % [kind, reason, client.build_cell()]):
 		return false
 	var before := Pack.summary(player.bag)
-	await click(world_pixel(anchor))
+	await click(world_pixel(middle(kind, anchor)))
 	if not check(sim.footprint.has(anchor), "normal LMB creates " + kind):
 		return false
 	var after := Pack.summary(player.bag)
@@ -555,6 +556,10 @@ func frame_sync() -> void:
 
 func world_pixel(cell: Vector2i) -> Vector2:
 	return client.view.camera.unproject_position(client.view._ground(Vector2(cell)))
+
+## The pointer holds a building by its middle.
+func middle(kind: String, anchor: Vector2i) -> Vector2i:
+	return anchor + (Economy.BUILDINGS[kind].footprint - Vector2i.ONE) / 2
 
 func pointer(cell: Vector2i, offset := Vector2.ZERO) -> void:
 	var event := InputEventMouseMotion.new()

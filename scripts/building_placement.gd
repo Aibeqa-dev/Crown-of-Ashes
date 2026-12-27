@@ -4,6 +4,8 @@ const Economy = preload("res://scripts/economy_catalog.gd")
 const World = preload("res://scripts/world_system.gd")
 const TERRITORY := 8.0
 const MAX_DISTANCE := 12.0
+## A new building simply covers these. Trees, rocks, ore and clay have to be harvested first.
+const COVERED_SOURCES := ["branch", "loose_stone", "fiber", "reed", "cotton", "seeds", "herbs"]
 const MAX_FENCE_SECTIONS := 16
 const FENCE_KINDS := ["wood_fence", "stone_fence"]
 const TRAP_KINDS := ["spike_pit", "jaw_trap", "tar_patch"]
@@ -23,9 +25,10 @@ static func preview(world: RefCounted, frame: Dictionary, owner: String, kind: S
 		return locked
 	var replacing_center := kind == "settlement_center" and bool(frame.get("center_rebuild_required", false))
 	var player_position := point(player)
-	if player_position.distance_to(Vector2(anchor)) > MAX_DISTANCE:
-		return "too_far"
 	var original_size: Vector2i = design.footprint
+	# A large plot is as near as its middle, whichever side the player stands on.
+	if player_position.distance_to(Vector2(anchor) + Vector2(rotated_size(original_size, turns) - Vector2i.ONE) * 0.5) > MAX_DISTANCE:
+		return "too_far"
 	var proposed := cells(anchor, rotated_size(original_size, turns))
 	var entrance := anchor + rotated_offset(design.entrance, original_size, turns)
 	var fence := is_fence(kind)
@@ -79,7 +82,7 @@ static func preview(world: RefCounted, frame: Dictionary, owner: String, kind: S
 		if doors.has(cell):
 			return "blocked_entrance"
 		var source: String = world.resource_at(cell)
-		if not source.is_empty():
+		if not source.is_empty() and (source not in COVERED_SOURCES or fence or trap):
 			var left := int(live_resource.call(cell, source)) if live_resource.is_valid() else int(deposits.get(cell_key(cell), {}).get("left", 1))
 			if left > 0:
 				return "resource_occupied"

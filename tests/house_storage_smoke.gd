@@ -214,8 +214,8 @@ func house(peer: int, index: int) -> String:
 func place(index: int, kind: String) -> String:
 	stand(index, sim.altar_id(sim.settlement_owner(ids[index])))
 	var result := ""
-	for x in range(-9, 10):
-		for y in range(-9, 10):
+	for x in range(-14, 15):
+		for y in range(-14, 15):
 			result = command(index + 1, "build", [kind, Vector2i(x, y)])
 			if result in ["placed", "cost", "denied"]:
 				return result

@@ -29,6 +29,7 @@ const FLAMES := {"campfire": Vector2(0.54, 0.52), "bonfire": Vector2(0.74, 0.72)
 const FURNACES := ["smithy", "smelter", "bakery"]
 const LAMP_COLOR := Color("ffa95c")
 const LAMP_RANGE := 2.6
+const LAMP_HEIGHT := 0.34
 const LAMP_FADE := 26.0
 const GLASS_BY_DAY := Color(0.10, 0.17, 0.42)
 const GLOW_BY_DAY := 0.03
@@ -99,7 +100,8 @@ func furnish(entity: Dictionary) -> void:
 		var lamp := OmniLight3D.new()
 		lamp.name = "WindowLight"
 		lamp.light_color = LAMP_COLOR
-		lamp.omni_range = LAMP_RANGE
+		# A larger house lights more of the yard.
+		lamp.omni_range = maxf(LAMP_RANGE, float(entity.extent.y))
 		lamp.omni_attenuation = 1.5
 		lamp.light_specular = 0.1
 		lamp.light_volumetric_fog_energy = 0.5
@@ -108,7 +110,7 @@ func furnish(entity: Dictionary) -> void:
 		lamp.distance_fade_begin = LAMP_FADE
 		lamp.distance_fade_length = 6.0
 		# The front of every model looks along +Z. The lamp hangs before it and lights the yard.
-		lamp.position = Vector3(0.0, 0.62, float(entity.extent.z) * 0.5 + 0.32)
+		lamp.position = Vector3(0.0, LAMP_HEIGHT * float(entity.extent.y), float(entity.extent.z) * 0.5 + 0.32)
 		if int(roundf(holder.rotation.y / (PI * 0.5))) % 2 != 0:
 			lamp.position.z = float(entity.extent.x) * 0.5 + 0.32
 		lamp.visible = false
