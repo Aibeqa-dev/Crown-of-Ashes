@@ -1,6 +1,6 @@
 extends RefCounted
 ## Gentle hills for world_terrain_3d.gd. They only lift the picture: cells, paths, water and rules know nothing about them.
-## Shores stay low, and every building stands on a level terrace cut into its slope.
+## Shores stay low, and every building but a fence stands on a level terrace cut into its slope.
 
 const SUB := 4
 const STEP := 1.0 / SUB

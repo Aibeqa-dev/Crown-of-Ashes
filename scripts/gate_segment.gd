@@ -2,6 +2,7 @@ extends Node3D
 
 const WorldModels = preload("res://scripts/world_models_3d.gd")
 const Motion = preload("res://scripts/asset_motion_3d.gd")
+const Line = preload("res://scripts/fence_line.gd")
 const OPEN_CLIP := &"Open"
 
 var _animation: AnimationPlayer
@@ -31,6 +32,10 @@ func setup(models: WorldModels, height: float, span: int = 1) -> void:
 			link.end_position = passage.end_position + Vector3.RIGHT * lane
 			add_child(link)
 			_links[lane] = link
+
+## Takes the heights of both ends over the node: the left and the right one along the X axis.
+func follow_ground(left: float, right: float) -> void:
+	$Visual.transform = Line.lean((barrier.shape as BoxShape3D).size.x, left, right)
 
 func set_approaches(lanes: Array[int]) -> void:
 	if _approaches != lanes:

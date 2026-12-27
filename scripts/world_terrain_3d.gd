@@ -33,6 +33,7 @@ const GRASS_SHARE := {"high": 1.0, "medium": 0.5, "low": 0.0}
 
 var _beds: Dictionary[Vector2i, PackedFloat32Array] = {}
 var _pads: Dictionary = {}
+var _leaning: Dictionary[Vector2i, bool] = {}
 var _dug: Dictionary[Vector2i, bool] = {}
 var _pad_weights: Dictionary[Vector2i, float] = {}
 var _relief := FastNoiseLite.new()
@@ -330,7 +331,8 @@ static func _blend(data: PackedColorArray, point: Vector2) -> Color:
 	var i := cell.y * SIDE + cell.x
 	return data[i].lerp(data[i + 1], fraction.x).lerp(data[i + SIDE].lerp(data[i + SIDE + 1], fraction.x), fraction.y)
 
-func set_footprints(occupied: Dictionary) -> bool:
+## leaning: cells of the fences, which follow a hill, while everything else gets a level terrace on it.
+func set_footprints(occupied: Dictionary, leaning: Dictionary[Vector2i, bool] = {}) -> bool:
 	if _pads == occupied:
 		return false
 	var dirty := {}
@@ -343,6 +345,7 @@ func set_footprints(occupied: Dictionary) -> bool:
 				for dz in [-1, 1]:
 					dirty[_chunk_at(Vector2(cell + Vector2i(dx, dz)))] = true
 	_pads = occupied.duplicate()
+	_leaning = leaning.duplicate()
 	if dirty.is_empty():
 		return false
 	# The worker may still read the previous dictionary, so replace it instead of clearing it.
@@ -355,18 +358,25 @@ func set_footprints(occupied: Dictionary) -> bool:
 				var weight := smoothstep(0.5, 1.0, distance)
 				_pad_weights[sample] = minf(weight, _pad_weights.get(sample, 1.0))
 	if _hills != null:
-		_hills.settle(_pads, _world)
+		_hills.settle(_terraced(), _world)
 	if _job_id >= 0 and dirty.has(_job.at):
 		_ahead.push_front(_job.at)
 		_finish_job(false)
 	_reshape(dirty.keys())
 	return true
 
+func _terraced() -> Dictionary:
+	var plots := {}
+	for cell: Vector2i in _pads:
+		if not _leaning.has(cell):
+			plots[cell] = _pads[cell]
+	return plots
+
 ## Lays the extra relief over the land or takes it away with null. The caller puts everything on the ground again.
 func set_hills(hills: RefCounted) -> void:
 	_hills = hills
 	if hills != null:
-		hills.settle(_pads, _world)
+		hills.settle(_terraced(), _world)
 	if _job_id >= 0:
 		_ahead.push_front(_job.at)
 		_finish_job(false)

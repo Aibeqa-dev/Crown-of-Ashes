@@ -13,6 +13,7 @@ const Economy = preload("res://scripts/economy_catalog.gd")
 const Inventory = preload("res://scripts/inventory_ui.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Character = preload("res://art/character_sprites.gd")
+const FenceLine = preload("res://scripts/fence_line.gd")
 const FENCE_SCENE = preload("res://FenceSegment.tscn")
 const GATE_SCENE = preload("res://GateSegment.tscn")
 const GateNavigation = preload("res://scripts/gate_navigation_3d.gd")
@@ -450,19 +451,22 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 	_occupied.clear()
 	var buildings: Dictionary = snapshot.get("buildings", {})
 	var pits: Array[Vector2i] = []
+	var leaning: Dictionary[Vector2i, bool] = {}
 	motion.lit_tar.clear()
 	motion.flat.clear()
 	for id: String in buildings:
 		var building: Dictionary = buildings[id]
 		for cell in Placement.building_cells(building):
 			_occupied[cell] = id
+			if Placement.is_fence(building.type):
+				leaning[cell] = true
 		if Placement.is_trap(building.type):
 			motion.flat[Vector2i(_point(building).round())] = true
 		if building.has("sprung") and building.type == "spike_pit":
 			pits.append(Vector2i(_point(building).round()))
 		if building.has("alight"):
 			motion.lit_tar[_point(building)] = float(building.alight)
-	var surface_changed := _terrain.set_footprints(_occupied)
+	var surface_changed := _terrain.set_footprints(_occupied, leaning)
 	if surface_changed:
 		_surface_revision += 1
 		motion.tracks.resurface()
@@ -510,10 +514,7 @@ func select_strategy_targets(screen_point: Vector2, area: Rect2, dragged: bool) 
 		var node: Node3D = entity.node
 		if camera.is_position_behind(node.global_position):
 			continue
-		var extent: Vector3 = entity.extent
-		if entity.spec in ["palisade", "stone_wall", "gate"]:
-			extent = _fence_pick_extent(entity)
-		var bounds := _pick_bounds(node.global_position, extent)
+		var bounds := _entity_bounds(entity)
 		if dragged:
 			if area.intersects(_projected_bounds(bounds)):
 				_add_strategy_marker(key, entity)
@@ -608,8 +609,7 @@ func fence_at_point(cursor: Vector2, owner: String) -> String:
 	for entity: Dictionary in _entities.values():
 		if entity.group != "buildings" or entity.owner != owner or entity.spec not in ["palisade", "stone_wall", "gate"]:
 			continue
-		var holder: Node3D = entity.node
-		var distance := _hit_distance(ray, holder.position, _fence_pick_extent(entity))
+		var distance := _bounds_distance(ray, _entity_bounds(entity))
 		if distance < closest:
 			closest = distance
 			result = entity.id
@@ -678,6 +678,7 @@ func set_preview(cell: Vector2i, kind: String, valid: bool, turns: int = 0) -> v
 		ghost.setup(_models, model_id, FENCE_HEIGHT, false, false)
 		ghost.set_connections(connections)
 		holder.rotation.y = _fence_yaw(connections, turns)
+		_lay_fence(ghost, holder, cell, connections)
 	else:
 		var entrance := Vector2(cell + Placement.rotated_offset(definition.entrance, original_size, turns))
 		_preview.add_child(_surface_tile(entrance, 0.72, Color("e7c879b0") if valid else tint, 0.032))
@@ -728,6 +729,7 @@ func set_fence_preview(path: Array[Vector2i], kind: String, valid: bool) -> void
 		_preview.add_child(ghost)
 		ghost.setup(_models, model_id, FENCE_HEIGHT, false, false)
 		ghost.set_connections(connections)
+		_lay_fence(ghost, ghost, cell, connections)
 		for mesh in _meshes(ghost):
 			mesh.material_override = material
 			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -764,10 +766,7 @@ func resident_under_cursor(screen_point: Vector2, eligible: Dictionary) -> Strin
 		var node: Node3D = entity.node
 		if not node.is_visible_in_tree():
 			continue
-		var extent: Vector3 = entity.extent
-		if group == "buildings" and entity.spec in ["palisade", "stone_wall", "gate"]:
-			extent = _fence_pick_extent(entity)
-		var distance := _hit_distance(ray, node.global_position, extent)
+		var distance := _bounds_distance(ray, _entity_bounds(entity))
 		if distance < closest:
 			closest = distance
 			resident = entity.id if group == "npcs" and entity.owner == owner else ""
@@ -802,10 +801,7 @@ func building_attack_target(screen_point: Vector2) -> Dictionary:
 		var node: Node3D = entity.node
 		if not node.is_visible_in_tree():
 			continue
-		var extent: Vector3 = entity.extent
-		if entity.spec in ["palisade", "stone_wall", "gate"]:
-			extent = _fence_pick_extent(entity)
-		var intersection: Variant = _pick_bounds(node.global_position, extent).intersects_ray(ray[0], ray[1])
+		var intersection: Variant = _entity_bounds(entity).intersects_ray(ray[0], ray[1])
 		if not intersection is Vector3:
 			continue
 		var distance := ray[0].distance_squared_to(intersection)
@@ -1222,6 +1218,7 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {})) -> void:
 					entity.node.rotation.y = 0.0 if axis == "x" else PI * 0.5
 					entity.visual.set_approaches(_gate_lanes(cell, axis, entity.gate_span))
 					entity.visual.set_open(Placement.gate_open(data), not _reduced_motion)
+					_settle_fence(entity, cell, [])
 				elif Placement.is_fence(str(data.get("type", ""))):
 					var connections := _fence_connections(cell)
 					entity.node.rotation.y = _fence_yaw(connections, Placement.turns_of(data))
@@ -1230,6 +1227,8 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {})) -> void:
 						fade.update(false, 0.0, true)
 						entity.fade = BuildingFade.new(_meshes(entity.visual))
 						entity.erase("snow_cap")
+					if spec != "site":
+						_settle_fence(entity, cell, connections)
 	for key: String in _entities.keys():
 		if not seen.has(key):
 			if _entities[key].has("engine"):
@@ -2223,6 +2222,43 @@ func _site_title(spec: String) -> String:
 func _fence_connections(cell: Vector2i) -> Array[Vector2i]:
 	return Placement.fence_connections(cell, _frame.get("buildings", {}), _occupied)
 
+## Lays a standing section again only when the ground, the neighbours or the section itself have changed.
+func _settle_fence(entity: Dictionary, cell: Vector2i, connections: Array[Vector2i]) -> void:
+	var lengths: Array[int] = []
+	for direction: Vector2i in World.DIRECTIONS:
+		lengths.append(_fence_length(cell + direction * (1 + entity.gate_span / 2), direction))
+	var stamp := [_surface_revision, entity.node.rotation.y, connections, lengths]
+	if entity.get("fence_stamp") != stamp:
+		entity.fence_stamp = stamp
+		entity.fence_ends = _lay_fence(entity.visual, entity.node, cell, connections, entity.gate_span)
+
+## Leans a section so that its ends meet the neighbours, and returns its lowest and highest end over the holder.
+func _lay_fence(section: Node3D, holder: Node3D, cell: Vector2i, connections: Array[Vector2i], span := 1) -> Vector2:
+	var center := Vector2(cell)
+	var base := holder.position.y
+	var line := FenceLine.new(_terrain, base)
+	if section.has_method("has_junction") and section.has_junction():
+		var middle := line.corner(center, connections) - base
+		var edges: Dictionary[Vector2i, float] = {}
+		for direction in connections:
+			edges[direction] = _fence_joint(line, cell, direction, 1) - base
+		section.follow_ground_at_corner(middle, edges)
+		return Vector2(minf(middle, edges.values().min()), maxf(middle, edges.values().max()))
+	var along := Vector2i.RIGHT if absf(holder.rotation.y) < 1.0 else Vector2i.UP
+	var left := _fence_joint(line, cell, -along, span) - base
+	var right := _fence_joint(line, cell, along, span) - base
+	section.follow_ground(left, right)
+	return Vector2(minf(left, right), maxf(left, right))
+
+func _fence_joint(line: FenceLine, cell: Vector2i, direction: Vector2i, span: int) -> float:
+	var edge := Vector2(cell) + Vector2(direction) * span * 0.5
+	return line.joint(edge, Vector2(direction), span, _fence_length(cell + direction * (1 + span / 2), direction))
+
+## Cells that the piece of fence in this cell takes along the direction. Only a wide gate takes more than one.
+func _fence_length(cell: Vector2i, direction: Vector2i) -> int:
+	var building: Dictionary = _frame.get("buildings", {}).get(_occupied.get(cell, ""), {})
+	return Placement.gate_span(building) if building.get("gate_axis") == ("x" if direction.x != 0 else "z") else 1
+
 static func _fence_yaw(connections: Array[Vector2i], turns: int) -> float:
 	if connections.is_empty():
 		return PI * 0.5 if turns % 2 == 0 else 0.0
@@ -2269,9 +2305,19 @@ func _resource_blocks_ray(ray: Array[Vector3], cursor: Vector2, distance: float)
 	return false
 
 func _hit_distance(ray: Array[Vector3], base: Vector3, extent: Vector3) -> float:
-	var box := _pick_bounds(base, extent)
+	return _bounds_distance(ray, _pick_bounds(base, extent))
+
+func _bounds_distance(ray: Array[Vector3], box: AABB) -> float:
 	var point: Variant = box.intersects_ray(ray[0], ray[1])
 	return ray[0].distance_squared_to(point) if point is Vector3 else INF
+
+## A fence on a slope reaches from its lower end to the top of the higher one.
+func _entity_bounds(entity: Dictionary) -> AABB:
+	var base: Vector3 = entity.node.global_position
+	if entity.group != "buildings" or entity.spec not in ["palisade", "stone_wall", "gate"]:
+		return _pick_bounds(base, entity.extent)
+	var ends: Vector2 = entity.get("fence_ends", Vector2.ZERO)
+	return _pick_bounds(base + Vector3.UP * ends.x, _fence_pick_extent(entity) + Vector3.UP * (ends.y - ends.x))
 
 func _pick_bounds(base: Vector3, extent: Vector3) -> AABB:
 	return AABB(base - Vector3(extent.x * 0.5, 0.04, extent.z * 0.5), extent + Vector3.UP * 0.04)
