@@ -1,5 +1,5 @@
 extends SceneTree
-## Switching the experimental materials off must give every building its own surfaces back, also one that fades.
+## Buildings must wear the scanned materials and keep them after fading in front of the hero.
 ## godot --path . -s GraphicsOverhaul/DemoScenes/material_overhaul_smoke.gd   (needs a window and Forward+)
 
 const Sim = preload("res://scripts/simulation.gd")
@@ -39,11 +39,7 @@ func _run() -> void:
 	for key: String in before:
 		changed += int(now[key] != before[key])
 	_check(changed > 30, "only %d surfaces changed" % changed)
-	materials.enabled = false
-	_check(_surfaces() == before, "switched off, some surfaces stay new")
-	materials.enabled = true
-	await _wait()
-	# The hero stands behind a house, which turns transparent, and the materials go away at that moment.
+	# The hero stands behind a house, which turns transparent and solid again.
 	var fade: Object
 	for entity: Dictionary in _view._entities.values():
 		if entity.group == "buildings" and entity.get("fade") != null:
@@ -52,17 +48,16 @@ func _run() -> void:
 	_check(fade != null, "no building can fade")
 	if fade != null:
 		fade._install_fade_materials()
-		materials.queue_free()
-		await process_frame
+		await _wait()
 		for entry: Dictionary in fade._materials:
 			fade._set_material(entry.mesh, entry.surface, entry.original)
-		_check(_surfaces() == before, "a faded house brings the new material back")
+		_check(_surfaces() == now, "a faded house loses the material")
 	_view.queue_free()
 	await process_frame
 	for problem in _problems:
 		printerr("MATERIAL_OVERHAUL_FAILED ", problem)
 	if _problems.is_empty():
-		print("MATERIAL_OVERHAUL_OK %d surfaces, switched off, removed behind a faded house" % changed)
+		print("MATERIAL_OVERHAUL_OK %d surfaces, kept behind a faded house" % changed)
 	quit(0 if _problems.is_empty() else 1)
 
 func _wait() -> void:

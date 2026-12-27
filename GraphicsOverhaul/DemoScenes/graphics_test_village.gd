@@ -1,23 +1,14 @@
 extends Node3D
-## Compares the look of the game with the experimental one on a ready village.
-## Graphics_Test_Lighting.tscn switches the light, Graphics_Test_Buildings.tscn the materials and
-## Graphics_Test_Terrain.tscn the ground. Earlier stages stay on while a later one is compared.
-## Run a scene (F6 in the editor) or write pictures:
-## godot --path . --resolution 1280x720 res://GraphicsOverhaul/DemoScenes/Graphics_Test_Lighting.tscn -- --out=/folder [--only=day,night] [--state=before,after] [--quality=high] [--turn=180] [--time]
+## Shows a ready village at any hour, season and weather.
+## Run Graphics_Test_Village.tscn (F6 in the editor) or write pictures:
+## godot --path . --resolution 1280x720 res://GraphicsOverhaul/DemoScenes/Graphics_Test_Village.tscn -- --out=/folder [--only=day,night] [--quality=high] [--turn=180] [--time]
 
 const Sim = preload("res://scripts/simulation.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Royal = preload("res://art/royal/royal.gd")
 const Village = preload("res://tests/winter_worlds.gd")
 const Worlds = preload("res://tests/boss_worlds.gd")
-const LightingOverhaul = preload("res://GraphicsOverhaul/Lighting/lighting_overhaul.gd")
-const MaterialOverhaul = preload("res://GraphicsOverhaul/Materials/material_overhaul.gd")
-const GroundOverhaul = preload("res://GraphicsOverhaul/Terrain/ground_overhaul.gd")
-const ReliefOverhaul = preload("res://GraphicsOverhaul/Terrain/relief_overhaul.gd")
-const VegetationOverhaul = preload("res://GraphicsOverhaul/Vegetation/vegetation_overhaul.gd")
-const PeopleOverhaul = preload("res://GraphicsOverhaul/People/people_overhaul.gd")
-const VillageOverhaul = preload("res://GraphicsOverhaul/Village/village_overhaul.gd")
-const AirOverhaul = preload("res://GraphicsOverhaul/Air/air_overhaul.gd")
+const Overhaul = preload("res://GraphicsOverhaul/graphics_overhaul.gd")
 const DAY := Calendar.DAY_SECONDS
 const TOKEN := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 ## Caption, second of the calendar, height of the picture in cells, building in its middle, steps on the screen from there.
@@ -45,22 +36,10 @@ const QUALITIES := ["high", "medium", "low"]
 const WARM_UP := 12
 const TIMED_FRAMES := 60
 
-## What the switch changes: "light", "materials", "ground", "plants", "people", "village", "relief" or "air".
-@export var subject := "light"
-
 var view: Node3D
-var lighting: Node
-var materials: Node
-var ground: Node
-var vegetation: Node
-var people: Node
-var village: Node
-var relief: Node
-var air: Node
 var _frame: Dictionary
 var _quality := "high"
 var _status: Label
-var _switch_button: Button
 
 func _ready() -> void:
 	var sim := Sim.new()
@@ -75,21 +54,7 @@ func _ready() -> void:
 	add_child(view)
 	view.setup(sim.world)
 	view.set_display_preferences(_quality, false, "E")
-	lighting = LightingOverhaul.attach(view)
-	if subject != "light":
-		materials = MaterialOverhaul.attach(view)
-	if subject in ["ground", "plants", "people", "village", "relief", "air"]:
-		ground = GroundOverhaul.attach(view)
-	if subject in ["plants", "people", "village", "relief", "air"]:
-		vegetation = VegetationOverhaul.attach(view)
-	if subject in ["people", "village", "relief", "air"]:
-		people = PeopleOverhaul.attach(view)
-	if subject in ["village", "relief", "air"]:
-		village = VillageOverhaul.attach(view)
-	if subject in ["relief", "air"]:
-		relief = ReliefOverhaul.attach(view)
-	if subject == "air":
-		air = AirOverhaul.attach(view)
+	Overhaul.apply(view)
 	var options := _options()
 	if options.has("out"):
 		_shoot.call_deferred(options)
@@ -120,33 +85,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			view.zoom_by(1.0 / 1.1)
 	elif event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
 		view.turn_by(-event.relative.x * 0.006)
-	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE:
-		_switch()
 
 func _process(_delta: float) -> void:
 	if _status != null:
 		var gpu := RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
 		_status.text = "%d FPS   видеокарта %.1f мс" % [Engine.get_frames_per_second(), gpu]
 
-func _switch() -> void:
-	var tested := _tested()
-	if tested != null:
-		tested.enabled = not tested.enabled
-		view.set_snapshot(_frame.duplicate(true), "")
-	_name_switch()
-
-func _name_switch() -> void:
-	var tested := _tested()
-	var caption: String = {"light": "Свет", "materials": "Материалы", "ground": "Земля", "plants": "Лес и трава", "people": "Жители", "village": "Дворы", "relief": "Рельеф", "air": "Цвет и воздух"}[subject]
-	_switch_button.text = " Нужен Forward+ " if tested == null \
-		else " %s: %s (пробел) " % [caption, "новое" if tested.enabled else "как в игре"]
-
-func _tested() -> Node:
-	return {"light": lighting, "materials": materials, "ground": ground, "plants": vegetation, "people": people, "village": village, "relief": relief, "air": air}[subject]
-
 func _add_controls() -> void:
 	_status = Label.new()
-	_switch_button = Button.new()
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -161,8 +107,6 @@ func _add_controls() -> void:
 	panel.add_theme_stylebox_override("panel", Royal.card(Vector4(15, 12, 15, 12)))
 	var row := HBoxContainer.new()
 	panel.add_child(row)
-	_add_button(row, _switch_button, _switch)
-	_name_switch()
 	for id: String in MOMENTS:
 		var button := Button.new()
 		button.text = " %s " % MOMENTS[id][0]
@@ -194,7 +138,7 @@ func _shoot(options: Dictionary) -> void:
 	DirAccess.make_dir_recursive_absolute(out)
 	_quality = options.get("quality", "high")
 	view.set_display_preferences(_quality, false, "E")
-	if _tested() == null:
+	if not view.has_node(^"LightingOverhaul"):
 		printerr("GRAPHICS_TEST_FAILED needs Forward+")
 		get_tree().quit(1)
 		return
@@ -203,23 +147,20 @@ func _shoot(options: Dictionary) -> void:
 	view._turn = view._yaw
 	for id in only:
 		show_moment(id)
-		for state: String in options.get("state", "before,after").split(","):
-			_tested().enabled = state == "after"
-			view.set_snapshot(_frame.duplicate(true), "")
-			for _index in WARM_UP:
-				await get_tree().process_frame
-			if options.has("time"):
-				await _measure(id, state)
-			await RenderingServer.frame_post_draw
-			get_viewport().get_texture().get_image().save_png(out.path_join("%s_%s_%s.png" % [id, state, _quality]))
+		for _index in WARM_UP:
+			await get_tree().process_frame
+		if options.has("time"):
+			await _measure(id)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(out.path_join("%s_%s.png" % [id, _quality]))
 	print("GRAPHICS_TEST_OK ", out)
 	get_tree().quit(0)
 
-func _measure(id: String, state: String) -> void:
+func _measure(id: String) -> void:
 	var viewport := get_viewport().get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(viewport, true)
 	var gpu := 0.0
 	for _index in TIMED_FRAMES:
 		await get_tree().process_frame
 		gpu += RenderingServer.viewport_get_measured_render_time_gpu(viewport)
-	print("time %s %s %s gpu %.2f ms" % [_quality, id, state, gpu / TIMED_FRAMES])
+	print("time %s %s gpu %.2f ms" % [_quality, id, gpu / TIMED_FRAMES])

@@ -1,5 +1,5 @@
 extends SceneTree
-## Hills must carry everything that stands on them, keep houses level and shores low, and leave the old land behind.
+## Hills must carry everything that stands on them, keep houses level and shores low.
 ## godot --path . -s GraphicsOverhaul/DemoScenes/relief_overhaul_smoke.gd   (needs a window and Forward+)
 
 const Sim = preload("res://scripts/simulation.gd")
@@ -9,9 +9,6 @@ const Village = preload("res://tests/winter_worlds.gd")
 const Worlds = preload("res://tests/boss_worlds.gd")
 const ReliefOverhaul = preload("res://GraphicsOverhaul/Terrain/relief_overhaul.gd")
 const TOKEN := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-const ORIGINAL := "res://art/nature/water.gdshader"
-## The original from which overhaul_water.gdshader was copied. Carry its changes over before updating this.
-const ORIGINAL_MD5 := "cdb7357fda5dae160876c212c11b68ee"
 
 var _view: Node3D
 var _frame: Dictionary
@@ -21,8 +18,6 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
-	_check(FileAccess.get_file_as_string(ORIGINAL).replace("\r", "").md5_text() == ORIGINAL_MD5,
-		"art/nature/water.gdshader has changed, bring the change into overhaul_water.gdshader")
 	var sim := Sim.new()
 	DirAccess.make_dir_recursive_absolute("user://graphics_overhaul")
 	sim.open(Worlds.SEED, "user://graphics_overhaul/smoke_village.json")
@@ -41,10 +36,8 @@ func _run() -> void:
 			house = building
 	_view.snap_focus(Placement.point(house))
 	await _show()
-	var own_water := terrain._water_material.shader
 	var flat := _heights()
-	var relief := ReliefOverhaul.attach(_view)
-	if relief == null:
+	if ReliefOverhaul.attach(_view) == null:
 		printerr("RELIEF_OVERHAUL_FAILED needs Forward+")
 		quit(1)
 		return
@@ -76,22 +69,12 @@ func _run() -> void:
 	_frame.buildings.erase("new")
 	await _show()
 	_check(_heights() == raised, "a lost building leaves its terrace behind")
-	relief.enabled = false
-	await _show()
-	_check(_heights() == flat and terrain._water_material.shader == own_water, "switched off, the old land does not come back")
-	_check_ground()
-	relief.enabled = true
-	await _show()
-	_check(_heights() == raised and terrain._water_material.shader != own_water, "switched on again, the land differs")
-	relief.queue_free()
-	await _show()
-	_check(_heights() == flat and terrain._water_material.shader == own_water, "removed, the old land does not come back")
 	_view.queue_free()
 	await process_frame
 	for problem in _problems:
 		printerr("RELIEF_OVERHAUL_FAILED ", problem)
 	if _problems.is_empty():
-		print("RELIEF_OVERHAUL_OK hills up to %.2f: water, houses, seams, picking, building, switched off, on, removed" % most)
+		print("RELIEF_OVERHAUL_OK hills up to %.2f: water, houses, seams, picking, building" % most)
 	quit(0 if _problems.is_empty() else 1)
 
 func _heights() -> Dictionary:

@@ -1,5 +1,5 @@
 extends SceneTree
-## Haze and sunbeams must follow the hour and the weather, and the air of the game must come back.
+## Haze and sunbeams must follow the hour and the weather.
 ## godot --path . -s GraphicsOverhaul/DemoScenes/air_overhaul_smoke.gd   (needs a window and Forward+)
 
 const World = preload("res://scripts/world_system.gd")
@@ -25,8 +25,6 @@ func _run() -> void:
 	_view.setup(World.new(1848))
 	_view.set_display_preferences("high", false, "E")
 	var environment: Environment = _view._environment
-	await _show(DAY * 2.0 + 12.0)
-	var own := _air(environment)
 	var air := AirOverhaul.attach(_view)
 	if air == null:
 		printerr("AIR_OVERHAUL_FAILED needs Forward+")
@@ -48,30 +46,17 @@ func _run() -> void:
 		_view._resources.erase(Vector2i(x, 40))
 	await _show(DAY * 2.0 + 290.0)
 	_check(not air._beams.visible, "sunbeams shine at night")
-	await _show(DAY * 2.0 + 12.0)
-	air.enabled = false
-	await _show(DAY * 2.0 + 12.0)
-	_check(_air(environment) == own and not air._beams.visible, "switched off, the air of the game does not come back")
-	air.enabled = true
-	await _show(DAY * 2.0 + 12.0)
-	_check(environment.fog_enabled, "switched on again, there is no haze")
-	air.queue_free()
-	await _show(DAY * 2.0 + 12.0)
-	_check(_air(environment) == own, "removed, the air of the game does not come back")
 	_view.queue_free()
 	await process_frame
 	for problem in _problems:
 		printerr("AIR_OVERHAUL_FAILED ", problem)
 	if _problems.is_empty():
-		print("AIR_OVERHAUL_OK palette, haze, sunbeams by the hour, switched off, on, removed")
+		print("AIR_OVERHAUL_OK palette, haze, sunbeams by the hour")
 	quit(0 if _problems.is_empty() else 1)
 
 func _show(clock: float) -> void:
 	_view.set_snapshot({"calendar_time": clock, "game_time": 0.0}, "")
 	await create_timer(0.3).timeout
-
-func _air(environment: Environment) -> Array:
-	return AirOverhaul.KEYS.map(func(key: String) -> Variant: return environment.get(key))
 
 func _check(passed: bool, problem: String) -> void:
 	if not passed and problem not in _problems:
