@@ -98,7 +98,8 @@ func _run() -> void:
 		return
 	var gate_bounds := AABB()
 	for mesh: MeshInstance3D in client.view._meshes(gate):
-		var box := mesh.global_transform * mesh.get_aabb()
+		# The gate leans with the slope, so measure it in its own axes.
+		var box: AABB = gate.get_node("Visual").global_transform.affine_inverse() * mesh.global_transform * mesh.get_aabb()
 		gate_bounds = gate_bounds.merge(box) if gate_bounds.has_volume() else box
 	if not check(gate_bounds.size.x >= 2.85 and is_equal_approx(gate_bounds.size.y, View.STRUCTURE_HEIGHT),
 			"the visible gate spans three sections at the supplied model height (%s)" % gate_bounds.size):

@@ -36,6 +36,7 @@ const GRASS_SHARE := {"high": 1.0, "medium": 0.5, "low": 0.0}
 
 var _beds: Dictionary[Vector2i, PackedFloat32Array] = {}
 var _pads: Dictionary = {}
+var _leaning: Dictionary[Vector2i, bool] = {}
 var _dug: Dictionary[Vector2i, bool] = {}
 var _relief := FastNoiseLite.new()
 var _warp := FastNoiseLite.new()
@@ -352,7 +353,8 @@ static func _blend(data: PackedColorArray, point: Vector2) -> Color:
 
 ## With `later` a worker thread shapes the ground around new buildings, and `renewed` tells when it is there.
 ## Otherwise it is ready at once, which stops the game for a moment.
-func set_footprints(occupied: Dictionary, later := false) -> bool:
+## leaning: cells of the fences, which follow a hill, while everything else gets a level terrace on it.
+func set_footprints(occupied: Dictionary, later := false, leaning: Dictionary[Vector2i, bool] = {}) -> bool:
 	if _pads == occupied:
 		return false
 	var dirty := {}
@@ -366,6 +368,7 @@ func set_footprints(occupied: Dictionary, later := false) -> bool:
 					dirty[_chunk_at(Vector2(cell + Vector2i(dx, dz)))] = true
 	# The worker may still read the previous dictionary, so replace it instead of clearing it.
 	_pads = occupied.duplicate()
+	_leaning = leaning.duplicate()
 	if dirty.is_empty():
 		return false
 	if later:
@@ -380,6 +383,13 @@ func set_footprints(occupied: Dictionary, later := false) -> bool:
 		_finish_job(false)
 	_reshape(dirty.keys())
 	return true
+
+static func _terraced(pads: Dictionary, leaning: Dictionary[Vector2i, bool]) -> Dictionary:
+	var plots := {}
+	for cell: Vector2i in pads:
+		if not leaning.has(cell):
+			plots[cell] = pads[cell]
+	return plots
 
 ## Lays the extra relief over the land or takes it away with null. The caller puts everything on the ground again.
 func set_hills(hills: RefCounted) -> void:
@@ -593,7 +603,7 @@ func _create_chunk(coordinate: Vector2i) -> MeshInstance3D:
 
 # Everything a worker needs from data that may change while it runs.
 func _chunk_job(coordinate: Vector2i, world: RefCounted) -> Dictionary:
-	return {"at": coordinate, "world": world, "records": {}, "pads": _pads,
+	return {"at": coordinate, "world": world, "records": {}, "pads": _pads, "leaning": _leaning,
 		"hills": _hills.outline() if _hills != null else null}
 
 # Runs on a worker thread. It must not touch the scene, the materials or the caches of the shown world.
@@ -604,7 +614,7 @@ func _shape_chunk(job: Dictionary, with_grass: bool) -> void:
 	var weights := _weigh_pads(nearby)
 	var hills: RefCounted = job.hills
 	if hills != null:
-		hills.settle(nearby, job.world)
+		hills.settle(_terraced(nearby, job.leaning), job.world)
 		hills.survey(fields[0], SIDE)
 	var shape := fields[0]
 	var details := fields[1]

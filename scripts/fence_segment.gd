@@ -1,6 +1,7 @@
 extends Node3D
 
 const WorldModels = preload("res://scripts/world_models_3d.gd")
+const Line = preload("res://scripts/fence_line.gd")
 const ARM_LENGTH := 0.54
 
 var _models: WorldModels
@@ -51,6 +52,23 @@ func set_connections(neighbors: Array[Vector2i]) -> bool:
 	for direction in _directions:
 		_add_arm(direction)
 	return true
+
+## Takes the heights of both ends over the node: the left and the right one along the X axis.
+func follow_ground(left: float, right: float) -> void:
+	$Visual.transform = Line.lean(1.0, left, right)
+
+## The same for a corner: the height of its middle and of the edge at the end of every arm.
+func follow_ground_at_corner(middle: float, edges: Dictionary[Vector2i, float]) -> void:
+	$Visual.transform = Transform3D.IDENTITY
+	for index in _arms.size():
+		var slope := (edges[_directions[index]] - middle) / 0.5
+		var arm := _arms[index]
+		# The arm starts a little behind the middle.
+		var start := middle - slope * (ARM_LENGTH - 0.5)
+		var along := Vector3(_directions[index].x, 0.0, _directions[index].y)
+		var lean := Line.lean(ARM_LENGTH, start, middle + slope * 0.5)
+		var turn := Transform3D(Basis(Vector3.UP, atan2(-along.z, along.x)), along * (0.5 - ARM_LENGTH * 0.5))
+		arm.transform = turn * lean * Transform3D(Basis.from_scale(Vector3(ARM_LENGTH, 1.0, 1.0)))
 
 func _add_arm(direction: Vector2i) -> void:
 	# Each arm reaches the cell edge and overlaps the center to close the joint.
