@@ -151,7 +151,7 @@ func verify_rendering() -> bool:
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
 	var unknown := terrain_brightness(ground_view.get_texture().get_image(), camera, Vector2i.ZERO)
-	if not check(visible > remembered + 0.10 and remembered > unknown + 0.10,
+	if not check(visible > remembered * 1.3 and remembered > unknown * 1.3,
 			"the renderer shades the same terrain differently in all three fog states (%s)" % [Vector3(visible, remembered, unknown)]):
 		return false
 	print("FOG_RENDER_OK rendered terrain and minimap agree on all three states")

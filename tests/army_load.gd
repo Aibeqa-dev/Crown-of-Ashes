@@ -54,12 +54,12 @@ func _run() -> void:
 		view = load("res://World3D.tscn").instantiate()
 		root.add_child(view)
 		view.setup(sim.world)
+		Overhaul.apply(view)
 		if view.has_method("prepare_battle"):
 			view.prepare_battle()
 		# The test moves the view itself to see how long that takes.
 		view.set_process(false)
 		view.set_display_preferences(options.quality, false, "E")
-		Overhaul.apply(view, true)
 		view.snap_focus(Sim.position(sim.data.players[hero]))
 		for place: String in ZOOMS:
 			view.zoom_by(view._zoom / float(ZOOMS[place]))

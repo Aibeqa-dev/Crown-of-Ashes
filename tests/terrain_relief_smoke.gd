@@ -3,6 +3,7 @@ extends SceneTree
 const World = preload("res://scripts/world_system.gd")
 const ViewScene = preload("res://World3D.tscn")
 const Land = preload("res://scripts/world_terrain_3d.gd")
+const Detail = preload("res://scripts/graphics_detail.gd")
 const SURFACE_MASK := 1 << 5
 
 class RidgeWorld extends World:
@@ -210,7 +211,7 @@ func _verify_grass(world: RefCounted, view: Node3D, terrain: Land) -> void:
 	_verify_undergrowth(world, terrain)
 	for quality: String in ["medium", "low"]:
 		view.set_display_preferences(quality, false, "E")
-		var share: float = Land.GRASS_SHARE[quality]
+		var share: float = Land.GRASS_SHARE[Detail.LEVELS[quality].grass]
 		for chunk: MeshInstance3D in terrain._chunks.values():
 			var field := chunk.get_node_or_null(^"Grass") as MultiMeshInstance3D
 			if field != null:
