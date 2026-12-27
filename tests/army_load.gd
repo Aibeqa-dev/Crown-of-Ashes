@@ -145,7 +145,7 @@ func _report(raid: Array, place: String, frames: Array[float]) -> void:
 	for entity: Dictionary in view._entities.values():
 		if entity.group == "bandits" and entity.has("body_motion"):
 			shown += 1
-			detailed += int(not entity.get("plain", false))
+			detailed += int(entity.body_motion.active)
 	_say("%s %s: %d raiders, %d in the world view, %d detailed | %.0f FPS on average, %.0f FPS in the slowest 1%%, longest frame %.0f ms" % [raid[0], place,
 		sim.raid.summary().remaining, shown, detailed, frames.size() * 1000.0 / total, slow.size() * 1000.0 / slowest, frames[-1]])
 	if detailed > Motion.DETAILED_RAIDERS:
