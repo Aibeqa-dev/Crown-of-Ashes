@@ -35,7 +35,7 @@ const PIT_DEPTH := 0.80
 ## How deep somebody in the pit stands, and how far from the middle its walls begin and end.
 const PIT_FLOOR := 0.50
 const PIT_WALL := Vector2(0.30, 0.46)
-const GRASS_SHARE := {"high": 1.0, "medium": 0.5, "low": 0.0}
+const GRASS_SHARE := {"high": 1.0, "medium": 0.5, "off": 0.0}
 
 var _beds: Dictionary[Vector2i, PackedFloat32Array] = {}
 var _pads: Dictionary = {}
@@ -143,8 +143,9 @@ func set_undergrowth(models: RefCounted) -> void:
 	for id: String in UNDERGROWTH:
 		_plants[id] = models.undergrowth(id)
 
-func set_quality(quality: String) -> void:
-	_grass_share = GRASS_SHARE.get(quality, 1.0)
+func set_quality(grass: String, reflections: bool) -> void:
+	_water_material.set_shader_parameter(&"reflections", reflections)
+	_grass_share = GRASS_SHARE.get(grass, 1.0)
 	for coordinate: Vector2i in _chunks:
 		var field := _chunks[coordinate].get_node_or_null(^"Grass") as MultiMeshInstance3D
 		if field != null:

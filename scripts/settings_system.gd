@@ -1,5 +1,7 @@
 extends Node
 
+const GraphicsDetail = preload("res://scripts/graphics_detail.gd")
+
 signal changed(values: Dictionary)
 signal display_review(seconds: int)
 
@@ -8,7 +10,9 @@ const SECTION := "client"
 const REVIEW_SECONDS := 15
 const DISPLAY_KEYS := ["window_mode", "resolution"]
 const WINDOW_MODES := ["windowed", "borderless", "fullscreen"]
-const FPS_LIMITS := [0, 30, 60, 90, 120, 144, 165, 240]
+## 0 stands for no limit. Any whole number of the range is fine too.
+const FPS_LIMITS := [0, 60, 120, 144]
+const FPS_RANGE := Vector2i(30, 360)
 const EFFECT_LEVELS := ["high", "medium", "low"]
 
 const DEFAULT_KEYS := {
@@ -38,12 +42,14 @@ func _ready() -> void:
 	set_process(false)
 
 func defaults() -> Dictionary:
-	return {
+	var result := {
 		"window_mode": "windowed", "resolution": "1280x800", "vsync": true,
 		"fps_limit": 0, "show_fps": false, "effects": "high", "reduce_motion": false,
 		"master": 100, "music": 100, "sfx": 100, "language": "ru",
 		"camera_speed": 100, "keys": DEFAULT_KEYS.duplicate(),
 	}
+	result.merge(GraphicsDetail.level(result.effects))
+	return result
 
 func key(action: String) -> int:
 	var bindings: Dictionary = values.get("keys", DEFAULT_KEYS)
@@ -56,6 +62,8 @@ func load_settings() -> void:
 	var config := ConfigFile.new()
 	config.load(CONFIG_PATH)
 	var stored := defaults()
+	# Files of earlier versions know only the level, so the parts of the picture follow it.
+	stored.merge(GraphicsDetail.level(str(config.get_value(SECTION, "effects", stored.effects))), true)
 	for option in stored.keys():
 		stored[option] = config.get_value(SECTION, option, stored[option])
 	values = _normalize(stored)
@@ -67,6 +75,9 @@ func load_settings() -> void:
 func apply(candidate: Dictionary, preview: bool = true) -> bool:
 	var previous := values if not values.is_empty() else defaults()
 	var merged := previous.duplicate(true)
+	# A new level brings its own values for everything that is not named next to it.
+	if candidate.has("effects") and candidate.effects != previous.effects:
+		merged.merge(GraphicsDetail.level(str(candidate.effects)), true)
 	merged.merge(candidate, true)
 	if candidate.get("keys") is Dictionary:
 		var bindings: Dictionary = previous["keys"].duplicate()
@@ -192,10 +203,12 @@ func _normalize(candidate: Dictionary) -> Dictionary:
 		result.window_mode = candidate.window_mode
 	if candidate.get("effects") in EFFECT_LEVELS:
 		result.effects = candidate.effects
+	result.merge(GraphicsDetail.of(candidate, result.effects), true)
 	if candidate.get("language") in ["ru", "en"]:
 		result.language = candidate.language
-	if candidate.get("fps_limit") is int and candidate.fps_limit in FPS_LIMITS:
-		result.fps_limit = candidate.fps_limit
+	var limit: Variant = candidate.get("fps_limit")
+	if limit is int and (limit == 0 or (limit >= FPS_RANGE.x and limit <= FPS_RANGE.y)):
+		result.fps_limit = limit
 	var resolution := _resolution(candidate.get("resolution"))
 	if not resolution.is_empty():
 		result.resolution = resolution

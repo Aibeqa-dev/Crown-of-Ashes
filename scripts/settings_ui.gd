@@ -11,6 +11,7 @@ const BONE := Royal.BONE
 const DIM := Royal.DIM
 const ALERT := Color("e3a67c")
 const SETTINGS = preload("res://scripts/settings_system.gd")
+const GraphicsDetail = preload("res://scripts/graphics_detail.gd")
 const TABS := {
 	"screen": ["Экран", "Display"],
 	"graphics": ["Графика", "Graphics"],
@@ -60,6 +61,9 @@ var form: VBoxContainer
 var scroll: ScrollContainer
 var tab_buttons: Dictionary = {}
 var key_buttons: Dictionary = {}
+var level_chooser: OptionButton
+# The list, the slider and the number next to it.
+var frame_limit: Array[Control] = []
 var status_label: Label
 var apply_button: Button
 var timeout_layer: Control
@@ -237,17 +241,99 @@ func _build_display() -> void:
 		modes.append([chosen, chosen.replace("x", " × ")])
 	_select("resolution", _t("Разрешение окна", "Window resolution"), modes, _t("В полноэкранных режимах используется разрешение дисплея.", "Fullscreen modes use the display's resolution."))
 	_toggle("vsync", _t("Вертикальная синхронизация", "Vertical sync"), _t("Убирает разрывы изображения.", "Prevents screen tearing."))
-	var limits := []
-	for fps in SETTINGS.FPS_LIMITS:
-		limits.append([fps, _t("Без ограничения", "Unlimited") if fps == 0 else "%d FPS" % fps])
-	_select("fps_limit", _t("Ограничение частоты кадров", "Frame rate limit"), limits)
 	_toggle("show_fps", _t("Показывать FPS", "Show FPS"))
 
 func _build_graphics() -> void:
-	_select("effects", _t("Визуальные эффекты", "Visual effects"), [
+	level_chooser = _select("effects", _t("Визуальные эффекты", "Visual effects"), [
 		["high", _t("Высокие", "High")], ["medium", _t("Средние", "Medium")], ["low", _t("Низкие", "Low")],
-	], _t("Сглаживание, тени, свечение и погода. На слабом компьютере выберите «Низкие».", "Edge smoothing, shadows, glow and weather. Choose Low on a slower computer."))
+	], _t("Задают сразу все параметры из списка «Подробно». На слабом компьютере выберите «Низкие».", "Sets everything in the Details list at once. Choose Low on a slower computer."))
 	_toggle("reduce_motion", _t("Уменьшить движение", "Reduce motion"), _t("Уменьшает движение декоративных элементов.", "Reduces movement of decorative elements."))
+	_show_custom_level()
+	_build_frame_limit()
+	form.add_child(_label(_t("Подробно", "Details"), 20, BONE, true))
+	form.add_child(_note_line(_t("Выключите то, без чего можно обойтись, чтобы игра шла быстрее. Кадры в секунду показывает «Показывать FPS» в разделе «Экран».", "Turn off what you can do without to make the game faster. Show FPS in the Display section tells the frame rate.")))
+	var steps := [["high", _t("Высокие", "High")], ["medium", _t("Средние", "Medium")], ["off", _t("Выкл.", "Off")]]
+	var scales := []
+	for percent: int in GraphicsDetail.CHOICES.render_scale:
+		scales.append([percent, "%d%%" % percent])
+	_select("render_scale", _t("Чёткость мира", "World sharpness"), scales, _t("Меньше процент — быстрее игра, но мягче картинка. Надписи и меню остаются чёткими.", "A lower share is faster but softer. Text and menus stay sharp."))
+	_select("shadows", _t("Тени", "Shadows"), steps, _t("Тени от солнца, луны и костров.", "Shadows of the sun, the moon and the fires."))
+	_select("corner_shading", _t("Затенение углов", "Corner shading"), steps, _t("Мягкая темнота под крышами, у стен и под деревьями.", "Soft darkness under roofs, along walls and beneath trees."))
+	_toggle("water_reflections", _t("Отражения в воде", "Water reflections"), _t("Берега, дома и деревья отражаются в реках и озёрах.", "Banks, houses and trees are mirrored in rivers and lakes."))
+	_toggle("haze", _t("Туман и лучи солнца", "Mist and sunbeams"), _t("Объёмная дымка утром, ночью и в бурю.", "Thick air in the morning, at night and in a storm."))
+	_select("grass", _t("Трава", "Grass"), [["high", _t("Густая", "Thick")], ["medium", _t("Редкая", "Thin")], ["off", _t("Выкл.", "Off")]])
+	_toggle("dense_weather", _t("Густые дождь и снег", "Dense rain and snow"), _t("Если выключить, капель и снежинок меньше, а брызг на земле нет.", "When off, there are fewer drops and flakes and no splashes."))
+	_toggle("screen_drops", _t("Капли на экране", "Drops on the screen"), _t("Вода стекает по экрану во время дождя.", "Water runs down the screen while it rains."))
+	_toggle("glow", _t("Свечение", "Glow"), _t("Сияние вокруг огня и ярких мест.", "A halo around fire and bright places."))
+	_toggle("smooth_edges", _t("Сглаживание краёв", "Edge smoothing"), _t("Убирает лесенку на краях предметов.", "Removes jagged edges."))
+
+## A list of common limits and a slider for any other number. Both edit the same value.
+func _build_frame_limit() -> void:
+	var limits := []
+	for fps: int in SETTINGS.FPS_LIMITS:
+		limits.append([fps, _t("Без ограничения", "Unlimited") if fps == 0 else "%d FPS" % fps])
+	var chooser := _select("fps_limit", _t("Ограничение кадров", "Frame rate limit"), limits,
+		_t("Меньше кадров — меньше шума и нагрева. С вертикальной синхронизацией кадров не больше, чем у монитора.", "Fewer frames mean less noise and heat. With vertical sync the display sets the upper limit."))
+	var row := _field(_t("Своё число кадров", "Your own limit"))
+	var slider := HSlider.new()
+	slider.custom_minimum_size = Vector2(192, 27)
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.min_value = SETTINGS.FPS_RANGE.x
+	slider.max_value = SETTINGS.FPS_RANGE.y
+	slider.step = 1
+	row.add_child(slider)
+	var amount := _label("", 15, GOLD)
+	amount.custom_minimum_size.x = 64
+	amount.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(amount)
+	var show_limit := func() -> void:
+		var limit := int(draft.get("fps_limit", 0))
+		slider.set_value_no_signal(limit if limit > 0 else SETTINGS.FPS_RANGE.y)
+		amount.text = "%d FPS" % limit if limit > 0 else "—"
+		var listed := SETTINGS.FPS_LIMITS.find(limit)
+		if listed < 0 and chooser.item_count == SETTINGS.FPS_LIMITS.size():
+			chooser.add_item(_t("Своё число", "Own number"))
+		elif listed >= 0 and chooser.item_count > SETTINGS.FPS_LIMITS.size():
+			chooser.remove_item(chooser.item_count - 1)
+		if listed < 0:
+			chooser.set_item_metadata(chooser.item_count - 1, limit)
+		chooser.select(listed if listed >= 0 else chooser.item_count - 1)
+	show_limit.call()
+	chooser.item_selected.connect(func(_index: int) -> void: show_limit.call())
+	slider.value_changed.connect(func(value: float) -> void:
+		_edit("fps_limit", int(value))
+		show_limit.call())
+	frame_limit = [chooser, slider, amount]
+
+## The level list says so when single parts of the picture differ from the level.
+func _show_custom_level() -> void:
+	if not is_instance_valid(level_chooser):
+		return
+	var last := level_chooser.item_count - 1
+	var custom: bool = level_chooser.get_item_metadata(last) == "custom"
+	if GraphicsDetail.matches(draft, str(draft.get("effects", "high"))):
+		if custom:
+			level_chooser.remove_item(last)
+		for index in level_chooser.item_count:
+			if level_chooser.get_item_metadata(index) == draft.get("effects"):
+				level_chooser.select(index)
+	else:
+		if not custom:
+			level_chooser.add_item(_t("Свои", "Custom"))
+			last += 1
+			level_chooser.set_item_metadata(last, "custom")
+		level_chooser.select(last)
+
+func _choose_level(quality: String) -> void:
+	draft.merge(GraphicsDetail.level(quality), true)
+	# The list that sent the signal is replaced too, so wait until it is done.
+	_refill.call_deferred()
+
+func _refill() -> void:
+	var place := scroll.scroll_vertical
+	_fill_tab()
+	scroll.set_deferred(&"scroll_vertical", place)
 
 func _build_audio() -> void:
 	_slider("master", _t("Общая громкость", "Master volume"), 0, 100)
@@ -359,7 +445,7 @@ func _key_name(code: Key) -> String:
 		return "—"
 	return OS.get_keycode_string(code)
 
-func _select(key: String, caption: String, choices: Array, hint := "") -> void:
+func _select(key: String, caption: String, choices: Array, hint := "") -> OptionButton:
 	var row := _field(caption, hint)
 	var chooser := OptionButton.new()
 	chooser.custom_minimum_size = Vector2(202, 37)
@@ -372,6 +458,7 @@ func _select(key: String, caption: String, choices: Array, hint := "") -> void:
 			chooser.select(chooser.item_count - 1)
 	chooser.item_selected.connect(func(index: int) -> void: _edit(key, chooser.get_item_metadata(index)))
 	row.add_child(chooser)
+	return chooser
 
 func _toggle(key: String, caption: String, hint := "") -> void:
 	var row := _field(caption, hint)
@@ -424,13 +511,20 @@ func _field(caption: String, hint := "") -> HBoxContainer:
 	row.add_child(words)
 	words.add_child(_label(caption, 16, BONE))
 	if not hint.is_empty():
-		var note := _label(hint, 13, DIM)
-		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		words.add_child(note)
+		words.add_child(_note_line(hint))
 	return row
+
+func _note_line(words: String) -> Label:
+	var note := _label(words, 13, DIM)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return note
 
 func _edit(key: String, value: Variant) -> void:
 	draft[key] = value
+	if key == "effects":
+		_choose_level(value)
+	elif GraphicsDetail.LEVELS.high.has(key):
+		_show_custom_level()
 	_update_footer()
 
 func _switch_tab(next_tab: String) -> void:
