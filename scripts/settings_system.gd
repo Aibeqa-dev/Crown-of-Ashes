@@ -10,7 +10,9 @@ const SECTION := "client"
 const REVIEW_SECONDS := 15
 const DISPLAY_KEYS := ["window_mode", "resolution"]
 const WINDOW_MODES := ["windowed", "borderless", "fullscreen"]
-const FPS_LIMITS := [0, 30, 60, 90, 120, 144, 165, 240]
+## 0 stands for no limit. Any whole number of the range is fine too.
+const FPS_LIMITS := [0, 60, 120, 144]
+const FPS_RANGE := Vector2i(30, 360)
 const EFFECT_LEVELS := ["high", "medium", "low"]
 
 const DEFAULT_KEYS := {
@@ -204,8 +206,9 @@ func _normalize(candidate: Dictionary) -> Dictionary:
 	result.merge(GraphicsDetail.of(candidate, result.effects), true)
 	if candidate.get("language") in ["ru", "en"]:
 		result.language = candidate.language
-	if candidate.get("fps_limit") is int and candidate.fps_limit in FPS_LIMITS:
-		result.fps_limit = candidate.fps_limit
+	var limit: Variant = candidate.get("fps_limit")
+	if limit is int and (limit == 0 or (limit >= FPS_RANGE.x and limit <= FPS_RANGE.y)):
+		result.fps_limit = limit
 	var resolution := _resolution(candidate.get("resolution"))
 	if not resolution.is_empty():
 		result.resolution = resolution

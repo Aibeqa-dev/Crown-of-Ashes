@@ -34,6 +34,7 @@ func _run() -> void:
 	await _shot(out.path_join("graphics-top.png"))
 	page._edit("water_reflections", false)
 	page._edit("shadows", "medium")
+	page._edit("fps_limit", 97)
 	page._refill()
 	page.scroll.scroll_vertical = 330
 	await _shot(out.path_join("graphics-middle.png"))

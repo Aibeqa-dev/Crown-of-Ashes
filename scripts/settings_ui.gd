@@ -62,6 +62,8 @@ var scroll: ScrollContainer
 var tab_buttons: Dictionary = {}
 var key_buttons: Dictionary = {}
 var level_chooser: OptionButton
+# The list, the slider and the number next to it.
+var frame_limit: Array[Control] = []
 var status_label: Label
 var apply_button: Button
 var timeout_layer: Control
@@ -239,18 +241,15 @@ func _build_display() -> void:
 		modes.append([chosen, chosen.replace("x", " × ")])
 	_select("resolution", _t("Разрешение окна", "Window resolution"), modes, _t("В полноэкранных режимах используется разрешение дисплея.", "Fullscreen modes use the display's resolution."))
 	_toggle("vsync", _t("Вертикальная синхронизация", "Vertical sync"), _t("Убирает разрывы изображения.", "Prevents screen tearing."))
-	var limits := []
-	for fps in SETTINGS.FPS_LIMITS:
-		limits.append([fps, _t("Без ограничения", "Unlimited") if fps == 0 else "%d FPS" % fps])
-	_select("fps_limit", _t("Ограничение частоты кадров", "Frame rate limit"), limits)
 	_toggle("show_fps", _t("Показывать FPS", "Show FPS"))
 
 func _build_graphics() -> void:
 	level_chooser = _select("effects", _t("Визуальные эффекты", "Visual effects"), [
 		["high", _t("Высокие", "High")], ["medium", _t("Средние", "Medium")], ["low", _t("Низкие", "Low")],
-	], _t("Задаёт сразу все параметры ниже. На слабом компьютере выберите «Низкие».", "Sets all the details below at once. Choose Low on a slower computer."))
+	], _t("Задают сразу все параметры из списка «Подробно». На слабом компьютере выберите «Низкие».", "Sets everything in the Details list at once. Choose Low on a slower computer."))
 	_toggle("reduce_motion", _t("Уменьшить движение", "Reduce motion"), _t("Уменьшает движение декоративных элементов.", "Reduces movement of decorative elements."))
 	_show_custom_level()
+	_build_frame_limit()
 	form.add_child(_label(_t("Подробно", "Details"), 20, BONE, true))
 	form.add_child(_note_line(_t("Выключите то, без чего можно обойтись, чтобы игра шла быстрее. Кадры в секунду показывает «Показывать FPS» в разделе «Экран».", "Turn off what you can do without to make the game faster. Show FPS in the Display section tells the frame rate.")))
 	var steps := [["high", _t("Высокие", "High")], ["medium", _t("Средние", "Medium")], ["off", _t("Выкл.", "Off")]]
@@ -267,6 +266,45 @@ func _build_graphics() -> void:
 	_toggle("screen_drops", _t("Капли на экране", "Drops on the screen"), _t("Вода стекает по экрану во время дождя.", "Water runs down the screen while it rains."))
 	_toggle("glow", _t("Свечение", "Glow"), _t("Сияние вокруг огня и ярких мест.", "A halo around fire and bright places."))
 	_toggle("smooth_edges", _t("Сглаживание краёв", "Edge smoothing"), _t("Убирает лесенку на краях предметов.", "Removes jagged edges."))
+
+## A list of common limits and a slider for any other number. Both edit the same value.
+func _build_frame_limit() -> void:
+	var limits := []
+	for fps: int in SETTINGS.FPS_LIMITS:
+		limits.append([fps, _t("Без ограничения", "Unlimited") if fps == 0 else "%d FPS" % fps])
+	var chooser := _select("fps_limit", _t("Ограничение кадров", "Frame rate limit"), limits,
+		_t("Меньше кадров — меньше шума и нагрева. С вертикальной синхронизацией кадров не больше, чем у монитора.", "Fewer frames mean less noise and heat. With vertical sync the display sets the upper limit."))
+	var row := _field(_t("Своё число кадров", "Your own limit"))
+	var slider := HSlider.new()
+	slider.custom_minimum_size = Vector2(192, 27)
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.min_value = SETTINGS.FPS_RANGE.x
+	slider.max_value = SETTINGS.FPS_RANGE.y
+	slider.step = 1
+	row.add_child(slider)
+	var amount := _label("", 15, GOLD)
+	amount.custom_minimum_size.x = 64
+	amount.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(amount)
+	var show_limit := func() -> void:
+		var limit := int(draft.get("fps_limit", 0))
+		slider.set_value_no_signal(limit if limit > 0 else SETTINGS.FPS_RANGE.y)
+		amount.text = "%d FPS" % limit if limit > 0 else "—"
+		var listed := SETTINGS.FPS_LIMITS.find(limit)
+		if listed < 0 and chooser.item_count == SETTINGS.FPS_LIMITS.size():
+			chooser.add_item(_t("Своё число", "Own number"))
+		elif listed >= 0 and chooser.item_count > SETTINGS.FPS_LIMITS.size():
+			chooser.remove_item(chooser.item_count - 1)
+		if listed < 0:
+			chooser.set_item_metadata(chooser.item_count - 1, limit)
+		chooser.select(listed if listed >= 0 else chooser.item_count - 1)
+	show_limit.call()
+	chooser.item_selected.connect(func(_index: int) -> void: show_limit.call())
+	slider.value_changed.connect(func(value: float) -> void:
+		_edit("fps_limit", int(value))
+		show_limit.call())
+	frame_limit = [chooser, slider, amount]
 
 ## The level list says so when single parts of the picture differ from the level.
 func _show_custom_level() -> void:

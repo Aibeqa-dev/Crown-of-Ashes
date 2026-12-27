@@ -23,6 +23,7 @@ func _run() -> void:
 	_check_old_files()
 	_check_levels()
 	await _check_page()
+	_check_frame_limit()
 	var seen := Look.active()
 	if seen:
 		await _check_world()
@@ -31,7 +32,7 @@ func _run() -> void:
 	else:
 		FileAccess.open(Settings.CONFIG_PATH, FileAccess.WRITE).store_buffer(kept)
 	if not failed:
-		print("GRAPHICS_DETAIL_OK old files, levels, page%s" % (", world" if seen else " (no Forward+, the world is not checked)"))
+		print("GRAPHICS_DETAIL_OK old files, levels, page, frame limit%s" % (", world" if seen else " (no Forward+, the world is not checked)"))
 	quit(1 if failed else 0)
 
 func _check_old_files() -> void:
@@ -83,6 +84,37 @@ func _check_page() -> void:
 	page._restore_defaults()
 	_check(_level(page) == "high", "the defaults are not the high level")
 	page.free()
+
+func _check_frame_limit() -> void:
+	for limit: int in [60, 120, 144, 97, 240, 0]:
+		settings.apply({"fps_limit": limit}, false)
+		settings.load_settings()
+		_check(settings.values.fps_limit == limit and Engine.max_fps == limit, "a limit of %d does not work" % limit)
+	for broken: Variant in [5, 1000, -60, "60", 60.5]:
+		_check(settings._normalize({"fps_limit": broken}).fps_limit == 0, "a limit of %s gets through" % broken)
+	var page := Page.new()
+	root.add_child(page)
+	page.setup(settings)
+	page.open()
+	page._switch_tab("graphics")
+	var chooser: OptionButton = page.frame_limit[0]
+	var slider: HSlider = page.frame_limit[1]
+	_check(chooser.get_selected_metadata() == 0 and page.frame_limit[2].text == "—", "no limit is not shown")
+	slider.value = 97
+	_check(page.draft.fps_limit == 97 and chooser.item_count == 5 and chooser.get_selected_metadata() == 97, "the slider sets no own number")
+	slider.value = 98
+	_check(chooser.item_count == 5 and chooser.get_selected_metadata() == 98, "the own number does not follow the slider")
+	for index in 4:
+		chooser.select(index)
+		chooser.item_selected.emit(index)
+		var limit: int = Settings.FPS_LIMITS[index]
+		_check(page.draft.fps_limit == limit and chooser.item_count == 4 and chooser.selected == index, "the list does not set %d" % limit)
+		_check(limit == 0 or slider.value == limit, "the slider does not follow the list")
+	slider.value = 75
+	page._apply()
+	_check(Engine.max_fps == 75 and settings.values.fps_limit == 75, "the page does not apply its limit")
+	page.free()
+	settings.apply({"fps_limit": 0}, false)
 
 func _level(page: Control) -> String:
 	return page.level_chooser.get_item_metadata(page.level_chooser.selected)
