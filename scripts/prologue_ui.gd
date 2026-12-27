@@ -122,6 +122,12 @@ func begin(ask: bool) -> void:
 	if ask:
 		accept_button.grab_focus.call_deferred()
 
+## Black until the first snapshot tells whether the hero is asleep, so that the world does not flash up before the question.
+func cover() -> void:
+	question.hide()
+	_show_eyes(0.0)
+	show()
+
 func cancel() -> void:
 	active = false
 	hide()
