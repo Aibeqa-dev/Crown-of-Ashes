@@ -167,7 +167,7 @@ func surface_at(place: Vector2, depth := 0.0) -> String:
 	var cell := Vector2i(place.round())
 	var terrain: String = _world.terrain(cell)
 	if terrain in ["water", "river"]:
-		return "water" if _motion.ice.is_open_water(cell) else "ice"
+		return "water" if _motion.ice.is_wet(cell) else "ice"
 	if depth > 0.04 or _motion.climate.y > 0.3:
 		return "snow"
 	if terrain in ["hill", "mountain"]:

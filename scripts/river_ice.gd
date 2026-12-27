@@ -83,8 +83,16 @@ func is_solid(cell: Vector2i) -> bool:
 func is_trusted(cell: Vector2i) -> bool:
 	return is_frozen(cell) and float(cells.get(cell, 0.0)) < WARNING
 
-func is_open_water(cell: Vector2i) -> bool:
+## Water without ice, deep or shallow.
+func is_wet(cell: Vector2i) -> bool:
 	return _world.is_swimmable(cell) and not is_solid(cell)
+
+## Water deep enough to swim in.
+func is_open_water(cell: Vector2i) -> bool:
+	return is_wet(cell) and not _world.is_puddle(cell)
+
+func is_open_puddle(cell: Vector2i) -> bool:
+	return is_wet(cell) and _world.is_puddle(cell)
 
 ## Cracks the ice under the crowd. `people` holds a place and a weight for everyone who may stand on it.
 ## Returns the cells that broke and the place of the loudest crack.
@@ -141,7 +149,7 @@ func _heal(people: Array[Vector3], loads: Dictionary[Vector2i, float], now: floa
 			if cells[cell] <= 0.0:
 				cells.erase(cell)
 
-## Frozen cells near a point, without the holes.
+## Frozen cells near a point, without the holes. A puddle freezes to the bottom, so its ice does not break.
 func _around(center: Vector2, radius: float) -> Array[Vector2i]:
 	var found: Array[Vector2i] = []
 	var middle := Vector2i(center.round())
@@ -149,7 +157,7 @@ func _around(center: Vector2, radius: float) -> Array[Vector2i]:
 	for y in range(-reach, reach + 1):
 		for x in range(-reach, reach + 1):
 			var cell := middle + Vector2i(x, y)
-			if Vector2(cell).distance_to(center) <= radius and is_frozen(cell) and not _refreeze.has(cell):
+			if Vector2(cell).distance_to(center) <= radius and is_frozen(cell) and not _refreeze.has(cell) and not _world.is_puddle(cell):
 				found.append(cell)
 	return found
 
@@ -170,7 +178,7 @@ func way_out(from: Vector2i, stands: Callable) -> Array[Vector2i]:
 			return path
 		for side in World.DIRECTIONS:
 			var next := cell + side
-			if not previous.has(next) and (is_open_water(next) or stands.call(next)):
+			if not previous.has(next) and (is_wet(next) or stands.call(next)):
 				previous[next] = cell
 				queue.append(next)
 	return []

@@ -26,6 +26,12 @@ class ServiceWorld extends RefCounted:
 	func afloat(point: Vector2) -> bool:
 		return world.is_swimmable(Vector2i(point.round()))
 
+	func wades(_point: Vector2) -> bool:
+		return false
+
+	func in_water(point: Vector2) -> bool:
+		return afloat(point)
+
 var world := ServiceWorld.new()
 var player := {"x": 0, "y": 0, "health": 65.0, "stamina": 35.0, "bag": Pack.new_bag()}
 

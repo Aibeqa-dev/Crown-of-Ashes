@@ -152,6 +152,8 @@ static func advance(sim: RefCounted, delta: float) -> void:
 		var chill := 1.0 if str(sim.intents[id].get("snow", {}).get("stage", "")).is_empty() else DRIFT_CHILL
 		if winter and sim.afloat(location):
 			chill = ICY_WATER_CHILL
+		elif winter and sim.wades(location):
+			chill = maxf(chill, DRIFT_CHILL)
 		if has_nearby_heat(sim, location):
 			player.warmth = move_toward(warmth, 100.0, FIRE_WARMING * delta)
 		elif night or winter:
@@ -159,7 +161,7 @@ static func advance(sim: RefCounted, delta: float) -> void:
 		else:
 			player.warmth = move_toward(warmth, maxf(warmth, DEFAULT_WARMTH), DAY_WARMING / chill * delta)
 		var hygiene := float(player.get("hygiene", DEFAULT_HYGIENE))
-		if sim.afloat(location):
+		if sim.in_water(location):
 			player.hygiene = minf(100.0, hygiene + SWIMMING_HYGIENE_PER_SECOND * delta)
 		else:
 			var village: Dictionary = sim.data.settlements.get(owner, {})

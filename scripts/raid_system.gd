@@ -634,7 +634,7 @@ func leave_stranded(sim: RefCounted, ids: Array) -> void:
 	for id: String in ids:
 		var bandit: Dictionary = sim.data.bandits.get(id, {})
 		# Those in the water are judged when they climb out.
-		if bandit.get("raid_id") != raid.id or sim.afloat(point(bandit)) \
+		if bandit.get("raid_id") != raid.id or sim.in_water(point(bandit)) \
 				or not local_structure(sim, raid.owner, anchor, sim.data.buildings.get(raid.target, {})):
 			continue
 		if plan_attack(sim, raid.owner, anchor, raid.target, march.arrival(self, sim, raid, anchor, point(bandit))).is_empty():
