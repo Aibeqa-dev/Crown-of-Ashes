@@ -63,6 +63,24 @@ static func card(margins: Vector4, radius := PANEL_RADIUS) -> StyleBox:
 	pad(box, margins)
 	return box
 
+## Keeps a window that stands on its own, outside any container, exactly as large as its content needs.
+## Godot resizes a window only when its smallest size differs from the last one it saw while the window was visible.
+## A window closed with a short content and opened with a long one keeps the short frame, and the rest hangs below it.
+static func keep_fit(pane: Container) -> void:
+	pane.pre_sort_children.connect(_fit.bind(pane))
+
+static func _fit(pane: Container) -> void:
+	var room := pane.get_parent_area_size()
+	var wanted := Vector2(
+		(pane.anchor_right - pane.anchor_left) * room.x + pane.offset_right - pane.offset_left,
+		(pane.anchor_bottom - pane.anchor_top) * room.y + pane.offset_bottom - pane.offset_top)
+	if pane.size.is_equal_approx(wanted.max(pane.get_combined_minimum_size())):
+		return
+	# Only a changed offset makes the engine measure the window again.
+	var bottom := pane.offset_bottom
+	pane.offset_bottom = bottom + 1.0
+	pane.offset_bottom = bottom
+
 ## A row or a card inside a window.
 static func inset(margins: Vector4, edge := Color("8c734f5c"), radius := CARD_RADIUS) -> StyleBox:
 	var box := SoftBox.new()

@@ -177,8 +177,5 @@ func _windows() -> void:
 			await _shot("popup")
 			chooser.get_popup().hide()
 	client.settings_view.dismiss()
-	client.match_result.present(1, 1, "ru")
-	await _shot("result")
-	client.match_result.hide()
 	client.death_screen.present("ru", true, true)
 	await _shot("death", 25)

@@ -1389,6 +1389,8 @@ func _pin(control: Control, horizontal: float, vertical: float, box: Rect2) -> v
 	control.offset_top = box.position.y
 	control.offset_right = box.end.x
 	control.offset_bottom = box.end.y
+	if control is PanelContainer:
+		Royal.keep_fit(control)
 
 func _row(gap: int) -> HBoxContainer:
 	var row := HBoxContainer.new()
