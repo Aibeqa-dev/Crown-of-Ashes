@@ -1,6 +1,9 @@
 // The wind, set by scripts/world_view_3d.gd for all plants, flames and smoke at once.
 // xy: where it blows, as long as it is strong (0 to 1). zw: how far the gusts have travelled across the land.
 global uniform vec4 wind_flow;
+// How far the rustling of the grass has come, in radians. It is added up frame by frame, because a pace that
+// changes with the wind must never multiply TIME: after some minutes the slightest change makes the blades jump.
+global uniform float wind_rustle;
 
 float wind_power() {
 	return length(wind_flow.xy);

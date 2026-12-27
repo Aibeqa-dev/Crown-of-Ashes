@@ -45,7 +45,7 @@ void vertex() {
 		// Gusts travel across the meadow with the wind.
 		float gust = textureLod(fields, p * 0.027 - wind_flow.zw, 2.0).r;
 		float power = wind_power();
-		float push = (gust - 0.32) * (0.16 + 0.48 * power) + 0.17 * power * power + (0.013 + 0.026 * power) * sin(TIME * (3.1 + 4.0 * power) + p.x * 2.3 + p.y * 1.7 + UV.y * 4.0);
+		float push = (gust - 0.32) * (0.16 + 0.48 * power) + 0.17 * power * power + (0.013 + 0.026 * power) * sin(wind_rustle + p.x * 2.3 + p.y * 1.7 + UV.y * 4.0);
 		vec3 sway = vec3(wind_way().x, -0.25 - 0.35 * power, wind_way().y) * push * wind * tip * tip * mix(0.8, 1.5, lush);
 		// Tufts only turn and scale evenly, so the transpose replaces a full matrix inverse.
 		VERTEX += transpose(mat3(MODEL_MATRIX)) * sway / dot(MODEL_MATRIX[1].xyz, MODEL_MATRIX[1].xyz);

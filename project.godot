@@ -29,6 +29,10 @@ wind_flow={
 "type": "vec4",
 "value": Vector4(0.17, 0.1, 0, 0)
 }
+wind_rustle={
+"type": "float",
+"value": 0.0
+}
 
 [crown]
 network/default_port=24680

@@ -21,6 +21,9 @@ const THUNDER_DB := -10.0
 const NEAR_THUNDER_DB := -2.0
 ## The pattern of gusts repeats after this many turns, so the way they have travelled can start again.
 const GUST_LOOP := 25.0
+## How fast the grass rustles in still air and what a full storm adds, in radians a second.
+const RUSTLE_PACE := 3.1
+const RUSTLE_GALE := 4.0
 
 var kind := "clear"
 var wet := 0.0
@@ -37,6 +40,7 @@ var bare := 0.0
 ## Where the wind blows, as long as it is strong. Map axes.
 var wind := Vector2.ZERO
 var _travelled := Vector2.ZERO
+var _rustle := 0.0
 var _bolt := 0.0
 var rain := Rain.new()
 var flakes: CPUParticles3D
@@ -98,6 +102,8 @@ func blow(clock: float, delta: float) -> void:
 	_travelled += wind.normalized() * (0.018 + 0.11 * power) * delta
 	_travelled = Vector2(fposmod(_travelled.x, GUST_LOOP), fposmod(_travelled.y, GUST_LOOP))
 	RenderingServer.global_shader_parameter_set(&"wind_flow", Vector4(wind.x, wind.y, _travelled.x, _travelled.y))
+	_rustle = fposmod(_rustle + (RUSTLE_PACE + RUSTLE_GALE * power) * delta, TAU)
+	RenderingServer.global_shader_parameter_set(&"wind_rustle", _rustle)
 	rain.advance(delta, wind)
 	# Flakes start against the wind, so that they still come down around the player.
 	flakes.direction = Vector3(wind.x * 2.0, -1.0, wind.y * 2.0)
