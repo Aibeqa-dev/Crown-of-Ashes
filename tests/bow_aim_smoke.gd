@@ -261,7 +261,7 @@ func _verify_hit() -> bool:
 		return false
 	var record: Dictionary = sim.data.bandits[raider]
 	var health := float(record.health)
-	var screen: Vector2 = client.view.camera.unproject_position(Vector3(5.0, 0.9, 0.0))
+	var screen: Vector2 = client.view.camera.unproject_position(client.view._ground(Vector2(5.0, 0.0)) + Vector3.UP * 0.9)
 	_move_pointer(screen, MOUSE_BUTTON_MASK_LEFT)
 	await process_frame
 	if not _check(client.bow_reticle.position.distance_to(screen - Vector2(28, 28)) < 0.1, "follow the current aim point"):

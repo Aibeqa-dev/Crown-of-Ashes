@@ -134,6 +134,13 @@ func _show() -> void:
 	await create_timer(0.4).timeout
 	_view.set_snapshot(_frame.duplicate(true), "")
 	await create_timer(0.4).timeout
+	# A worker finds the paths. The game shows the next snapshot soon, here only this one comes.
+	for _attempt in 40:
+		if _view._village._job < 0:
+			_view.set_snapshot(_frame.duplicate(true), "")
+			if _view._village._job < 0:
+				break
+		await create_timer(0.1).timeout
 
 func _bodies() -> Dictionary:
 	var found := {}
