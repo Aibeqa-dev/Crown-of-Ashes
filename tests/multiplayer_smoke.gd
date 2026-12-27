@@ -6,7 +6,7 @@ const Session = preload("res://scripts/network_system.gd")
 const World = preload("res://scripts/world_system.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
-const BUILD_SITES := {"settlement_center": Vector2i(5, 1), "house": Vector2i(0, -3), "warehouse": Vector2i(0, 3)}
+const BUILD_SITES := {"settlement_center": Vector2i(0, 3), "house": Vector2i(0, -3), "warehouse": Vector2i(5, 1)}
 const START := Vector2i.ZERO
 const MEETING_PLACE := Vector2i(4, 2)
 const FAR_CLEARING := Vector2i(22, 0)
@@ -294,7 +294,8 @@ func _populate(first: Client, second: Client) -> void:
 	if not await _disconnect_client(resumed, second):
 		return
 	second.session.close()
-	await create_timer(16.0).timeout
+	# The warehouse stands a longer walk from the trees than before.
+	await create_timer(24.0).timeout
 	var returned_first := await _connect_client("ReturnedFirst", 0)
 	if returned_first == null:
 		return
