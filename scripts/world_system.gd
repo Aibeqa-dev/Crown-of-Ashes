@@ -3,7 +3,8 @@ extends RefCounted
 const CHUNK_SIZE := 16
 const WATER_SURFACE_Y := -0.21
 const SWIM_SPEED := 1.9
-const CHUNK_CACHE_LIMIT := 96
+# Players far apart keep the whole land in use. When it did not fit, every step built the same chunks again.
+const CHUNK_CACHE_LIMIT := 384
 const SPAWN_SPACING := 22
 const LEGACY_LAYOUT := 1
 const RESOURCE_LAYOUT := 2
@@ -51,6 +52,39 @@ var _access_serial := 0
 var _starting_sources := {}
 var _candidate_blocks := {}
 var _resource_margin := 1
+var _survey: Survey
+
+## Chunks that a worker thread prepares for this world.
+class Survey extends RefCounted:
+	var scout: RefCounted
+	var wanted: Array[Vector2i] = []
+	var job := -1
+	var _records := {}
+	var _lock := Mutex.new()
+	var _cancelled := false
+
+	func run() -> void:
+		for chunk in wanted:
+			_lock.lock()
+			var stop := _cancelled
+			_lock.unlock()
+			if stop:
+				return
+			var record: Dictionary = scout._generate_chunk(chunk)
+			_lock.lock()
+			_records[chunk] = record
+			_lock.unlock()
+
+	func take(chunk: Vector2i) -> Dictionary:
+		_lock.lock()
+		var record: Dictionary = _records.get(chunk, {})
+		_lock.unlock()
+		return record
+
+	func cancel() -> void:
+		_lock.lock()
+		_cancelled = true
+		_lock.unlock()
 
 
 func _init(seed: int = 742190, revision: int = CURRENT_LAYOUT) -> void:
@@ -75,6 +109,31 @@ func _make_noise(noise_seed: int, frequency: float, octaves: int) -> FastNoiseLi
 	return noise
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and _survey != null:
+		_survey.cancel()
+		WorkerThreadPool.wait_for_task_completion(_survey.job)
+
+
+## Builds the whole land on a worker thread, the nearest chunks first, so that nobody waits for it during the game.
+func survey_ahead(near: Vector2i) -> void:
+	var bounds := map_bounds()
+	if _survey != null or not bounds.has_area():
+		return
+	_survey = Survey.new()
+	_survey.scout = get_script().new(_world_seed, layout_revision)
+	var first := chunk_coord(bounds.position)
+	var last := chunk_coord(bounds.end - Vector2i.ONE)
+	for y in range(first.y, last.y + 1):
+		for x in range(first.x, last.x + 1):
+			if not _chunks.has(Vector2i(x, y)):
+				_survey.wanted.append(Vector2i(x, y))
+	var heart := chunk_coord(near)
+	_survey.wanted.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		return a.distance_squared_to(heart) < b.distance_squared_to(heart))
+	_survey.job = WorkerThreadPool.add_task(_survey.run, false, "Survey the land")
+
+
 func chunk_coord(cell: Vector2i) -> Vector2i:
 	return Vector2i(floori(float(cell.x) / CHUNK_SIZE), floori(float(cell.y) / CHUNK_SIZE))
 
@@ -83,7 +142,8 @@ func get_chunk(chunk: Vector2i) -> Dictionary:
 	_access_serial += 1
 	if not _chunks.has(chunk):
 		_make_room()
-		_chunks[chunk] = _generate_chunk(chunk)
+		var ready := _survey.take(chunk) if _survey != null else {}
+		_chunks[chunk] = _generate_chunk(chunk) if ready.is_empty() else ready
 	_last_access[chunk] = _access_serial
 	return _chunks[chunk]
 

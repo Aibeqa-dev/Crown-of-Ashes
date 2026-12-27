@@ -52,6 +52,8 @@ const SAVE_PERIOD := 5.0
 const GAME_DAY_SECONDS := Calendar.DAY_SECONDS
 const MAX_GROUND_PILES := 512
 const CONSTRUCTION_STOCK := 80
+# The entrance of a building lies at its walls, so a hero in reach of it stands no farther than this from the corner.
+const STATION_SEARCH := 8.0
 const UNLIMITED_STORAGE_TYPES := ["warehouse", "player_house"]
 const UNLIMITED_STOCK_CAPACITY := 1 << 40
 const MAX_STOCK_MOVE := Pack.STACK_LIMIT
@@ -126,13 +128,20 @@ var _route_footprint_dirty := true
 var _obstacles := {}
 var _obstacles_at := -INF
 var by_owner := {}
+## What the snapshots tell about people and animals, and about buildings and finds, by chunk.
 var spatial := {}
+var _still := {}
+## Key and cell of the deposits by chunk. A deposit never leaves the list, so only new ones have to be added.
+var _deposit_keys := {}
+var _deposits_known := 0
 var _last_sight: Dictionary = {}
 var world_sounds: Array[Dictionary] = []
 var world_sound_serial := 0
 var clock := 0.0
 var calendar_offset := 0.0
 var last_save := 0.0
+var _writing: Saves.Writing
+var _write_again := false
 var recovered := false
 var services_elapsed := 0.0
 # A blizzard is blowing now.
@@ -180,6 +189,8 @@ func open(seed: int, path: String) -> String:
 		data.exploration = {}
 	Sites.restore(data)
 	_last_sight.clear()
+	_deposits_known = 0
+	_deposit_keys.clear()
 	var old_characters := save_version < Saves.CHARACTER_VERSION
 	if not Profiles.valid_id(data.get("world_id", "")):
 		data.world_id = Profiles.new_id()
@@ -234,6 +245,8 @@ func open(seed: int, path: String) -> String:
 	traps = Traps.new(self)
 	Homes.settle(self, old_chests)
 	worker_system.resume_construction(self)
+	var altar := altar_id(SHARED_OWNER)
+	world.survey_ahead(world.find_spawn(0) if altar.is_empty() else entrance_of(data.buildings[altar]))
 	return ""
 
 func migrate_inventory() -> void:
@@ -270,10 +283,40 @@ func weather_seed() -> int:
 func calendar_time() -> float:
 	return clock + calendar_offset
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and _writing != null:
+		_writing.finish()
+
+## Writes the world at once and waits for the disk.
 func save() -> Error:
+	if _writing != null:
+		_saved(_writing.finish())
+		_writing = null
+	_write_again = false
 	data.clock = clock
 	data.calendar_offset = calendar_offset
-	var result := Saves.write_world(save_path, data, recovered)
+	return _saved(Saves.write_world(save_path, data, recovered))
+
+## Writes the world on a worker thread. The game goes on in the meantime, because a slow disk or an antivirus
+## would otherwise stop it for everybody.
+func save_soon() -> void:
+	if _writing != null:
+		_write_again = true
+		return
+	_write_again = false
+	data.clock = clock
+	data.calendar_offset = calendar_offset
+	_writing = Saves.write_soon(save_path, data, recovered)
+
+func _watch_writing() -> void:
+	if _writing == null or not _writing.is_finished():
+		return
+	_saved(_writing.finish())
+	_writing = null
+	if _write_again:
+		save_soon()
+
+func _saved(result: Error) -> Error:
 	if result == OK:
 		recovered = false
 	else:
@@ -766,9 +809,10 @@ func advance(delta: float) -> void:
 			if design != null and design.blocking and float(building.progress) >= 100.0:
 				var health := float(building.hp)
 				building.hp = minf(health, maxf(design.hit_points * 0.5, health - 2.0 * days))
+	_watch_writing()
 	if clock - last_save >= SAVE_PERIOD:
 		last_save = clock
-		save()
+		save_soon()
 
 func _advance_player_needs(delta: float) -> void:
 	var freezing := Calendar.is_night(calendar_time()) or Winter.is_harsh(self)
@@ -3021,6 +3065,32 @@ func _drop_death_pack(id: String, player: Dictionary) -> bool:
 	return true
 
 func refresh_spatial() -> void:
+	refresh_still()
+	refresh_moving()
+
+## Buildings, drops and deposits. They may lag behind the people by a part of a second.
+func refresh_still() -> void:
+	_still.clear()
+	for kind: String in ["buildings", "settlements", "drops"]:
+		for id: String in data[kind]:
+			index_snapshot(_still, kind, id, data[kind][id])
+	for id: String in data.death_packs:
+		var pack: Dictionary = data.death_packs[id]
+		var owner: String = pack.get("owner", "")
+		index_snapshot(_still, "drops", id, {"x": pack.x, "y": pack.y, "item": "death_backpack", "qty": 1,
+			"owner": owner, "owner_name": data.players.get(owner, {}).get("name", "")})
+	if _deposits_known != data.deposits.size():
+		_deposits_known = data.deposits.size()
+		_deposit_keys.clear()
+		for key: String in data.deposits:
+			var cell := Vector2i(position(data.deposits[key]))
+			var chunk: Vector2i = world.chunk_coord(cell)
+			if not _deposit_keys.has(chunk):
+				_deposit_keys[chunk] = []
+			_deposit_keys[chunk].append([key, cell])
+
+## People and animals, whose places every snapshot tells anew.
+func refresh_moving() -> void:
 	spatial.clear()
 	for id: String in combat_until.keys():
 		if float(combat_until[id]) <= clock:
@@ -3055,12 +3125,10 @@ func refresh_spatial() -> void:
 		record.crouch = is_crouching(id)
 		if intents[id].has("skill"):
 			record.skill = intents[id].skill
-		index_snapshot("players", id, record)
-	for kind in ["buildings", "npcs", "settlements", "deposits", "drops", "animals", "captives"]:
-		for id in data[kind]:
+		index_snapshot(spatial, "players", id, record)
+	for kind: String in ["npcs", "animals", "captives"]:
+		for id: String in data[kind]:
 			var record: Dictionary = data[kind][id]
-			if kind == "deposits" and resource_ready(Vector2i(position(record)), record):
-				continue
 			if kind == "animals" and not Wildlife.visible(record):
 				continue
 			if kind == "npcs":
@@ -3071,12 +3139,7 @@ func refresh_spatial() -> void:
 					record.snow = snow_stage(id)
 			if kind == "captives":
 				record = rescue.public_captive(record)
-			index_snapshot(kind, id, record)
-	for id: String in data.death_packs:
-		var pack: Dictionary = data.death_packs[id]
-		var owner: String = pack.get("owner", "")
-		index_snapshot("drops", id, {"x": pack.x, "y": pack.y, "item": "death_backpack", "qty": 1,
-			"owner": owner, "owner_name": data.players.get(owner, {}).get("name", "")})
+			index_snapshot(spatial, kind, id, record)
 	for id: String in data.bandits:
 		var bandit: Dictionary = data.bandits[id]
 		if float(bandit.health) <= 0.0:
@@ -3100,16 +3163,16 @@ func refresh_spatial() -> void:
 			public_bandit.ablaze = true
 		if snowbound.has(id):
 			public_bandit.snow = snow_stage(id)
-		index_snapshot("bandits", id, public_bandit)
+		index_snapshot(spatial, "bandits", id, public_bandit)
 
-func index_snapshot(kind: String, id: String, record: Dictionary) -> void:
+func index_snapshot(index: Dictionary, kind: String, id: String, record: Dictionary) -> void:
 	var chunk: Vector2i = world.chunk_coord(Vector2i(position(record)))
-	if not spatial.has(chunk):
-		spatial[chunk] = []
+	if not index.has(chunk):
+		index[chunk] = []
 	if combat_until.has(id):
 		record = record.duplicate(false)
 		record.combat_until = combat_until[id]
-	spatial[chunk].append([kind, id, record])
+	index[chunk].append([kind, id, record])
 
 func _survey_snapshot(id: String, player: Dictionary, owner: String) -> Dictionary:
 	var center := Vector2i(position(player).round())
@@ -3138,7 +3201,12 @@ func _clan_summary(owner: String) -> Dictionary:
 	var repelled := int(data.raids_repelled.get(owner, 0))
 	return {"id": clan, "repelled": repelled, "fighters": fighter_ids(owner).size(), "limit": Clans.fighter_limit(repelled)}
 
-func snapshot(id: String) -> Dictionary:
+## What the player `id` learns about the world. Everyone shares one village, so snapshots made one after another
+## can take the same `shared` dictionary and describe each building only once.
+func snapshot(id: String, shared := {}) -> Dictionary:
+	var views: Dictionary = shared.get_or_add("views", {})
+	var stocks: Dictionary = shared.get_or_add("stocks", {})
+	var ledger: Dictionary = shared.get_or_add("ledger", {})
 	yards.refresh(data.buildings, _landmark_cells)
 	var player: Dictionary = data.players[id]
 	var owner := settlement_owner(id)
@@ -3210,7 +3278,17 @@ func snapshot(id: String) -> Dictionary:
 			result.drops["starter_" + item] = drop
 	for x in range(start.x, end.x + 1):
 		for y in range(start.y, end.y + 1):
-			for entry in spatial.get(Vector2i(x, y), []):
+			var chunk := Vector2i(x, y)
+			# The fog is kept by the same chunks, so there is nothing to look for in an unknown one.
+			if explored.has(chunk):
+				for source: Array in _deposit_keys.get(chunk, []):
+					var place: Vector2i = source[1]
+					if Vector2(place).distance_squared_to(point) > SNAPSHOT_RANGE * SNAPSHOT_RANGE or not Fog.has_explored(place, explored):
+						continue
+					var deposit: Dictionary = data.deposits.get(source[0], {})
+					if not deposit.is_empty() and (int(deposit.left) != 0 or not resource_ready(place, deposit)):
+						result.deposits[source[0]] = deposit
+			for entry: Array in _still.get(chunk, []) + spatial.get(chunk, []):
 				var kind: String = entry[0]
 				if kind == "buildings" and not data.buildings.has(entry[1]):
 					continue
@@ -3225,39 +3303,56 @@ func snapshot(id: String) -> Dictionary:
 				elif (kind != "buildings" or record.owner != owner) and not Fog.has_explored(cell, explored):
 					continue
 				if kind == "buildings":
-					record = record.duplicate(false)
-					if not yards.plan.get(entry[1], []).is_empty():
-						record.yard = yards.plan[entry[1]]
-					if record.owner == owner and not Homes.is_house(record):
-						record.stock = Items.stock_totals(record.stock)
-					else:
-						record.erase("stock")
-					if record.has("keeper"):
-						record.keeper_name = data.players.get(record.keeper, {}).get("name", "")
+					if not views.has(entry[1]):
+						record = record.duplicate(false)
+						if not yards.plan.get(entry[1], []).is_empty():
+							record.yard = yards.plan[entry[1]]
+						if record.owner == owner and not Homes.is_house(record):
+							record.stock = Items.stock_totals(record.stock)
+						else:
+							record.erase("stock")
+						if record.has("keeper"):
+							record.keeper_name = data.players.get(record.keeper, {}).get("name", "")
+						views[entry[1]] = record
+					record = views[entry[1]]
 				result[kind][entry[1]] = record
+	var station_kinds := ["carpenter", "smith", "garden", "herbalist", "trader", "campfire", "bonfire", "kitchen", "tailor"]
+	var near_kinds := {}
 	for bid in by_owner.get(owner, []):
 		var building: Dictionary = data.buildings[bid]
+		var capacity := resident_storage_capacity(building)
+		if building.type in station_kinds and point.distance_squared_to(position(building)) <= STATION_SEARCH * STATION_SEARCH:
+			near_kinds[building.type] = true
 		var private := Homes.is_house(building)
+		# Most of a village is fences and empty houses, and there is nothing to tell about them away from the ledger.
+		if capacity <= 0 and not private and not book.available and building.type != "warning_sign" and not Pack.is_workstation(building.type):
+			continue
 		# Only the keeper learns what lies in a house.
-		var stock := Items.stock_totals(building.stock) if not private or Homes.opens_for(self, building, id) else {}
+		var opens: bool = private and (building.get("keeper", "") == id or (str(building.get("keeper", "")).is_empty() and result.own_houses == 0))
+		if not stocks.has(bid):
+			stocks[bid] = Items.stock_totals(building.stock)
+		var stock: Dictionary = stocks[bid] if not private or opens else {}
 		if Pack.is_workstation(building.type) and not reachable_station(owner, player, bid).is_empty():
 			result.craft_stations[bid] = {"type": building.type, "stock": stock, "crop": building.get("crop", {})}
 		if building.type == "warning_sign" and float(building.progress) >= 100.0 and building.get("marked", true):
 			result.map_marks[bid] = {"x": building.x, "y": building.y, "type": building.type, "marked": true}
-		var entry := entrance_of(building)
-		var capacity := resident_storage_capacity(building)
 		if book.available:
-			book.sites[bid] = {"type": building.type, "x": building.x, "y": building.y, "progress": building.progress,
-				"entry_x": entry.x, "entry_y": entry.y, "capacity": capacity, "stock": {} if private else stock}
-		if private and Homes.opens_for(self, building, id):
+			if not ledger.has(bid):
+				var entry := entrance_of(building)
+				ledger[bid] = {"type": building.type, "x": building.x, "y": building.y, "progress": building.progress,
+					"entry_x": entry.x, "entry_y": entry.y, "capacity": capacity, "stock": {} if private else stock}
+			book.sites[bid] = ledger[bid]
+		if opens:
 			capacity = storage_capacity(building)
 		if capacity > 0:
 			result.storages[bid] = {"type": building.type, "stock": stock, "near": near_entrance(player, building),
 				"capacity": capacity, "unlimited": capacity == UNLIMITED_STOCK_CAPACITY, "progress": building.progress}
 			if not private:
-				for kind in Items.STORABLE:
-					result.stock[kind] += int(stock.get(kind, 0))
-	for kind in ["carpenter", "smith", "garden", "herbalist", "trader", "campfire", "bonfire", "kitchen", "tailor"]:
+				for kind: String in stock:
+					result.stock[kind] += int(stock[kind])
+	for kind: String in station_kinds:
+		if not near_kinds.has(kind):
+			continue
 		var station := station_near(owner, player, kind)
 		if not station.is_empty():
 			result.stations[kind] = {"id": station, "crop": data.buildings[station].get("crop", {}), "stock": Items.stock_totals(data.buildings[station].stock)}

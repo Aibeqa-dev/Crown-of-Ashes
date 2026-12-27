@@ -34,14 +34,53 @@ var _doors: Array[Vector2] = []
 var _known := {}
 var _wear := PackedByteArray()
 
-## Finds the yards and paths again after a building was finished or lost. Returns whether they changed.
-func survey(world: RefCounted, buildings: Dictionary) -> bool:
+# A second surveyor does the same work on a worker thread with its own copy of the land, because the land caches what it reads.
+var _helper: RefCounted
+var _scout: RefCounted
+var _job := -1
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and _job >= 0:
+		WorkerThreadPool.wait_for_task_completion(_job)
+
+## Like survey, but the paths change a few frames later, see take_survey.
+func survey_later(world: RefCounted, buildings: Dictionary) -> void:
+	if _job >= 0 or _standing(buildings) == _known:
+		return
+	if _scout == null:
+		_scout = world.get_script().new(world._world_seed, world.layout_revision)
+		_helper = get_script().new()
+	var copies := {}
+	for id: String in buildings:
+		copies[id] = buildings[id].duplicate()
+	_job = WorkerThreadPool.add_task(_helper.survey.bind(_scout, copies), false, "Survey the village")
+
+## Takes over what survey_later has found. Returns whether it was ready.
+func take_survey() -> bool:
+	if _job < 0 or not WorkerThreadPool.is_task_completed(_job):
+		return false
+	WorkerThreadPool.wait_for_task_completion(_job)
+	_job = -1
+	# The helper starts every survey with new lists, so these stay as they are.
+	_known = _helper._known
+	_yards = _helper._yards.duplicate()
+	_doors = _helper._doors.duplicate()
+	paths = _helper.paths.duplicate()
+	origin = Vector2i.MAX
+	return true
+
+static func _standing(buildings: Dictionary) -> Dictionary:
 	var standing := {}
 	for id: String in buildings:
 		var building: Dictionary = buildings[id]
 		if float(building.get("progress", 100.0)) >= 100.0:
 			standing[id] = [building.type, Vector2i(Placement.point(building).round()), Placement.size_of(building),
 				Placement.entrance_of(building), Placement.is_gate(building)]
+	return standing
+
+## Finds the yards and paths again after a building was finished or lost. Returns whether they changed.
+func survey(world: RefCounted, buildings: Dictionary) -> bool:
+	var standing := _standing(buildings)
 	if standing == _known:
 		return false
 	_known = standing

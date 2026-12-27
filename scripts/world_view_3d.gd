@@ -214,6 +214,7 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	_terrain = Terrain.new()
 	add_child(_terrain)
 	_terrain.setup(world)
+	_terrain.renewed.connect(_settle_on_ground)
 	_terrain.set_undergrowth(_models)
 	_terrain.set_quality(_quality)
 	_hearths.setup(_terrain, ForwardLook.active())
@@ -462,13 +463,16 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 			pits.append(Vector2i(_point(building).round()))
 		if building.has("alight"):
 			motion.lit_tar[_point(building)] = float(building.alight)
-	var surface_changed := _terrain.set_footprints(_occupied)
+	var surface_changed := _terrain.set_footprints(_occupied, not initial)
 	if surface_changed:
 		_surface_revision += 1
 		motion.tracks.resurface()
 		motion.drifts.resurface(_occupied)
 	_terrain.dig(pits)
-	_village.survey(_world, buildings)
+	if initial:
+		_village.survey(_world, buildings)
+	else:
+		_village.survey_later(_world, buildings)
 	var followed: Dictionary = snapshot.get("players", {}).get(own_id, {})
 	var camera_warp := _follow_player and not followed.is_empty() \
 		and _actor_warps(_entities.get("players:" + own_id, {}), followed, _point(followed))
@@ -896,6 +900,7 @@ func _process(delta: float) -> void:
 	_models.reveal(player.node.position if not player.is_empty() else Vector3.ZERO, not player.is_empty())
 	_terrain.set_climate(weather.wet, weather.snow, _reduced_motion, _quality == "low", weather.autumn)
 	_update_daylight(delta)
+	_village.take_survey()
 	if _village.follow(_camera_center):
 		_terrain.set_trodden(_village.texture, Vector2(_village.origin), VillageGround.WINDOW)
 	_recenter()
@@ -907,6 +912,13 @@ func _process(delta: float) -> void:
 	_selection.visible = _strategy_markers.is_empty() and not selected.is_empty() and not quiet
 	if _selection.visible:
 		_place_ring(_selection, selected.node.position)
+
+func _settle_on_ground() -> void:
+	_surface_revision += 1
+	motion.tracks.resurface()
+	motion.drifts.resurface(_occupied)
+	_sync_resources(true)
+	_sync_entities()
 
 func _blow_leaves(delta: float) -> void:
 	_leaves_in -= delta

@@ -46,6 +46,16 @@ var _paths := VillageGround.new()
 var _path_distance: Dictionary[Vector2i, float] = {}
 var _changed := true
 var _until_search := 0.0
+## In a network game a worker thread finds the places, because in a large village the search stops the host for a moment.
+## The things then appear a little later than the building.
+var in_background := false
+# Does the same work on the worker with its own copy of the land, because the land caches what it reads.
+var _helper: RefCounted
+var _job := -1
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and _job >= 0:
+		WorkerThreadPool.wait_for_task_completion(_job)
 
 func setup(world: RefCounted) -> void:
 	_world = world
@@ -62,6 +72,10 @@ func advance(delta: float, buildings: Dictionary, landmarks: Callable) -> void:
 
 ## `landmarks` tells which cells hold a cage, a camp fire or a place.
 func refresh(buildings: Dictionary, landmarks: Callable) -> void:
+	if _job >= 0:
+		if not WorkerThreadPool.is_task_completed(_job):
+			return
+		_take_over()
 	if not _changed:
 		return
 	_changed = false
@@ -69,10 +83,35 @@ func refresh(buildings: Dictionary, landmarks: Callable) -> void:
 	var known := survey(buildings)
 	if known == _known:
 		return
+	if in_background:
+		_send_helper(buildings, landmarks.call())
+		return
 	_known = known
 	_paths.survey(_world, buildings)
 	_measure_paths()
 	plan = _furnish(buildings, landmarks.call())
+
+func _send_helper(buildings: Dictionary, landmarks: Dictionary) -> void:
+	if _helper == null:
+		_helper = get_script().new()
+		_helper.setup(_world.get_script().new(_world._world_seed, _world.layout_revision))
+	var copies := {}
+	for id: String in buildings:
+		copies[id] = buildings[id].duplicate()
+	_helper.touch()
+	_job = WorkerThreadPool.add_task(_helper._work.bind(copies, landmarks), false, "Furnish the yards")
+
+# Runs on the worker.
+func _work(buildings: Dictionary, landmarks: Dictionary) -> void:
+	refresh(buildings, func() -> Dictionary: return landmarks)
+
+func _take_over() -> void:
+	WorkerThreadPool.wait_for_task_completion(_job)
+	_job = -1
+	_known = _helper._known
+	plan = _helper.plan
+	# The helper clears this one before it starts again, while the plan is new every time.
+	solid = _helper.solid.duplicate()
 
 ## The solid things around some buildings of a snapshot.
 static func solid_of(buildings: Array) -> Dictionary[Vector2i, float]:

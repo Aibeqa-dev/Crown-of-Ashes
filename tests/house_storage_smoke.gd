@@ -26,6 +26,9 @@ func _run() -> void:
 
 func new_world() -> bool:
 	# The simulation saves by itself now and then, and every world here starts empty.
+	if sim != null:
+		# This waits for a save in the background, which would bring the old world back.
+		sim.save()
 	for suffix in ["", ".bak"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
 	sim = Sim.new()
