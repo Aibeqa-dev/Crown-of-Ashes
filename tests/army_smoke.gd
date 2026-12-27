@@ -11,7 +11,7 @@ func _run() -> void:
 	_check(army.size() >= 75, "the army is there")
 	_check_turns(raid, army)
 	await _check_arrivals()
-	print("ARMY_SMOKE_FAILED" if failed else "ARMY_SMOKE_OK turns over several ticks, everybody acts, arrivals one by one")
+	print("ARMY_SMOKE_FAILED" if failed else "ARMY_SMOKE_OK turns over several ticks, everybody acts, arrivals one by one, the crowd moves in groups")
 	quit(int(failed))
 
 func _check(good: bool, what: String) -> void:
@@ -63,8 +63,41 @@ func _check_arrivals() -> void:
 	var visible: int = full.bandits.keys().filter(func(id: String) -> bool:
 		return view._entity_visible("bandits", id, full.bandits[id], view._point(full.bandits[id]))).size()
 	_check(visible > 20 and _raiders() == visible, "all %d are in view at last, not %d" % [visible, _raiders()])
+	_check_crowd(full)
 	view.queue_free()
 	await process_frame
+
+## The raiders far from the middle take a snapshot over a few frames, and nobody is left with frozen clips.
+func _check_crowd(full: Dictionary) -> void:
+	view.motion._crowd_in = 0.0
+	view._process(0.01)
+	var crowd: Array = view._entities.values().filter(func(entity: Dictionary) -> bool: return entity.get("crowd", false))
+	# Siege engines move in their own way.
+	var walkers: int = view._entities.values().filter(func(entity: Dictionary) -> bool:
+		return entity.group == "bandits" and entity.has("body_motion")).size()
+	_check(crowd.size() == walkers - Motion.DETAILED_RAIDERS, "all but the nearest are the crowd, not %d" % crowd.size())
+	var moved := full.duplicate(true)
+	for id: String in moved.bandits:
+		moved.bandits[id].x = float(moved.bandits[id].x) + 0.3
+	view.set_snapshot(moved, "")
+	var behind := func() -> int: return crowd.filter(func(entity: Dictionary) -> bool:
+		return absf(entity.target.x - float(moved.bandits[entity.id].x)) > 0.001).size()
+	_check(behind.call() == crowd.size(), "the crowd waits for its turn")
+	view._process(0.01)
+	_check(behind.call() > 0 and behind.call() < crowd.size(), "a part of the crowd follows with a frame")
+	for _index in view.LATE_FRAMES:
+		view._process(0.01)
+	_check(behind.call() == 0, "the whole crowd has followed, %d have not" % behind.call())
+	var before: Array = crowd.map(func(entity: Dictionary) -> float: return entity.animation.current_animation_position)
+	for _index in view.HIDDEN_FRAMES * 2:
+		view._process(0.01)
+	var still := 0
+	for index in crowd.size():
+		still += int(is_equal_approx(crowd[index].animation.current_animation_position, before[index]))
+	_check(still == 0, "every clip in the crowd goes on, %d stand still" % still)
+	var one: Dictionary = crowd[0]
+	view.motion.fall(one)
+	_check(one.animation.callback_mode_process == AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE, "whoever falls gets the clips back")
 
 func _raiders() -> int:
 	return view._entities.values().filter(func(entity: Dictionary) -> bool: return entity.group == "bandits").size()
