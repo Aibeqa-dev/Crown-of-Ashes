@@ -33,6 +33,7 @@ const Calendar = preload("res://scripts/game_calendar.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const Engines = preload("res://scripts/siege_engines.gd")
 const Warriors = preload("res://scripts/raid_warriors.gd")
+const RaidRules = preload("res://scripts/raid_rules.gd")
 # Seconds of calendar time before a raid when the lookouts speak up. Six hours of a game day.
 const RAID_WARNING := 120.0
 const Pack = preload("res://scripts/pack_inventory.gd")
@@ -1440,6 +1441,8 @@ func _observe_raid(raid: Dictionary) -> void:
 		raid_warned = id
 		audio.play_cue("war-horn")
 		var omens := PackedStringArray([loc("Дозорные видят дым чужих костров: варвары близко.", "Smoke of strange campfires on the horizon: barbarians are near.")])
+		if RaidRules.is_army(int(raid.get("day", 1))):
+			omens.append(loc("Идёт целая армия.", "A whole army is coming."))
 		for boss in Bosses.leaders(int(raid.get("wave", 1))):
 			omens.append(str(Clans.text(Bosses.BOSSES[boss], "omen", language)))
 		for engine in _kinds_of(Engines.train(int(raid.get("wave", 1)))):

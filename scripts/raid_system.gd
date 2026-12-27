@@ -43,7 +43,7 @@ func summary() -> Dictionary:
 	var sim: RefCounted = _simulation.get_ref()
 	var raid: Dictionary = sim.data.first_raid
 	var public := {"id": raid.id, "state": raid.state, "day": int(raid.day), "minute": int(raid.minute),
-		"due_minute": int(raid.due_minute), "due_at": float(raid.due_at), "size": int(raid.size), "remaining": 0,
+		"due_minute": int(raid.due_minute), "due_at": float(raid.due_at), "size": _group_size(sim, raid) if raid.state in ["scheduled", "awaiting_settlement"] else int(raid.size), "remaining": 0,
 		"owner": raid.owner, "target": raid.target, "wave": int(raid.get("wave", 1))}
 	for field in ["spawned_at", "spawned_minute", "completed_at", "repelled"]:
 		if raid.has(field):
@@ -68,7 +68,7 @@ func advance(delta: float) -> void:
 	retry_loot(sim, raid)
 	if raid.state == "completed":
 		if sim.clock >= float(raid.get("completed_at", 0.0)) + Rules.AFTERMATH:
-			sim.data.first_raid = Rules.schedule_next(int(sim.data.seed), raid,
+			sim.data.first_raid = Rules.schedule_next(raid,
 				Calendar.minutes(sim.calendar_time() + 0.000001), str(sim.data.get("world_id", "")))
 		return
 	if raid.state != "active":
@@ -112,6 +112,7 @@ func start_raid(sim: RefCounted, raid: Dictionary, minute: int) -> void:
 		return
 	var center: Dictionary = sim.data.buildings[altar]
 	var approach: Vector2i = sim.entrance_of(center)
+	raid.size = _group_size(sim, raid)
 	var cells: Array[Vector2i] = march.gather(self, sim, raid.id, center, approach, int(raid.size), siege_blockers(sim, center.owner, point(center), altar))
 	if cells.size() != int(raid.size):
 		raid.state = "awaiting_settlement"
@@ -122,7 +123,7 @@ func start_raid(sim: RefCounted, raid: Dictionary, minute: int) -> void:
 		var facing := Vector2(approach - cell).normalized()
 		var serial := int(raid.get("serial", 1))
 		var id := ("bandit_first_%02d" % (index + 1)) if serial == 1 else "bandit_%d_%02d" % [serial, index + 1]
-		sim.data.bandits[id] = Rules.warrior(int(raid.get("wave", 1)), index)
+		sim.data.bandits[id] = Rules.warrior(int(raid.get("wave", 1)), index, int(raid.size))
 		sim.data.bandits[id].merge({"raid_id": raid.id, "x": cell.x, "y": cell.y, "state": "advance", "swing_until": 0.0, "attack_at": sim.clock + float(index) * 0.16,
 			"facing_x": facing.x, "facing_y": facing.y})
 	raid.owner = center.owner
@@ -132,6 +133,10 @@ func start_raid(sim: RefCounted, raid: Dictionary, minute: int) -> void:
 	raid.spawned_minute = minute
 	raid.state = "active"
 	Engines.arrive(self, sim, raid)
+
+## Everybody who plays right now brings raiders of his own.
+static func _group_size(sim: RefCounted, raid: Dictionary) -> int:
+	return Rules.group_size(int(raid.get("wave", 1)), int(raid.day), sim.sessions.size())
 
 ## The oldest settlement meets the first raid, then the raids go round every settlement in turn.
 func raid_altar(sim: RefCounted, serial: int) -> String:

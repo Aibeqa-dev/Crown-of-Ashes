@@ -23,6 +23,9 @@ const BOW_RANGE := Items.BOW_REACH + 1.0
 const BOW_AIM_DOT := 0.80
 const CHEST_HEIGHT := 0.55
 const MAX_BODIES := 14
+# Of an army only the nearest raiders sway, breathe and have clothes that swing. In a crowd nobody can tell.
+const DETAILED_RAIDERS := 24
+const CROWD_SECONDS := 0.5
 const TURN_RATE := {"players": 17.0, "npcs": 9.0, "bandits": 11.0, "animals": 7.0}
 const ENGINE_TURN := 3.0
 const STAGGER_STIFFNESS := 120.0
@@ -64,6 +67,7 @@ var flat: Dictionary[Vector2i, bool] = {}
 var _now := 0.0
 var _reduced := false
 var _low := false
+var _crowd_in := 0.0
 var _bodies: Array[Node3D] = []
 var _tosses: Array[ItemToss] = []
 var _rng := RandomNumberGenerator.new()
@@ -93,6 +97,7 @@ func preferences(low: bool, reduced: bool, entities: Dictionary) -> void:
 	for entity: Dictionary in entities.values():
 		var body: CharacterMotion = entity.get("body_motion")
 		if body != null:
+			entity.plain = false
 			body.enable(_detailed())
 			body.settle()
 		if reduced and entity.has("stagger"):
@@ -102,6 +107,25 @@ func preferences(low: bool, reduced: bool, entities: Dictionary) -> void:
 
 func _detailed() -> bool:
 	return not _low and not _reduced
+
+## Gives the detailed movement to the raiders nearest to the middle of the picture.
+func share_detail(center: Vector2, delta: float, entities: Dictionary) -> void:
+	_crowd_in -= delta
+	if _crowd_in > 0.0 or not _detailed():
+		return
+	_crowd_in = CROWD_SECONDS
+	var raiders: Array[Array] = []
+	for entity: Dictionary in entities.values():
+		if entity.group == "bandits" and entity.has("body_motion"):
+			var at: Vector3 = entity.node.position
+			raiders.append([Vector2(at.x, at.z).distance_squared_to(center), entity])
+	raiders.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	for index in raiders.size():
+		var entity: Dictionary = raiders[index][1]
+		var plain := index >= DETAILED_RAIDERS
+		if entity.get("plain", false) != plain:
+			entity.plain = plain
+			entity.body_motion.enable(not plain)
 
 ## Prepares a new actor. Different phases keep a group from breathing in step.
 func install(entity: Dictionary) -> void:
@@ -402,7 +426,7 @@ func animate(entity: Dictionary, delta: float, own_player: Dictionary, entities:
 	_leave_steps(entity, velocity)
 	_leave_wake(entity, velocity, delta)
 	var motion: CharacterMotion = entity.get("body_motion")
-	if motion == null:
+	if motion == null or entity.get("plain", false):
 		return
 	var upright: bool = not entity.get("swim_pose", false) and not prone
 	motion.held = Avatar.held_node(entity.visual)

@@ -77,7 +77,7 @@ func _check_world(value: int) -> void:
 	var nearest := {}
 	_live(sim, player, 50.0, seen, "%d raid" % value, nearest)
 	var arrived := nearest.values().filter(func(distance: float) -> bool: return distance < 7.0).size()
-	_check(nearest.size() >= 7 and arrived * 10 >= nearest.size() * 7, "%d: raiders reach the village: %d of %d" % [value, arrived, nearest.size()])
+	_check(nearest.size() >= sim.raid.Rules.FIRST_GROUP and arrived * 10 >= nearest.size() * 7, "%d: raiders reach the village: %d of %d" % [value, arrived, nearest.size()])
 
 ## Lets the world run and watches that nobody stands inside a thing.
 func _live(sim: Sim, player: Dictionary, seconds: float, seen: Dictionary, label: String, nearest := {}) -> void:

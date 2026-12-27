@@ -71,14 +71,20 @@ static func is_special(variant: Variant) -> bool:
 static func text(variant: String, field: String, language: String) -> String:
 	return str(Clans.text(KINDS.get(variant, {}), field, language))
 
-## Everybody of this kind who comes with the raid of this strength.
-static func party(wave: int) -> Array[String]:
+## Raiders with a trade who come with the raid of this strength. When there is no room for all, the most numerous kind sends fewer.
+static func party(wave: int, room := 1 << 30) -> Array[String]:
 	var found: Array[String] = []
 	for kind: String in KINDS:
 		var from := int(KINDS[kind].from)
 		if wave >= from:
 			for _index in mini(int(KINDS[kind].most), 1 + floori(float(wave - from) / float(KINDS[kind].every))):
 				found.append(kind)
+	while found.size() > maxi(0, room):
+		var crowded := found[0]
+		for kind in found:
+			if found.count(kind) > found.count(crowded):
+				crowded = kind
+		found.erase(crowded)
 	return found
 
 ## Kinds that the settlement meets for the first time in this raid.

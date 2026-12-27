@@ -932,6 +932,7 @@ func _process(delta: float) -> void:
 	camera.size = lerpf(camera.size, _zoom, 1.0 - exp(-GLIDE_PACE * delta) if _gliding else weight)
 	_yaw = lerpf(_yaw, _turn, weight) if absf(_turn - _yaw) > 0.0005 else _turn
 	_tremor = move_toward(_tremor, 0.0, delta * 2.2)
+	motion.share_detail(_camera_center, delta, _entities)
 	for key: String in _entities:
 		var entity: Dictionary = _entities[key]
 		if entity.group in ACTORS:

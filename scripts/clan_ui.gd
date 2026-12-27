@@ -9,6 +9,7 @@ const Royal = preload("res://art/royal/royal.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Items = preload("res://scripts/inventory_ui.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
+const Rules = preload("res://scripts/raid_rules.gd")
 
 var language := "ru"
 var clan := ""
@@ -86,6 +87,8 @@ static func raid_text(raid: Dictionary, now: float, language: String) -> String:
 	var hours := ceili(maxf(0.0, float(raid.get("due_at", 0.0)) - now) * 24.0 / Calendar.DAY_SECONDS)
 	var when := ("%d h" if english else "%d ч") % hours if hours < 24 \
 		else (("%d d %d h" if english else "%d д %d ч") % [floori(hours / 24.0), hours % 24])
+	if Rules.is_army(int(raid.get("day", 1))):
+		return ("A barbarian army arrives in %s of game time, %d warriors" if english else "Армия варваров через %s игрового времени, воинов: %d") % [when, int(raid.get("size", 0))]
 	return ("Raid %d arrives in %s of game time, %d warriors" if english else "Набег №%d через %s игрового времени, воинов: %d") % [
 		int(raid.get("wave", 1)), when, int(raid.get("size", 0))]
 

@@ -27,10 +27,14 @@ func check_party() -> void:
 	check(Warriors.party(1).is_empty(), "the first raid has only ordinary raiders")
 	check(Warriors.party(2) == ["shieldman"] and Warriors.party(3) == ["shieldman", "arsonist"] and Warriors.party(4) == ["shieldman", "arsonist", "bowman"], "one new kind joins every raid")
 	for wave in range(1, 25):
-		var size := mini(RaidRules.LARGEST_GROUP, RaidRules.MIN_BANDITS + (wave - 1) * RaidRules.WAVE_GROWTH)
-		var special := Warriors.party(wave).size()
-		var needed := Bosses.leaders(wave).size() + special + Engines.train(wave).size() * Engines.CREW
-		check(needed <= size, "raid %d has enough hands for its engines: %d of %d" % [wave, needed, size])
+		for heroes in range(1, 6):
+			var size := RaidRules.group_size(wave, 1, heroes)
+			var variants := range(size).map(func(index: int) -> String: return RaidRules.warrior(wave, index, size).variant)
+			var hands := variants.filter(func(variant: String) -> bool: return variant in ["", "brute"]).size()
+			check(hands >= Engines.train(wave).size(), "raid %d against %d has a raider for every engine: %d" % [wave, heroes, hands])
+			check(variants.filter(Bosses.is_boss) == Bosses.leaders(wave), "all leaders of raid %d against %d" % [wave, heroes])
+			for kind in Warriors.party(wave):
+				check(kind in variants, "raid %d against %d brings the %s" % [wave, heroes, kind])
 	for kind: String in Warriors.KINDS:
 		check(ResourceLoader.exists("res://art/ash/people/%s.glb" % kind), kind + " has a body")
 		check(ResourceLoader.exists("res://art/ash/tools/%s.glb" % Warriors.KINDS[kind].weapon), kind + " has a weapon")
@@ -231,12 +235,12 @@ func check_whole_raid() -> void:
 		sim = village.sim
 		sim.world = Field.new(1848)
 		sim.data.first_raid.wave = wave
-		sim.data.first_raid.size = mini(RaidRules.LARGEST_GROUP, RaidRules.MIN_BANDITS + (wave - 1) * RaidRules.WAVE_GROWTH)
 		begin_raid(sim)
 		sim.clock += 1.0
 		check(sim.raid.summary().engines.size() == Engines.train(wave).size(), "all engines of raid %d have come" % wave)
 		var kinds := members(sim).map(func(id: String) -> String: return sim.data.bandits[id].variant).filter(Warriors.is_special)
-		check(kinds == Warriors.party(wave), "raid %d brings its new raiders" % wave)
+		var room := int(sim.data.first_raid.size) - Bosses.leaders(wave).size() - Engines.train(wave).size()
+		check(kinds == Warriors.party(wave, room), "raid %d brings its new raiders" % wave)
 		raise("house", Vector2i(3, -4))
 		wall_in()
 		move_to(village.player, Vector2(60, 0))

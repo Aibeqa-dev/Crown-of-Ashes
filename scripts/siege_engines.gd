@@ -91,24 +91,30 @@ static func arrive(raids: RefCounted, sim: RefCounted, raid: Dictionary) -> void
 	if kinds.is_empty() or hands.is_empty():
 		return
 	var places := _far_places(raids, sim, raid, sim.data.bandits[hands.back()], kinds.size())
-	for kind in kinds:
-		if hands.is_empty():
+	# A small group gives every engine one raider first.
+	var crews := kinds.map(func(_kind: String) -> Array: return [])
+	for _round in CREW:
+		for crew: Array in crews:
+			if not hands.is_empty():
+				crew.append(hands.pop_back())
+	for index in kinds.size():
+		var kind := kinds[index]
+		var crew: Array = crews[index]
+		if crew.is_empty():
 			return
-		var first: Dictionary = sim.data.bandits[hands.back()]
+		var first: Dictionary = sim.data.bandits[crew[0]]
 		if not places.is_empty():
 			var place: Vector2i = places.pop_front()
-			for index in mini(CREW, hands.size()):
-				var mate: Dictionary = sim.data.bandits[hands[hands.size() - 1 - index]]
-				mate.x = place.x
-				mate.y = place.y
+			for hand: String in crew:
+				sim.data.bandits[hand].x = place.x
+				sim.data.bandits[hand].y = place.y
 		var health := roundf(float(KINDS[kind].health) * growth)
 		var id := "engine_%d_%s_%d" % [serial, kind, sim.data.bandits.size()]
 		sim.data.bandits[id] = {"raid_id": raid.id, "variant": kind, "x": first.x, "y": first.y, "health": health, "max_health": health,
 			"held_item": "", "state": "waiting", "swing_until": 0.0, "attack_at": sim.clock, "moved_at": sim.clock,
 			"facing_x": first.facing_x, "facing_y": first.facing_y}
-		for _hand in CREW:
-			if not hands.is_empty():
-				sim.data.bandits[hands.pop_back()].crew = id
+		for hand: String in crew:
+			sim.data.bandits[hand].crew = id
 
 ## Open ground farther from the village than the other raiders, so that the defenders have time to ride out.
 ## Every place has a way to the raiders that is wide enough for the wheels.

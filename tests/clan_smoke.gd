@@ -144,9 +144,8 @@ func check_raids() -> void:
 		sim.clock += RaidRules.AFTERMATH + 0.5
 		sim.raid.advance(0.25)
 		var wait: float = float(sim.data.first_raid.due_at) - sim.calendar_time()
-		check(sim.data.first_raid.state == "scheduled" and wait > 1.99 * Calendar.DAY_SECONDS and wait < 3.01 * Calendar.DAY_SECONDS, "rest between raids")
-	check(RaidRules.schedule_next(1, {"serial": 40, "wave": 40, "repelled": true}, 0).size == RaidRules.LARGEST_GROUP, "group size is capped")
-	var lost := RaidRules.schedule_next(1, {"serial": 3, "wave": 3, "repelled": false}, 0)
+		check(sim.data.first_raid.state == "scheduled" and absf(wait - 2.0 * Calendar.DAY_SECONDS) < 1.0, "two days between raids")
+	var lost := RaidRules.schedule_next({"serial": 3, "wave": 3, "repelled": false}, 0)
 	check(int(lost.wave) == 3 and int(lost.serial) == 4, "a lost raid does not make the next one stronger")
 
 func check_old_save() -> void:

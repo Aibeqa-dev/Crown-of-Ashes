@@ -114,7 +114,7 @@ func check_fall() -> void:
 		if drop.get("group", "") == id:
 			dropped[drop.item] = int(drop.qty)
 	check(dropped == Bosses.BOSSES.boss_gundar.loot, "a leader leaves a trophy: %s" % dropped)
-	check(not RaidRules.schedule_next(1, raid, 0).has("leaderless"), "the next raid starts with fresh courage")
+	check(not RaidRules.schedule_next(raid, 0).has("leaderless"), "the next raid starts with fresh courage")
 
 func check_reload() -> void:
 	var boss := meet("boss_gundar", Vector2(1.2, 0))
