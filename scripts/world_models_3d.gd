@@ -4,6 +4,7 @@ const Animals = preload("res://art/models/medieval_animals.gd")
 const Motion = preload("res://scripts/asset_motion_3d.gd")
 const Catalogue = preload("res://data/asset_catalog_3d.gd")
 const Items = preload("res://scripts/inventory_system.gd")
+const FallingTrunk = preload("res://scripts/falling_trunk.gd")
 const Canopy = preload("res://art/ash/canopy.gdshader")
 const Foliage = preload("res://art/nature/foliage.gdshader")
 const Matter = preload("res://art/nature/matter.gdshader")
@@ -15,7 +16,6 @@ const ASH_LOOT_PATH := "res://art/ash/loot/%s.glb"
 const ASH_SIEGE_PATH := "res://art/ash/siege/%s.glb"
 const SIEGE := ["ram", "catapult"]
 const NATURE_PROPS := ["pine", "spruce", "birch", "tree", "stump", "banner", "old_camp", "ruins", "old_mine"]
-const FOREST_TREES := ["pine", "spruce", "tree", "birch", "pine", "spruce"]
 # Extra shapes of the same thing. The cell picks one, so neighbors do not look copied.
 const VARIANTS := {"tree": ["tree", "tree_b", "tree_c"], "birch": ["birch", "birch_b"], "pine": ["pine", "pine_b"],
 	"spruce": ["spruce", "spruce_b"], "rock": ["rock", "rock_b", "rock_c"]}
@@ -278,7 +278,7 @@ static func sheds_leaves(id: String) -> bool:
 
 # Every tree keeps its own size. Picking and movement still use the cell.
 static func tree_growth(cell: Vector2i) -> float:
-	return 0.86 + 0.36 * float(posmod(hash([cell, "growth"]), 1000)) / 999.0
+	return FallingTrunk.growth(cell)
 
 func _ash_scene(path: String) -> PackedScene:
 	if not _scenes.has(path):
@@ -320,8 +320,7 @@ func instantiate_model(id: String, animated := false) -> Node3D:
 func resource_model(source: String, terrain: String, cell: Vector2i) -> String:
 	var model := str(RESOURCES.get(source, ""))
 	if source == "wood":
-		var kind := posmod(hash(cell), FOREST_TREES.size())
-		model = FOREST_TREES[kind] if terrain == "forest" else ("birch" if kind < 2 else "tree")
+		model = FallingTrunk.kind_at(terrain, cell)
 	var shapes: Array = VARIANTS.get(model, [model])
 	return shapes[posmod(hash([cell, "shape"]), shapes.size())]
 

@@ -4,6 +4,7 @@ extends SceneTree
 const Sim = preload("res://scripts/simulation.gd")
 const Wind = preload("res://scripts/wind.gd")
 const Storms = preload("res://scripts/storm_system.gd")
+const TreeFalls = preload("res://scripts/tree_falls.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Prediction = preload("res://scripts/player_prediction.gd")
 const SEED := 1848
@@ -87,7 +88,7 @@ func _check_falling_tree() -> void:
 	_advance(0.8)
 	_check(player.health > 99.0, "The trunk gives time to step aside")
 	_advance(0.6)
-	_check(is_equal_approx(snappedf(100.0 - float(player.health), 1.0), Storms.TRUNK_DAMAGE), "The trunk hurts whoever stays: %.1f" % player.health)
+	_check(is_equal_approx(snappedf(100.0 - float(player.health), 1.0), TreeFalls.DAMAGE), "The trunk hurts whoever stays: %.1f" % player.health)
 
 func _check_fire() -> void:
 	_set_calendar(20.0)
@@ -103,6 +104,9 @@ func _check_fire() -> void:
 		sim.clock += 0.5
 		sim.wind = Vector2(0.8, 0.0)
 		most = maxi(most, sim.storms._fires.size())
+		# A thunderstorm later in the day may light another fire.
+		if sim.storms._fires.is_empty():
+			break
 	var burnt := 0
 	var ahead := 0.0
 	for entry: Dictionary in sim.data.deposits.values():

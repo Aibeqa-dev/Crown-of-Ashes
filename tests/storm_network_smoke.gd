@@ -65,6 +65,18 @@ func _run() -> void:
 		return _deposit(guest_frame, trees[0]).has("burning") and _deposit(host_frame, trees[0]).has("burning"), "Both see the fire")
 	await _wait_for(func() -> bool:
 		return _deposit(guest_frame, trees[1]).get("fall") == 1.0 and _deposit(host_frame, trees[1]).get("fall") == 1.0, "Both see the fallen tree")
+	# A trunk comes down on the guest, who sees himself hurt and thrown aside.
+	var victim: Dictionary = sim.data.players[guest_id]
+	var last := Vector2(trees[2])
+	sim.data.deposits.erase(sim.cell_key(trees[2]))
+	victim.merge({"x": last.x + cos(0.4) * 1.5, "y": last.y + sin(0.4) * 1.5, "health": 100.0}, true)
+	sim.intents[guest_id].grace_until = 0.0
+	var stood: Vector2 = sim.position(victim)
+	sim.storms.topple_tree(sim, trees[2], 0.4)
+	await _wait_for(func() -> bool:
+		var own: Dictionary = guest_frame.players.get(guest_id, {})
+		return not own.is_empty() and float(own.health) < 90.0 and int(own.combat_hits) > 0 \
+			and Vector2(own.x, own.y).distance_to(stood) > 0.4, "The guest is hit and pushed away by a falling tree")
 	# The guest walks into the wind. Its own guess has to follow the host as well as it does in calm air.
 	var storm: Vector2 = await _walk(host, guest)
 	sim.calendar_offset = 20.0 - sim.clock

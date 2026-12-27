@@ -20,7 +20,10 @@ uniform vec3 petal = vec3(0.62, 0.56, 0.40);
 // Undergrowth is part of the ground and hides in the fog of war with it.
 uniform bool ground_plant = false;
 // How far a fire has eaten this tree, from 0 to 1.
-instance uniform float charred : hint_range(0.0, 1.0) = 0.0;
+instance uniform float charred : instance_index(0), hint_range(0.0, 1.0) = 0.0;
+// The part of a broken trunk that this piece keeps, as heights in the model, and the share of leaves the blow tore off.
+instance uniform vec2 kept : instance_index(2) = vec2(-100.0, 100.0);
+instance uniform float torn : instance_index(3), hint_range(0.0, 1.0) = 0.0;
 // The place of the player, and 1 while leaves in front of it should thin out.
 uniform vec4 hero = vec4(0.0);
 
@@ -28,12 +31,14 @@ varying vec3 tint;
 varying float height_light;
 varying float upness;
 varying vec3 place;
+varying vec3 grown;
 
 void vertex() {
 	vec3 root = MODEL_MATRIX[3].xyz;
 	vec3 at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	// Neighbors differ a little in color. The place keeps the choice stable.
 	place = at;
+	grown = VERTEX;
 	vec2 cell = floor(root.xz * 4.0 + 0.5);
 	float first = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
 	float second = fract(first * 57.31);
@@ -59,6 +64,15 @@ void vertex() {
 }
 
 void fragment() {
+	if (grown.y < kept.x || grown.y > kept.y) {
+		discard;
+	}
+	if (torn > 0.0) {
+		vec3 bunch = floor(grown * 9.0);
+		if (fract(sin(dot(bunch, vec3(12.9898, 78.233, 37.719))) * 43758.5453) < torn) {
+			discard;
+		}
+	}
 	vec4 leaf = texture(leaf_tex, UV);
 	// Mipmaps thin the leaves out, so distant ones get their coverage back.
 	vec2 texels = UV * vec2(textureSize(leaf_tex, 0));

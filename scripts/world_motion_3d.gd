@@ -342,6 +342,19 @@ func tree_landed(base: Vector3, along: Vector3) -> void:
 		if step > 1:
 			ground_fx.puff(GroundFx.LEAF, at + Vector3.UP * 0.2, 4, Color("74813f"), 0.35)
 
+## Bark, splinters and leaves fly where a trunk meets a building.
+func tree_struck(at: Vector3, broken: bool) -> void:
+	if not _detailed():
+		return
+	_dust(at, 12 if broken else 5, 0.35)
+	ground_fx.puff(GroundFx.LEAF, at, 14 if broken else 5, Color("74813f"), 0.5)
+	if broken:
+		ground_fx.puff(GroundFx.LEAF, at, 12, Color("b98d58"), 0.2, Vector3.UP * 0.8)
+
+func wood_landed(at: Vector3, speed: float) -> void:
+	if _detailed():
+		_dust(at, 3 + mini(5, int(speed)), 0.25)
+
 func _process(delta: float) -> void:
 	for index in range(_tosses.size() - 1, -1, -1):
 		if not _tosses[index].advance(delta):
