@@ -222,7 +222,7 @@ static func advance(raids: RefCounted, sim: RefCounted, raid: Dictionary, anchor
 		engine.moved_at = sim.clock
 		return
 	var speed := float(KINDS[engine.variant].speed) * (1.0 if hands >= CREW else LONE_PACE)
-	if raids.march.is_far(raids, anchor, engine, ARRIVAL_DISTANCE) and raids.march.advance(raids, sim, raid, anchor, id, engine, sim.snow_speed(id, speed * ROAD_PACE)):
+	if raids.march.is_running(raids, anchor, id, engine, ARRIVAL_DISTANCE) and raids.march.advance(raids, sim, raid, anchor, id, engine, sim.snow_speed(id, speed * ROAD_PACE)):
 		engine.state = "advance"
 		engine.moved_at = sim.clock
 		engine.attack_at = sim.clock + SETUP_SECONDS

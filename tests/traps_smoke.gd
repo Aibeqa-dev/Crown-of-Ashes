@@ -264,8 +264,9 @@ func _check_raid() -> void:
 	var belt := {}
 	for x in range(-14, 3):
 		for y in range(-14, 3):
-			if (x in [-14, 2] or y in [-14, 2]) and (x + y) % 2 == 0:
-				belt[_id_of(_build(Traps.PIT if (x + y) % 4 else Traps.JAWS, Vector2i(x, y)))] = true
+			# The raiders run in a file, so a gap could let all of them through.
+			if x in [-14, 2] or y in [-14, 2]:
+				belt[_id_of(_build(Traps.PIT if (x + y) % 2 else Traps.JAWS, Vector2i(x, y)))] = true
 	sim.calendar_offset = 0.0
 	sim.data.first_raid.due_at = sim.calendar_time() + 0.1
 	sim.data.first_raid.due_minute = 0
@@ -275,6 +276,10 @@ func _check_raid() -> void:
 		for foe: String in sim.data.bandits:
 			if sim.data.bandits[foe].has("held_by"):
 				caught[foe] = true
+		# A weak raider dies in the pit at once, and the others run past the sprung trap.
+		for trap: String in belt:
+			if sim.data.buildings.get(trap, {}).has("sprung"):
+				caught[trap] = true
 	_check(not caught.is_empty(), "Raiders walk into traps: %d caught" % caught.size())
 	_check(belt.keys().all(func(name: String) -> bool: return sim.data.buildings.has(name)), "They do not attack traps")
 	var held: bool = sim.data.bandits.values().any(func(enemy: Dictionary) -> bool: return enemy.has("held_until") and enemy.held_until < sim.clock)

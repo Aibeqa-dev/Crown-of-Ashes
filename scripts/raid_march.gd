@@ -82,7 +82,11 @@ static func watchers(sim: RefCounted) -> Array[Vector3i]:
 		discs.append(Vector3i(roundi(npc.x), roundi(npc.y), Fog.RESIDENT_RADIUS + SIGHT_MARGIN))
 	return discs
 
-## Whether the raider still has to run to the village.
+## Whether the raider still has to run to the village. Whoever follows a way of his own goes on with it,
+## because such a way may lead around a corner farther out, and the common way would call him back for ever.
+func is_running(raids: RefCounted, anchor: Vector2, id: String, bandit: Dictionary, near := RUN_END) -> bool:
+	return is_far(raids, anchor, bandit, near) and raids.siege_plan(id).get("path", []).is_empty()
+
 func is_far(raids: RefCounted, anchor: Vector2, bandit: Dictionary, near := RUN_END) -> bool:
 	return raids.point(bandit).distance_squared_to(anchor) > near * near
 

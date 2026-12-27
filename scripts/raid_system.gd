@@ -184,7 +184,7 @@ func advance_bandit(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: Stri
 
 ## From afar everybody runs, leaders and ordinary raiders alike. Returns false near the village and in the middle of a special move.
 func run_in(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: String, bandit: Dictionary) -> bool:
-	if bandit.has("cast") or bandit.has("leap") or bandit.has("aim") or not march.is_far(self, anchor, bandit):
+	if bandit.has("cast") or bandit.has("leap") or bandit.has("aim") or not march.is_running(self, anchor, id, bandit):
 		return false
 	if not march.advance(self, sim, raid, anchor, id, bandit, sim.snow_speed(id, March.SPEED)):
 		return false

@@ -2216,7 +2216,7 @@ func _trench_code(cell: Vector2i) -> String:
 ## A hero with a shovel sees which cell the next click would dig.
 func _mark_trench(blocked: bool) -> void:
 	var cell := cursor_cell()
-	if blocked or strategy or not panel.is_empty() or not selected_build.is_empty() or _is_down() \
+	if blocked or strategy or not panel.is_empty() or _pointer_builds() or _is_down() \
 			or not Resources.tool_matches("shovel", equipped_item()) or not view.resource_at_point(pointer_on_map()).is_empty() \
 			or player_position().distance_to(Vector2(cell)) > Trenches.REACH * 2.0 or player_record().get("digging", {}).get("cell") == cell:
 		view.trench_works.clear_mark()
