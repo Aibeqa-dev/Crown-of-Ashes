@@ -31,6 +31,8 @@ var shown := ""
 var put_away := false
 ## A shield that stays on the left arm while the right hand fights.
 var offhand := ""
+## Weapons that this character shows as another model.
+var looks := {}
 
 var _rig: Skeleton3D
 var _player: AnimationPlayer
@@ -69,7 +71,7 @@ func is_calm() -> bool:
 
 func refresh() -> void:
 	var clip := _clip()
-	var wanted := item if not item.is_empty() else spare
+	var wanted := str(looks.get(item, item)) if not item.is_empty() else spare
 	if put_away:
 		wanted = ""
 	elif clip in EMPTY:
