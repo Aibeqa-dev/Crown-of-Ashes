@@ -57,6 +57,8 @@ var drifts := SnowDrifts.new()
 var ice := RiverIce.new()
 
 var _world: RefCounted
+## Where feet stand. In a puddle this is the bottom, not the surface that _ground gives.
+var footing: Callable
 var _ground: Callable
 var _occupied: Dictionary = {}
 ## Places of the tar that an arrow has lit, with the time when it catches fire.
@@ -73,6 +75,7 @@ func setup(world: RefCounted, ground: Callable) -> void:
 	name = "WorldMotion"
 	_world = world
 	_ground = ground
+	footing = ground
 	ice.setup(world)
 	add_child(ground_fx)
 
@@ -128,7 +131,7 @@ func install(entity: Dictionary) -> void:
 			var body := CharacterMotion.new()
 			body.setup(rigs[0], seed_value)
 			body.enable(_detailed())
-			body.ground = _ground
+			body.ground = footing
 			entity.body_motion = body
 			if entity.get("guard", false) and is_instance_valid(animation) and animation.has_animation(&"Block"):
 				body.learn_guard(animation.get_animation(&"Block"))

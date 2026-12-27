@@ -235,6 +235,7 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	weather.setup(int(world.get("_world_seed")))
 	weather.preferences(_quality == "low", _reduced_motion)
 	motion.setup(world, _ground)
+	motion.footing = _footing
 	add_child(motion)
 	motion.tracks.setup(_terrain)
 	add_child(motion.tracks)
@@ -2123,6 +2124,12 @@ func _stand_in_puddle(entity: Dictionary, point: Vector2, delta: float, snap_pos
 	entity.sink = lerpf(float(entity.get("sink", 0.0)), sink, weight)
 	if entity.sink > 0.001:
 		node.position.y -= entity.sink
+
+func _footing(point: Vector2) -> Vector3:
+	var place := _ground(point)
+	if _by_puddle(point):
+		place.y = minf(place.y, _terrain.bed_at(point))
+	return place
 
 # The water reaches a little into the cells around the puddle.
 func _by_puddle(point: Vector2) -> bool:

@@ -19,6 +19,8 @@ const STEP := 1.0 / SUB
 const N := CHUNK_SIZE * SUB + 1
 const PAD := N + 2
 const MARGIN := 3
+## Share of the usual depth that a puddle keeps. Clear shallow water shows the legs of those who stand in it.
+const PUDDLE_BED := 0.5
 const SIDE := CHUNK_SIZE + 2 * MARGIN + 1
 const HALF := Vector2(0.5, 0.5)
 const MAX_RELIEF_HEIGHT := 4.0
@@ -621,6 +623,7 @@ func _shape_chunk(job: Dictionary, with_grass: bool) -> void:
 	if hills != null:
 		hills.settle(_terraced(nearby, job.leaning), job.world)
 		hills.survey(fields[0], SIDE)
+	var puddles := _puddles_near(origin, job.world)
 	var shape := fields[0]
 	var details := fields[1]
 	var bed := PackedFloat32Array()
@@ -662,6 +665,8 @@ func _shape_chunk(job: Dictionary, with_grass: bool) -> void:
 				wet *= weight
 			if hills != null:
 				height += hills.lift(point, index_point)
+			if height < WATER_LEVEL and puddles.has(Vector2i(point.round())):
+				height = lerpf(WATER_LEVEL, height, PUDDLE_BED)
 			bed[z * PAD + x] = height
 			if x == 0 or x > N or z == 0 or z > N:
 				continue
@@ -690,6 +695,20 @@ func _shape_chunk(job: Dictionary, with_grass: bool) -> void:
 	if with_grass:
 		job.grass = _grass_buffer(origin, bed, fields, job.pads)
 		job.plants = _plant_buffers(origin, bed, fields, job.pads)
+
+## Cells of the puddles that reach this chunk, with their banks, where the water ends.
+static func _puddles_near(origin: Vector2i, world: RefCounted) -> Dictionary[Vector2i, bool]:
+	var found: Dictionary[Vector2i, bool] = {}
+	for z in range(-MARGIN, SIDE - MARGIN):
+		for x in range(-MARGIN, SIDE - MARGIN):
+			var cell := origin + Vector2i(x, z)
+			if world.is_puddle(cell):
+				for dz in range(-1, 2):
+					for dx in range(-1, 2):
+						var bank := cell + Vector2i(dx, dz)
+						if world.is_puddle(bank) or world.is_walkable(bank):
+							found[bank] = true
+	return found
 
 ## Cells of the buildings that reach this chunk. Each building keeps all its cells, because they share one level.
 static func _pads_near(origin: Vector2i, pads: Dictionary) -> Dictionary:

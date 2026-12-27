@@ -84,7 +84,7 @@ func _run() -> void:
 			waded += 1
 			if not check(before.distance_to(after) <= World.PUDDLE_SPEED * STEP * 1.15, "the water slows a running hero"):
 				return
-			if not out.is_empty() and waded in [4, 8, 12, 16]:
+			if not out.is_empty() and waded in [6, 14]:
 				await draw("puddle_%d.png" % waded)
 		elif waded > 0 and tick > 40:
 			break
@@ -92,7 +92,7 @@ func _run() -> void:
 		return
 	if not check(clips.has(SnowMotion.WADE), "with the heavy step of deep snow: %s" % [clips.keys()]):
 		return
-	if not check(deepest > 0.05 and deepest < 0.26, "the water reaches the shins: %.2f" % deepest):
+	if not check(deepest > 0.03 and deepest < 0.12, "the water covers the feet, not the knees: %.2f" % deepest):
 		return
 
 	put(player, Vector2(puddle))
@@ -105,7 +105,15 @@ func _run() -> void:
 	view._move_actor(actor, 1.0, true)
 	if not check(actor.animation.current_animation == &"Idle" and absf(actor.visual.position.y) < 0.01, "stand in a puddle upright"):
 		return
+	if not check(absf(actor.body_motion.ground.call(Vector2(puddle)).y - actor.node.position.y) < 0.01, "the feet stand on the bottom, not on the water"):
+		return
 	if not out.is_empty():
+		# The step fades into the standing pose over the next frames, and the bones that move by themselves need them too.
+		for _index in 30:
+			view._process(STEP)
+			view._move_actor(actor, STEP)
+			actor.animation.advance(STEP)
+			await process_frame
 		await draw("puddle_stand.png")
 	if not check_raider(puddle) or not check_ice(puddle) or not check_trench(puddle):
 		return
@@ -196,9 +204,10 @@ func snapshot() -> Dictionary:
 	return sim.snapshot(owner).duplicate(true)
 
 func draw(title: String) -> void:
-	view.camera.size = 5.0
+	view.camera.size = 2.6
 	for _index in 6:
 		view._process(0.0001)
+		view.camera.size = 2.6
 		await process_frame
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(out.path_join(title))
