@@ -45,6 +45,7 @@ const Hearths = preload("res://scripts/hearths_3d.gd")
 const YardThings = preload("res://scripts/yard_things_3d.gd")
 const Wildfire = preload("res://scripts/wildfire_3d.gd")
 const TrapFires = preload("res://scripts/trap_fires_3d.gd")
+const BuildingDamage = preload("res://scripts/building_damage_3d.gd")
 const Lightning = preload("res://scripts/lightning_3d.gd")
 const WorldSounds = preload("res://scripts/world_sounds_3d.gd")
 const FlyingLeaves = preload("res://scripts/flying_leaves_3d.gd")
@@ -225,6 +226,7 @@ var _hearths := Hearths.new()
 var _wildfire := Wildfire.new()
 var sounds := WorldSounds.new()
 var _trap_fires := TrapFires.new()
+var _building_damage := BuildingDamage.new()
 var _leaves := FlyingLeaves.new()
 var _leaves_in := 0.0
 var _strike_seen := 0
@@ -254,6 +256,8 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	_trap_fires.setup(_hearths)
 	_wildfire.preferences(_quality == "low", _reduced_motion)
 	_trap_fires.preferences(_quality == "low", _reduced_motion)
+	_building_damage.preferences(_reduced_motion, _language)
+	add_child(_building_damage)
 	_leaves.preferences(_quality == "low", _reduced_motion)
 	add_child(_leaves)
 	weather.name = "Weather"
@@ -318,6 +322,7 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 
 func set_language(language: String) -> void:
 	_language = language
+	_building_damage.preferences(_reduced_motion, language)
 	for entity: Dictionary in _entities.values():
 		if entity.group == "sites":
 			entity.site_label.text = _site_title(entity.spec)
@@ -344,6 +349,7 @@ func set_display_preferences(quality: String, reduce_motion: bool, interact_key:
 	_hearths.preferences(quality == "low", reduce_motion, _entities)
 	_wildfire.preferences(quality == "low", reduce_motion)
 	_trap_fires.preferences(quality == "low", reduce_motion)
+	_building_damage.preferences(reduce_motion, _language)
 	_leaves.preferences(quality == "low", reduce_motion)
 	_boss_marks.preferences(quality == "low", reduce_motion)
 	_interact_key = interact_key
@@ -602,6 +608,7 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 	_observe_casts(snapshot)
 	_wildfire.observe(snapshot, _resources, _entities)
 	_trap_fires.observe(snapshot, _entities)
+	_building_damage.observe(snapshot, _entities, _camera_center, float(_radius))
 	_observe_lightning(snapshot.get("strikes", []), initial)
 	sounds.observe(previous, snapshot, own_id, _language)
 	_prune_strategy_selection()
@@ -1059,6 +1066,8 @@ func _process(delta: float) -> void:
 	_blow_leaves(delta)
 	_wildfire.advance(delta, _camera_center, weather.wind, motion.ground_fx)
 	_trap_fires.advance(delta, _camera_center, weather.wind, motion.ground_fx)
+	_building_damage.visible = not quiet
+	_building_damage.advance(delta, camera.size)
 	trench_works.advance()
 	motion.wind = weather.wind
 	motion.climate = Vector2(weather.wet, weather.snow)
