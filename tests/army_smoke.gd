@@ -108,6 +108,8 @@ func _check_rehearsal() -> void:
 	view.prepare_battle()
 	for body: String in ["archer", "guard", "shieldman", "farmer"]:
 		_check(Avatar._bodies.has(body) and Avatar._cloth.has(Avatar._bodies[body][0]), "the %s is ready" % body)
+	for hero: String in ["hero_m0", "hero_f3"]:
+		_check(Avatar._heads.has(Avatar._bodies[hero][0]), "%s can fall and wake up in shorts" % hero)
 	_check(is_instance_valid(view._rehearsal), "the fighters are drawn once")
 	for _index in view.REHEARSAL_FRAMES:
 		view._process(0.01)

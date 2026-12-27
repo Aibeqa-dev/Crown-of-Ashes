@@ -492,6 +492,11 @@ func prepare_battle() -> void:
 	WorldSounds.Library.prepare()
 	for model in ["rival"] + Engines.KINDS.keys():
 		_models.instantiate_model(model, true).free()
+	var hero := _models.instantiate_model("player", true)
+	var rigs := hero.find_children("*", "Skeleton3D", true, false)
+	if not rigs.is_empty():
+		Avatar.prepare_heroes(rigs[0])
+	hero.free()
 	_rehearse(bodies)
 
 ## Draws one fighter of every kind deep under the ground, so that the graphics driver builds their shaders now and not in battle.
@@ -508,6 +513,11 @@ func _rehearse(bodies: Array) -> void:
 			var figure := _models.instantiate_model("rival", true)
 			_rehearsal.add_child(figure)
 			Avatar.apply(figure, _resident_look(body), "", body, true, false, clan)
+	for undressed: bool in [false, true]:
+		var hero := _models.instantiate_model("player", true)
+		_rehearsal.add_child(hero)
+		Avatar.apply(hero, {}, "", "", false, undressed)
+	_rehearsal.add_child(_models.instantiate_model("loot_death_backpack"))
 	for animal: String in Models.ANIMAL_SCALE:
 		_rehearsal.add_child(_models.animal_model(animal))
 	for cue: String in ["stone-break", "tree-fall"]:
