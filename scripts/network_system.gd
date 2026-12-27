@@ -52,6 +52,8 @@ var snapshot_elapsed := 0.0
 ## Guests who still wait for a snapshot of this turn, how many get one in a step, and what their snapshots have in common.
 var _waiting_guests: Array[int] = []
 var _guests_per_step := 1
+# What the host sees goes to the picture one step after it was collected, so that both do not fall on one frame.
+var _host_frame := {}
 var _shared_views := {}
 var senders := {}
 var repeats: Array[Dictionary] = []
@@ -241,6 +243,7 @@ func close(save_host := true) -> void:
 	login_sent = false
 	snapshot_elapsed = 0.0
 	_waiting_guests.clear()
+	_host_frame = {}
 	_shared_views = {}
 	senders.clear()
 	repeats.clear()
@@ -279,7 +282,10 @@ func _physics_process(delta: float) -> void:
 	_send_repeats()
 	snapshot_elapsed += delta
 	if snapshot_elapsed < SNAPSHOT_SECONDS:
-		_serve_guests()
+		if _host_frame.is_empty():
+			_serve_guests()
+		else:
+			_show_host_frame()
 		return
 	snapshot_elapsed = 0.0
 	var now := Time.get_ticks_msec()
@@ -306,7 +312,12 @@ func _physics_process(delta: float) -> void:
 		_serve_guests()
 	else:
 		var frame: Dictionary = simulation.snapshot(local_player_id, _shared_views)
-		snapshot_received.emit(frame.duplicate(true))
+		_host_frame = frame.duplicate(true)
+
+func _show_host_frame() -> void:
+	var frame := _host_frame
+	_host_frame = {}
+	snapshot_received.emit(frame)
 
 func _serve_guests() -> void:
 	if _waiting_guests.is_empty():

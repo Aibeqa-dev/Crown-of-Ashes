@@ -23,6 +23,8 @@ var view: Node3D
 var hero := ""
 var senders := {}
 var waiting: Array = []
+# The host sees the world one tick after it was collected, as in the game.
+var shown := {}
 var snapshot_in := 0.0
 var tick_in := 0.0
 var lines := PackedStringArray()
@@ -48,6 +50,7 @@ func _run() -> void:
 		view = load("res://World3D.tscn").instantiate()
 		root.add_child(view)
 		view.setup(sim.world)
+		view.prepare_battle()
 		view.set_display_preferences(options.quality, false, "E")
 		Overhaul.apply(view, true)
 		view.snap_focus(Sim.position(sim.data.players[hero]))
@@ -74,6 +77,8 @@ func _begin(raid: Array) -> void:
 	hero = sim.login(1, "a".repeat(48), "Мирон")
 	Worlds.settle(sim, hero, int(raid[1]), "oakwood")
 	senders = {}
+	waiting = []
+	shown = {}
 	for index in range(2, HEROES + 1):
 		senders[sim.login(index, str(index).repeat(48), "Друг %d" % index)] = Stream.Sender.new()
 	sim.data.first_raid.day = raid[2]
@@ -123,8 +128,11 @@ func _host(delta: float) -> void:
 			sim.refresh_spatial()
 			var frame: Dictionary = sim.snapshot(hero)
 			frame.calendar_time = Calendar.DAY_SECONDS * 2.0 + 12.0
-			view.set_snapshot(frame.duplicate(true), "")
+			shown = frame.duplicate(true)
 			waiting = senders.keys()
+		elif not shown.is_empty():
+			view.set_snapshot(shown, "")
+			shown = {}
 		elif not waiting.is_empty():
 			sim.refresh_moving()
 			var guest: String = waiting.pop_front()
@@ -140,14 +148,17 @@ func _report(raid: Array, place: String, frames: Array[float]) -> void:
 	var slowest := 0.0
 	for each in slow:
 		slowest += each
-	var shown := 0
+	# Whoever has just come into view is sorted at the next turn, up to half a second later.
+	view.motion._crowd_in = 0.0
+	view.motion.share_detail(view._camera_center, 0.0, view._entities)
+	var visible := 0
 	var detailed := 0
 	for entity: Dictionary in view._entities.values():
 		if entity.group == "bandits" and entity.has("body_motion"):
-			shown += 1
+			visible += 1
 			detailed += int(entity.body_motion.active)
 	_say("%s %s: %d raiders, %d in the world view, %d detailed | %.0f FPS on average, %.0f FPS in the slowest 1%%, longest frame %.0f ms" % [raid[0], place,
-		sim.raid.summary().remaining, shown, detailed, frames.size() * 1000.0 / total, slow.size() * 1000.0 / slowest, frames[-1]])
+		sim.raid.summary().remaining, visible, detailed, frames.size() * 1000.0 / total, slow.size() * 1000.0 / slowest, frames[-1]])
 	if detailed > Motion.DETAILED_RAIDERS:
 		_say("ARMY_LOAD_FAILED too many detailed raiders")
 

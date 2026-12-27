@@ -166,6 +166,14 @@ static func _attach(skeleton: Skeleton3D, bone: String) -> BoneAttachment3D:
 	return attachment
 
 
+## Loads bodies and what they hold ahead of time, so that nobody waits for a file when somebody comes into view.
+static func prepare(kinds: Array, tools: Array) -> void:
+	for kind: String in kinds:
+		_body_source(kind)
+	for tool: String in tools:
+		HeldItem._scene(tool)
+
+
 static func _body_source(kind: String) -> Array:
 	if _bodies.has(kind):
 		return _bodies[kind]
