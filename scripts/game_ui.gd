@@ -555,6 +555,7 @@ var founding_hint: Label
 var founding_cost: Label
 var placement_hint: Label
 var build_buttons: Dictionary = {}
+var demolish_option: Button
 var build_rows: Dictionary = {}
 var build_category_sections: Dictionary = {}
 var build_costs: Dictionary = {}
@@ -757,6 +758,8 @@ func _rebuild_hint(placed: bool) -> String:
 		"Approach the site entrance and press %s. Finish rebuilding the center.") % key
 
 func _refresh_buildings(frame: Dictionary, pocket: Dictionary, settled: bool, center_placed: bool, rebuild_hint: String) -> void:
+	demolish_option.visible = not frame.get("build_counts", {}).is_empty()
+	demolish_option.text = _t("Снести постройку · %s", "Demolish a building · %s") % str(bindings.get("demolish", "X"))
 	var open_categories := {}
 	for kind: String in build_buttons:
 		var definition: Resource = Economy.BUILDINGS[kind]
@@ -1127,6 +1130,10 @@ func _build_panels() -> void:
 	placement_hint = _label("", 14, DIM)
 	placement_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	building.add_child(placement_hint)
+	demolish_option = _button("", "demolish", "")
+	demolish_option.tooltip_text = _t("Наведите мышь на постройку и щёлкните левой кнопкой. Недострой возвращает все материалы, готовая постройка половину.",
+		"Point at a building and click. An unfinished site returns all materials, a finished building returns half.")
+	building.add_child(demolish_option)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1281,6 +1288,7 @@ func show_placement(kind: String, pocket: Dictionary, reason: String, valid: boo
 	preview_info.visible = not kind.is_empty()
 	if kind.is_empty():
 		return
+	preview_cost.show()
 	var definition: Resource = Economy.BUILDINGS[kind]
 	var title := _building_name(kind)
 	var price: Dictionary = Placement.fence_cost(kind, sections) if sections > 1 else definition.cost()
@@ -1294,6 +1302,18 @@ func show_placement(kind: String, pocket: Dictionary, reason: String, valid: boo
 	if reason != preview_status.text:
 		preview_status.text = reason
 		preview_status.add_theme_color_override("font_color", Color("b4d193") if valid else Color("f2ae93"))
+
+## Shows what a click would take down, and what comes back.
+func show_demolition(title: String, returned: Dictionary, status: String, allowed: bool) -> void:
+	preview_info.show()
+	var parts := PackedStringArray()
+	for item: String in returned:
+		parts.append("%s %d" % [InventoryUI.item_name(item, language), returned[item]])
+	preview_title.text = title
+	preview_cost.text = "" if parts.is_empty() else _t("Вернётся: %s", "You get back: %s") % " · ".join(parts)
+	preview_cost.visible = not parts.is_empty()
+	preview_status.text = status
+	preview_status.add_theme_color_override("font_color", BONE if allowed else Color("f2ae93"))
 
 func _near_storage(frame: Dictionary, player: Dictionary) -> String:
 	var closest := INF

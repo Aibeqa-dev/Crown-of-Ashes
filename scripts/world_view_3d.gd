@@ -175,6 +175,7 @@ var _placed_revision := -1
 var _selection: MeshInstance3D
 var _building_selection: MeshInstance3D
 var _selected_building := ""
+var _demolition_stamp := []
 var _strategy_markers: Dictionary[String, MeshInstance3D] = {}
 var _hint: Label3D
 var _book: Node3D
@@ -692,7 +693,46 @@ func set_preview(cell: Vector2i, kind: String, valid: bool, turns: int = 0) -> v
 		mesh.material_override = material
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
+## Paints the building that a click would take down: red when it can go, grey when it cannot.
+func set_demolition(id: String, allowed: bool) -> void:
+	var entity: Dictionary = _entities.get("buildings:" + id, {})
+	var record: Dictionary = _frame.get("buildings", {}).get(id, {})
+	if entity.is_empty() or record.is_empty():
+		clear_preview()
+		return
+	# The model changes while people build, and the mark follows it.
+	var stamp := [id, allowed, entity.visual.get_instance_id(), Placement.building_cells(record), _surface_revision]
+	if _demolition_stamp == stamp:
+		return
+	clear_preview()
+	_demolition_stamp = stamp
+	_preview = Node3D.new()
+	_preview.name = "DemolitionMark"
+	add_child(_preview)
+	var tint := Color("e0452ea0") if allowed else Color("8c8c8c90")
+	for cell in Placement.building_cells(record):
+		_preview.add_child(_surface_tile(Vector2(cell), 0.96, tint, 0.03))
+	var paint := _flat_material(tint)
+	paint.albedo_color.a = 0.45
+	paint.grow = true
+	paint.grow_amount = 0.015
+	for mesh in _meshes(entity.visual):
+		if not mesh.is_visible_in_tree():
+			continue
+		var shell := MeshInstance3D.new()
+		shell.mesh = mesh.mesh
+		shell.material_override = paint
+		shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_preview.add_child(shell)
+		shell.global_transform = mesh.global_transform
+
+## The building that is drawn under the pointer, or the one that covers the cell on the ground.
+func building_under_cursor(screen_point: Vector2) -> String:
+	var hit: String = building_attack_target(screen_point).get("id", "")
+	return hit if not hit.is_empty() else building_at_point(pick_map(screen_point))
+
 func clear_preview() -> void:
+	_demolition_stamp = []
 	_preview_cell = Vector2i.MAX
 	_preview_type = ""
 	_preview_line = []
