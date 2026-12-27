@@ -141,6 +141,9 @@ func _report(raid: Array, place: String, frames: Array[float]) -> void:
 	var slowest := 0.0
 	for each in slow:
 		slowest += each
+	# Whoever has just come into view is sorted at the next turn, up to half a second later.
+	view.motion._crowd_in = 0.0
+	view.motion.share_detail(view._camera_center, 0.0, view._entities)
 	var shown := 0
 	var detailed := 0
 	for entity: Dictionary in view._entities.values():
