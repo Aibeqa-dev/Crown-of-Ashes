@@ -1024,6 +1024,7 @@ func _welcomed(id: String, seed: int) -> void:
 	audio.field = view.sounds
 	_build_hud()
 	_sync_preferences()
+	prologue_view.cover()
 
 func _build_hud() -> void:
 	if is_instance_valid(hud):
@@ -1209,6 +1210,7 @@ func _observe_prologue(hero: Dictionary, initial: bool) -> void:
 		view.close_up(prologue_view.zoom())
 		prologue_view.begin(known.is_empty())
 	else:
+		prologue_view.cancel()
 		_resume_training()
 
 func _training_answered(wanted: bool) -> void:

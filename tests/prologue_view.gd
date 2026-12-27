@@ -43,6 +43,8 @@ func _run() -> void:
 	_check(session.host_solo(_say("Алёна", "Alena") if options.has("woman") else _say("Ярослав", "Yaroslav"), KEY, {"gender": int(options.has("woman"))},
 		"user://prologue-%d.json" % Time.get_ticks_usec(), int(options.get("seed", "1848"))).is_empty(), "open the world")
 	client.joining = true
+	await _until(func() -> bool: return is_instance_valid(client.view), "the world is built")
+	_check(client.prologue_view.visible and client.prologue_view._eyes.visible, "the world does not flash up before the question")
 	await _until(func() -> bool: return not client.frame.is_empty(), "the hero is in the world")
 	sim = session.simulation
 	var id: String = client.own_id
