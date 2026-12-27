@@ -2,6 +2,7 @@ extends RefCounted
 
 const Items = preload("res://scripts/inventory_system.gd")
 const Placement = preload("res://scripts/building_placement.gd")
+const RepairCost = preload("res://scripts/repair_cost.gd")
 const Services = preload("res://scripts/settlement_services.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Winter = preload("res://scripts/winter.gd")
@@ -79,7 +80,7 @@ func advance(delta: float) -> void:
 		if not assisted.has(work_id) and not settlement_under_attack(sim, owner):
 			speed += jobs.assistant_bonus(sim, work_id)
 			assisted[work_id] = true
-		var finished := work(sim, target, interval * speed)
+		var finished := work(sim, target, interval * speed, player)
 		if unfinished and float(target.progress) >= 100.0:
 			sim.grant_xp(player_id, sim.Heroes.XP.fence if Placement.is_open_sided(target.type) else sim.Heroes.XP.building)
 		if finished and (line.is_empty() or sim.next_fence_segment(owner, line).is_empty()):
@@ -475,7 +476,8 @@ func choose_building_task(sim: RefCounted, id: String, npc: Dictionary, from: Ve
 			return true
 	for bid in buildings:
 		var building: Dictionary = sim.data.buildings[bid]
-		if sim.building_needs_repair(building) and (not building.has("upgrade_to") or not sim.construction_allowed(building)):
+		if sim.building_needs_repair(building) and (not building.has("upgrade_to") or not sim.construction_allowed(building)) \
+				and sim.can_pay_repair(building):
 			if route_to_building(sim, id, npc, from, "repair", bid, 0.0):
 				return true
 	return false
@@ -596,7 +598,9 @@ func construct(sim: RefCounted, building: Dictionary, work: float) -> void:
 	if progress > previous:
 		construction_sound(sim, building, progress >= 100.0)
 
-func work(sim: RefCounted, building: Dictionary, interval: float) -> bool:
+## Returns whether the work is over: everything is done, or there is nothing to mend the building with.
+## Without a player the materials come from the shared storage alone.
+func work(sim: RefCounted, building: Dictionary, interval: float, player := {}) -> bool:
 	if building.has("upgrade_to") and sim.construction_allowed(building):
 		var design: Resource = sim.BUILDINGS[building.upgrade_to]
 		var previous := float(building.upgrade_progress)
@@ -610,6 +614,7 @@ func work(sim: RefCounted, building: Dictionary, interval: float) -> bool:
 		building.hp = design.hit_points
 		building.erase("upgrade_to")
 		building.erase("upgrade_progress")
+		building.erase("mended")
 		return true
 	if float(building.progress) < 100.0:
 		if not sim.construction_allowed(building):
@@ -617,7 +622,13 @@ func work(sim: RefCounted, building: Dictionary, interval: float) -> bool:
 		construct(sim, building, interval)
 		return float(building.progress) >= 100.0
 	var target := float(sim.BUILDINGS[building.type].hit_points)
-	building.hp = minf(target, float(building.hp) + interval * 10.0)
+	var points := minf(interval * 10.0, RepairCost.missing(building))
+	if not sim.pay_repair(building, points, player):
+		# The last pieces may still do for a single point.
+		points = minf(1.0, points)
+		if not sim.pay_repair(building, points, player):
+			return true
+	RepairCost.mend(building, points)
 	return float(building.hp) >= target
 
 func construction_sound(sim: RefCounted, building: Dictionary, completed: bool) -> void:

@@ -115,6 +115,7 @@ func _shared_village() -> bool:
 		return false
 	var building: Dictionary = sim.data.buildings[house]
 	building.hp = float(building.hp) - 2.0
+	_supply(teammate, "house")
 	_stand(teammate, Vector2i(3, 1))
 	guest.send_action("work", [house])
 	if not await _wait_for(func() -> bool: return float(building.hp) >= 120.0, "allies can repair team structures"):
@@ -453,6 +454,8 @@ func _assert_siege_pause(sim: RefCounted, defender_id: String, ally_id: String, 
 	if not _check(sim.work_at(ally_id, ally, work.chest) == rebuild_problem, "an ally cannot restart the stalled chest"):
 		return false
 	fence.hp -= 10.0
+	for item in ["log", "wood", "fiber", "firewood"]:
+		sim.Pack.add(ally.bag, item, 2)
 	var fence_hp := float(fence.hp)
 	var upgrade_progress := float(fence.upgrade_progress)
 	_stand(ally, sim.entrance_of(fence))

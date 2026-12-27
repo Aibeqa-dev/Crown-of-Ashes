@@ -13,6 +13,7 @@ const Economy = preload("res://scripts/economy_catalog.gd")
 const StationWork = preload("res://scripts/station_work.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const Demolition = preload("res://scripts/demolition.gd")
+const RepairCost = preload("res://scripts/repair_cost.gd")
 const Services = preload("res://scripts/settlement_services.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Profiles = preload("res://scripts/character_profiles.gd")
@@ -1875,6 +1876,22 @@ func construction_allowed(building: Dictionary) -> bool:
 func building_needs_repair(building: Dictionary) -> bool:
 	return float(building.progress) >= 100.0 and float(building.hp) < float(BUILDINGS[building.type].hit_points)
 
+## Whether there is enough to mend at least the next point of strength.
+func can_pay_repair(building: Dictionary, player := {}) -> bool:
+	var price := RepairCost.price(building, minf(1.0, RepairCost.missing(building)))
+	return price.is_empty() or not prepare_payment(building.owner, player if not player.is_empty() else {"bag": []}, price).is_empty()
+
+func pay_repair(building: Dictionary, points: float, player: Dictionary) -> bool:
+	var price := RepairCost.price(building, points)
+	if price.is_empty():
+		return true
+	var payer := player if not player.is_empty() else {"bag": []}
+	var payment := prepare_payment(building.owner, payer, price)
+	if payment.is_empty():
+		return false
+	commit_payment(payer, payment)
+	return true
+
 func can_build_at(cell: Vector2i) -> bool:
 	if not world.is_buildable(cell) or footprint.has(cell):
 		return false
@@ -2050,6 +2067,8 @@ func work_at(actor: String, player: Dictionary, id: String) -> String:
 		return "rebuild_center_first"
 	if not constructing and not repairing:
 		return "healthy_building"
+	if repairing and not (upgrading and construction_allowed(building)) and not can_pay_repair(building, player):
+		return "repair_cost"
 	intents[actor].work_on = id
 	intents[actor].work_line = line if work_line else ""
 	return "working"

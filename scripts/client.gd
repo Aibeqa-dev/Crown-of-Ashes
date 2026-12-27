@@ -41,6 +41,7 @@ const Items = preload("res://scripts/inventory_system.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const Demolition = preload("res://scripts/demolition.gd")
+const RepairCost = preload("res://scripts/repair_cost.gd")
 const Profiles = preload("res://scripts/character_profiles.gd")
 const Resources = preload("res://scripts/resource_rules.gd")
 const Trenches = preload("res://scripts/trench_system.gd")
@@ -123,6 +124,7 @@ const RESULTS := {
 	"rebuild_center_first": ["Сначала полностью восстановите главный центр.", "Finish rebuilding the main center first."],
 	"territory": ["Участок за пределами доступной территории.", "This tile is outside your available territory."],
 	"occupied": ["На участке кто-то стоит.", "Someone is standing on the tile."],
+	"repair_cost": ["Для ремонта не хватает материалов.", "You need more materials for the repair."],
 	"cost": ["Недостаточно доступных материалов.", "You need more available materials."],
 	"fence_line_too_long": ["В одной линии может быть до 16 секций забора.", "A fence line can contain up to 16 sections."],
 	"fence_placed": ["Секций заложено: %s. Подойдите к забору и начните строительство.", "Sections placed: %s. Approach the fence and start building."],
@@ -1252,6 +1254,7 @@ func _snapshot(next: Dictionary) -> void:
 	var was_rebuilding := bool(frame.get("center_rebuild_required", false))
 	var lay: Dictionary = frame.get("fallen", {})
 	var stood: Dictionary = frame.get("players", {})
+	var worked_on := str(frame.get("manual_work", ""))
 	frame = next
 	frame_serial += 1
 	if quiet_notice_at > QUIET_LINK_SECONDS:
@@ -1290,6 +1293,7 @@ func _snapshot(next: Dictionary) -> void:
 	if not session.server_mode:
 		prediction.observe(frame, current)
 	_observe_house_fire()
+	_observe_repair(worked_on)
 	hud.set_weather(view.weather.kind, Calendar.is_night(float(frame.get("calendar_time", 0.0))))
 	audio.observe_world_sounds(frame.get("sound_events", []), player_position(), initial)
 	hud.refresh(frame, own_id)
@@ -1580,6 +1584,14 @@ func _observe_season() -> void:
 		hud.notify(loc("Дрова кончились! Жители мёрзнут, слабеют и болеют.", "The firewood has run out! Residents are freezing, weakening and falling ill."))
 	elif winter.get("hungry", false) and not previous.get("hungry", false):
 		hud.notify(loc("Еда кончилась! Жители голодают, слабеют и болеют.", "The food has run out! Residents are starving, weakening and falling ill."))
+
+## The work stops by itself when the materials run out, so the player has to hear why.
+func _observe_repair(worked_on: String) -> void:
+	if worked_on.is_empty() or not str(frame.get("manual_work", "")).is_empty() or not _building_within_reach(worked_on):
+		return
+	var building: Dictionary = frame.buildings[worked_on]
+	if _building_needs_repair(building) and not _can_pay_repair(building):
+		hud.notify(message("repair_cost"))
 
 func _observe_house_fire() -> void:
 	var owner := settlement_owner()
@@ -2550,6 +2562,11 @@ func _building_needs_repair(building: Dictionary) -> bool:
 	var max_hp := float(building.get("max_hp", definition.hit_points))
 	return float(building.get("hp", max_hp)) < max_hp
 
+func _can_pay_repair(building: Dictionary) -> bool:
+	var materials: Dictionary = frame.get("available_materials", {})
+	var price := RepairCost.price(building, minf(1.0, RepairCost.missing(building)))
+	return price.keys().all(func(item: String) -> bool: return int(materials.get(item, 0)) >= int(price[item]))
+
 func _is_center_rebuild_site(id: String, building: Dictionary) -> bool:
 	return bool(frame.get("center_rebuild_placed", false)) and building.get("type") == "settlement_center" \
 		and id == frame.get("own_settlement", {}).get("center_rebuild_site", id) and float(building.get("progress", 100.0)) < 100.0
@@ -2696,7 +2713,11 @@ func _refresh_building_use() -> void:
 		detail = loc("Состояние %d / %d", "Condition %d / %d") % [roundi(hp), roundi(max_hp)]
 		if needs_repair:
 			var repair := _rearm_label(kind) if building.has("sprung") else loc("Ремонтировать", "Repair")
-			actions.append([loc("Остановить ремонт", "Stop repair") if working else repair, "work_stop" if working else "work"])
+			actions.append([loc("Остановить ремонт", "Stop repair") if working else repair, "work_stop" if working else "work",
+				not working and not _can_pay_repair(building)])
+			var price := RepairCost.full_price(building)
+			if not price.is_empty():
+				detail += "\n" + loc("Ремонт · есть / нужно\n%s", "Repair · have / need\n%s") % hud.cost_text(price, frame.get("available_materials", {}))
 		match function_id:
 			"management":
 				if _book_available() and Placement.entrance_of(building) == frame.resident_book.altar:
