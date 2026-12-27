@@ -8,6 +8,8 @@ render_mode cull_disabled, depth_draw_never;
 uniform sampler2D waves : filter_linear_mipmap, repeat_enable;
 
 #if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
+// The mirror images of banks and houses. Without them the water still takes the color of the sky.
+uniform bool reflections = true;
 uniform sampler2D screen_picture : hint_screen_texture, repeat_disable, filter_linear_mipmap;
 uniform sampler2D screen_depth : hint_depth_texture, repeat_disable, filter_nearest;
 const int REFLECTION_STEPS = 36;
@@ -272,7 +274,7 @@ void fragment() {
 	vec3 calm_normal = normalize(vec3(-tilt.x * 0.075, 1.0, -tilt.y * 0.075));
 	vec3 heading = normalize((VIEW_MATRIX * vec4(reflect(-water_view, calm_normal), 0.0)).xyz);
 	float jitter = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
-	vec4 image = sheet > 0.99 ? vec4(0.0) : mirror(VERTEX, heading, jitter, PROJECTION_MATRIX, INV_PROJECTION_MATRIX);
+	vec4 image = sheet > 0.99 || !reflections ? vec4(0.0) : mirror(VERTEX, heading, jitter, PROJECTION_MATRIX, INV_PROJECTION_MATRIX);
 	float mirroring = clamp(0.26 + 2.0 * reflection, 0.0, 0.8) * smoothstep(0.0, 0.13, depth);
 
 	// The sky takes the light of the scene, so ambient light paints it instead of a fixed color.

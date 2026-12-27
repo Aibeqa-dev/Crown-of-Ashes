@@ -92,7 +92,7 @@ func _prepare_beams() -> void:
 
 ## Shafts of the low sun stand between the trees of a wood.
 func _shine(delta: float, amount: float) -> void:
-	_beams.visible = amount > 0.02 and _view._quality != "low"
+	_beams.visible = amount > 0.02 and _view._detail.haze
 	if not _beams.visible:
 		return
 	_beam_material.set_shader_parameter(&"heading", _sun.global_basis.z)

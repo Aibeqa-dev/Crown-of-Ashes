@@ -5,9 +5,6 @@ extends RefCounted
 const MIST_SHADER = preload("res://art/nature/mist.gdshader")
 const FIELDS = preload("res://art/valley_fields.png")
 const MIST_SIZE := Vector3(90.0, 7.0, 90.0)
-# Share of the window resolution drawn before FSR rebuilds the picture.
-const MEDIUM_SCALE := 0.67
-const LOW_SCALE := 0.77
 const NOON_PITCH := -0.925025
 const DUSK_PITCH := -0.50
 const SUN_YAW := -0.628319
@@ -17,7 +14,7 @@ var _environment: Environment
 var _light: DirectionalLight3D
 var _fill: DirectionalLight3D
 var _mist: FogVolume
-var _quality := "high"
+var _shadows := "high"
 var _calm := false
 var _time := 0.0
 
@@ -61,27 +58,30 @@ func setup(parent: Node3D, environment: Environment, light: DirectionalLight3D, 
 	fill.light_volumetric_fog_energy = 0.0
 	fill.light_specular = 0.0
 
-func apply(viewport: Viewport, quality: String, calm: bool) -> void:
-	_quality = quality
+## detail: see graphics_detail.gd.
+func apply(viewport: Viewport, quality: String, calm: bool, detail: Dictionary) -> void:
+	_shadows = detail.shadows
 	_calm = calm
 	var high := quality == "high"
 	var rich := quality != "low"
+	var full: bool = detail.render_scale >= 100
+	var fine_shadows: bool = detail.shadows == "high"
 	# The water reads scene depth, which multisampling does not deliver reliably. SMAA and FSR smooth the edges.
 	viewport.msaa_3d = Viewport.MSAA_DISABLED
-	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if high else Viewport.SCREEN_SPACE_AA_DISABLED
-	viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR if high \
+	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if detail.smooth_edges else Viewport.SCREEN_SPACE_AA_DISABLED
+	viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR if full \
 		else (Viewport.SCALING_3D_MODE_FSR2 if rich else Viewport.SCALING_3D_MODE_FSR)
-	viewport.scaling_3d_scale = 1.0 if high else (MEDIUM_SCALE if rich else LOW_SCALE)
-	_environment.ssao_enabled = rich
-	_environment.ssil_enabled = high
-	_environment.glow_enabled = rich
+	viewport.scaling_3d_scale = detail.render_scale / 100.0
+	_environment.ssao_enabled = detail.corner_shading != "off"
+	_environment.ssil_enabled = detail.corner_shading == "high"
+	_environment.glow_enabled = detail.glow
 	_environment.adjustment_enabled = true
-	_environment.volumetric_fog_enabled = rich
-	_mist.visible = rich
+	_environment.volumetric_fog_enabled = detail.haze
+	_mist.visible = detail.haze
 	RenderingServer.directional_soft_shadow_filter_set_quality(
-		RenderingServer.SHADOW_QUALITY_SOFT_HIGH if high else RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+		RenderingServer.SHADOW_QUALITY_SOFT_HIGH if fine_shadows else RenderingServer.SHADOW_QUALITY_SOFT_LOW)
 	RenderingServer.positional_soft_shadow_filter_set_quality(
-		RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM if high else RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+		RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM if fine_shadows else RenderingServer.SHADOW_QUALITY_SOFT_LOW)
 	RenderingServer.environment_set_volumetric_fog_volume_size(128 if high else 64, 96 if high else 64)
 	RenderingServer.environment_set_volumetric_fog_filter_active(true)
 
@@ -139,4 +139,4 @@ func flicker(fire: OmniLight3D, day: float) -> void:
 	fire.omni_range = float(fire.get_meta(&"range")) * lerpf(1.85, 1.2, day)
 	fire.light_energy = lerpf(3.2, 0.9, day) * (1.0 + wave)
 	fire.light_volumetric_fog_energy = lerpf(1.8, 0.3, day)
-	fire.shadow_enabled = _quality == "high" or (_quality == "medium" and day < 0.6)
+	fire.shadow_enabled = _shadows == "high" or (_shadows == "medium" and day < 0.6)

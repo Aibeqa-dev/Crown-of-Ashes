@@ -28,6 +28,7 @@ var _travelled := Vector3.ZERO
 var _clock := 0.0
 var _shower := 0
 var _low := false
+var _wet_screen := true
 var _reduced_motion := false
 var _drops := MultiMeshInstance3D.new()
 var _splashes := MeshInstance3D.new()
@@ -64,8 +65,9 @@ func _init() -> void:
 	_screen.add_child(_pane)
 	_show_parts()
 
-func preferences(low: bool, reduce_motion: bool) -> void:
+func preferences(low: bool, reduce_motion: bool, wet_screen := true) -> void:
 	_low = low
+	_wet_screen = wet_screen
 	_reduced_motion = reduce_motion
 	_drops.multimesh.visible_instance_count = DROPS_LOW if low else DROPS
 	if reduce_motion:
@@ -115,7 +117,7 @@ func frame(camera: Camera3D, focus: Vector3) -> void:
 func _show_parts() -> void:
 	_drops.visible = amount > 0.0
 	_splashes.visible = amount > 0.0 and not _low
-	_pane.visible = glass > 0.0 and not _low
+	_pane.visible = glass > 0.0 and _wet_screen
 
 static func _drop_cards() -> MultiMesh:
 	var card := QuadMesh.new()

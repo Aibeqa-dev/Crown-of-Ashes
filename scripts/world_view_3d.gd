@@ -1,5 +1,6 @@
 extends Node3D
 
+const GraphicsDetail = preload("res://scripts/graphics_detail.gd")
 const Terrain = preload("res://scripts/world_terrain_3d.gd")
 const Models = preload("res://scripts/world_models_3d.gd")
 const Avatar = preload("res://scripts/world_avatar_3d.gd")
@@ -143,6 +144,8 @@ var _show_own_name := false
 var _language := "ru"
 var _interact_key := "E"
 var _quality := "high"
+# The parts of the picture that the player may have turned down, see graphics_detail.gd.
+var _detail := GraphicsDetail.level("high")
 var _reduced_motion := false
 var _focus := Vector2.ZERO
 var _camera_center := Vector2.ZERO
@@ -221,7 +224,7 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	_terrain.setup(world)
 	_terrain.renewed.connect(_settle_on_ground)
 	_terrain.set_undergrowth(_models)
-	_terrain.set_quality(_quality)
+	_terrain.set_quality(_detail.grass, _detail.water_reflections)
 	_hearths.setup(_terrain, ForwardLook.active())
 	_hearths.preferences(_quality == "low", _reduced_motion, _entities)
 	_wildfire.setup(_hearths)
@@ -233,7 +236,7 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	weather.name = "Weather"
 	add_child(weather)
 	weather.setup(int(world.get("_world_seed")))
-	weather.preferences(_quality == "low", _reduced_motion)
+	weather.preferences(not _detail.dense_weather, _reduced_motion, _detail.screen_drops)
 	motion.setup(world, _ground)
 	add_child(motion)
 	motion.tracks.setup(_terrain)
@@ -296,9 +299,11 @@ func set_language(language: String) -> void:
 			entity.site_label.text = _site_title(entity.spec)
 	_update_hint()
 
-func set_display_preferences(quality: String, reduce_motion: bool, interact_key: String) -> void:
+## detail holds the values that differ from the ones of the quality level.
+func set_display_preferences(quality: String, reduce_motion: bool, interact_key: String, detail := {}) -> void:
 	_quality = quality
-	_terrain.set_quality(quality)
+	_detail = GraphicsDetail.of(detail, quality)
+	_terrain.set_quality(_detail.grass, _detail.water_reflections)
 	_models.set_low_detail(quality == "low")
 	if reduce_motion and not _reduced_motion:
 		for effect: Node3D in _effects.get_children():
@@ -310,7 +315,7 @@ func set_display_preferences(quality: String, reduce_motion: bool, interact_key:
 				shake.kill()
 				_rock_resource(0.0, record.node, Vector3.RIGHT)
 	_reduced_motion = reduce_motion
-	weather.preferences(quality == "low", reduce_motion)
+	weather.preferences(not _detail.dense_weather, reduce_motion, _detail.screen_drops)
 	motion.preferences(quality == "low", reduce_motion, _entities)
 	_hearths.preferences(quality == "low", reduce_motion, _entities)
 	_wildfire.preferences(quality == "low", reduce_motion)
@@ -318,7 +323,7 @@ func set_display_preferences(quality: String, reduce_motion: bool, interact_key:
 	_leaves.preferences(quality == "low", reduce_motion)
 	_boss_marks.preferences(quality == "low", reduce_motion)
 	_interact_key = interact_key
-	_light.shadow_enabled = quality != "low"
+	_light.shadow_enabled = _detail.shadows != "off"
 	_apply_picture_quality()
 	for entity: Dictionary in _entities.values():
 		var fire: OmniLight3D = entity.get("fire")
@@ -337,10 +342,10 @@ func _apply_picture_quality() -> void:
 	get_viewport().msaa_3d = PICTURE_MSAA.get(_quality, Viewport.MSAA_DISABLED)
 	get_viewport().mesh_lod_threshold = PICTURE_LOD.get(_quality, MENU_LOD)
 	# Tone mapping runs inside the material shaders. Glow and grading need extra full-screen passes.
-	_environment.glow_enabled = _quality == "high"
+	_environment.glow_enabled = _detail.glow and _quality == "high"
 	_environment.adjustment_enabled = _quality != "low"
 	if _look != null:
-		_look.apply(get_viewport(), _quality, _reduced_motion)
+		_look.apply(get_viewport(), _quality, _reduced_motion, _detail)
 
 func book_at_screen_point(screen_point: Vector2) -> bool:
 	if not _book.is_visible_in_tree():

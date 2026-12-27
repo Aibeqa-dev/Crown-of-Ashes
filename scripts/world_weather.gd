@@ -73,7 +73,7 @@ func setup(seed_value: int) -> void:
 	_thunder.max_polyphony = 2
 	_thunder.volume_db = THUNDER_DB
 
-func preferences(low: bool, reduce_motion: bool) -> void:
+func preferences(low: bool, reduce_motion: bool, wet_screen := true) -> void:
 	if _low != low:
 		_low = low
 		flakes.amount = 360 if low else 1100
@@ -84,7 +84,7 @@ func preferences(low: bool, reduce_motion: bool) -> void:
 		blizzard.visible = not reduce_motion
 		flash = 0.0
 		_update_precipitation()
-	rain.preferences(low, reduce_motion)
+	rain.preferences(low, reduce_motion, wet_screen)
 
 func phase_shift(day: int) -> float:
 	return Calendar.weather_shift(day, _seed)

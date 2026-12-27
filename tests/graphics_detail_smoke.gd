@@ -1,0 +1,133 @@
+extends SceneTree
+## The single parts of the picture: levels, hand-picked values, files of earlier versions, the settings page
+## and, with a window on Forward+, what the world does with them.
+## godot --path . -s tests/graphics_detail_smoke.gd (the settings alone also with --headless)
+
+const Detail = preload("res://scripts/graphics_detail.gd")
+const Settings = preload("res://scripts/settings_system.gd")
+const Page = preload("res://scripts/settings_ui.gd")
+const Look = preload("res://scripts/forward_look_3d.gd")
+const Overhaul = preload("res://GraphicsOverhaul/graphics_overhaul.gd")
+const Sim = preload("res://scripts/simulation.gd")
+
+var failed := false
+var settings: Node
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _run() -> void:
+	var kept := FileAccess.get_file_as_bytes(Settings.CONFIG_PATH)
+	settings = Settings.new()
+	root.add_child(settings)
+	_check_old_files()
+	_check_levels()
+	await _check_page()
+	var seen := Look.active()
+	if seen:
+		await _check_world()
+	if kept.is_empty():
+		DirAccess.remove_absolute(Settings.CONFIG_PATH)
+	else:
+		FileAccess.open(Settings.CONFIG_PATH, FileAccess.WRITE).store_buffer(kept)
+	if not failed:
+		print("GRAPHICS_DETAIL_OK old files, levels, page%s" % (", world" if seen else " (no Forward+, the world is not checked)"))
+	quit(1 if failed else 0)
+
+func _check_old_files() -> void:
+	for quality: String in Settings.EFFECT_LEVELS:
+		var file := ConfigFile.new()
+		file.set_value(Settings.SECTION, "effects", quality)
+		file.save(Settings.CONFIG_PATH)
+		settings.load_settings()
+		_check(settings.values.effects == quality and Detail.matches(settings.values, quality), "an old file with %s changes the picture" % quality)
+	var broken := ConfigFile.new()
+	broken.set_value(Settings.SECTION, "effects", "low")
+	broken.set_value(Settings.SECTION, "render_scale", "100")
+	broken.set_value(Settings.SECTION, "shadows", 3)
+	broken.set_value(Settings.SECTION, "glow", "yes")
+	broken.save(Settings.CONFIG_PATH)
+	settings.load_settings()
+	_check(Detail.matches(settings.values, "low"), "broken values get through")
+
+func _check_levels() -> void:
+	settings.apply({"effects": "high"}, false)
+	settings.apply({"water_reflections": false, "shadows": "medium"}, false)
+	settings.load_settings()
+	_check(not settings.values.water_reflections and settings.values.shadows == "medium", "hand-picked values are not saved")
+	_check(settings.values.effects == "high" and not Detail.matches(settings.values, "high"), "hand-picked values pass for a level")
+	settings.apply({"effects": "low"}, false)
+	_check(Detail.matches(settings.values, "low"), "a new level keeps old values")
+
+func _check_page() -> void:
+	settings.apply({"effects": "high"}, false)
+	var page := Page.new()
+	root.add_child(page)
+	page.setup(settings)
+	page.open()
+	page._switch_tab("graphics")
+	await process_frame
+	_check(_level(page) == "high", "the page does not show the level")
+	page._edit("water_reflections", false)
+	_check(_level(page) == "custom" and not page.apply_button.disabled, "a changed detail does not show as custom")
+	page._edit("water_reflections", true)
+	_check(_level(page) == "high" and page.level_chooser.item_count == 3, "the level does not come back")
+	page._edit("grass", "off")
+	page._edit("effects", "low")
+	await process_frame
+	await process_frame
+	_check(_level(page) == "low" and Detail.matches(page.draft, "low"), "the level does not set the details")
+	page._edit("haze", true)
+	page._apply()
+	_check(settings.values.haze and settings.values.effects == "low" and _level(page) == "custom", "the page does not save details")
+	page._restore_defaults()
+	_check(_level(page) == "high", "the defaults are not the high level")
+	page.free()
+
+func _level(page: Control) -> String:
+	return page.level_chooser.get_item_metadata(page.level_chooser.selected)
+
+func _check_world() -> void:
+	var sim := Sim.new()
+	sim.open(1848, "user://graphics-detail-%d.json" % Time.get_ticks_usec())
+	var view: Node3D = load("res://World3D.tscn").instantiate()
+	root.add_child(view)
+	view.setup(sim.world)
+	Overhaul.apply(view)
+	var air: Environment = view.get_node("WorldEnvironment").environment
+	for quality: String in Settings.EFFECT_LEVELS:
+		view.set_display_preferences(quality, false, "E", Detail.level(quality))
+		_expect(view, air, Detail.level(quality), quality)
+	# Every part changes alone and leaves the others as they are.
+	for option: String in Detail.LEVELS.high:
+		var detail := Detail.level("high")
+		detail[option] = Detail.CHOICES[option][-1] if Detail.CHOICES.has(option) else false
+		view.set_display_preferences("high", false, "E", detail)
+		_expect(view, air, detail, option)
+		await process_frame
+	view.free()
+
+func _expect(view: Node3D, air: Environment, detail: Dictionary, name: String) -> void:
+	var rain: Node3D = view.weather.rain
+	rain.amount = 1.0
+	rain.glass = 1.0
+	rain._show_parts()
+	var found := {
+		"render_scale": roundi(root.scaling_3d_scale * 100.0),
+		"shadows": "off" if not view._light.shadow_enabled else view._look._shadows,
+		"corner_shading": "high" if air.ssil_enabled else ("medium" if air.ssao_enabled else "off"),
+		"grass": view._terrain.GRASS_SHARE.find_key(view._terrain._grass_share),
+		"water_reflections": view._terrain._water_material.get_shader_parameter(&"reflections"),
+		"haze": air.volumetric_fog_enabled and view._look._mist.visible,
+		"glow": air.glow_enabled,
+		"smooth_edges": root.screen_space_aa == Viewport.SCREEN_SPACE_AA_SMAA,
+		"dense_weather": rain._splashes.visible and view.weather.flakes.amount > 1000,
+		"screen_drops": rain._pane.visible,
+	}
+	for option: String in detail:
+		_check(found[option] == detail[option], "%s: %s is %s instead of %s" % [name, option, found[option], detail[option]])
+
+func _check(right: bool, message: String) -> void:
+	if not right:
+		failed = true
+		push_error("GRAPHICS_DETAIL_FAILED " + message)
