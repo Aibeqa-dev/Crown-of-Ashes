@@ -98,6 +98,8 @@ func _walk(input: Dictionary, delta: float) -> void:
 	var pace := float(_pace[gait])
 	if input.crouch and gait != "swim":
 		pace = minf(pace, float(_pace.crouch))
+	if _ice.is_open_puddle(Vector2i(position.round())):
+		pace = minf(pace, float(_pace.puddle))
 	var travel: Vector2 = direction * pace * delta
 	if gait != "swim":
 		travel *= Wind.pace(direction, Wind.at(_calendar, int(_world.get("_world_seed"))))

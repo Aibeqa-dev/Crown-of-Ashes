@@ -2064,6 +2064,7 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 		if swim_pose:
 			entity.bathed = true
 		entity.swim_pose = swim_pose
+		_stand_in_puddle(entity, point, delta, snap_pose)
 		if not entity.has("engine") and (entity.group == "players" or entity.has("bathed")):
 			_update_swimming_pose(entity, swim_pose, moving, delta, snap_pose)
 		if not entity.has("engine"):
@@ -2110,6 +2111,27 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 		animation.speed_scale *= -1.0
 	if not Motion.play(animation, clip, true, blend):
 		Motion.play(animation, &"Walk" if moving else &"Idle", true, blend)
+
+## The feet go down to the bottom of a puddle, a little at a time where its edge is steep.
+func _stand_in_puddle(entity: Dictionary, point: Vector2, delta: float, snap_pose: bool) -> void:
+	var node: Node3D = entity.node
+	entity.wading = motion.ice.is_open_puddle(Vector2i(point.round()))
+	var sink := 0.0
+	if not entity.swim_pose and not entity.prone and _by_puddle(point):
+		sink = maxf(0.0, _terrain.height_at(point) - _terrain.bed_at(point))
+	var weight := 1.0 if snap_pose or _reduced_motion else 1.0 - exp(-12.0 * delta)
+	entity.sink = lerpf(float(entity.get("sink", 0.0)), sink, weight)
+	if entity.sink > 0.001:
+		node.position.y -= entity.sink
+
+# The water reaches a little into the cells around the puddle.
+func _by_puddle(point: Vector2) -> bool:
+	var cell := Vector2i(point.round())
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			if motion.ice.is_open_puddle(cell + Vector2i(dx, dy)):
+				return true
+	return false
 
 func _update_swimming_pose(entity: Dictionary, swimming: bool, moving: bool, delta: float, snap_pose: bool) -> void:
 	var visual: Node3D = entity.visual
@@ -2205,7 +2227,8 @@ func _play_in_snow(entity: Dictionary, moving: bool, blend: float) -> bool:
 			return Motion.play(animation, SnowMotion.REST, true, maxf(blend, 0.3))
 		animation.speed_scale = clampf(pace / Drifts.CRAWL_SPEED, 0.6, 1.5)
 		return Motion.play(animation, SnowMotion.CRAWL, true, maxf(blend, 0.25))
-	if stage != Drifts.WADE or not moving or entity.block or float(entity.snow_depth) < 0.1 \
+	var in_snow := stage == Drifts.WADE and float(entity.snow_depth) >= 0.1
+	if not (in_snow or entity.get("wading", false)) or not moving or entity.block \
 			or (animation.is_playing() and animation.current_animation in ACTION_CLIPS):
 		return false
 	animation.speed_scale = clampf(pace / Drifts.WADE_SPEED, 0.8, 1.7)

@@ -3,6 +3,9 @@ extends RefCounted
 const CHUNK_SIZE := 16
 const WATER_SURFACE_Y := -0.21
 const SWIM_SPEED := 1.9
+## Water of no more cells than this is a puddle. People wade through it and never swim.
+const PUDDLE_CELLS := 6
+const PUDDLE_SPEED := 1.2
 # Players far apart keep the whole land in use. When it did not fit, every step built the same chunks again.
 const CHUNK_CACHE_LIMIT := 384
 const SPAWN_SPACING := 22
@@ -56,6 +59,8 @@ var _resource_margin := 1
 var _trenches: Dictionary[Vector2i, bool] = {}
 var _trench_list := PackedInt32Array()
 var _survey: Survey
+## Answers of is_puddle for the water seen so far.
+var _puddles: Dictionary[Vector2i, bool] = {}
 
 ## Chunks that a worker thread prepares for this world.
 class Survey extends RefCounted:
@@ -284,6 +289,30 @@ func is_walkable(cell: Vector2i) -> bool:
 
 func is_swimmable(cell: Vector2i) -> bool:
 	return contains_cell(cell) and _terrain_value(cell) in [Tile.WATER, Tile.RIVER]
+
+
+## Shallow water: a small body on its own. People dig a trench deep, and it does not make the puddle beside it any deeper.
+func is_puddle(cell: Vector2i) -> bool:
+	if not _natural_water(cell):
+		return false
+	if not _puddles.has(cell):
+		var body: Dictionary[Vector2i, bool] = {cell: true}
+		var queue: Array[Vector2i] = [cell]
+		while not queue.is_empty() and body.size() <= PUDDLE_CELLS:
+			var from: Vector2i = queue.pop_back()
+			for side in DIRECTIONS:
+				var next := from + side
+				if not body.has(next) and _natural_water(next):
+					body[next] = true
+					queue.append(next)
+		for wet in body:
+			_puddles[wet] = body.size() <= PUDDLE_CELLS
+	return _puddles[cell]
+
+
+# The sea around the map counts too, so its last cells inside the border are no puddles.
+func _natural_water(cell: Vector2i) -> bool:
+	return not _trenches.has(cell) and _terrain_value(cell) in [Tile.WATER, Tile.RIVER]
 
 
 ## Any land a player can stand on. Marshes look like the ground around them, so they are not an exception.

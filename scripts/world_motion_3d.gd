@@ -15,6 +15,7 @@ const SnowDrifts = preload("res://scripts/snow_drifts_3d.gd")
 const RiverIce = preload("res://scripts/river_ice.gd")
 const Items = preload("res://scripts/inventory_system.gd")
 const Avatar = preload("res://scripts/world_avatar_3d.gd")
+const World = preload("res://scripts/world_system.gd")
 
 const HUMANOIDS := ["players", "npcs", "bandits"]
 const FIGHTERS := ["players", "npcs", "bandits", "animals"]
@@ -498,8 +499,11 @@ func _leave_steps(entity: Dictionary, velocity: Vector2) -> void:
 	var at := node.position + side - Vector3(velocity.x, 0.0, velocity.y).normalized() * 0.08
 	var cell := Vector2i(Vector2(at.x, at.z).round())
 	var back := -Vector3(velocity.x, 0.0, velocity.y) * 0.10
-	if ice.is_open_water(cell):
-		ground_fx.puff(GroundFx.WATER, at, 4, Color("cfe4e8c8"), 0.12, back)
+	if ice.is_wet(cell):
+		at.y = World.WATER_SURFACE_Y
+		ground_fx.puff(GroundFx.WATER, at, 6 if entity.get("wading", false) else 4, Color("cfe4e8c8"), 0.12, back)
+		if entity.get("wading", false):
+			wake.ring(Vector2(at.x, at.z), 0.8)
 	elif float(entity.snow_depth) > 0.1:
 		ground_fx.puff(GroundFx.SNOW, at + Vector3.UP * float(entity.snow_depth), 5, Color("eef3f7d8"), 0.12, back * 0.5)
 	elif climate.y > 0.3:
@@ -557,7 +561,7 @@ func _dust(at: Vector3, count: int, spread := 0.08, push := Vector3.ZERO) -> voi
 	if not _detailed():
 		return
 	var cell := Vector2i(Vector2(at.x, at.z).round())
-	if ice.is_open_water(cell):
+	if ice.is_wet(cell):
 		ground_fx.puff(GroundFx.WATER, at, count, Color("cfe4e8c8"), spread, push)
 	elif climate.y > 0.3:
 		ground_fx.puff(GroundFx.SNOW, at, count, Color("eef3f7d8"), spread, push)

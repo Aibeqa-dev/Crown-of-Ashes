@@ -732,7 +732,7 @@ func _input_summary(id: String, player: Dictionary) -> Dictionary:
 	return {
 		"serial": int(intent.get("input_serial", 0)), "age": clock - float(intent.get("input_at", clock)),
 		"pace": {"walk": walk * share, "run": (RUN_SPEED if able else walk) * share,
-			"block": (minf(walk, BLOCK_SPEED) if float(player.stamina) > 1.0 else walk) * share, "swim": swim * share,
+			"block": (minf(walk, BLOCK_SPEED) if float(player.stamina) > 1.0 else walk) * share, "swim": swim * share, "puddle": minf(walk, World.PUDDLE_SPEED) * share,
 			"crouch": (minf(walk, CROUCH_SPEED) if stage.is_empty() else walk) * share},
 	}
 
@@ -756,6 +756,7 @@ func advance(delta: float) -> void:
 		var direction: Vector2 = intent.get("direction", Vector2.ZERO) if current else Vector2.ZERO
 		var point := position(player)
 		var swimming := afloat(point)
+		var wading := wades(point)
 		var snow: Dictionary = intent.get_or_add("snow", {})
 		var depth := 0.0 if swimming else drifts.depth_at(point, calendar_time(), footprint)
 		Drifts.struggle(snow, depth, direction.length_squared() > 0.01, clock, delta)
@@ -765,7 +766,7 @@ func advance(delta: float) -> void:
 			intent.erase("bow_draw")
 		var blocking: bool = not swimming and not prone and current and intent.get("block", false) and player.stamina > 1.0
 		var crouching := is_crouching(id)
-		var running: bool = not swimming and not prone and str(snow.stage).is_empty() and current and intent.get("sprint", false) and not blocking and not crouching \
+		var running: bool = not swimming and not wading and not prone and str(snow.stage).is_empty() and current and intent.get("sprint", false) and not blocking and not crouching \
 			and direction.length_squared() > 0.01 and player.stamina > 8.0
 		var speed := World.SWIM_SPEED if swimming else (RUN_SPEED if running else Drifts.speed(snow.stage, depth))
 		if fallen.has(id):
@@ -776,6 +777,8 @@ func advance(delta: float) -> void:
 			speed = minf(speed, BLOCK_SPEED)
 		if crouching:
 			speed = minf(speed, CROUCH_SPEED)
+		if wading:
+			speed = minf(speed, World.PUDDLE_SPEED)
 		speed *= _pace_share(player)
 		if swimming and _floundering(intent):
 			speed *= RiverIce.PLUNGE_PACE
@@ -811,7 +814,7 @@ func advance(delta: float) -> void:
 				point = aside if aside == point or _hero_passes(before, aside, swims) else before
 		player.x = point.x
 		player.y = point.y
-		intent.running = running and not afloat(point)
+		intent.running = running and not in_water(point)
 		var recovery := 12.0 * Services.recovery_factor(player)
 		player.stamina = clampf(player.stamina + (-18.0 * stamina_factor(player) if running else (-5.0 if blocking else recovery)) * delta, 0.0, 100.0)
 		if float(player.health) > 0.0:
@@ -875,7 +878,7 @@ func _player_needs(player: Dictionary, freezing: bool, include_warnings := false
 	if satiety <= 0.0:
 		needs.hunger_damage = true
 	# A player may enter water between service ticks. Bathing raises hygiene before damage is applied.
-	if hygiene <= 0.0 and (not include_warnings or not afloat(position(player))):
+	if hygiene <= 0.0 and (not include_warnings or not in_water(position(player))):
 		needs.hygiene_damage = true
 	if cold and warmth <= Services.COLD_DAMAGE_WARMTH:
 		needs.cold_damage = true
@@ -904,7 +907,7 @@ func active_block(id: String) -> bool:
 func is_crouching(id: String) -> bool:
 	var intent: Dictionary = intents.get(id, {})
 	return intent.get("crouch", false) and clock < float(intent.get("input_until", 0.0)) \
-		and snow_stage(id).is_empty() and _dash_direction(intent) == Vector2.ZERO and not afloat(position(data.players[id]))
+		and snow_stage(id).is_empty() and _dash_direction(intent) == Vector2.ZERO and not in_water(position(data.players[id]))
 
 ## Whether somebody who sees a walking hero this far away notices this one.
 func notices(id: String, distance: float, sight: float) -> bool:
@@ -958,6 +961,13 @@ func _advance_snowbound(delta: float) -> void:
 func afloat(point: Vector2) -> bool:
 	return ice.is_open_water(Vector2i(point.round()))
 
+## On foot through a puddle.
+func wades(point: Vector2) -> bool:
+	return ice.is_open_puddle(Vector2i(point.round()))
+
+func in_water(point: Vector2) -> bool:
+	return ice.is_wet(Vector2i(point.round()))
+
 func _advance_ice(delta: float) -> void:
 	if not ice.firm:
 		return
@@ -992,6 +1002,7 @@ func _plunge(id: String) -> void:
 	_apply_player_damage(id, player, RiverIce.PLUNGE_DAMAGE)
 
 ## Raiders do not swim well. In the water they cannot fight, lose health and look for the nearest edge.
+## A puddle does them no harm, they only have to climb out of it.
 func _advance_sunk(delta: float) -> void:
 	for id: String in sunk.keys():
 		if not data.bandits.has(id):
@@ -1000,12 +1011,13 @@ func _advance_sunk(delta: float) -> void:
 		var bandit: Dictionary = data.bandits[id]
 		if bandit.has("leap") or float(bandit.health) <= 0.0:
 			continue
-		if not afloat(position(bandit)):
+		if not in_water(position(bandit)):
 			if sunk.erase(id):
 				bandit.state = "waiting"
 				if not ice.firm:
 					raid.leave_stranded(self, [id])
 			continue
+		var deep := afloat(position(bandit))
 		var damage := RiverIce.DROWNING * delta
 		if not sunk.has(id):
 			sunk[id] = {"since": clock, "path": raid.crossing(self, id)}
@@ -1015,6 +1027,8 @@ func _advance_sunk(delta: float) -> void:
 			bandit.swing_until = 0.0
 			raid.forget_actor_route(id)
 		_paddle(bandit, sunk[id], delta)
+		if not deep:
+			continue
 		var system: RefCounted = rescue if bandit.has("camp_id") else raid
 		system.hit(id, damage, position(bandit), true)
 
@@ -1022,7 +1036,7 @@ func _paddle(bandit: Dictionary, state: Dictionary, delta: float) -> void:
 	if clock - float(state.since) < RiverIce.FLOUNDER_SECONDS:
 		return
 	var path: Array = state.get("path", [])
-	if path.is_empty() or not (ice.is_open_water(path[0]) or can_cross(Vector2(path[0]))):
+	if path.is_empty() or not (ice.is_wet(path[0]) or can_cross(Vector2(path[0]))):
 		if clock < float(state.get("search_at", 0.0)):
 			return
 		state.search_at = clock + 1.0
@@ -2254,7 +2268,7 @@ func _hero_passes(from: Vector2, to: Vector2, allow_swimming: bool) -> bool:
 	var cell := Vector2i(to.round())
 	if footprint.has(cell) and cell != Vector2i(from.round()) and Obstacles.is_wall(data.buildings[footprint[cell]]):
 		return false
-	return can_cross(to, allow_swimming)
+	return can_cross(to, allow_swimming or world.is_puddle(cell))
 
 func _obstacle_radius(cell: Vector2i) -> float:
 	if footprint.has(cell):

@@ -521,6 +521,11 @@ func height_at(point: Vector2) -> float:
 		return 0.0
 	return maxf(WATER_LEVEL, _sample(_beds[coordinate], point - Vector2(coordinate * CHUNK_SIZE)))
 
+## The bottom under shallow water, or the ground where it is dry.
+func bed_at(point: Vector2) -> float:
+	var coordinate := _chunk_at(point)
+	return _sample(_beds[coordinate], point - Vector2(coordinate * CHUNK_SIZE)) if _beds.has(coordinate) else 0.0
+
 func intersect_ray(origin: Vector3, direction: Vector3) -> Variant:
 	if not origin.is_finite() or not direction.is_finite() or direction.y >= -0.0001:
 		return null
