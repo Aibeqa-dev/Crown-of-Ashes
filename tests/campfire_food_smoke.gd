@@ -15,7 +15,7 @@ const DISHES := {
 	"fried_eggs": {"eggs": 2},
 	"roast_chicken": {"raw_chicken": 1, "herbs": 1},
 	"roast_meat": {"raw_meat": 2, "herbs": 1},
-	"roast_venison": {"raw_venison": 2, "herbs": 1},
+	"roast_venison": {"raw_venison": 1},
 }
 const HEARTHS := ["campfire", "bonfire", "kitchen"]
 
@@ -65,6 +65,15 @@ func check_cooking() -> void:
 			check(craft(dish, hearth) == "crafted:" + dish, "cook %s at the %s" % [dish, hearth])
 			var bag := Pack.summary(player.bag)
 			check(int(bag[dish]) == 1 and DISHES[dish].keys().all(func(item: String) -> bool: return int(bag[item]) == 0), "%s uses its ingredients" % dish)
+	empty_bag()
+	give({"raw_venison": 3, "herbs": 2})
+	stand("campfire")
+	for cooked in [1, 2, 3]:
+		check(craft("roast_venison", "campfire") == "crafted:roast_venison", "roast venison number %d" % cooked)
+		var bag := Pack.summary(player.bag)
+		check(int(bag.raw_venison) == 3 - cooked and int(bag.roast_venison) == cooked and int(bag.herbs) == 2,
+			"one raw venison makes one roast and no herbs are spent")
+	check(craft("roast_venison", "campfire") == "cost", "no roast without venison")
 	for dish: String in DISHES:
 		empty_bag()
 		give(DISHES[dish])
@@ -128,7 +137,7 @@ func check_look() -> void:
 
 func check_window(id: String, language: String) -> void:
 	empty_bag()
-	give({"eggs": 2, "raw_chicken": 1, "herbs": 1})
+	give({"eggs": 2, "raw_chicken": 1, "herbs": 1, "raw_venison": 1})
 	stand("campfire")
 	sim.refresh_spatial()
 	var window := Inventory.new()
@@ -137,7 +146,8 @@ func check_window(id: String, language: String) -> void:
 	window.open_station(stations.campfire, sim.snapshot(id), id)
 	for item: String in Pack.RECIPES:
 		check(window.recipe_cards[item].visible == (item == "camp_meal" or DISHES.has(item)), "%s in the campfire window" % item)
-	check(not window.recipe_buttons.fried_eggs.disabled and not window.recipe_buttons.roast_chicken.disabled, "ready dishes can be cooked")
+	check(not window.recipe_buttons.fried_eggs.disabled and not window.recipe_buttons.roast_chicken.disabled
+			and not window.recipe_buttons.roast_venison.disabled, "ready dishes can be cooked")
 	check(window.recipe_buttons.roast_meat.disabled, "pork is missing")
 	window.free()
 
