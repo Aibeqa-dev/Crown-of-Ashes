@@ -8,6 +8,8 @@ uniform sampler2D relief : hint_normal, filter_linear_mipmap_anisotropic, repeat
 uniform float relief_depth = 0.35;
 // Models with wood and flag on one surface: only the crimson of the flag is dyed.
 uniform bool crimson_only = false;
+// Models whose texture holds the paint itself. Their vertex color is only the shade between the layers.
+uniform bool painted_sheet = false;
 
 void fragment() {
 	float light = dot(COLOR.rgb, vec3(0.2126, 0.7152, 0.0722));
@@ -20,6 +22,12 @@ void fragment() {
 		dyed = dye * 0.8;
 	}
 	ALBEDO = mix(dyed, COLOR.rgb, linen) * texture(grain, UV).rgb;
+	if (painted_sheet) {
+		float cloth = dot(texture(grain, UV).rgb, vec3(0.2126, 0.7152, 0.0722));
+		// Worn wool: the dye has faded, but the clans still differ from afar.
+		vec3 faded = mix(vec3(dot(dye, vec3(0.2126, 0.7152, 0.0722))), dye, 0.72);
+		ALBEDO = faded * clamp(0.1 + 1.2 * sqrt(cloth), 0.12, 0.6) * COLOR.rgb;
+	}
 	ROUGHNESS = 0.92;
 	NORMAL_MAP = texture(relief, UV).rgb;
 	NORMAL_MAP_DEPTH = relief_depth;

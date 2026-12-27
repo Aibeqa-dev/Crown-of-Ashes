@@ -10,6 +10,11 @@ const ART := "res://art/ash/people/%s.glb"
 const GEAR_ART := "res://art/ash/gear/%s.glb"
 # The armour is fitted to a head whose skin ends here, for a man and for a woman. Heroes differ with their hair.
 const GEAR_CROWN := [1.589, 1.601]
+# The helmets are fitted to a face that reaches this far forward. Below the jaw the neck stays where it is.
+const GEAR_NOSE := 0.159
+const GEAR_NECK := Vector2(1.30, 1.42)
+# These are worn over the clothes that the hero already has.
+const SMALL_GEAR := ["head", "amulet", "ring_left", "ring_right"]
 # With a helmet only the hair of the face is left: below the rim, in front and between the cheeks.
 const HELMET_RIM := 1.519
 const FACE_HAIR := Vector2(0.075, 0.030)
@@ -39,10 +44,12 @@ const REQUIRED_BONES := [
 const ROLE_TOOLS := {
 	"guard": "spear", "swordsman": "iron_sword", "archer": "bow", "hunter": "bow", "miner": "pickaxe", "lumberjack": "axe",
 	"farmer": "fork", "smith": "hammer", "cook": "ladle", "medic": "basket", "fisher": "rod", "builder": "hammer",
-	"commander": "iron_sword", "rival": "axe", "sentry": "spear", "enforcer": "iron_sword",
+	"commander": "iron_sword", "rival": "raid_axe", "sentry": "spear", "enforcer": "iron_sword",
 }
 # What a role carries on the left arm besides the weapon.
 const OFFHAND := {"shieldman": "raid_shield"}
+# What a role shows in place of the weapon it fights with. The rules of the fight do not change.
+const WEAPON_LOOKS := {"rival": {"stone_knife": "raid_axe"}}
 
 static var _bodies: Dictionary[String, Array] = {}
 static var _dyes: Dictionary[BaseMaterial3D, Dictionary] = {}
@@ -132,6 +139,7 @@ static func apply(model: Node3D, appearance: Dictionary, clothing: String, role 
 	held.spare = str(ROLE_TOOLS.get(role, "")) if native_props else ""
 	held.item = str(model.get_meta(HELD_META, ""))
 	held.offhand = str(OFFHAND.get(role, ""))
+	held.looks = WEAPON_LOOKS.get(role, {})
 	held.setup(skeleton, players[0] as AnimationPlayer if not players.is_empty() else null, hands)
 	model.set_meta(HELD_NODE_META, held)
 
@@ -204,7 +212,8 @@ static func _body(skeleton: Skeleton3D, source: Array, look: Dictionary, clothin
 static func _palette(look: Dictionary, clothing: String, hero: bool) -> Dictionary:
 	var palette := {
 		"skin": Color(Looks.SKIN_COLORS[look.skin]) / SKIN_BASE,
-		"hair": Color(Looks.HAIR_COLORS[look.hair_color]) / HAIR_BASE,
+		# In linear light, or grey hair turns blue and fair hair green.
+		"hair": (Color(Looks.HAIR_COLORS[look.hair_color]).srgb_to_linear() / HAIR_BASE.srgb_to_linear()).linear_to_srgb(),
 	}
 	var outfit: Dictionary = Looks.OUTFITS.get(clothing, {})
 	if not outfit.is_empty():
@@ -241,9 +250,10 @@ static func gear_layers(gear: Dictionary, bare: bool) -> PackedStringArray:
 
 ## Dresses a hero who wears armour. Returns the chains of cloth that move.
 static func _armoured_body(skeleton: Skeleton3D, source: Array, look: Dictionary, clothing: String, bare: bool, gear: Dictionary) -> PackedStringArray:
+	var dressed := not bare and gear.keys().all(func(slot: String) -> bool: return slot in SMALL_GEAR)
 	var face := MeshInstance3D.new()
 	face.name = PART_PREFIX + "Body"
-	face.mesh = _face_of(source[0], look, gear.has("head"))
+	face.mesh = _face_of(source[0], look, gear.has("head"), dressed)
 	face.skin = source[1]
 	face.skeleton = ^".."
 	skeleton.add_child(face)
@@ -251,8 +261,14 @@ static func _armoured_body(skeleton: Skeleton3D, source: Array, look: Dictionary
 	_dye(face, palette)
 	if bare:
 		_undressed_body(skeleton, look, wears_shorts(clothing), gear)
-	var cloth := PackedStringArray()
+	var cloth := _cloth_of(source) if dressed else PackedStringArray()
 	for layer: String in gear_layers(gear, bare):
+		if dressed:
+			if not Gear.ITEMS.has(layer.trim_suffix("_plate")):
+				continue
+			# A necklace lies on top of the thick clothes, like on plates.
+			if layer == str(gear.get("amulet", "")):
+				layer += "_plate"
 		var kind := "%s_%s" % [layer, "f" if look.gender == 1 else "m"]
 		var piece: Array = _bodies[kind] if _bodies.has(kind) else _load_body(kind, GEAR_ART % kind)
 		if piece.is_empty():
@@ -271,28 +287,36 @@ static func _armoured_body(skeleton: Skeleton3D, source: Array, look: Dictionary
 	return cloth
 
 
-## The head of a hero at the height that the armour is made for. A helmet leaves only brows and beard of the hair.
-static func _face_of(original: Mesh, look: Dictionary, helmet: bool) -> ArrayMesh:
-	var key := "%d:%s" % [original.get_instance_id(), helmet]
+## The head of a hero at the height that the armour is made for, with the clothes or without them.
+## A helmet leaves only brows and beard of the hair.
+static func _face_of(original: Mesh, look: Dictionary, helmet: bool, dressed := false) -> ArrayMesh:
+	var key := "%d:%s:%s" % [original.get_instance_id(), helmet, dressed]
 	if _faces.has(key):
 		return _faces[key]
 	var crown := 0.0
+	var nose := -INF
 	for surface in original.get_surface_count():
 		if _surface_name(original, surface) == "skin":
 			for vertex: Vector3 in original.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]:
 				crown = maxf(crown, vertex.y)
+				if vertex.y > GEAR_NECK.y:
+					nose = maxf(nose, vertex.z)
 	var rise := float(GEAR_CROWN[look.gender]) / crown if crown > 0.0 else 1.0
+	var forward := GEAR_NOSE - nose if nose > 0.0 else 0.0
 	var result := ArrayMesh.new()
 	for surface in original.get_surface_count():
 		var kind := _surface_name(original, surface)
-		if kind not in ["skin", "eye", "hair"]:
+		var head := kind in ["skin", "eye", "hair"]
+		if not head and not dressed:
 			continue
 		var arrays := original.surface_get_arrays(surface)
 		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		for index in vertices.size():
 			vertices[index].y *= rise
+			if head:
+				vertices[index].z += forward * smoothstep(GEAR_NECK.x, GEAR_NECK.y, vertices[index].y)
 		arrays[Mesh.ARRAY_VERTEX] = vertices
-		if helmet and kind != "eye":
+		if helmet and head and kind != "eye":
 			var shown := func(index: int) -> bool:
 				var place := vertices[index]
 				if kind == "skin":
@@ -326,7 +350,8 @@ static func _bare_beside(original: Mesh, gear: Dictionary) -> ArrayMesh:
 		trunk = MAIL_HEM
 	elif gear.get("shoulders") == "wolf_mantle":
 		trunk = PELT_HEM
-	var key := "%d:%s:%s:%s" % [original.get_instance_id(), booted, gloved, trunk]
+	var helmeted := gear.has("head")
+	var key := "%d:%s:%s:%s:%s" % [original.get_instance_id(), booted, gloved, trunk, helmeted]
 	if _faces.has(key):
 		return _faces[key]
 	var result := ArrayMesh.new()
@@ -336,6 +361,8 @@ static func _bare_beside(original: Mesh, gear: Dictionary) -> ArrayMesh:
 		var shown := func(index: int) -> bool:
 			var place := vertices[index]
 			if booted and place.y < BOOT_TOP:
+				return false
+			if helmeted and place.y > GEAR_NECK.y:
 				return false
 			var side := absf(place.x)
 			if gloved and side > GLOVE.x and place.y < GLOVE.y:
@@ -374,6 +401,7 @@ static func wear_livery(body: MeshInstance3D, clan: String, surface := "cloth") 
 			dyed.set_shader_parameter("relief", material.normal_texture)
 			dyed.set_shader_parameter("relief_depth", material.normal_scale)
 			dyed.set_shader_parameter("crimson_only", material.resource_name == "base")
+			dyed.set_shader_parameter("painted_sheet", material.roughness_texture != null)
 			liveries[clan] = dyed
 		body.set_surface_override_material(index, liveries[clan])
 
