@@ -42,6 +42,8 @@ const Placement = preload("res://scripts/building_placement.gd")
 const Demolition = preload("res://scripts/demolition.gd")
 const Profiles = preload("res://scripts/character_profiles.gd")
 const Resources = preload("res://scripts/resource_rules.gd")
+const Trenches = preload("res://scripts/trench_system.gd")
+const Obstacles = preload("res://scripts/obstacles.gd")
 const BOW_DRAW_SECONDS := preload("res://scripts/simulation.gd").BOW_DRAW_SECONDS
 const RANGE_SQUARED := 2.25 * 2.25
 const DEMOLISH_ASK_MSEC := 4000
@@ -205,6 +207,11 @@ const RESULTS := {
 	"drop_missing": ["Предмет уже подобрали.", "The item has already been picked up."],
 	"tool_required": ["Выберите лопату на панели быстрого доступа.", "Select the shovel on the hotbar."],
 	"already_dug": ["Здесь уже копали. Выберите другую клетку.", "This tile has been dug. Try another one."],
+	"trench_started": ["Копаем ров. Одна клетка — минута работы.", "Digging a trench. One tile takes a minute."],
+	"trench_filling": ["Засыпаем ров. Это займёт минуту.", "Filling in the trench. This takes a minute."],
+	"dig_dry": ["Начните у воды: копать можно клетку рядом с водой или с готовым рвом.", "Start at the water: dig a tile next to water or next to a finished trench."],
+	"dig_ground": ["Здесь ров не выкопать.", "A trench cannot be dug here."],
+	"dig_underfoot": ["Вы стоите на этой клетке. Отойдите на соседнюю.", "You are standing on this tile. Step off it first."],
 	"dig_site": ["Встаньте на место залежи глины.", "Stand on a clay deposit to use the shovel."],
 	"split": ["Стопка разделена.", "Stack split."],
 	"moved": ["Предмет перемещён.", "Item moved."],
@@ -349,6 +356,9 @@ var fence_preview_stamp := []
 var fence_preview_reason := ""
 var frame_serial := 0
 var preview_serial := -1
+var trench_cell := Vector2i.MAX
+var trench_serial := -1
+var trench_code := ""
 var move_time := 0.0
 var move_sent := []
 var prediction := PlayerPrediction.new()
@@ -1268,7 +1278,12 @@ func _snapshot(next: Dictionary) -> void:
 		view.snap_focus(camera_anchor)
 		if not initial:
 			_show_death(current)
+	var dug: Dictionary = previous.get("digging", {})
+	var was_trench: bool = not dug.is_empty() and world.is_trench(dug.cell)
 	view.set_snapshot(frame, own_id)
+	if not dug.is_empty() and world.is_trench(dug.cell) != was_trench:
+		hud.notify(loc("Ров засыпан.", "The trench is filled in.") if was_trench \
+			else loc("Клетка выкопана, вода пошла. Копайте следующую рядом.", "The tile is dug and water flows in. Dig the next one beside it."))
 	_observe_prologue(current, initial)
 	if not session.server_mode:
 		prediction.observe(frame, current)
@@ -1735,6 +1750,7 @@ func _physics_process(delta: float) -> void:
 		prediction.advance(delta)
 		if prediction.active:
 			view.lead_player(prediction.position)
+	_mark_trench(blocked)
 	if not selected_build.is_empty():
 		var cell := cursor_cell()
 		var dragging := fence_drag_start != Vector2i.MAX and fence_drag_start != cell
@@ -2175,9 +2191,47 @@ func primary() -> void:
 		view.face_target(Vector2(resource.cell))
 		session.send_action("mine" if resource.source in MINE_SOURCES else "gather", [resource.cell])
 		return
+	if Resources.tool_matches("shovel", equipped_item()):
+		_dig(cursor_cell())
+		return
 	var direction := pointer - player_position()
 	view.face_target(pointer)
 	session.send_action("attack", [direction.normalized()])
+
+func _dig(cell: Vector2i) -> void:
+	var reason := _trench_code(cell)
+	if not reason.is_empty():
+		hud.notify(message(reason))
+		return
+	view.face_target(Vector2(cell))
+	session.send_action("dig", [cell])
+
+func _trench_code(cell: Vector2i) -> String:
+	if trench_cell != cell or trench_serial != frame_serial:
+		trench_cell = cell
+		trench_serial = frame_serial
+		trench_code = Trenches.problem(world, frame, own_id, cell, Obstacles.landmarks(frame.get("sites", {}), frame.get("camps", {}), frame.get("captives", {})))
+	return trench_code
+
+## A hero with a shovel sees which cell the next click would dig.
+func _mark_trench(blocked: bool) -> void:
+	var cell := cursor_cell()
+	if blocked or strategy or not panel.is_empty() or not selected_build.is_empty() or _is_down() \
+			or not Resources.tool_matches("shovel", equipped_item()) or not view.resource_at_point(pointer_on_map()).is_empty() \
+			or player_position().distance_to(Vector2(cell)) > Trenches.REACH * 2.0 or player_record().get("digging", {}).get("cell") == cell:
+		view.trench_works.clear_mark()
+		return
+	view.trench_works.mark(cell, _trench_code(cell).is_empty(), view.surface_revision())
+
+func _trench_hint() -> String:
+	var digging: Dictionary = player_record().get("digging", {})
+	if not digging.is_empty():
+		var verb := loc("Засыпаем ров", "Filling in the trench") if world.is_trench(digging.cell) else loc("Копаем ров", "Digging a trench")
+		return "%s · %d%%" % [verb, floori(100.0 * float(digging.share))]
+	if not Resources.tool_matches("shovel", equipped_item()) or not _trench_code(cursor_cell()).is_empty():
+		return ""
+	return loc("ЛКМ · Засыпать ров · 1 мин", "LMB · Fill in the trench · 1 min") if world.is_trench(cursor_cell()) \
+		else loc("ЛКМ · Копать ров · 1 мин", "LMB · Dig a trench · 1 min")
 
 func _combat_target() -> Dictionary:
 	var pointer := pointer_on_map()
@@ -2336,6 +2390,9 @@ func _update_interaction_hint() -> void:
 		if not _resident_at_pointer().is_empty() and _fallen_friend().is_empty():
 			hud.set_interaction_hint(loc("ЛКМ · Инвентарь жителя", "LMB · Resident inventory"))
 			return
+		if player_record().has("digging"):
+			hud.set_interaction_hint(_trench_hint())
+			return
 		var target := _interaction_target()
 		var key := OS.get_keycode_string(settings.key("interact"))
 		match target.action:
@@ -2395,7 +2452,8 @@ func _hover_hint() -> String:
 		return loc("Подойдите ко входу на стройплощадку", "Approach the construction site entrance")
 	var resource: Dictionary = view.resource_at_point(pointer)
 	if resource.is_empty():
-		return _nearby_resident_hint()
+		var trench := _trench_hint()
+		return trench if not trench.is_empty() else _nearby_resident_hint()
 	if player_position().distance_squared_to(Vector2(resource.cell)) > RANGE_SQUARED:
 		return loc("Подойдите ближе к ресурсу", "Move closer to the resource")
 	var tool: String = Resources.RULES[resource.source].tool

@@ -52,6 +52,9 @@ var _access_serial := 0
 var _starting_sources := {}
 var _candidate_blocks := {}
 var _resource_margin := 1
+## Cells that people have turned into water, see trench_system.gd.
+var _trenches: Dictionary[Vector2i, bool] = {}
+var _trench_list := PackedInt32Array()
 var _survey: Survey
 
 ## Chunks that a worker thread prepares for this world.
@@ -142,13 +145,14 @@ func get_chunk(chunk: Vector2i) -> Dictionary:
 	_access_serial += 1
 	if not _chunks.has(chunk):
 		_make_room()
+		# The surveyor knows the land without the trenches.
 		var ready := _survey.take(chunk) if _survey != null else {}
-		_chunks[chunk] = _generate_chunk(chunk) if ready.is_empty() else ready
+		_chunks[chunk] = _flooded(chunk, _generate_chunk(chunk) if ready.is_empty() else ready)
 	_last_access[chunk] = _access_serial
 	return _chunks[chunk]
 
 
-# Records depend only on the seed and layout, so another copy of this world can prepare them on a worker thread.
+# Records depend only on the seed, the layout and the trenches, so another copy of this world can prepare them on a worker thread.
 func adopt_chunk(chunk: Vector2i, record: Dictionary) -> void:
 	if _chunks.has(chunk):
 		return
@@ -172,12 +176,76 @@ func _make_room() -> void:
 	_last_access.erase(oldest_chunk)
 
 
+## Replaces all trenches. Returns the cells that turned into water or into land.
+func set_trenches(cells: Array[Vector2i]) -> Array[Vector2i]:
+	var next: Dictionary[Vector2i, bool] = {}
+	_trench_list = PackedInt32Array()
+	for cell in cells:
+		next[cell] = true
+		_trench_list.append_array(PackedInt32Array([cell.x, cell.y]))
+	var changed: Array[Vector2i] = []
+	for cell in next:
+		if not _trenches.has(cell):
+			changed.append(cell)
+	for cell in _trenches:
+		if not next.has(cell):
+			changed.append(cell)
+	_trenches = next
+	for cell in changed:
+		var chunk := chunk_coord(cell)
+		if not _chunks.has(chunk):
+			continue
+		if next.has(cell):
+			_chunks[chunk] = _flooded(chunk, _chunks[chunk])
+		else:
+			# The land that lay here before has to be generated again.
+			_chunks.erase(chunk)
+			_last_access.erase(chunk)
+	return changed
+
+
+func is_trench(cell: Vector2i) -> bool:
+	return _trenches.has(cell)
+
+
+func has_trenches() -> bool:
+	return not _trenches.is_empty()
+
+
+## The trenches as x and y in turn, which is cheap to compare and to send.
+func trench_list() -> PackedInt32Array:
+	return _trench_list
+
+
+static func trench_cells(list: PackedInt32Array) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for index in range(0, list.size() - 1, 2):
+		cells.append(Vector2i(list[index], list[index + 1]))
+	return cells
+
+
+func _flooded(chunk: Vector2i, record: Dictionary) -> Dictionary:
+	var dug := _trenches.keys().filter(func(cell: Vector2i) -> bool: return chunk_coord(cell) == chunk)
+	if dug.is_empty():
+		return record
+	var tiles: PackedByteArray = record.terrain.duplicate()
+	var deposits: PackedByteArray = record.resources.duplicate()
+	for cell: Vector2i in dug:
+		tiles[_local_index(cell)] = Tile.WATER
+		deposits[_local_index(cell)] = Deposit.EMPTY
+	var result := {"terrain": tiles, "resources": deposits}
+	result.make_read_only()
+	return result
+
+
 func terrain(cell: Vector2i) -> String:
 	return TERRAIN_NAMES[_terrain_value(cell)]
 
 
 func map_tile(cell: Vector2i) -> int:
 	# The overview needs terrain only. Avoid filling the chunk and resource caches for the whole map.
+	if _trenches.has(cell):
+		return Tile.WATER
 	return _base_tile(cell) if layout_revision == LARGE_LAYOUT else _terrain_value(cell)
 
 

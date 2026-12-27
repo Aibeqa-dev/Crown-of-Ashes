@@ -52,6 +52,8 @@ var in_background := false
 # Does the same work on the worker with its own copy of the land, because the land caches what it reads.
 var _helper: RefCounted
 var _job := -1
+# The land changed while the worker was looking at it, so its answer is good only until the next search.
+var _outdated := false
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE and _job >= 0:
@@ -63,6 +65,13 @@ func setup(world: RefCounted) -> void:
 ## A building was placed, finished or lost.
 func touch() -> void:
 	_changed = true
+
+## The land itself changed, so the same buildings need new places and paths.
+func resurvey() -> void:
+	_known = []
+	_paths.forget()
+	_changed = true
+	_outdated = _job >= 0
 
 func advance(delta: float, buildings: Dictionary, landmarks: Callable) -> void:
 	_until_search -= delta
@@ -95,6 +104,8 @@ func _send_helper(buildings: Dictionary, landmarks: Dictionary) -> void:
 	if _helper == null:
 		_helper = get_script().new()
 		_helper.setup(_world.get_script().new(_world._world_seed, _world.layout_revision))
+	if not _helper._world.set_trenches(World.trench_cells(_world.trench_list())).is_empty():
+		_helper.resurvey()
 	var copies := {}
 	for id: String in buildings:
 		copies[id] = buildings[id].duplicate()
@@ -112,6 +123,10 @@ func _take_over() -> void:
 	plan = _helper.plan
 	# The helper clears this one before it starts again, while the plan is new every time.
 	solid = _helper.solid.duplicate()
+	if _outdated:
+		_outdated = false
+		_known = []
+		_changed = true
 
 ## The solid things around some buildings of a snapshot.
 static func solid_of(buildings: Array) -> Dictionary[Vector2i, float]:

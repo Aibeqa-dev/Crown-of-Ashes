@@ -1025,7 +1025,7 @@ func _item_use(item: String) -> String:
 		"cloth": return _t("Ткань из хлопка", "Cotton fabric")
 		"clothing": return _t("Портной шьёт одежду из ткани", "The tailor sews clothing from cloth")
 		"metal_parts": return _t("Металлические детали из слитка", "Metal parts forged from an ingot")
-		"shovel", "iron_shovel": return _t("Помогает выкапывать глину", "Digs clay from wet ground")
+		"shovel", "iron_shovel": return _t("Выкапывает глину и рвы у воды", "Digs clay and trenches beside water")
 		"stone_knife": return _t("Лёгкое оружие ближнего боя", "Light melee weapon")
 		"stone_sword": return _t("Бьёт сильнее ножа", "Strikes harder than a knife")
 		"iron_knife", "iron_sword": return _t("Урон в ближнем бою: %d", "Melee damage: %d") % int(Items.melee_damage(item))

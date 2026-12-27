@@ -22,6 +22,7 @@ var _job_id := -1
 var _codes: Image
 var _resources := PackedByteArray()
 var _spent: Dictionary = {}
+var _trenches := PackedInt32Array()
 
 ## Old worlds without borders have no chart and keep the plain map.
 func survey(world: RefCounted) -> void:
@@ -35,6 +36,7 @@ func survey(world: RefCounted) -> void:
 	heights = null
 	buildings = {}
 	_spent = {}
+	_trenches = PackedInt32Array()
 	revision += 1
 	if not area.has_area():
 		return
@@ -62,7 +64,7 @@ func observe(frame: Dictionary, place: Vector2) -> void:
 			buildings.erase(id)
 			changed = true
 	var deposits: Dictionary = frame.get("deposits", {})
-	var redraw := false
+	var redraw := _dig(frame.get("trenches", PackedInt32Array()))
 	for key: String in deposits:
 		var record: Dictionary = deposits[key]
 		if int(record.get("left", 1)) == 0 and not _spent.has(key):
@@ -79,6 +81,28 @@ func observe(frame: Dictionary, place: Vector2) -> void:
 		tiles.update(_codes)
 	if changed or redraw:
 		revision += 1
+
+# The survey knows the land as it was. Trenches are drawn over it and taken away again.
+func _dig(trenches: PackedInt32Array) -> bool:
+	if trenches == _trenches:
+		return false
+	var before := World.trench_cells(_trenches)
+	var after := World.trench_cells(trenches)
+	_trenches = trenches
+	for cell in before:
+		if cell not in after and area.has_point(cell):
+			_set_tile(cell, _world.map_tile(cell))
+			_set_resource(cell, 0 if _spent.has(Placement.cell_key(cell)) else _resources[_index(cell)])
+	for cell in after:
+		if area.has_point(cell):
+			_set_tile(cell, World.Tile.WATER)
+			_set_resource(cell, 0)
+	return true
+
+func _set_tile(cell: Vector2i, code: int) -> void:
+	var value := _codes.get_pixelv(cell - area.position)
+	value.r8 = code
+	_codes.set_pixelv(cell - area.position, value)
 
 func _entry(record: Dictionary) -> Dictionary:
 	var cells := Placement.building_cells(record)

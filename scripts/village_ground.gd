@@ -38,6 +38,8 @@ var _wear := PackedByteArray()
 var _helper: RefCounted
 var _scout: RefCounted
 var _job := -1
+# The land changed while the worker was looking at it, so it has to look once more.
+var _outdated := false
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE and _job >= 0:
@@ -50,6 +52,8 @@ func survey_later(world: RefCounted, buildings: Dictionary) -> void:
 	if _scout == null:
 		_scout = world.get_script().new(world._world_seed, world.layout_revision)
 		_helper = get_script().new()
+	if not _scout.set_trenches(world.trench_cells(world.trench_list())).is_empty():
+		_helper.forget()
 	var copies := {}
 	for id: String in buildings:
 		copies[id] = buildings[id].duplicate()
@@ -62,7 +66,8 @@ func take_survey() -> bool:
 	WorkerThreadPool.wait_for_task_completion(_job)
 	_job = -1
 	# The helper starts every survey with new lists, so these stay as they are.
-	_known = _helper._known
+	_known = {} if _outdated else _helper._known
+	_outdated = false
 	_yards = _helper._yards.duplicate()
 	_doors = _helper._doors.duplicate()
 	paths = _helper.paths.duplicate()
@@ -118,6 +123,11 @@ func survey(world: RefCounted, buildings: Dictionary) -> bool:
 		_connect(world, _take_village(stops, hubs), blocked)
 	origin = Vector2i.MAX
 	return true
+
+## The next survey looks for the paths again, because the land changed.
+func forget() -> void:
+	_known = {}
+	_outdated = _job >= 0
 
 ## Moves the mask after the camera. Returns whether it was drawn again.
 func follow(center: Vector2) -> bool:

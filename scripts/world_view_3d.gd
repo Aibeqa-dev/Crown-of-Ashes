@@ -6,6 +6,7 @@ const Avatar = preload("res://scripts/world_avatar_3d.gd")
 const Motion = preload("res://scripts/asset_motion_3d.gd")
 const SwimMotion = preload("res://scripts/swim_motion_3d.gd")
 const SnowMotion = preload("res://scripts/snow_motion_3d.gd")
+const TrenchWorks = preload("res://scripts/trench_works_3d.gd")
 const Drifts = preload("res://scripts/snow_drifts.gd")
 const World = preload("res://scripts/world_system.gd")
 const Placement = preload("res://scripts/building_placement.gd")
@@ -191,6 +192,7 @@ var _sound_serial := 0
 var _calendar := 0.0
 var _village := VillageGround.new()
 var yard_things := YardThings.new()
+var trench_works := TrenchWorks.new()
 var _hearths := Hearths.new()
 var _wildfire := Wildfire.new()
 var sounds := WorldSounds.new()
@@ -239,6 +241,16 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	sounds.name = "Sounds"
 	add_child(sounds)
 	sounds.setup(world, _ground, motion, _entities, _resources, _wildfire._fires, _village.wear_at)
+	trench_works.tile = _surface_tile
+	trench_works.ground = _ground
+	trench_works.puff = func(at: Vector3) -> void:
+		if not _reduced_motion:
+			motion.ground_fx.puff(&"dust", at, 7, Color("6b5238d0"), 0.16, Vector3.UP * 0.5)
+	trench_works.sound = sounds.play_at
+	trench_works.stroke = func(id: String) -> float:
+		var animation: AnimationPlayer = _entities.get("players:" + id, {}).get("animation")
+		return animation.current_animation_position if is_instance_valid(animation) and animation.current_animation == SnowMotion.DIG else 0.0
+	add_child(trench_works)
 	_boss_marks.setup(_ground, motion.ground_fx)
 	_boss_marks.shaken = _shake
 	_boss_marks.preferences(_quality == "low", _reduced_motion)
@@ -464,7 +476,8 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 			pits.append(Vector2i(_point(building).round()))
 		if building.has("alight"):
 			motion.lit_tar[_point(building)] = float(building.alight)
-	var surface_changed := _terrain.set_footprints(_occupied, not initial)
+	var flooded := _flood(snapshot, not initial)
+	var surface_changed := _terrain.set_footprints(_occupied, not initial) or flooded
 	if surface_changed:
 		_surface_revision += 1
 		motion.tracks.resurface()
@@ -484,6 +497,7 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 		_recenter(false)
 	_sync_resources(surface_changed or camera_warp)
 	motion.observe(previous, snapshot, _entities, _occupied, own_id)
+	trench_works.observe(snapshot.get("players", {}), fog.is_visible)
 	_sync_entities(previous.get("drops", {}) if not initial else snapshot.get("drops", {}))
 	if camera_warp:
 		_update_camera()
@@ -500,6 +514,26 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 	if _book.visible:
 		_book.position = _ground(Placement.ledger_position(altar))
 	_update_hint()
+
+## Brings the land in line with the trenches of the server. Returns whether anything changed.
+func _flood(snapshot: Dictionary, later: bool) -> bool:
+	var trenches: PackedInt32Array = snapshot.get("trenches", PackedInt32Array())
+	if trenches == _world.trench_list():
+		return false
+	var changed: Array[Vector2i] = _terrain.flood(World.trench_cells(trenches), later)
+	if changed.is_empty():
+		return false
+	motion.drifts.drifts.setup(_world)
+	_village.forget()
+	for cell in changed:
+		_sources.erase(cell)
+		var source: String = _world.resource_at(cell)
+		if not source.is_empty() and _region != Vector2i.MAX and cell.distance_squared_to(_region * 4 + Vector2i(2, 2)) <= _radius * _radius:
+			_sources[cell] = [source, _models.resource_model(source, _world.terrain(cell), cell)]
+	return true
+
+func surface_revision() -> int:
+	return _surface_revision
 
 func select_strategy_targets(screen_point: Vector2, area: Rect2, dragged: bool) -> String:
 	clear_strategy_selection()
@@ -927,6 +961,7 @@ func _process(delta: float) -> void:
 	_blow_leaves(delta)
 	_wildfire.advance(delta, _camera_center, weather.wind, motion.ground_fx)
 	_trap_fires.advance(delta, _camera_center, weather.wind, motion.ground_fx)
+	trench_works.advance()
 	motion.wind = weather.wind
 	motion.climate = Vector2(weather.wet, weather.snow)
 	sounds.voices.weather(weather.snow > 0.3, weather.kind == "storm")
@@ -1725,7 +1760,10 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		entity.labor = &"Chop"
 	elif work is bool and work:
 		entity.labor = SWING_CLIPS.get(held, &"Idle")
-	if entity.labor != &"" and distance <= 0.012:
+	if data.has("digging"):
+		entity.labor = SnowMotion.DIG
+		motion.aim(entity, Vector2(data.digging.cell) - target)
+	elif entity.labor != &"" and distance <= 0.012:
 		_face_work(entity, target)
 	var hand := "hammer" if entity.labor == &"Build" else ("" if entity.lifting else held)
 	entity.held_item = hand

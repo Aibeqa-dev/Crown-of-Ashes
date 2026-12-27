@@ -1,5 +1,6 @@
 extends RefCounted
 ## Builds the clips of a person in deep snow: wading, falling, crawling, resting, striking from the ground and getting up.
+## The strokes of a shovel are here as well, because both hands have to stay on its shaft.
 ## A wounded hero falls, lies and gets up the same way on any ground, and a friend kneels beside them.
 ## Every pose names the places of the hips, hands and feet, and the limbs bend to reach them.
 ## So a planted hand or foot stays where it is while the body moves over it.
@@ -17,12 +18,19 @@ const STRIKE := &"snow/Strike"
 const TEND := &"snow/Tend"
 const SLEEP := &"snow/Sleep"
 const WAKE := &"snow/Wake"
+const DIG := &"snow/Dig"
 const WADE_SECONDS := 0.88
 const CRAWL_SECONDS := 1.20
 const REST_SECONDS := 3.6
 const STRIKE_SECONDS := 0.95
 const TEND_SECONDS := 1.5
 const SLEEP_SECONDS := 4.0
+const DIG_SECONDS := 1.6
+# When the blade enters the ground.
+const DIG_BITE := 0.55
+# From the hand on the shaft to the hand on the end of the handle, and from the wrist to the middle of the fist.
+const SHAFT := 0.38
+const FIST := 0.055
 const SAMPLES := 40
 # World units in one unit of the rig.
 const RIG_SCALE := 0.90 / 1.619
@@ -63,6 +71,7 @@ static func install(model: Node3D, player: AnimationPlayer) -> void:
 		library.add_animation(&"Tend", _clip(path, rig, TEND_SECONDS, true, _tend))
 		library.add_animation(&"Sleep", _clip(path, rig, SLEEP_SECONDS, true, _sleep))
 		library.add_animation(&"Wake", _clip(path, rig, Drifts.WAKE_SECONDS, false, _along.bind(_wake_keys())))
+		library.add_animation(&"Dig", _clip(path, rig, DIG_SECONDS, true, _dig))
 		_libraries[path] = library
 	player.add_animation_library(LIBRARY, _libraries[path])
 
@@ -311,6 +320,51 @@ static func _tend(phase: float) -> Dictionary:
 		places["elbow" + side] = Vector3(out, 0.1, -0.6)
 	return places
 
+# The blade goes down, the handle prises the soil loose, and the load flies to the left.
+static func _dig(phase: float) -> Dictionary:
+	var ready := {
+		"hips": Vector3(0.0, 0.76, 0.0), "turn": Vector3(12, 0, 0), "spine": Vector3(12, 0, 0), "chest": Vector3(12, 0, 0), "head": Vector3(-4, 0, 0),
+		"footL": Vector3(0.15, ANKLE, 0.26), "footR": Vector3(-0.15, 0.13, -0.20), "soleL": Vector3(0, 12, 0), "soleR": Vector3(10, -24, 0),
+		"kneeL": Vector3(0.3, 0, 1), "kneeR": Vector3(-0.35, 0, 1),
+		"elbowL": Vector3(1, -0.3, -0.5), "elbowR": Vector3(-1, -0.2, -0.5),
+		"grip": Vector3(-0.08, 0.68, 0.52), "shaft": Vector3(0.0, -0.70, 0.71),
+	}
+	var places := _along(phase * DIG_SECONDS, [
+		[0.0, ready],
+		[0.30, {
+			"hips": Vector3(0.0, 0.79, -0.02), "turn": Vector3(6, -4, 0), "spine": Vector3(7, -3, 0), "chest": Vector3(6, -4, 0),
+			"grip": Vector3(-0.09, 0.82, 0.48), "shaft": Vector3(0.0, -0.80, 0.60),
+		}],
+		[DIG_BITE, {
+			"hips": Vector3(0.01, 0.67, 0.12), "turn": Vector3(29, 0, 0), "spine": Vector3(24, 0, 0), "chest": Vector3(17, 0, 0), "head": Vector3(-26, 0, 0),
+			"footR": Vector3(-0.15, 0.17, -0.20), "soleR": Vector3(30, -24, 0),
+			"grip": Vector3(-0.05, 0.42, 0.72), "shaft": Vector3(0.0, -0.80, 0.60),
+		}],
+		[0.84, {
+			"hips": Vector3(0.0, 0.66, 0.0), "turn": Vector3(27, -3, 0), "spine": Vector3(22, -3, 0),
+			"grip": Vector3(-0.05, 0.40, 0.62), "shaft": Vector3(0.0, -0.45, 0.89),
+		}],
+		[1.08, {
+			"hips": Vector3(0.0, 0.76, -0.02), "turn": Vector3(9, 4, 0), "spine": Vector3(9, 6, 0), "chest": Vector3(8, 8, 0), "head": Vector3(-2, 0, 0),
+			"footR": Vector3(-0.15, 0.13, -0.20), "soleR": Vector3(10, -24, 0),
+			"grip": Vector3(-0.02, 0.74, 0.46), "shaft": Vector3(0.15, -0.12, 0.98),
+		}],
+		[1.26, {
+			"hips": Vector3(0.03, 0.77, 0.0), "turn": Vector3(8, 16, 0), "spine": Vector3(7, 13, 0), "chest": Vector3(6, 17, 0), "head": Vector3(4, 6, 0),
+			"grip": Vector3(0.12, 0.86, 0.46), "shaft": Vector3(0.62, 0.10, 0.77),
+		}],
+		[DIG_SECONDS, ready],
+	])
+	var shaft: Vector3 = places.shaft.normalized()
+	# The width of the blade stays level. Both thumbs point to it, and the fingers close from both sides.
+	var level := shaft.cross(Vector3.RIGHT.slerp(Vector3.UP.cross(shaft).normalized(), 0.8)).normalized()
+	for side: String in SIDES:
+		var fingers := level.cross(shaft) * -float(SIDES[side])
+		var palm := Basis((-fingers).cross(shaft), -fingers, shaft).orthonormalized()
+		places["palm" + side] = palm.get_rotation_quaternion()
+		places["hand" + side] = places.grip - shaft * (SHAFT if side == "L" else 0.0) - fingers * FIST
+	return places
+
 # The front foot is caught, the knees sink, the arms catch the body, and the chest drops into the snow.
 static func _fall_keys() -> Array:
 	var stuck := _wade(0.10)
@@ -472,8 +526,10 @@ static func _bend(rig: Skeleton3D, places: Dictionary) -> Dictionary:
 	var chest_at := hips + pelvis * _offset(rig, "Spine") + spine * _offset(rig, "Chest")
 	for side: String in SIDES:
 		var shoulder := chest_at + chest * (_offset(rig, "Clav" + side) + _offset(rig, "Arm" + side))
-		_reach(pose, rig, ["Arm" + side, "Fore" + side, "Palm" + side], chest, shoulder,
+		var fore := _reach(pose, rig, ["Arm" + side, "Fore" + side, "Palm" + side], chest, shoulder,
 			places["hand" + side], places["elbow" + side], Vector3.ZERO)
+		if places.has("palm" + side):
+			pose["Palm" + side] = fore.inverse() * (places["palm" + side] as Quaternion)
 		var hip := hips + pelvis * _offset(rig, "Thigh" + side)
 		var shin := _reach(pose, rig, ["Thigh" + side, "Shin" + side, "Foot" + side], pelvis, hip,
 			places["foot" + side], places["knee" + side], Vector3.RIGHT)
