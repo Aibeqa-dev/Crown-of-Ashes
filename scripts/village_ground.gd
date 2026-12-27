@@ -80,6 +80,10 @@ func survey(world: RefCounted, buildings: Dictionary) -> bool:
 	origin = Vector2i.MAX
 	return true
 
+## The next survey looks for the paths again, because the land changed.
+func forget() -> void:
+	_known = {}
+
 ## Moves the mask after the camera. Returns whether it was drawn again.
 func follow(center: Vector2) -> bool:
 	var corner := Vector2i((center / MOVE).round()) * MOVE - Vector2i.ONE * (WINDOW / 2)

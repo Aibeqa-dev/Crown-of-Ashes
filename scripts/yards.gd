@@ -52,6 +52,12 @@ func setup(world: RefCounted) -> void:
 func touch() -> void:
 	_changed = true
 
+## The land itself changed, so the same buildings need new places and paths.
+func resurvey() -> void:
+	_known = []
+	_paths.forget()
+	_changed = true
+
 func advance(delta: float, buildings: Dictionary, landmarks: Callable) -> void:
 	_until_search -= delta
 	if _until_search <= 0.0:

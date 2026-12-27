@@ -76,6 +76,7 @@ func setup(world: RefCounted) -> void:
 	_ahead.clear()
 	_world = world
 	_scout = world.get_script().new(int(world.get("_world_seed")), int(world.layout_revision))
+	_scout.set_trenches(World.trench_cells(world.trench_list()))
 	for chunk: MeshInstance3D in _chunks.values():
 		remove_child(chunk)
 		chunk.queue_free()
@@ -371,6 +372,41 @@ func set_hills(hills: RefCounted) -> void:
 		_ahead.push_front(_job.at)
 		_finish_job(false)
 	_reshape(_chunks.keys())
+
+## Lets water into the trenches in these cells and takes it out of all others. Returns the cells that changed.
+func flood(cells: Array[Vector2i]) -> Array[Vector2i]:
+	# The worker reads its own copy of the world, so it has to stop first. Its records would be out of date too.
+	if _job_id >= 0:
+		_ahead.push_front(_job.at)
+		WorkerThreadPool.wait_for_task_completion(_job_id)
+		_job_id = -1
+		_job = {}
+	var changed: Array[Vector2i] = _world.set_trenches(cells)
+	_scout.set_trenches(cells)
+	if changed.is_empty():
+		return changed
+	var dirty := {}
+	# Banks and hills look at the cells around them.
+	var plots := {}
+	for cell in changed:
+		_soil_around(dirty, cell, MARGIN + 1)
+		for dz in range(-2, 3):
+			for dx in range(-2, 3):
+				if _pads.has(cell + Vector2i(dx, dz)):
+					plots[_pads[cell + Vector2i(dx, dz)]] = true
+	if _hills != null:
+		# The terrace of a building beside the new bank sinks or rises as a whole.
+		_hills.settle(_pads, _world)
+		for cell: Vector2i in _pads:
+			if plots.has(_pads[cell]):
+				_soil_around(dirty, cell, 1)
+	_reshape(dirty.keys())
+	return changed
+
+static func _soil_around(chunks: Dictionary, cell: Vector2i, reach: int) -> void:
+	for dx in [-reach, reach]:
+		for dz in [-reach, reach]:
+			chunks[_chunk_at(Vector2(cell + Vector2i(dx, dz)))] = true
 
 ## Opens the pits in these cells and fills in the others. Only a few points of the mesh move.
 func dig(cells: Array[Vector2i]) -> bool:

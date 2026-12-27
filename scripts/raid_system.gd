@@ -10,12 +10,20 @@ const Bosses = preload("res://scripts/raid_bosses.gd")
 const Engines = preload("res://scripts/siege_engines.gd")
 const Warriors = preload("res://scripts/raid_warriors.gd")
 const ResidentJobs = preload("res://scripts/resident_jobs.gd")
+const Trenches = preload("res://scripts/trench_system.gd")
 const STRUCTURE_DAMAGE := 4.0
 const SIEGE_RETRY := 0.75
+const MOAT_NEAR := 12.0
+const MOAT_MEMORY := 3.0
 
 var _simulation: WeakRef
 var _routes := {}
 var _siege_plans := {}
+# Set while a plan may lead through trenches.
+var _ford: RefCounted
+# Where and when the last search found no dry way, so that a whole band does not search in vain.
+var _moat_at := Vector2.INF
+var _moat_seen := 0.0
 var _elapsed := 0.0
 var _retry_spawn_at := 0.0
 var _retry_loot_at := 0.0
@@ -105,6 +113,9 @@ func start_raid(sim: RefCounted, raid: Dictionary, minute: int) -> void:
 	var cells := choose_spawn(sim, center, approach, int(raid.size))
 	if cells.size() != int(raid.size):
 		var breaches := siege_blockers(sim, center.owner, point(center), altar)
+		# A moat all around does not keep raiders at home. They wade through it.
+		for cell: Vector2i in World.trench_cells(sim.world.trench_list()):
+			breaches[cell] = ""
 		if not breaches.is_empty():
 			cells = choose_spawn(sim, center, approach, int(raid.size), breaches)
 	if cells.size() != int(raid.size):
@@ -325,8 +336,21 @@ func siege_plan(id: String) -> Dictionary:
 func keep_siege_plan(id: String, plan: Dictionary) -> void:
 	_siege_plans[id] = plan
 
-## Those who are too heavy for the ice plan with `dry`.
+## Those who are too heavy for the ice plan with `dry`. The others wade through a trench when there is no dry way.
 func plan_attack(sim: RefCounted, owner: String, anchor: Vector2, objective: String, position: Vector2, dry := false) -> Dictionary:
+	var may_wade: bool = not dry and sim.world.has_trenches()
+	var cut_off := may_wade and position.distance_to(_moat_at) < MOAT_NEAR and absf(sim.clock - _moat_seen) < MOAT_MEMORY
+	var plan := {} if cut_off else _plan_way(sim, owner, anchor, objective, position, dry)
+	if plan.is_empty() and may_wade:
+		if not cut_off:
+			_moat_at = position
+			_moat_seen = sim.clock
+		_ford = Trenches.Ford.new(sim.world, sim.ice)
+		plan = _plan_way(sim, owner, anchor, objective, position, false)
+		_ford = null
+	return plan
+
+func _plan_way(sim: RefCounted, owner: String, anchor: Vector2, objective: String, position: Vector2, dry: bool) -> Dictionary:
 	var direct := direct_attack(sim, objective, position, dry)
 	if not direct.is_empty():
 		return direct
@@ -389,7 +413,7 @@ func path_to_structure(sim: RefCounted, origin: Vector2i, building: Dictionary, 
 			continue
 		if origin == goal:
 			return {"path": [goal]}
-		var path: Array[Vector2i] = sim.find_way(origin, goal, blocked, 650, Vector2i.ZERO, 0, null if dry else sim.ice)
+		var path: Array[Vector2i] = sim.find_way(origin, goal, blocked, 650, Vector2i.ZERO, 0, null if dry else (_ford if _ford != null else sim.ice))
 		if sim.is_clear(path) and not path.is_empty():
 			return {"path": path}
 		if squeeze.is_empty():
@@ -634,7 +658,7 @@ func move_actor(sim: RefCounted, id: String, actor: Dictionary, goal: Vector2i, 
 	return false
 
 func follow_path(sim: RefCounted, actor: Dictionary, path: Array, speed: float, interval: float) -> bool:
-	if path.is_empty() or not open_cell(sim, path[0]):
+	if path.is_empty() or not (open_cell(sim, path[0]) or _wades(sim, actor, path[0])):
 		return false
 	var waypoint: Vector2i = path[0]
 	var start := point(actor)
@@ -645,6 +669,19 @@ func follow_path(sim: RefCounted, actor: Dictionary, path: Array, speed: float, 
 	if moved.is_equal_approx(Vector2(waypoint)):
 		path.pop_front()
 	return true
+
+## Residents and engines stay out of a trench. What a raider does in the water is up to _advance_sunk of the simulation.
+static func _wades(sim: RefCounted, actor: Dictionary, cell: Vector2i) -> bool:
+	return sim.world.is_trench(cell) and not actor.has("owner") and not Engines.is_engine(actor.get("variant", ""))
+
+## The water ahead of a raider and the first cell behind it.
+func crossing(sim: RefCounted, id: String) -> Array:
+	var ahead := []
+	for cell: Vector2i in _siege_plans.get(id, {}).get("path", []):
+		ahead.append(cell)
+		if open_cell(sim, cell):
+			return ahead
+	return []
 
 func route_to(sim: RefCounted, origin: Vector2i, goal: Vector2i, alternate: bool, ice: RefCounted) -> Array[Vector2i]:
 	var choices: Array[Vector2i] = [goal]

@@ -31,6 +31,7 @@ const Storms = preload("res://scripts/storm_system.gd")
 const Fallen = preload("res://scripts/fallen_heroes.gd")
 const Traps = preload("res://scripts/trap_system.gd")
 const Homes = preload("res://scripts/homes.gd")
+const Trenches = preload("res://scripts/trench_system.gd")
 const Prologue = preload("res://scripts/prologue.gd")
 const BUILDINGS := Economy.BUILDINGS
 const REACH := 2.25
@@ -116,6 +117,8 @@ var snowbound: Dictionary[String, Dictionary] = {}
 var sunk: Dictionary[String, Dictionary] = {}
 # Heroes without health who wait for a friend.
 var fallen := Fallen.new()
+# Heroes who dig trenches.
+var trenches := Trenches.new()
 # New heroes who still lie where they came into the world.
 var prologue := Prologue.new()
 var combat_until := {}
@@ -151,6 +154,7 @@ func open(seed: int, path: String) -> String:
 	world_sounds.clear()
 	combat_until.clear()
 	fallen = Fallen.new()
+	trenches = Trenches.new()
 	prologue = Prologue.new()
 	world_sound_serial = 0
 	recovered = loaded.get("recovered", false)
@@ -200,6 +204,7 @@ func open(seed: int, path: String) -> String:
 	data.version = Saves.VERSION
 	last_save = clock
 	world = World.new(int(data.seed), int(data.layout))
+	world.set_trenches(Trenches.saved(data))
 	drifts.setup(world)
 	ice.setup(world)
 	yards = Yards.new()
@@ -632,6 +637,7 @@ func logout(peer: int) -> void:
 	if fallen.has(id):
 		respawn(id, data.players[id])
 	fallen.forget(id)
+	trenches.stop(id)
 	prologue.forget(id)
 	intents.erase(id)
 	combat_until.erase(id)
@@ -746,6 +752,7 @@ func advance(delta: float) -> void:
 	_advance_ice(delta)
 	_advance_sunk(delta)
 	fallen.advance(self, delta)
+	trenches.advance(self, delta)
 	prologue.advance(clock)
 	if thawed:
 		raid.leave_stranded(self, raid.living_ids(self, data.first_raid.id))
@@ -926,7 +933,7 @@ func _advance_sunk(delta: float) -> void:
 			continue
 		var damage := RiverIce.DROWNING * delta
 		if not sunk.has(id):
-			sunk[id] = {"since": clock}
+			sunk[id] = {"since": clock, "path": raid.crossing(self, id)}
 			damage = RiverIce.PLUNGE_DAMAGE
 			bandit.erase("cast")
 			bandit.state = "sunk"
@@ -976,6 +983,8 @@ func command(peer: int, action: String, args: Array) -> String:
 		return "" if fallen.is_rising(id) else "in_snow"
 	if action in HAND_ACTIONS:
 		fallen.let_go(id)
+		if action != "dig":
+			trenches.stop(id)
 	if action in ["bow_draw", "bow_cancel", "bow_release"]:
 		return _bow_action(id, player, intent, action, args)
 	if action == "attack" and equipped_item(player) == "bow":
@@ -1646,9 +1655,16 @@ func pickup_starter(player: Dictionary, item: String) -> String:
 func dig(id: String, player: Dictionary, cell: Vector2i) -> String:
 	if not Resources.tool_matches("shovel", equipped_item(player)):
 		return "tool_required"
-	if world.resource_at(cell) != "clay":
-		return "dig_site"
-	return gather(id, player, cell)
+	if world.resource_at(cell) == "clay" and resource_left(cell, "clay") > 0:
+		trenches.stop(id)
+		return gather(id, player, cell)
+	return trenches.start(self, id, cell)
+
+## A trench was dug or filled in, so everything that remembers the land looks at it again.
+func land_changed() -> void:
+	drifts.setup(world)
+	yards.resurvey()
+	_route_footprint_dirty = true
 
 func resource_left(cell: Vector2i, kind: String) -> int:
 	if footprint.has(cell):
@@ -3050,6 +3066,9 @@ func refresh_spatial() -> void:
 		var friend := fallen.helped_by(id)
 		if not friend.is_empty():
 			record.lifting = friend
+		var digging := trenches.public(self, id)
+		if not digging.is_empty():
+			record.digging = digging
 		record.combat_hits = int(intents[id].get("combat_hits", 0))
 		record.swing = clock < float(intents[id].get("swing_until", 0.0))
 		record.block = active_block(id)
@@ -3184,6 +3203,8 @@ func snapshot(id: String) -> Dictionary:
 			cracks.erase(cell)
 	if not cracks.is_empty():
 		result.ice = cracks
+	if world.has_trenches():
+		result.trenches = world.trench_list()
 	var strikes := storms.visible_strikes(point)
 	if not strikes.is_empty():
 		result.strikes = strikes
