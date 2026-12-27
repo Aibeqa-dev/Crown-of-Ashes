@@ -74,6 +74,7 @@ func _begin(raid: Array) -> void:
 	hero = sim.login(1, "a".repeat(48), "Мирон")
 	Worlds.settle(sim, hero, int(raid[1]), "oakwood")
 	senders = {}
+	waiting = []
 	for index in range(2, HEROES + 1):
 		senders[sim.login(index, str(index).repeat(48), "Друг %d" % index)] = Stream.Sender.new()
 	sim.data.first_raid.day = raid[2]
