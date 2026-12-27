@@ -64,6 +64,7 @@ func _check_arrivals() -> void:
 		return view._entity_visible("bandits", id, full.bandits[id], view._point(full.bandits[id]))).size()
 	_check(visible > 20 and _raiders() == visible, "all %d are in view at last, not %d" % [visible, _raiders()])
 	_check_crowd(full)
+	_check_rehearsal()
 	view.queue_free()
 	await process_frame
 
@@ -98,6 +99,25 @@ func _check_crowd(full: Dictionary) -> void:
 	var one: Dictionary = crowd[0]
 	view.motion.fall(one)
 	_check(one.animation.callback_mode_process == AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE, "whoever falls gets the clips back")
+
+## Everything a battle needs is ready when the world opens, and blows share their paint.
+func _check_rehearsal() -> void:
+	var Avatar := preload("res://scripts/world_avatar_3d.gd")
+	view.prepare_battle()
+	for body: String in ["archer", "guard", "shieldman", "farmer"]:
+		_check(Avatar._bodies.has(body) and Avatar._cloth.has(Avatar._bodies[body][0]), "the %s is ready" % body)
+	_check(is_instance_valid(view._rehearsal), "the fighters are drawn once")
+	for _index in view.REHEARSAL_FRAMES:
+		view._process(0.01)
+	_check(view._rehearsal == null, "and then leave")
+	var paints := {}
+	for serial in 2:
+		var burst: Node3D = view.Impact.new()
+		view.add_child(burst)
+		burst.burst("stone-hit", serial, false)
+		for bit: MeshInstance3D in burst._bits:
+			paints[bit.material_override] = true
+	_check(paints.size() == 2, "two blows use the same two paints, not %d" % paints.size())
 
 func _raiders() -> int:
 	return view._entities.values().filter(func(entity: Dictionary) -> bool: return entity.group == "bandits").size()

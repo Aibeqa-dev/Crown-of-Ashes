@@ -161,7 +161,10 @@ static func _attach(skeleton: Skeleton3D, bone: String) -> BoneAttachment3D:
 ## Loads bodies and what they hold ahead of time, so that nobody waits for a file when somebody comes into view.
 static func prepare(kinds: Array, tools: Array) -> void:
 	for kind: String in kinds:
-		_body_source(kind)
+		var source := _body_source(kind)
+		if not source.is_empty():
+			# Reading the mesh back from the graphics card stops the picture.
+			_cloth_of(source)
 	for tool: String in tools:
 		HeldItem._scene(tool)
 
