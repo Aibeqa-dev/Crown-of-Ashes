@@ -93,6 +93,8 @@ func _swords_and_repair() -> bool:
 			and is_equal_approx(float(record.hp), maximum - 26.0), "raiders still damage the fence"):
 		return false
 	var damaged := float(record.hp)
+	for item: String in Sim.BUILDINGS.wood_fence.cost():
+		Pack.add(defender.bag, item, 1)
 	if not await _action(ally, "work", [fence], "working"):
 		return false
 	if not await _wait_for(func() -> bool: return float(record.hp) > damaged, "repair the damaged fence through ENet"):

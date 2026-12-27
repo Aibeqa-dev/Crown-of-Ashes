@@ -26,11 +26,7 @@ static func refund(building: Dictionary) -> Dictionary:
 	if float(building.get("progress", 0.0)) < 100.0:
 		return _whole(building.get("paid", {}))
 	var design: Resource = Economy.BUILDINGS[kind]
-	var value: Dictionary = design.cost()
-	if Placement.is_gate(building):
-		for item: String in value:
-			value[item] = int(value[item]) * Placement.gate_span(building)
-		_add(value, Placement.GATE_COSTS[kind])
+	var value := worth(building)
 	var condition := clampf(float(building.get("hp", design.hit_points)) / float(design.hit_points), 0.0, 1.0)
 	var result := {}
 	for item: String in value:
@@ -39,6 +35,16 @@ static func refund(building: Dictionary) -> Dictionary:
 	if building.has("upgrade_to"):
 		_add(result, Economy.BUILDINGS[building.upgrade_to].cost())
 	return _whole(result)
+
+## What the finished building took to build.
+static func worth(building: Dictionary) -> Dictionary:
+	var kind: String = building.type
+	var value: Dictionary = Economy.BUILDINGS[kind].cost()
+	if Placement.is_gate(building):
+		for item: String in value:
+			value[item] = int(value[item]) * Placement.gate_span(building)
+		_add(value, Placement.GATE_COSTS[kind])
+	return value
 
 static func _add(total: Dictionary, more: Dictionary) -> void:
 	for item: String in more:
