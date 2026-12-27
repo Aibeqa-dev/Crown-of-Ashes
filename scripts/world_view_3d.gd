@@ -2314,6 +2314,8 @@ func _footing(point: Vector2) -> Vector3:
 # The water reaches a little into the cells around the puddle.
 func _by_puddle(point: Vector2) -> bool:
 	var cell := Vector2i(point.round())
+	if not _world.is_by_puddle(cell):
+		return false
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
 			if motion.ice.is_open_puddle(cell + Vector2i(dx, dy)):

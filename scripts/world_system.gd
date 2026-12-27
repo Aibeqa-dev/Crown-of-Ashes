@@ -61,6 +61,7 @@ var _trench_list := PackedInt32Array()
 var _survey: Survey
 ## Answers of is_puddle for the water seen so far.
 var _puddles: Dictionary[Vector2i, bool] = {}
+var _by_puddles: Dictionary[Vector2i, bool] = {}
 
 ## Chunks that a worker thread prepares for this world.
 class Survey extends RefCounted:
@@ -308,6 +309,17 @@ func is_puddle(cell: Vector2i) -> bool:
 		for wet in body:
 			_puddles[wet] = body.size() <= PUDDLE_CELLS
 	return _puddles[cell]
+
+
+## Whether this cell or one beside it is a puddle. Everyone on the move asks in every frame, so the answers are kept.
+func is_by_puddle(cell: Vector2i) -> bool:
+	if not _by_puddles.has(cell):
+		var found := false
+		for y in range(-1, 2):
+			for x in range(-1, 2):
+				found = found or is_puddle(cell + Vector2i(x, y))
+		_by_puddles[cell] = found
+	return _by_puddles[cell]
 
 
 # The sea around the map counts too, so its last cells inside the border are no puddles.
