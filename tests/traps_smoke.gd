@@ -81,10 +81,6 @@ func _check_placement() -> void:
 		_advance(Economy.BUILDINGS[kind].build_seconds + 1.0)
 		_check(trap.progress >= 100.0, "It is built by hand from the side: %.0f %%" % trap.progress)
 	_check(_command("build", ["jaw_trap", Vector2i(2, 2), 0]) == "overlap_building", "No two traps in one place")
-	var many: Dictionary = sim.snapshot(id)
-	for index in Placement.MAX_BUILDINGS:
-		many.buildings["trap%d" % index] = {"type": "jaw_trap", "owner": sim.settlement_owner(id), "x": 30, "y": index - 32, "progress": 100.0, "entry_dx": 0, "entry_dy": 1}
-	_check(Placement.preview(sim.world, many, id, "campfire", Vector2i(4, 5), Callable(), 0) not in ["building_limit", "limit"], "Traps leave room for buildings")
 	_clear()
 
 func _check_pit() -> void:

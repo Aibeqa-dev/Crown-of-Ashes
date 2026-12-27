@@ -61,6 +61,8 @@ static func stock_quantity(stock: Dictionary, item: String) -> int:
 
 static func stock_totals(stock: Dictionary) -> Dictionary:
 	var totals := {}
+	if stock.is_empty():
+		return totals
 	for key: String in stock:
 		var item := key.get_slice("@", 0)
 		if item in STORABLE:

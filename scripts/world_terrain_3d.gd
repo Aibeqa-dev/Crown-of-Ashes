@@ -1,5 +1,8 @@
 extends Node3D
 
+## Chunks around new buildings have taken their shape. What stands on them has to be placed again.
+signal renewed
+
 const World = preload("res://scripts/world_system.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const TERRAIN_SHADER = preload("res://art/terrain_fog.gdshader")
@@ -34,7 +37,6 @@ const GRASS_SHARE := {"high": 1.0, "medium": 0.5, "low": 0.0}
 var _beds: Dictionary[Vector2i, PackedFloat32Array] = {}
 var _pads: Dictionary = {}
 var _dug: Dictionary[Vector2i, bool] = {}
-var _pad_weights: Dictionary[Vector2i, float] = {}
 var _relief := FastNoiseLite.new()
 var _warp := FastNoiseLite.new()
 var _crag := FastNoiseLite.new()
@@ -64,6 +66,8 @@ var _visible_chunks := Rect2i()
 # Land just outside the view, shaped one chunk at a time on a worker thread.
 var _ahead: Array[Vector2i] = []
 var _job: Dictionary = {}
+# Shown chunks that wait for the same worker, because something was built on them or taken down.
+var _stale: Array[Vector2i] = []
 # The worker generates cells in its own copy of the world, because the world caches what it reads.
 var _scout: RefCounted
 var _job_id := -1
@@ -82,7 +86,7 @@ func setup(world: RefCounted) -> void:
 	_chunks.clear()
 	_beds.clear()
 	_pads = {}
-	_pad_weights = {}
+	_stale.clear()
 	_grass_queue.clear()
 	if _indices.is_empty():
 		for z in N - 1:
@@ -251,6 +255,12 @@ func _shape_ahead() -> void:
 		if WorkerThreadPool.is_task_completed(_job_id):
 			_finish_job()
 		return
+	while not _stale.is_empty():
+		var coordinate: Vector2i = _stale.pop_front()
+		if _chunks.has(coordinate):
+			_job = _chunk_job(coordinate, _scout)
+			_job_id = WorkerThreadPool.add_task(_shape_chunk.bind(_job, _grass_share > 0.0), false, "Shape terrain")
+			return
 	while not _ahead.is_empty():
 		var coordinate: Vector2i = _ahead.pop_front()
 		if _chunks.has(coordinate):
@@ -269,7 +279,16 @@ func _finish_job(keep := true) -> void:
 	for chunk: Vector2i in job.records:
 		_world.adopt_chunk(chunk, job.records[chunk])
 	var coordinate: Vector2i = job.at
-	if keep and not _chunks.has(coordinate) and _visible_chunks.grow(1).has_point(coordinate):
+	if keep and _chunks.has(coordinate) and coordinate not in _stale:
+		var previous := _chunks[coordinate]
+		var shown := previous.visible
+		remove_child(previous)
+		previous.queue_free()
+		_grass_queue.erase(coordinate)
+		_chunks[coordinate] = _place_chunk(job)
+		_chunks[coordinate].visible = shown
+		renewed.emit()
+	elif keep and not _chunks.has(coordinate) and _visible_chunks.grow(1).has_point(coordinate):
 		_chunks[coordinate] = _place_chunk(job)
 		_chunks[coordinate].visible = _visible_chunks.has_point(coordinate)
 
@@ -330,7 +349,9 @@ static func _blend(data: PackedColorArray, point: Vector2) -> Color:
 	var i := cell.y * SIDE + cell.x
 	return data[i].lerp(data[i + 1], fraction.x).lerp(data[i + SIDE].lerp(data[i + SIDE + 1], fraction.x), fraction.y)
 
-func set_footprints(occupied: Dictionary) -> bool:
+## With `later` a worker thread shapes the ground around new buildings, and `renewed` tells when it is there.
+## Otherwise it is ready at once, which stops the game for a moment.
+func set_footprints(occupied: Dictionary, later := false) -> bool:
 	if _pads == occupied:
 		return false
 	var dirty := {}
@@ -342,20 +363,17 @@ func set_footprints(occupied: Dictionary) -> bool:
 			for dx in [-1, 1]:
 				for dz in [-1, 1]:
 					dirty[_chunk_at(Vector2(cell + Vector2i(dx, dz)))] = true
+	# The worker may still read the previous dictionary, so replace it instead of clearing it.
 	_pads = occupied.duplicate()
 	if dirty.is_empty():
 		return false
-	# The worker may still read the previous dictionary, so replace it instead of clearing it.
-	_pad_weights = {}
-	for cell: Vector2i in _pads:
-		for dz in range(1 - SUB, SUB):
-			for dx in range(1 - SUB, SUB):
-				var sample := cell * SUB + Vector2i(dx, dz)
-				var distance := maxi(absi(dx), absi(dz)) * STEP
-				var weight := smoothstep(0.5, 1.0, distance)
-				_pad_weights[sample] = minf(weight, _pad_weights.get(sample, 1.0))
-	if _hills != null:
-		_hills.settle(_pads, _world)
+	if later:
+		for coordinate: Vector2i in dirty:
+			if coordinate not in _stale and (_chunks.has(coordinate) or (_job_id >= 0 and _job.at == coordinate)):
+				_stale.append(coordinate)
+		return false
+	for coordinate: Vector2i in dirty:
+		_stale.erase(coordinate)
 	if _job_id >= 0 and dirty.has(_job.at):
 		_ahead.push_front(_job.at)
 		_finish_job(false)
@@ -365,8 +383,6 @@ func set_footprints(occupied: Dictionary) -> bool:
 ## Lays the extra relief over the land or takes it away with null. The caller puts everything on the ground again.
 func set_hills(hills: RefCounted) -> void:
 	_hills = hills
-	if hills != null:
-		hills.settle(_pads, _world)
 	if _job_id >= 0:
 		_ahead.push_front(_job.at)
 		_finish_job(false)
@@ -536,16 +552,18 @@ func _create_chunk(coordinate: Vector2i) -> MeshInstance3D:
 
 # Everything a worker needs from data that may change while it runs.
 func _chunk_job(coordinate: Vector2i, world: RefCounted) -> Dictionary:
-	return {"at": coordinate, "world": world, "records": {}, "pads": _pads, "weights": _pad_weights,
+	return {"at": coordinate, "world": world, "records": {}, "pads": _pads,
 		"hills": _hills.outline() if _hills != null else null}
 
 # Runs on a worker thread. It must not touch the scene, the materials or the caches of the shown world.
 func _shape_chunk(job: Dictionary, with_grass: bool) -> void:
 	var origin: Vector2i = job.at * CHUNK_SIZE
 	var fields := _fields(origin, job.world, job.records)
-	var weights: Dictionary[Vector2i, float] = job.weights
+	var nearby := _pads_near(origin, job.pads)
+	var weights := _weigh_pads(nearby)
 	var hills: RefCounted = job.hills
 	if hills != null:
+		hills.settle(nearby, job.world)
 		hills.survey(fields[0], SIDE)
 	var shape := fields[0]
 	var details := fields[1]
@@ -616,6 +634,30 @@ func _shape_chunk(job: Dictionary, with_grass: bool) -> void:
 	if with_grass:
 		job.grass = _grass_buffer(origin, bed, fields, job.pads)
 		job.plants = _plant_buffers(origin, bed, fields, job.pads)
+
+## Cells of the buildings that reach this chunk. Each building keeps all its cells, because they share one level.
+static func _pads_near(origin: Vector2i, pads: Dictionary) -> Dictionary:
+	var area := Rect2i(origin, Vector2i.ONE * CHUNK_SIZE).grow(2)
+	var owners := {}
+	for cell: Vector2i in pads:
+		if area.has_point(cell):
+			owners[pads[cell]] = true
+	var near := {}
+	if not owners.is_empty():
+		for cell: Vector2i in pads:
+			if owners.has(pads[cell]):
+				near[cell] = pads[cell]
+	return near
+
+static func _weigh_pads(pads: Dictionary) -> Dictionary[Vector2i, float]:
+	var weights: Dictionary[Vector2i, float] = {}
+	for cell: Vector2i in pads:
+		for dz in range(1 - SUB, SUB):
+			for dx in range(1 - SUB, SUB):
+				var sample := cell * SUB + Vector2i(dx, dz)
+				var weight := smoothstep(0.5, 1.0, maxi(absi(dx), absi(dz)) * STEP)
+				weights[sample] = minf(weight, weights.get(sample, 1.0))
+	return weights
 
 func _place_chunk(job: Dictionary) -> MeshInstance3D:
 	var coordinate: Vector2i = job.at

@@ -19,6 +19,30 @@ const RESOURCE_VERSION := 3
 const SLOT_VERSION := 2
 const LEGACY_VERSION := 1
 
+## One world on its way to the disk. It is packed at once and does not change with the game afterwards.
+class Writing extends RefCounted:
+	var packed: PackedByteArray
+	var result := OK
+	var job := -1
+
+	func is_finished() -> bool:
+		return job < 0 or WorkerThreadPool.is_task_completed(job)
+
+	func finish() -> Error:
+		if job >= 0:
+			WorkerThreadPool.wait_for_task_completion(job)
+			job = -1
+		return result
+
+## Like write_world, but on a worker thread.
+static func write_soon(path: String, data: Dictionary, preserve_backup := false) -> Writing:
+	var writing := Writing.new()
+	# Packing takes a small part of the time that a deep copy or the text would take.
+	writing.packed = var_to_bytes(data)
+	writing.job = WorkerThreadPool.add_task(func() -> void:
+		writing.result = write_world(path, bytes_to_var(writing.packed), preserve_backup), false, "Save the world")
+	return writing
+
 static func load_world(path: String) -> Dictionary:
 	var exists := false
 	for candidate in [path, path + ".bak"]:

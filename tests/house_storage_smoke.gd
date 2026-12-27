@@ -26,6 +26,9 @@ func _run() -> void:
 
 func new_world() -> bool:
 	# The simulation saves by itself now and then, and every world here starts empty.
+	if sim != null:
+		# This waits for a save in the background, which would bring the old world back.
+		sim.save()
 	for suffix in ["", ".bak"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
 	sim = Sim.new()
@@ -45,7 +48,7 @@ func private_house() -> bool:
 	if not check(sim.data.buildings[first].keeper == ids[0] and sim.data.buildings[second].keeper == ids[1], "each builder keeps the house"):
 		return false
 	supply(0, Economy.BUILDINGS.player_house.cost())
-	if not check(place(0, "player_house") == "limit", "one player has one house"):
+	if not check(place(0, "player_house") == "placed", "a player may build one more house"):
 		return false
 	stand(0, first)
 	stand(1, first)
@@ -214,7 +217,7 @@ func place(index: int, kind: String) -> String:
 	for x in range(-9, 10):
 		for y in range(-9, 10):
 			result = command(index + 1, "build", [kind, Vector2i(x, y)])
-			if result in ["placed", "limit", "cost", "denied"]:
+			if result in ["placed", "cost", "denied"]:
 				return result
 	return result
 

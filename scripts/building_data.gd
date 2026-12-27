@@ -11,7 +11,6 @@ extends Resource
 @export var requires: PackedStringArray = []
 @export var before_settlement := false
 @export var blocking := true
-@export var limit := 0
 @export var function_id := ""
 @export var hit_points := 100
 @export var build_seconds := 4.5

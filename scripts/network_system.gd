@@ -16,6 +16,8 @@ const CHANNEL_COUNT := 3
 const RATE := 42.0
 const BURST := 60.0
 const SNAPSHOT_SECONDS := 0.16
+# Guests get their snapshots one after another within this many physics steps. All of them in one step made the host stutter.
+const TURN_STEPS := 8
 # Every update goes out twice. Packets are often lost in a row, so the copy waits for a moment.
 const REPEAT_MS := 45
 const MAX_GUESTS := 8
@@ -47,6 +49,10 @@ var _profile_resolver: Callable
 var _waiting_world := false
 var login_sent := false
 var snapshot_elapsed := 0.0
+## Guests who still wait for a snapshot of this turn, how many get one in a step, and what their snapshots have in common.
+var _waiting_guests: Array[int] = []
+var _guests_per_step := 1
+var _shared_views := {}
 var senders := {}
 var repeats: Array[Dictionary] = []
 var receiver := SnapshotStream.Receiver.new()
@@ -176,6 +182,7 @@ func _host_with_peer(peer: MultiplayerPeer, seed: int, save_path: String, displa
 func _activate_host(candidate: RefCounted, peer: MultiplayerPeer, id: String) -> void:
 	server_mode = true
 	simulation = candidate
+	simulation.yards.in_background = true
 	world_layout = int(candidate.data.layout)
 	world_id = str(candidate.data.get("world_id", ""))
 	local_player_id = id
@@ -233,6 +240,8 @@ func close(save_host := true) -> void:
 	world_id = ""
 	login_sent = false
 	snapshot_elapsed = 0.0
+	_waiting_guests.clear()
+	_shared_views = {}
 	senders.clear()
 	repeats.clear()
 	receiver = SnapshotStream.Receiver.new()
@@ -270,6 +279,7 @@ func _physics_process(delta: float) -> void:
 	_send_repeats()
 	snapshot_elapsed += delta
 	if snapshot_elapsed < SNAPSHOT_SECONDS:
+		_serve_guests()
 		return
 	snapshot_elapsed = 0.0
 	var now := Time.get_ticks_msec()
@@ -286,12 +296,27 @@ func _physics_process(delta: float) -> void:
 	if _pending_host_entry or simulation.sessions.is_empty():
 		return
 	simulation.refresh_spatial()
-	for peer in simulation.sessions:
-		if peer != 1 and is_connected_peer(peer):
-			send_snapshot(peer, simulation.snapshot(simulation.sessions[peer]))
-	if not local_player_id.is_empty():
-		var frame: Dictionary = simulation.snapshot(local_player_id)
+	_shared_views = {}
+	_waiting_guests.clear()
+	for peer: int in simulation.sessions:
+		if peer != 1:
+			_waiting_guests.append(peer)
+	_guests_per_step = ceili(float(_waiting_guests.size()) / TURN_STEPS)
+	if local_player_id.is_empty():
+		_serve_guests()
+	else:
+		var frame: Dictionary = simulation.snapshot(local_player_id, _shared_views)
 		snapshot_received.emit(frame.duplicate(true))
+
+func _serve_guests() -> void:
+	if _waiting_guests.is_empty():
+		return
+	# Everyone gets the places of people and animals at this very moment, not at the start of the turn.
+	simulation.refresh_moving()
+	for _index in mini(_guests_per_step, _waiting_guests.size()):
+		var peer: int = _waiting_guests.pop_front()
+		if simulation.sessions.has(peer) and is_connected_peer(peer):
+			send_snapshot(peer, simulation.snapshot(simulation.sessions[peer], _shared_views))
 
 ## The guest's ping to the host, or the worst ping among the guests on the host. Without a network it is -1.
 func ping_ms() -> int:
@@ -385,7 +410,7 @@ func _peer_disconnected(peer: int) -> void:
 		login_deadlines.erase(peer)
 		replaced_peers.erase(peer)
 		if had_session and not _pending_host_entry:
-			simulation.save()
+			simulation.save_soon()
 		if was_waiting or had_session:
 			_publish_lobby()
 
@@ -485,7 +510,7 @@ func _replace_peer(peer: int) -> void:
 	_waiting_players.erase(peer)
 	if simulation.sessions.has(peer):
 		simulation.logout(peer)
-		simulation.save()
+		simulation.save_soon()
 	if is_connected_peer(peer):
 		receive_feedback.rpc_id(peer, "replaced")
 		replaced_peers[peer] = Time.get_ticks_msec() + REPLACED_GRACE_MS

@@ -34,14 +34,53 @@ var _doors: Array[Vector2] = []
 var _known := {}
 var _wear := PackedByteArray()
 
-## Finds the yards and paths again after a building was finished or lost. Returns whether they changed.
-func survey(world: RefCounted, buildings: Dictionary) -> bool:
+# A second surveyor does the same work on a worker thread with its own copy of the land, because the land caches what it reads.
+var _helper: RefCounted
+var _scout: RefCounted
+var _job := -1
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and _job >= 0:
+		WorkerThreadPool.wait_for_task_completion(_job)
+
+## Like survey, but the paths change a few frames later, see take_survey.
+func survey_later(world: RefCounted, buildings: Dictionary) -> void:
+	if _job >= 0 or _standing(buildings) == _known:
+		return
+	if _scout == null:
+		_scout = world.get_script().new(world._world_seed, world.layout_revision)
+		_helper = get_script().new()
+	var copies := {}
+	for id: String in buildings:
+		copies[id] = buildings[id].duplicate()
+	_job = WorkerThreadPool.add_task(_helper.survey.bind(_scout, copies), false, "Survey the village")
+
+## Takes over what survey_later has found. Returns whether it was ready.
+func take_survey() -> bool:
+	if _job < 0 or not WorkerThreadPool.is_task_completed(_job):
+		return false
+	WorkerThreadPool.wait_for_task_completion(_job)
+	_job = -1
+	# The helper starts every survey with new lists, so these stay as they are.
+	_known = _helper._known
+	_yards = _helper._yards.duplicate()
+	_doors = _helper._doors.duplicate()
+	paths = _helper.paths.duplicate()
+	origin = Vector2i.MAX
+	return true
+
+static func _standing(buildings: Dictionary) -> Dictionary:
 	var standing := {}
 	for id: String in buildings:
 		var building: Dictionary = buildings[id]
 		if float(building.get("progress", 100.0)) >= 100.0:
 			standing[id] = [building.type, Vector2i(Placement.point(building).round()), Placement.size_of(building),
 				Placement.entrance_of(building), Placement.is_gate(building)]
+	return standing
+
+## Finds the yards and paths again after a building was finished or lost. Returns whether they changed.
+func survey(world: RefCounted, buildings: Dictionary) -> bool:
+	var standing := _standing(buildings)
 	if standing == _known:
 		return false
 	_known = standing
@@ -143,22 +182,23 @@ func _connect(world: RefCounted, village: Array[Vector2i], blocked: Dictionary) 
 					road = cell
 			else:
 				grid.set_point_weight_scale(cell, GRASS_COST if world.resource_at(cell).is_empty() else SOURCE_COST)
-	var linked: Array[Vector2i] = [village[0]]
 	var waiting := village.slice(1)
 	if road != Vector2i.MAX and road.distance_to(village[0]) <= ROAD_REACH:
 		_tread(grid, village[0], road)
+	# For every waiting door, the linked one nearest to it.
+	var partners: Dictionary[Vector2i, Vector2i] = {}
+	for stop: Vector2i in waiting:
+		partners[stop] = village[0]
 	while not waiting.is_empty():
-		var nearest := INF
-		var pair: Array[Vector2i] = []
+		var chosen: Vector2i = waiting[0]
 		for stop: Vector2i in waiting:
-			for known in linked:
-				var distance := Vector2(stop).distance_squared_to(Vector2(known))
-				if distance < nearest:
-					nearest = distance
-					pair = [known, stop]
-		waiting.erase(pair[1])
-		linked.append(pair[1])
-		_tread(grid, pair[0], pair[1])
+			if stop.distance_squared_to(partners[stop]) < chosen.distance_squared_to(partners[chosen]):
+				chosen = stop
+		waiting.erase(chosen)
+		_tread(grid, partners[chosen], chosen)
+		for stop: Vector2i in waiting:
+			if stop.distance_squared_to(chosen) < stop.distance_squared_to(partners[stop]):
+				partners[stop] = chosen
 
 func _tread(grid: AStarGrid2D, from: Vector2i, to: Vector2i) -> void:
 	if not grid.is_in_boundsv(from) or not grid.is_in_boundsv(to) or grid.is_point_solid(from) or grid.is_point_solid(to):
