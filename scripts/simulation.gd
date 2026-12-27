@@ -1712,6 +1712,7 @@ func dig(id: String, player: Dictionary, cell: Vector2i) -> String:
 func land_changed() -> void:
 	drifts.setup(world)
 	yards.resurvey()
+	raid.march.renew()
 	# A trench takes deposits off the list, so their number alone does not tell what changed.
 	_deposits_known = -1
 	_route_footprint_dirty = true
