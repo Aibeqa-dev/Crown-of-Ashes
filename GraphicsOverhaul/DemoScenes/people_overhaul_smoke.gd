@@ -1,5 +1,5 @@
 extends SceneTree
-## Residents must differ, follow a change of trade and get the look of the game back.
+## Residents must differ and follow a change of trade.
 ## godot --path . -s GraphicsOverhaul/DemoScenes/people_overhaul_smoke.gd   (needs a window and Forward+)
 
 const Sim = preload("res://scripts/simulation.gd")
@@ -31,8 +31,7 @@ func _run() -> void:
 	await _show()
 	var own := _look()
 	_check(own.size() >= 6, "the test sees too few residents")
-	var people := PeopleOverhaul.attach(_view)
-	if people == null:
+	if PeopleOverhaul.attach(_view) == null:
 		printerr("PEOPLE_OVERHAUL_FAILED needs Forward+")
 		quit(1)
 		return
@@ -52,21 +51,12 @@ func _run() -> void:
 		await _show()
 		_check(_view._entities["npcs:" + id].spec == _view._models.resident_model(trade), "the trade does not change")
 	_check(_look()[id] == new[id], "back in the old trade, the resident looks different")
-	people.enabled = false
-	await _show()
-	_check(_look() == own, "switched off, the look of the game does not come back")
-	people.enabled = true
-	await _show()
-	_check(_look() == new, "switched on again, the new look differs")
-	people.queue_free()
-	await _show()
-	_check(_look() == own, "removed, the look of the game does not come back")
 	_view.queue_free()
 	await process_frame
 	for problem in _problems:
 		printerr("PEOPLE_OVERHAUL_FAILED ", problem)
 	if _problems.is_empty():
-		print("PEOPLE_OVERHAUL_OK %d residents: dressed, changed trades, switched off, on, removed" % own.size())
+		print("PEOPLE_OVERHAUL_OK %d residents: dressed, changed trades" % own.size())
 	quit(0 if _problems.is_empty() else 1)
 
 func _show() -> void:

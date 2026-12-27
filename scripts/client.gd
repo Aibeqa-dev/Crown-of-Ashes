@@ -528,7 +528,6 @@ func _sync_preferences() -> void:
 		_update_starter_hint()
 	if is_instance_valid(view):
 		view.set_display_preferences(prefs.effects, prefs.reduce_motion, key_labels.interact)
-		GraphicsOverhaul.apply(view, prefs.new_graphics)
 
 func _settings_changed(prefs: Dictionary) -> void:
 	var next_language: String = prefs.language
@@ -1155,6 +1154,7 @@ func _welcomed(id: String, seed: int) -> void:
 	view = WorldScene.instantiate() as Node3D
 	add_child(view)
 	view.setup(world, language, not session.multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
+	GraphicsOverhaul.apply(view)
 	view.prepare_battle()
 	audio.set_in_world(true)
 	audio.field = view.sounds

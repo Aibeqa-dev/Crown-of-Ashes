@@ -1,6 +1,5 @@
 shader_type spatial;
-// Experimental ground. A copy of art/terrain_fog.gdshader with its own shine for every layer, mud and standing water.
-// ground_overhaul_smoke.gd reports when the original changes and the copy has to follow.
+// The land: every layer has its own shine, with mud and standing water after rain.
 render_mode cull_disabled;
 
 #include "res://art/nature/landscape.gdshaderinc"

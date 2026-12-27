@@ -1,9 +1,6 @@
 extends Node
-## Experimental PBR materials for the buildings of World3D: scanned roughness, shading of the seams, metal and slow stains.
+## PBR materials for the buildings of World3D: scanned roughness, shading of the seams, metal and slow stains.
 ## The models keep their shapes, UVs and painted vertex colors. Every building shares one material per surface kind.
-## Removing the node gives the models their own materials back.
-##
-## var materials := MaterialOverhaul.attach(view)
 
 const MaterialOverhaul = preload("res://GraphicsOverhaul/Materials/material_overhaul.gd")
 const FOLDER := "res://GraphicsOverhaul/Materials/textures/%s_%s.jpg"
@@ -22,16 +19,6 @@ const STAIN_LEVEL := 0.82
 const WET_TONE := 0.87
 # New buildings appear rarely, so looking for them a few times a second is enough.
 const SEARCH_SECONDS := 0.25
-
-var enabled := true:
-	set(value):
-		if enabled == value:
-			return
-		enabled = value
-		if enabled:
-			_dress()
-		else:
-			_undress()
 
 var _view: Node3D
 var _materials: Dictionary[String, StandardMaterial3D] = {}
@@ -58,13 +45,7 @@ func material_for(own: Material) -> Material:
 		_materials[kind] = _build(kind, own)
 	return _materials[kind]
 
-func _exit_tree() -> void:
-	if enabled:
-		_undress()
-
 func _process(delta: float) -> void:
-	if not enabled:
-		return
 	_soak(_view.weather.wet)
 	_until_search -= delta
 	if _until_search <= 0.0:
@@ -122,8 +103,6 @@ func _buildings() -> Array[Dictionary]:
 	return found
 
 func _dress() -> void:
-	if _view == null:
-		return
 	var known := _materials.size()
 	for entity in _buildings():
 		dress(entity.visual)
@@ -143,30 +122,6 @@ func dress(model: Node) -> void:
 			var fresh := material_for(visual.mesh.surface_get_material(surface))
 			if fresh != null:
 				visual.set_surface_override_material(surface, fresh)
-
-func _undress() -> void:
-	if not is_instance_valid(_view):
-		return
-	for holder: Variant in _view.yard_things.holders.values():
-		if is_instance_valid(holder):
-			_strip(holder)
-	for entity in _buildings():
-		_strip(entity.visual)
-		# The fade remembers what to put back. It must not bring the new material back later.
-		var fade: Object = entity.get("fade")
-		if fade != null:
-			for entry: Dictionary in fade._materials:
-				if _is_fresh(entry.original):
-					entry.original = null
-
-func _strip(model: Node) -> void:
-	for visual in _parts(model):
-		for surface in visual.mesh.get_surface_count():
-			if _is_fresh(visual.get_surface_override_material(surface)):
-				visual.set_surface_override_material(surface, null)
-
-func _is_fresh(material: Material) -> bool:
-	return material is StandardMaterial3D and _materials.get(material.resource_name) == material
 
 static func _parts(model: Node) -> Array[MeshInstance3D]:
 	var parts: Array[MeshInstance3D] = []

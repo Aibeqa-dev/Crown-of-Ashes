@@ -5,9 +5,9 @@ signal renewed
 
 const World = preload("res://scripts/world_system.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
-const TERRAIN_SHADER = preload("res://art/terrain_fog.gdshader")
-const WATER_SHADER = preload("res://art/nature/water.gdshader")
-const GRASS_SHADER = preload("res://art/nature/grass.gdshader")
+const TERRAIN_SHADER = preload("res://GraphicsOverhaul/Terrain/overhaul_ground.gdshader")
+const WATER_SHADER = preload("res://GraphicsOverhaul/Terrain/overhaul_water.gdshader")
+const GRASS_SHADER = preload("res://GraphicsOverhaul/Vegetation/overhaul_grass.gdshader")
 const MATTER_SHADER = preload("res://art/nature/matter.gdshader")
 const GROUND_COLOR = preload("res://art/nature/ground_color.jpg")
 const GROUND_NORMAL = preload("res://art/nature/ground_normal.jpg")
@@ -25,8 +25,9 @@ const SIDE := CHUNK_SIZE + 2 * MARGIN + 1
 const HALF := Vector2(0.5, 0.5)
 const MAX_RELIEF_HEIGHT := 4.0
 const GRASS_PER_CELL := 14
-const GRASS_BLADES := 7
-# Keep in step with ICE_SIDE in art/nature/water.gdshader.
+const BENT_BLADES := 7
+const SHORT_BLADES := 9
+# Keep in step with ICE_SIDE in overhaul_water.gdshader.
 const ICE_SIDE := 64
 const UNDERGROWTH := ["fern", "bush", "flowers", "tall_grass", "pebbles"]
 ## Open pits. The rows of points around the middle of the cell go down, and the model of the pit lines the hole.
@@ -892,27 +893,42 @@ func _show_grass(field: MultiMeshInstance3D) -> void:
 	field.visible = _grass_share > 0.0
 	field.multimesh.visible_instance_count = ceili(field.multimesh.instance_count * _grass_share)
 
+## UV.x runs from the root to the tip, UV.y differs from blade to blade.
 func _tuft() -> ArrayMesh:
 	if _grass_mesh != null:
 		return _grass_mesh
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 41
+	rng.seed = 73
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	surface.set_normal(Vector3.UP)
-	for blade in GRASS_BLADES:
-		var angle := (blade + rng.randf_range(-0.3, 0.3)) * TAU / GRASS_BLADES
+	for blade in BENT_BLADES + SHORT_BLADES:
+		var bent := blade < BENT_BLADES
+		var angle := blade * 2.399963 + rng.randf_range(-0.3, 0.3)
 		var lean := Vector3(cos(angle), 0.0, sin(angle))
-		var foot := lean * rng.randf_range(0.10, 0.95)
-		var side := Vector3(-lean.z, 0.0, lean.x) * 0.105
-		surface.set_uv(Vector2.ZERO)
-		surface.add_vertex(foot - side)
-		surface.add_vertex(foot + side)
-		surface.set_uv(Vector2.RIGHT)
-		surface.add_vertex(foot + lean * rng.randf_range(0.15, 0.75) + Vector3.UP * rng.randf_range(0.65, 1.25))
+		# Short blades fill the gaps to the next tuft.
+		var foot := lean * (rng.randf_range(0.05, 0.75) if bent else rng.randf_range(0.6, 1.5))
+		var turn := angle + rng.randf_range(-0.9, 0.9)
+		var side := Vector3(-sin(turn), 0.0, cos(turn)) * (0.072 if bent else 0.085)
+		var rise := rng.randf_range(0.95, 1.55) if bent else rng.randf_range(0.5, 0.95)
+		var out := lean * rng.randf_range(0.35, 0.95) * rise * 0.7
+		var tone := rng.randf()
+		if not bent:
+			_blade(surface, [foot - side, foot + side, foot + out + Vector3.UP * rise], [0.0, 0.0, 1.0], tone)
+			continue
+		var middle := foot + out * 0.32 + Vector3.UP * rise * 0.62
+		var tip := foot + out + Vector3.UP * rise
+		_blade(surface, [foot - side, foot + side, middle + side * 0.7], [0.0, 0.0, 0.6], tone)
+		_blade(surface, [foot - side, middle + side * 0.7, middle - side * 0.7], [0.0, 0.6, 0.6], tone)
+		_blade(surface, [middle - side * 0.7, middle + side * 0.7, tip], [0.6, 0.6, 1.0], tone)
 	surface.set_material(_grass_material)
 	_grass_mesh = surface.commit()
 	return _grass_mesh
+
+static func _blade(surface: SurfaceTool, points: Array, heights: Array, tone: float) -> void:
+	for index in 3:
+		surface.set_uv(Vector2(heights[index], tone))
+		surface.add_vertex(points[index])
 
 func _water_influence(point: Vector2, coord: Vector2, wet: float, shape: PackedColorArray, nx: float, nz: float) -> float:
 	var slot := (point / World.SPAWN_SPACING).round()

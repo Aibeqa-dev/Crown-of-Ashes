@@ -12,6 +12,7 @@ const SnowCap = preload("res://art/ash/snow_cap.gdshader")
 const FIELDS = preload("res://art/valley_fields.png")
 const ASH_BUILDING_PATH := "res://art/ash/buildings/%s.glb"
 const ASH_NATURE_PATH := "res://art/ash/nature/%s.glb"
+const TREE_PATH := "res://GraphicsOverhaul/Vegetation/models/%s.glb"
 const ASH_LOOT_PATH := "res://art/ash/loot/%s.glb"
 const ASH_SIEGE_PATH := "res://art/ash/siege/%s.glb"
 const SIEGE := ["ram", "catapult"]
@@ -19,6 +20,7 @@ const NATURE_PROPS := ["pine", "spruce", "birch", "tree", "stump", "banner", "ol
 # Extra shapes of the same thing. The cell picks one, so neighbors do not look copied.
 const VARIANTS := {"tree": ["tree", "tree_b", "tree_c"], "birch": ["birch", "birch_b"], "pine": ["pine", "pine_b"],
 	"spruce": ["spruce", "spruce_b"], "rock": ["rock", "rock_b", "rock_c"]}
+const TREES := ["tree", "birch", "spruce", "pine"]
 # Undergrowth that only decorates the land. The terrain plants it.
 const UNDERGROWTH := ["fern", "bush", "flowers", "tall_grass", "pebbles"]
 
@@ -31,7 +33,7 @@ const LEAF_PAINT := {
 	"bush": [Vector3(0.010, 0.026, 0.010), Vector3(0.096, 0.136, 0.042), Vector3(0.155, 0.146, 0.044)],
 	"fern": [Vector3(0.014, 0.034, 0.008), Vector3(0.112, 0.162, 0.042), Vector3(0.170, 0.170, 0.046)],
 	"flowers": [Vector3(0.020, 0.038, 0.010), Vector3(0.120, 0.165, 0.040), Vector3(0.180, 0.180, 0.050)],
-	"tall_grass": [Vector3(0.026, 0.038, 0.010), Vector3(0.205, 0.215, 0.060), Vector3(0.330, 0.265, 0.090)],
+	"tall_grass": [Vector3(0.024, 0.036, 0.011), Vector3(0.150, 0.180, 0.056), Vector3(0.235, 0.205, 0.080)],
 }
 # What the leaves turn into in autumn: the shade, the sun and the brightest crowns. Needles stay green.
 const FALL_PAINT := {
@@ -293,7 +295,7 @@ func instantiate_model(id: String, animated := false) -> Node3D:
 	if id.begins_with("loot_"):
 		art_path = ASH_LOOT_PATH % id.trim_prefix("loot_")
 	elif nature:
-		art_path = ASH_NATURE_PATH % id
+		art_path = (TREE_PATH if _family(id) in TREES else ASH_NATURE_PATH) % id
 	elif id in SIEGE:
 		art_path = ASH_SIEGE_PATH % id
 	var ash_scene := _ash_scene(art_path)

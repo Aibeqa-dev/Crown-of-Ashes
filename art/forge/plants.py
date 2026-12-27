@@ -1,4 +1,4 @@
-"""Builds trees and undergrowth from leaf cards. Run leaves.py first.
+"""Builds undergrowth from leaf cards. Run leaves.py first. Trees come from GraphicsOverhaul/Vegetation/make_trees.py.
 
 Vertex colors of the foliage: R is ambient light inside the crown, G shifts the hue, B is sway.
 """
@@ -115,94 +115,6 @@ def crown(mesh, name, puffs, cards, size, rng):
                  own_hue + rng.normal(0, 0.09), 0.35 + 0.65 * height, rng.random() < 0.5, 0.24)
 
 
-def broadleaf(seed, kind):
-    rng = np.random.default_rng(seed)
-    wood, leaf = Mesh(), Mesh()
-    slim = kind == "birch"
-    top = 2.30 if slim else 1.75
-    lean = rng.normal(0, 0.07, 2)
-    path = [np.array([lean[0] * t * t * 2 + 0.03 * math.sin(5 * t + seed), t * top, lean[1] * t * t * 2 + 0.03 * math.cos(4 * t)])
-            for t in np.linspace(0, 1, 9)]
-    path[0][1] = -0.10
-    thick = 0.075 if slim else 0.125
-    tube(wood, path, [thick * (1 - 0.72 * t) for t in np.linspace(0, 1, 9)], 9, 1.0, 1.0, 0.55 if slim else 0.85, seed)
-    puffs = []
-    if slim:
-        puffs.append((path[-1] + [0, 0.42, 0], (0.36, 0.44, 0.36)))
-        for k in range(6):
-            a = k * 2.4 + rng.normal(0, 0.25)
-            t = 0.52 + 0.085 * k
-            reach = 0.50 - 0.045 * k
-            base = path[int(t * 8)]
-            tip = base + [math.cos(a) * reach, 0.26, math.sin(a) * reach]
-            tube(wood, [base, (base + tip) / 2 + [0, 0.05, 0], tip], [0.026, 0.018, 0.008], 5, 0.4, 0.75)
-            puffs.append((tip, (0.36, 0.30, 0.36)))
-        crown(leaf, "birch", puffs, 250, 0.40, rng)
-    else:
-        puffs.append((path[-1] + [0, 0.46, 0], (0.60, 0.48, 0.60)))
-        for k in range(6):
-            a = k * math.tau / 6 + rng.normal(0, 0.22)
-            low = k % 2
-            reach = rng.uniform(0.62, 0.76) if low else rng.uniform(0.48, 0.62)
-            base = path[5 if low else 7]
-            tip = base + [math.cos(a) * reach, rng.uniform(0.30, 0.42), math.sin(a) * reach]
-            tube(wood, [base, (base + tip) / 2 + [0, -0.04, 0], tip], [0.055, 0.036, 0.014], 6, 0.6, 0.8)
-            puffs.append((tip, np.array((0.46, 0.36, 0.46)) * rng.uniform(0.88, 1.12)))
-        crown(leaf, "broad", puffs, 330, 0.48, rng)
-    return wood, leaf
-
-
-def conifer(seed, kind):
-    rng = np.random.default_rng(seed)
-    wood, leaf = Mesh(), Mesh()
-    spruce = kind == "spruce"
-    height = 3.35 if spruce else 3.15
-    bend = rng.normal(0, 0.05, 2)
-    trunk = lambda t: np.array([bend[0] * t * t, t * height, bend[1] * t * t])
-    path = [trunk(t) for t in np.linspace(0, 0.97, 8)]
-    path[0][1] = -0.10
-    tube(wood, path, [0.095 * (1 - 0.93 * t) for t in np.linspace(0, 1, 8)], 8, 1.0, 0.95, 0.75, seed)
-    tiers = 13 if spruce else 9
-    first = 0.15 if spruce else 0.34
-    for tier in range(tiers):
-        t = tier / (tiers - 1)
-        at = trunk(first + (0.94 - first) * t ** 0.92)
-        reach = (0.80 * (1 - t) ** 0.85 + 0.13) if spruce else (0.86 * math.sin(math.pi * (0.24 + 0.70 * t)) ** 0.9 + 0.05)
-        count = 9 if t < 0.45 else (7 if t < 0.8 else 5)
-        for k in range(count):
-            a = k * math.tau / count + tier * 1.1 + rng.normal(0, 0.13)
-            out = np.array([math.cos(a), 0, math.sin(a)])
-            side = np.array([-out[2], 0, out[0]])
-            size = reach * rng.uniform(0.86, 1.14)
-            drop = (0.42 - 0.75 * t ** 2) if spruce else (0.02 - 0.55 * t)
-            half = size * (0.40 if spruce else 0.48)
-            own = rng.normal(0, 0.10)
-            roll = rng.normal(0, 0.16)
-            pos, uv, nrm, col = [], [], [], []
-            for row, s in enumerate((0.0, 0.5, 1.0)):
-                # Boughs sag in the middle and lift their tips.
-                sink = -drop * size * (s ** 1.2) + (0.13 * size * max(0.0, s - 0.5) * 2 if spruce else 0.10 * size * s)
-                mid = at + out * size * s + [0, sink + 0.03, 0]
-                for edge in (-1, 0, 1):
-                    fold = -0.20 * half * abs(edge) + roll * half * edge
-                    pos.append(mid + side * half * edge + [0, fold, 0])
-                    uv.append([0.5 + 0.5 * edge, 1 - s])
-                    nrm.append(unit(out * (0.45 + 0.35 * s) + side * edge * 0.40 + [0, 0.85, 0]))
-                    col.append([np.clip(0.02 + 0.72 * s + 0.20 * t + own - 0.10 * abs(edge), 0, 1),
-                                np.clip(0.42 + 0.25 * s + rng.normal(0, 0.05), 0, 1), 0.25 + 0.55 * t + 0.2 * s])
-            idx = [[r * 3 + c + a_, r * 3 + c + b_, r * 3 + c + c_] for r in range(2) for c in range(2)
-                   for a_, b_, c_ in ((0, 1, 4), (0, 4, 3))]
-            leaf.add(pos, nrm, cell_uv(kind, uv, rng.random() < 0.5), col, idx)
-    # The leader closes the top.
-    for k in range(3):
-        a = k * math.pi / 3
-        out = np.array([math.cos(a), 0, math.sin(a)])
-        size = 0.46
-        card(leaf, kind, trunk(0.95) + [0, 0.10, 0], out, np.array([0, 1.0, 0]), size,
-             lambda p: np.repeat([[out[0] * 0.3, 0.95, out[2] * 0.3]], len(p), 0), 0.95, 0.6, 1.0, False)
-    return wood, leaf
-
-
 def spray(mesh, name, count, size, tilt, rng, center=(0, 0, 0), spin=0.0, light=(0.45, 0.95)):
     """Cards rooted at one point: grass, flowers and fern fronds."""
     for k in range(count):
@@ -262,14 +174,6 @@ def save(name, wood, leaf, bark, normal):
 
 
 def main():
-    for name, seed in (("tree", 21), ("tree_b", 34), ("tree_c", 58)):
-        save(name, *broadleaf(seed, "broad"), "bark.jpg", "bark_normal.jpg")
-    for name, seed in (("birch", 5), ("birch_b", 18)):
-        save(name, *broadleaf(seed, "birch"), "birch_bark.jpg", None)
-    for name, seed in (("spruce", 3), ("spruce_b", 12)):
-        save(name, *conifer(seed, "spruce"), "bark.jpg", "bark_normal.jpg")
-    for name, seed in (("pine", 8), ("pine_b", 15)):
-        save(name, *conifer(seed, "pine"), "bark.jpg", "bark_normal.jpg")
     rng = np.random.default_rng(4)
     save("bush", None, bush(2), None, None)
     fern = Mesh()

@@ -1,5 +1,5 @@
 extends SceneTree
-## Yards must stay off paths, doors and buildings, give way to a new building and leave the look of the game behind.
+## Yards must stay off paths, doors and buildings and give way to a new building.
 ## godot --path . -s GraphicsOverhaul/DemoScenes/village_overhaul_smoke.gd   (needs a window and Forward+)
 
 const Sim = preload("res://scripts/simulation.gd")
@@ -35,8 +35,6 @@ func _run() -> void:
 	_view.set_display_preferences("high", false, "E")
 	_frame.calendar_time = DAY * 2.0 + 12.0
 	await _show()
-	var own := _bodies()
-	var yards: Array = _view._village._yards.duplicate()
 	if VillageOverhaul.attach(_view) == null:
 		printerr("VILLAGE_OVERHAUL_FAILED needs Forward+")
 		quit(1)
@@ -84,25 +82,13 @@ func _run() -> void:
 	_check(_cloths(village) == [false], "laundry hangs in the rain")
 	_frame.calendar_time = DAY * 2.0 + 12.0
 	await _show()
-	var new := _bodies()
-	village.enabled = false
-	await _show()
-	_check(_bodies() == own, "switched off, the houses of the game do not come back")
-	_check(_view.find_children("Yard*", "Node3D", true, false).is_empty(), "switched off, things stay in the yards")
-	_check(not _view.find_children("SolidThings", "Node3D", true, false).is_empty(), "switched off, the things that stop people cannot be seen")
-	_check(_view._village._yards == yards, "switched off, bare ground stays without the things")
-	village.enabled = true
-	await _show()
-	_check(_bodies() == new, "switched on again, the houses differ")
-	village.queue_free()
-	await _show()
-	_check(_bodies() == own and _view.find_children("Yard*", "Node3D", true, false).is_empty(), "removed, the village of the game does not come back")
+	_check(not _view.find_children("SolidThings", "Node3D", true, false).is_empty(), "the things that stop people cannot be seen")
 	_view.queue_free()
 	await process_frame
 	for problem in _problems:
 		printerr("VILLAGE_OVERHAUL_FAILED ", problem)
 	if _problems.is_empty():
-		print("VILLAGE_OVERHAUL_OK %d houses, %d things: placed, gave way to a building, rain, switched off, on, removed" % [count, things])
+		print("VILLAGE_OVERHAUL_OK %d houses, %d things: placed, gave way to a building, rain" % [count, things])
 	quit(0 if _problems.is_empty() else 1)
 
 ## Chooses the places again as the host does.

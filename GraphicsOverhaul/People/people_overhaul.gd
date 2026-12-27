@@ -1,9 +1,6 @@
 extends Node
-## Experimental look of the residents in World3D: men and women with their own faces, hair, clothes, height and way of standing.
+## Look of the residents in World3D: men and women with their own faces, hair, clothes, height and way of standing.
 ## It uses the bodies the game already has. Roles keep their clothes, because the player tells the trades apart by them.
-## Removing the node lets the game dress everyone again.
-##
-## var people := PeopleOverhaul.attach(view)
 
 const PeopleOverhaul = preload("res://GraphicsOverhaul/People/people_overhaul.gd")
 const StandingPoses = preload("res://GraphicsOverhaul/People/standing_poses.gd")
@@ -34,19 +31,6 @@ const GOWN_WIDTH := 0.80
 
 static var _parts: Dictionary[String, Mesh] = {}
 
-var enabled := true:
-	set(value):
-		if enabled == value:
-			return
-		enabled = value
-		if _view == null:
-			return
-		for entity in _residents():
-			if enabled:
-				_dress(entity)
-			else:
-				_undress(entity)
-
 var _view: Node3D
 var _until_search := 0.0
 ## Hair color and dye by resident.
@@ -68,14 +52,7 @@ static func attach(view: Node3D) -> Node:
 	model.free()
 	return node
 
-func _exit_tree() -> void:
-	if enabled:
-		for entity in _residents():
-			_undress(entity)
-
 func _process(delta: float) -> void:
-	if not enabled:
-		return
 	_until_search -= delta
 	if _until_search > 0.0:
 		return
@@ -101,22 +78,6 @@ func _dress(entity: Dictionary) -> void:
 		model.set_meta(DRESSED, look)
 		_clothe(entity, data)
 	_stand(entity)
-
-func _undress(entity: Dictionary) -> void:
-	var model: Node3D = entity.visual
-	if not model.has_meta(DRESSED):
-		return
-	model.remove_meta(DRESSED)
-	if model.has_meta(OWN_SCALE):
-		model.scale = model.get_meta(OWN_SCALE)
-		model.remove_meta(OWN_SCALE)
-	if model.has_meta(OWN_IDLE):
-		_set_idle(entity.animation, model.get_meta(OWN_IDLE))
-		model.remove_meta(OWN_IDLE)
-		model.remove_meta(STANCE)
-	# With both notes gone the game dresses the person with its next snapshot.
-	model.remove_meta(Avatar.LOOK_META)
-	entity.look = ""
 
 static func is_woman(name: String) -> bool:
 	return name.right(1) in ["а", "я", "a"] and name not in MEN

@@ -14,7 +14,7 @@ func _run() -> void:
 	root.add_child(view)
 	view.setup(sim.world)
 	view.set_display_preferences(options.get("quality", "high"), false, "E")
-	Overhaul.apply(view, true)
+	Overhaul.apply(view)
 	var step := 1.0 / float(options.get("fps", "30"))
 	var second := 2.0 * Calendar.DAY_SECONDS + float(options.get("second", "150"))
 	var zoom := float(options.get("zoom", "9"))

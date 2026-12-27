@@ -1,15 +1,9 @@
 extends Node
-## Experimental color and air for World3D: one palette for the whole picture, haze over the far land and shafts of low sun.
-## It runs after the light, changes only the environment and the sun, and puts everything back when it is switched off.
-##
-## var air := AirOverhaul.attach(view)
+## Color and air of World3D: one palette for the whole picture, haze over the far land and shafts of low sun.
+## It runs after the light and changes only the environment.
 
 const AirOverhaul = preload("res://GraphicsOverhaul/Air/air_overhaul.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
-const KEYS := [
-	"adjustment_color_correction", "fog_enabled", "fog_mode", "fog_light_color", "fog_light_energy", "fog_sun_scatter",
-	"fog_density", "fog_sky_affect", "fog_depth_begin", "fog_depth_end", "fog_depth_curve", "fog_aerial_perspective",
-]
 const LUT_SIDE := 32
 ## Share of the far land that the haze covers beyond the upper edge of the picture.
 const HAZE := 0.26
@@ -20,22 +14,10 @@ const SEARCH_SECONDS := 0.5
 
 static var _palette: ImageTexture3D
 
-var enabled := true:
-	set(value):
-		if enabled == value:
-			return
-		enabled = value
-		if _view != null:
-			if enabled:
-				_take_over()
-			else:
-				_restore()
-
 var _view: Node3D
 var _environment: Environment
 var _sun: DirectionalLight3D
 var _camera: Camera3D
-var _saved := {}
 var _beams := MultiMeshInstance3D.new()
 var _beam_material := ShaderMaterial.new()
 var _grove: Array[Vector2i] = []
@@ -58,14 +40,7 @@ static func attach(view: Node3D) -> Node:
 	view.add_child(node)
 	return node
 
-func _exit_tree() -> void:
-	if enabled:
-		_restore()
-
 func _take_over() -> void:
-	_saved.clear()
-	for key: String in KEYS:
-		_saved[key] = _environment.get(key)
 	if _palette == null:
 		_palette = _mix_palette()
 	_environment.adjustment_color_correction = _palette
@@ -76,17 +51,7 @@ func _take_over() -> void:
 	_environment.fog_light_energy = 1.0
 	_environment.fog_depth_curve = 1.4
 
-func _restore() -> void:
-	_beams.visible = false
-	if _saved.is_empty() or not is_instance_valid(_sun):
-		return
-	for key: String in KEYS:
-		_environment.set(key, _saved[key])
-	_saved.clear()
-
 func _process(delta: float) -> void:
-	if not enabled:
-		return
 	var weather: Node3D = _view.weather
 	var cloud: float = weather.cloud
 	var day := clampf((Calendar.daylight(_view._calendar) + 0.35) / 1.1, 0.0, 1.0)

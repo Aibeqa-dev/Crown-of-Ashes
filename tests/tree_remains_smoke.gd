@@ -6,7 +6,6 @@ const Scene = preload("res://World3D.tscn")
 const Remains = preload("res://scripts/tree_remains_3d.gd")
 const Rules = preload("res://scripts/resource_rules.gd")
 const Models = preload("res://scripts/world_models_3d.gd")
-const TREE_FOLDERS := ["res://art/ash/nature/%s.glb", "res://GraphicsOverhaul/Vegetation/models/%s.glb"]
 
 var file := "user://tree-remains-smoke-%d.json" % Time.get_ticks_usec()
 var view: Node3D
@@ -112,26 +111,25 @@ func _run() -> void:
 
 ## A trunk whose faces look inward shows its far wall and ends in a hollow edge above the ground.
 func check_trunks() -> bool:
-	for folder: String in TREE_FOLDERS:
-		for kind: String in ["tree", "birch", "pine", "spruce"]:
-			for shape: String in Models.VARIANTS[kind]:
-				var model: Node3D = load(folder % shape).instantiate()
-				var part := model as MeshInstance3D
-				if part == null:
-					part = model.find_children("*", "MeshInstance3D", true, false)[0]
-				var arrays := part.mesh.surface_get_arrays(0)
-				var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-				var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-				var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-				var outward := 0
-				for index in range(0, indices.size(), 3):
-					var a := points[indices[index]]
-					# Godot shows the side from which the corners run clockwise.
-					var face := (points[indices[index + 2]] - a).cross(points[indices[index + 1]] - a)
-					outward += int(face.dot(normals[indices[index]]) > 0.0)
-				model.free()
-				if not check(outward > indices.size() / 3 * 0.95, "the bark faces outward: " + folder % shape):
-					return false
+	for kind: String in Models.TREES:
+		for shape: String in Models.VARIANTS[kind]:
+			var model: Node3D = load(Models.TREE_PATH % shape).instantiate()
+			var part := model as MeshInstance3D
+			if part == null:
+				part = model.find_children("*", "MeshInstance3D", true, false)[0]
+			var arrays := part.mesh.surface_get_arrays(0)
+			var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+			var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+			var outward := 0
+			for index in range(0, indices.size(), 3):
+				var a := points[indices[index]]
+				# Godot shows the side from which the corners run clockwise.
+				var face := (points[indices[index + 2]] - a).cross(points[indices[index + 1]] - a)
+				outward += int(face.dot(normals[indices[index]]) > 0.0)
+			model.free()
+			if not check(outward > indices.size() / 3 * 0.95, "the bark faces outward: " + Models.TREE_PATH % shape):
+				return false
 	return true
 
 func setup_view(sim: RefCounted, owner: String, cell: Vector2i) -> void:

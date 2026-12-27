@@ -1,5 +1,5 @@
 extends SceneTree
-## Switching the experimental light off must give the game its own values back.
+## The light must follow the hour: a bright day, a dark night and shadows that reach over the whole picture.
 ## godot --path . -s GraphicsOverhaul/DemoScenes/lighting_overhaul_smoke.gd   (needs a window and Forward+)
 
 const World = preload("res://scripts/world_system.gd")
@@ -19,48 +19,31 @@ func _run() -> void:
 	# Without motion the light depends on the clock alone and can be compared.
 	_view.set_display_preferences("low", true, "E")
 	var problems := PackedStringArray()
+	var environment: Environment = _view._environment
+	var sun: DirectionalLight3D = _view.get_node("Sun")
+	if LightingOverhaul.attach(_view) == null:
+		printerr("LIGHTING_OVERHAUL_FAILED needs Forward+")
+		quit(1)
+		return
+	var energy := {}
 	for moment: float in [NOON, NIGHT]:
 		_view._calendar = moment
 		await _wait()
-		var before := _values()
-		var lighting := LightingOverhaul.attach(_view)
-		if lighting == null:
-			printerr("LIGHTING_OVERHAUL_FAILED needs Forward+")
-			quit(1)
-			return
-		await _wait()
-		if _values() == before:
-			problems.append("the new light changes nothing")
-		lighting.enabled = false
-		await _wait()
-		_compare(before, "switched off", problems)
-		lighting.enabled = true
-		await _wait()
-		lighting.queue_free()
-		await _wait()
-		_compare(before, "removed", problems)
+		energy[moment] = sun.light_energy
+		if environment.sky == null or environment.ambient_light_source != Environment.AMBIENT_SOURCE_SKY:
+			problems.append("the sky gives no light")
+		if sun.directional_shadow_max_distance < _view.CAMERA_OFFSET.length():
+			problems.append("the shadows end before the ground")
+	if energy[NOON] < energy[NIGHT] * 2.0:
+		problems.append("noon is not brighter than night")
 	_view.queue_free()
 	await process_frame
 	for problem in problems:
 		printerr("LIGHTING_OVERHAUL_FAILED ", problem)
 	if problems.is_empty():
-		print("LIGHTING_OVERHAUL_OK day, night, switched off, removed")
+		print("LIGHTING_OVERHAUL_OK day, night, shadows")
 	quit(0 if problems.is_empty() else 1)
 
 func _wait() -> void:
 	for _index in 3:
 		await process_frame
-
-func _compare(before: Dictionary, state: String, problems: PackedStringArray) -> void:
-	var now := _values()
-	for key: String in before:
-		if now[key] != before[key]:
-			problems.append("%s: %s is %s instead of %s" % [state, key, now[key], before[key]])
-
-func _values() -> Dictionary:
-	var result := {}
-	for source: Object in [_view._environment, _view.get_node("Sun"), _view.camera]:
-		for property: Dictionary in source.get_property_list():
-			if property.usage & PROPERTY_USAGE_STORAGE and property.type != TYPE_NIL:
-				result["%s.%s" % [source.get_class(), property.name]] = source.get(property.name)
-	return result
