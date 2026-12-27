@@ -76,6 +76,10 @@ func _run() -> void:
 	await _until(func() -> bool: return guest.client.world.trench_list().size() == ring.size() * 2, "the guest's land gets the trenches")
 	await _pass(20)
 	_check(guest.client.world.is_swimmable(ring[0]), "and they are water there")
+	# A worker thread shapes the banks.
+	await _until(func() -> bool: return [host, guest].all(func(game: Dictionary) -> bool:
+		var terrain: Node3D = game.client.view._terrain
+		return terrain._stale.is_empty() and terrain._job_id < 0), "both games shape the banks")
 	_check(guest.client.view._terrain.height_at(Vector2(ring[0])) <= World.WATER_SURFACE_Y + 0.001, "the ground lies under the water")
 	_check(host.client.view._terrain.height_at(Vector2(ring[0])) <= World.WATER_SURFACE_Y + 0.001, "on the host as well")
 	_point(guest, last)
