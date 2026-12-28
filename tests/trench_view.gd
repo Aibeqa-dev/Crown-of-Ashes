@@ -88,13 +88,13 @@ func _run() -> void:
 	await _shoot("1-choose")
 	guest.client.primary()
 	await _until(func() -> bool: return host.client.frame.players[id].has("digging"), "the host sees the digging")
-	sim.data.excavations[Sim.cell_key(last)].seconds = 26.0
+	sim.data.excavations[Sim.cell_key(last)].seconds = 13.0
 	await _pass(20)
 	_check(guest.client.view._entities["players:" + id].animation.current_animation == &"snow/Dig", "with its own clip")
 	for step in 6:
 		await _pass(8)
 		await _shoot("2-dig-%d" % step)
-	sim.data.excavations[Sim.cell_key(last)].seconds = 59.0
+	sim.data.excavations[Sim.cell_key(last)].seconds = 29.0
 	await _until(func() -> bool: return guest.client.world.is_trench(last) and host.client.world.is_trench(last), "both get the new cell")
 	await _pass(25)
 	await _shoot("3-done")

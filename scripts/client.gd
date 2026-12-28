@@ -225,8 +225,8 @@ const RESULTS := {
 	"drop_missing": ["Предмет уже подобрали.", "The item has already been picked up."],
 	"tool_required": ["Выберите лопату на панели быстрого доступа.", "Select the shovel on the hotbar."],
 	"already_dug": ["Здесь уже копали. Выберите другую клетку.", "This tile has been dug. Try another one."],
-	"trench_started": ["Копаем ров. Одна клетка — минута работы.", "Digging a trench. One tile takes a minute."],
-	"trench_filling": ["Засыпаем ров. Это займёт минуту.", "Filling in the trench. This takes a minute."],
+	"trench_started": ["Копаем ров. Одна клетка — 30 секунд, вдвоём 15.", "Digging a trench. One tile takes 30 seconds, or 15 for two."],
+	"trench_filling": ["Засыпаем ров. Это займёт 30 секунд, вдвоём 15.", "Filling in the trench. This takes 30 seconds, or 15 for two."],
 	"dig_dry": ["Начните у воды: копать можно клетку рядом с водой или с готовым рвом.", "Start at the water: dig a tile next to water or next to a finished trench."],
 	"dig_ground": ["Здесь ров не выкопать.", "A trench cannot be dug here."],
 	"dig_underfoot": ["Вы стоите на этой клетке. Отойдите на соседнюю.", "You are standing on this tile. Step off it first."],
@@ -2268,8 +2268,8 @@ func _trench_hint() -> String:
 		return "%s · %d%%" % [verb, floori(100.0 * float(digging.share))]
 	if not Resources.tool_matches("shovel", equipped_item()) or not _trench_code(cursor_cell()).is_empty():
 		return ""
-	return loc("ЛКМ · Засыпать ров · 1 мин", "LMB · Fill in the trench · 1 min") if world.is_trench(cursor_cell()) \
-		else loc("ЛКМ · Копать ров · 1 мин", "LMB · Dig a trench · 1 min")
+	return loc("ЛКМ · Засыпать ров · 30 с", "LMB · Fill in the trench · 30 s") if world.is_trench(cursor_cell()) \
+		else loc("ЛКМ · Копать ров · 30 с", "LMB · Dig a trench · 30 s")
 
 func _combat_target() -> Dictionary:
 	var pointer := pointer_on_map()
