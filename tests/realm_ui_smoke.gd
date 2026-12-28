@@ -307,6 +307,21 @@ func _check_ledger(stage: Control, language: String) -> void:
 	if pickup >= 0:
 		check(ledger.job_picker.get_item_text(pickup) == ("Подбирать предметы с земли" if language == "ru" else "Pick up items from the ground")
 			and ledger.zone_row.visible and ledger.source_row.visible, "ground pickup keeps its fields " + language)
+		check(_choose(ledger.item_picker, "branch") >= 0 and _choose(ledger.item_picker, "log") >= 0 and _choose(ledger.item_picker, "deer_hide") >= 0,
+			"pickup offers what the land gives " + language)
+		for made: String in ["iron_ingot", "iron_sword", "stone_sword_2", "meal", "shorts", "might_ring"]:
+			check(_choose(ledger.item_picker, made) < 0, "pickup hides %s that nobody dropped %s" % [made, language])
+		var residents := {"residents": {"worker": {"name": "Alexandra"}}}
+		ledger.refresh(residents, {"d1": {"item": "iron_sword", "qty": 1, "x": 1.0, "y": 1.0}, "starter_axe": {"item": "axe", "qty": 1, "x": 1.0, "y": 1.0}})
+		check(_choose(ledger.item_picker, "iron_sword") >= 0 and _choose(ledger.item_picker, "axe") < 0, "a dropped sword can be picked up " + language)
+		_choose(ledger.item_picker, "iron_sword")
+		ledger.refresh(residents, {})
+		check(ledger.item_picker.get_selected_metadata() == "iron_sword", "the choice stays when the sword is gone " + language)
+		_choose(ledger.job_picker, "guard")
+		_choose(ledger.job_picker, "pickup")
+		check(_choose(ledger.item_picker, "iron_sword") < 0, "a new order forgets the sword " + language)
+		ledger.refresh({"residents": {"other": {"name": "Boris", "task": {"kind": "pickup", "item": "rope", "amount": 2}}}}, {})
+		check(ledger.item_picker.get_selected_metadata() == "rope", "an order in progress shows its item " + language)
 	ledger.free()
 
 func _choose(picker: OptionButton, value: String) -> int:

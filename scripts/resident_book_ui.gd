@@ -232,6 +232,8 @@ func refresh(snapshot: Dictionary, visible_drops: Dictionary) -> void:
 	if _selected(resident_picker) != last_resident:
 		_resident_changed()
 	else:
+		if _selected(job_picker) == "pickup":
+			_options(item_picker, _ground_items(_selected(item_picker)))
 		_update_locations()
 		_render_resident()
 
@@ -332,6 +334,37 @@ func _resident_changed() -> void:
 	_update_zone_caption()
 	_render_resident()
 
+## What the land itself gives: loose finds, resources taken with a tool and spoils of the hunt.
+func _natural_items() -> Dictionary:
+	var choices := {}
+	for source: Dictionary in Resources.RULES.values():
+		choices[source.item] = _item(source.item)
+	for species: Dictionary in Wildlife.SPECIES.values():
+		if species.has("lone"):
+			continue
+		for item: String in species.loot:
+			choices[item] = _item(item)
+	return choices
+
+## Crafted things and raiders' goods join the list only while some of them lie on the ground.
+## `kept` stays in the list even after the last pile is gone, so that the choice does not change by itself.
+func _ground_items(kept: String) -> Dictionary:
+	var choices := _natural_items()
+	for id: String in drops:
+		var item := str(drops[id].get("item", ""))
+		if item in Items.STORABLE and not id.begins_with("starter_"):
+			choices[item] = _item(item)
+	if kept in Items.STORABLE:
+		choices[kept] = _item(kept)
+	return choices
+
+func _ordered_pickup() -> String:
+	var resident: Dictionary = _residents().get(last_resident, {})
+	for task: Dictionary in [resident.get("pending_task", {}), resident.get("task", {})]:
+		if task.get("kind") == "pickup":
+			return str(task.get("item", ""))
+	return ""
+
 func _update_form() -> void:
 	var kind := _selected(job_picker)
 	var collecting := kind == "gather"
@@ -342,14 +375,8 @@ func _update_form() -> void:
 		"craft": items = Pack.RECIPES.keys()
 	var item_choices := {}
 	match kind:
-		"gather":
-			for source: Dictionary in Resources.RULES.values():
-				item_choices[source.item] = _item(source.item)
-			for species: Dictionary in Wildlife.SPECIES.values():
-				if species.has("lone"):
-					continue
-				for item: String in species.loot:
-					item_choices[item] = _item(item)
+		"gather": item_choices = _natural_items()
+		"pickup": item_choices = _ground_items(_ordered_pickup())
 		_:
 			for item: String in items:
 				item_choices[item] = _item(item)
