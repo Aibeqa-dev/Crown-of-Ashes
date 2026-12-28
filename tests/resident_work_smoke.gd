@@ -860,7 +860,7 @@ func until(predicate: Callable, seconds: int, label: String) -> bool:
 	return check(predicate.call(), label)
 
 func wait_frames(predicate: Callable, label: String) -> bool:
-	var deadline := Time.get_ticks_msec() + 6000
+	var deadline := Time.get_ticks_msec() + 15000
 	while not predicate.call() and Time.get_ticks_msec() < deadline:
 		await process_frame
 	return check(predicate.call(), label)

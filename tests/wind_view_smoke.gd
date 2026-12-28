@@ -116,7 +116,7 @@ func _show_fire() -> void:
 	for index in 4:
 		sim.storms.ignite(sim, trees[index])
 	for id: String in sim.data.buildings:
-		if sim.data.buildings[id].type == "house":
+		if sim.data.buildings[id].type == "house" and not str(sim.data.buildings[id].owner).is_empty():
 			sim.storms.ignite_building(sim, id)
 			break
 	for entry: Dictionary in sim.data.deposits.values():

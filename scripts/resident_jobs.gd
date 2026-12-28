@@ -14,12 +14,14 @@ const WORK_RADIUS := 24
 const WORK_ROUTE_NODES := (2 * WORK_RADIUS + 1) * (2 * WORK_RADIUS + 1)
 const COLLECT_IN_BATCHES := ["pickup", "gather", "hunt"]
 const CRAFT_SECONDS := 1.25
+const GEAR_RETRY := 3.0
 const NEIGHBORS := [Vector2i.ZERO, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 const TOOL_SWINGS := {"axe": 36, "pickaxe": 40, "iron_pickaxe": 80}
 
 var routes := {}
 var claims := {}
 var retry_at := {}
+var gear_retry_at := {}
 var gather_targets := {}
 var gear_targets := {}
 
@@ -214,7 +216,7 @@ func tick(sim: RefCounted, id: String, npc: Dictionary, interval: float) -> bool
 			deliver_batch(sim, id, npc, task)
 			return true
 	if task.get("kind") == "guard" or npc.get("role") == "guard":
-		equip(sim, id, npc, HUNT_TOOLS, "tool", true)
+		seek_gear(sim, id, npc, HUNT_TOOLS, "tool")
 		if routes.has(id) or npc.has("production"):
 			return true
 		return npc.auto_gear and maintain_clothing(sim, id, npc)
@@ -869,8 +871,18 @@ func reachable_workshop(sim: RefCounted, npc: Dictionary, types: Array) -> Strin
 func maintain_clothing(sim: RefCounted, id: String, npc: Dictionary) -> bool:
 	if not str(npc.clothing).is_empty():
 		return false
-	equip(sim, id, npc, Pack.GARMENTS.filter(func(garment: String) -> bool: return garment != "shorts"), "clothing", true)
+	seek_gear(sim, id, npc, Pack.GARMENTS.filter(func(garment: String) -> bool: return garment != "shorts"), "clothing")
 	return routes.has(id) or npc.has("production")
+
+## Equipment a resident can do without. The search looks for a way to every store, also to those of the other
+## village, so after a failure it rests for a while.
+func seek_gear(sim: RefCounted, id: String, npc: Dictionary, options: Array, field: String) -> void:
+	var key := id + field
+	if sim.clock < float(gear_retry_at.get(key, 0.0)):
+		return
+	gear_retry_at.erase(key)
+	if not equip(sim, id, npc, options, field, true) and not routes.has(id) and not npc.has("production"):
+		gear_retry_at[key] = sim.clock + GEAR_RETRY
 
 static func equipment_fits(item: String, options: Array) -> bool:
 	return item in options or Items.base_item(item) in options

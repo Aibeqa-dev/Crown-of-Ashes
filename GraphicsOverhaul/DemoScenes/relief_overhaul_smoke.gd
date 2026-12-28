@@ -117,9 +117,9 @@ func _check_seams(terrain: Terrain) -> void:
 			_check(absf(here - there) < 0.001, "a gap between two chunks")
 
 func _show() -> void:
-	await create_timer(0.3).timeout
+	await create_timer(1.5).timeout
 	_view.set_snapshot(_frame.duplicate(true), "")
-	await create_timer(0.3).timeout
+	await create_timer(1.5).timeout
 
 func _check(passed: bool, problem: String) -> void:
 	if not passed and problem not in _problems:
