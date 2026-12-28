@@ -36,7 +36,10 @@ const CHEST_VALUABLE := {
 	"bandage": [1, 3], "remedy": [1, 2], "camp_meal": [2, 4],
 }
 const COMMON_KINDS := 3
-const VALUABLE_KINDS := {"near": 1, "far": 3}
+const VALUABLE_KINDS := {"near": 1, "far": 3, "caravan": 4}
+## A caravan carries more of everything and one piece of iron armour.
+const CARAVAN_SHARE := 2
+const CARAVAN_ARMOR := ["iron_helmet", "iron_pauldrons", "iron_armor", "iron_gloves", "iron_greaves", "iron_boots"]
 const RESCUE_NAMES := ["Mira", "Radek", "Vera", "Tarin", "Darya", "Ivar", "Lada", "Edwin"]
 const ENEMIES := {
 	"sentry": {"health": 34.0, "damage": 6.0, "weapon": "stone_knife"},
@@ -236,16 +239,34 @@ func _place_camp(sim: RefCounted, cell: Vector2i, crew: Array, wealth: String, s
 		camp.chest = _new_chest(Vector2(cell), wealth)
 	for index in crew.size():
 		# The first free side is left to the fire.
-		var start: Vector2i = steps[index + 1]
-		var bandit_id := "%s_bandit_%d" % [camp_id, index + 1]
-		var enemy: Dictionary = ENEMIES[crew[index]]
-		camp.guards.append(bandit_id)
-		sim.data.bandits[bandit_id] = {"raid_id": "", "camp_id": camp_id, "variant": crew[index],
-			"x": start.x, "y": start.y, "base_x": start.x, "base_y": start.y,
-			"health": enemy.health, "max_health": enemy.health, "held_item": enemy.weapon,
-			"state": "waiting", "attack_at": 0.0, "swing_until": 0.0}
+		_post_guard(sim, camp, camp_id, index, crew[index], steps[index + 1])
 	sim.data.rescue_camps[camp_id] = camp
 	return true
+
+static func _post_guard(sim: RefCounted, camp: Dictionary, camp_id: String, index: int, variant: String, start: Vector2i) -> void:
+	var bandit_id := "%s_bandit_%d" % [camp_id, index + 1]
+	var enemy: Dictionary = ENEMIES[variant]
+	camp.guards.append(bandit_id)
+	sim.data.bandits[bandit_id] = {"raid_id": "", "camp_id": camp_id, "variant": variant,
+		"x": start.x, "y": start.y, "base_x": start.x, "base_y": start.y,
+		"health": enemy.health, "max_health": enemy.health, "held_item": enemy.weapon,
+		"state": "waiting", "attack_at": 0.0, "swing_until": 0.0}
+
+## A caravan of `map_events.gd` is a camp with a rich chest and two carts beside it.
+func place_caravan(sim: RefCounted, event_id: String, cell: Vector2i, crew: Array[String], posts: Array[Vector2i]) -> String:
+	var camp_id := "camp_" + event_id
+	var camp := {"x": cell.x, "y": cell.y, "guards": [], "captives": [], "loot_pending": {}, "caravan": true,
+		"chest": _new_chest(Vector2(cell), "caravan")}
+	for index in crew.size():
+		_post_guard(sim, camp, camp_id, index, crew[index], posts[index])
+	sim.data.rescue_camps[camp_id] = camp
+	return camp_id
+
+func remove_camp(sim: RefCounted, id: String) -> void:
+	for guard: String in sim.data.rescue_camps.get(id, {}).get("guards", []):
+		sim.data.bandits.erase(guard)
+		sim.raid.forget_actor_route(guard)
+	sim.data.rescue_camps.erase(id)
 
 ## The things in a chest depend on the world and the place, so they are the same after a reload.
 static func chest_goods(sim: RefCounted, id: String, wealth: String) -> Dictionary:
@@ -256,7 +277,9 @@ static func chest_goods(sim: RefCounted, id: String, wealth: String) -> Dictiona
 		var kinds: Array = shelf[0].keys()
 		for _index in int(shelf[1]):
 			var item: String = kinds.pop_at(rng.randi_range(0, kinds.size() - 1))
-			goods[item] = rng.randi_range(shelf[0][item][0], shelf[0][item][1])
+			goods[item] = rng.randi_range(shelf[0][item][0], shelf[0][item][1]) * (CARAVAN_SHARE if wealth == "caravan" else 1)
+	if wealth == "caravan":
+		goods[CARAVAN_ARMOR[rng.randi_range(0, CARAVAN_ARMOR.size() - 1)]] = 1
 	return goods
 
 func open_chest(player: Dictionary, id: String) -> String:
@@ -418,6 +441,8 @@ func overview(origin: Vector2, mark_range := CAMP_MARK_RANGE) -> Dictionary:
 		if camp.has("chest"):
 			camps[id].chest = point(camp.chest)
 			camps[id].opened = camp.chest.opened
+		if camp.has("caravan"):
+			camps[id].carts = [point(camp) + Vector2(-2, 0), point(camp) + Vector2(2, 0)]
 	return camps
 
 func has_nearby_fire(position: Vector2, radius: float) -> bool:

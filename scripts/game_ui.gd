@@ -26,6 +26,7 @@ const Engines = preload("res://scripts/siege_engines.gd")
 const World = preload("res://scripts/world_system.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
+const MapEvents = preload("res://scripts/map_events.gd")
 const MAP_FOG_SHADER = preload("res://art/map_fog.gdshader")
 const MAP_LAND_SHADER = preload("res://art/map_land.gdshader")
 const Chart = preload("res://scripts/map_chart.gd")
@@ -133,6 +134,9 @@ class TerrainMap extends Control:
 	var chart_revision := -1
 	var friends: Dictionary = {}
 	var fallen: Array = []
+	## Open events with the time they still wait, as it is written on the map.
+	var events: Dictionary = {}
+	var language := "ru"
 	var ground: ColorRect
 	var ground_material: ShaderMaterial
 	var people: Control
@@ -250,6 +254,10 @@ class TerrainMap extends Control:
 			friends = next_friends
 			fallen = next_fallen
 			people.queue_redraw()
+		var next_events := _open_events(frame)
+		if events != next_events:
+			events = next_events
+			people.queue_redraw()
 		var next_chart_revision := chart.revision if chart != null else -1
 		if world == source and center == next_center and known == next_known and warnings == next_warnings \
 				and camps == next_camps and sites == next_sites and engines == next_engines and resident_positions == next_resident_positions \
@@ -346,6 +354,9 @@ class TerrainMap extends Control:
 			draw_circle(marker, 6.5, Color("262322"))
 			draw_string(ThemeDB.fallback_font, marker + Vector2(-5, 3.7), letter, HORIZONTAL_ALIGNMENT_CENTER, 10, 10, tint)
 		for camp: Dictionary in camps.values():
+			# A caravan has a mark of its own.
+			if camp.has("carts"):
+				continue
 			var marker := (map_zero + Placement.point(camp) * cell_size).round()
 			if not board_rect.has_point(marker):
 				continue
@@ -376,11 +387,63 @@ class TerrainMap extends Control:
 		people.queue_redraw()
 		_draw_fog(area, sheet)
 
-	## Friends and the hero are drawn above the fog.
+	func _open_events(frame: Dictionary) -> Dictionary:
+		var open := {}
+		for id: String in frame.get("events", {}):
+			var event: Dictionary = frame.events[id]
+			if not MapEvents.is_open(event) or not MapEvents.TITLES.has(event.kind):
+				continue
+			var entry := {"kind": event.kind, "at": Placement.point(event)}
+			if show_world:
+				var left := maxi(0, ceili(float(event.until) - float(frame.get("game_time", 0.0))))
+				@warning_ignore("integer_division")
+				entry.title = "%s · %d:%02d" % [MapEvents.title(event.kind, language), left / 60, left % 60]
+			open[id] = entry
+		return open
+
+	## Everybody knows of an event, so its mark lies above the fog. Out of the window it waits on the rim.
+	func _draw_events(font: Font) -> void:
+		var middle := board_rect.get_center()
+		for event: Dictionary in events.values():
+			var marker: Vector2 = _map_zero + event.at * _tile_size
+			var edge := _edge_point(marker - middle)
+			if edge.is_finite():
+				marker = middle + edge
+			var ink := Color("2a1712")
+			var tint := Color("ffcf5c")
+			people.draw_circle(marker, 10.5, ink, true, -1.0, true)
+			people.draw_arc(marker, 9.0, 0.0, TAU, 24, tint, 1.8, true)
+			match event.kind:
+				"caravan":
+					people.draw_arc(marker, 4.6, 0.0, TAU, 16, tint, 1.6, true)
+					for turn in 3:
+						var spoke := Vector2.from_angle(PI * turn / 3.0) * 4.6
+						people.draw_line(marker - spoke, marker + spoke, tint, 1.2, true)
+				"trader":
+					people.draw_line(marker + Vector2(-5, 0), marker + Vector2(5, 0), tint, 3.4)
+					people.draw_line(marker + Vector2(0, -5), marker + Vector2(0, 5), tint, 3.4)
+				"wolves":
+					people.draw_circle(marker + Vector2(0, 2.4), 2.9, tint, true, -1.0, true)
+					for toe: Vector2 in [Vector2(-4.2, -0.8), Vector2(-1.6, -3.9), Vector2(1.6, -3.9), Vector2(4.2, -0.8)]:
+						people.draw_circle(marker + toe, 1.5, tint, true, -1.0, true)
+			if event.has("title"):
+				_write_beside(font, marker, event.title, tint.lightened(0.35))
+
+	func _write_beside(font: Font, marker: Vector2, title: String, tint: Color) -> void:
+		var width := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		var place := marker + Vector2(-width * 0.5, -14.0)
+		if place.y < board_rect.position.y + 16.0:
+			place.y = marker.y + 25.0
+		place.x = clampf(place.x, board_rect.position.x + 6.0, maxf(board_rect.position.x + 6.0, board_rect.end.x - width - 6.0))
+		people.draw_string_outline(font, place, title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color("16222c"))
+		people.draw_string(font, place, title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, tint)
+
+	## Events, friends and the hero are drawn above the fog.
 	func _draw_people() -> void:
 		if world == null or _tile_size <= 0.0:
 			return
 		var font := get_theme_default_font()
+		_draw_events(font)
 		var middle := board_rect.get_center()
 		for id: String in friends:
 			var friend: Dictionary = friends[id]
@@ -1253,6 +1316,7 @@ func _build_panels() -> void:
 	main_map.chart = map_chart
 	main_map.radius = 35
 	main_map.show_world = true
+	main_map.language = language
 	var lens := MapLens.new()
 	lens.setup(main_map, false)
 	main_map.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -1263,6 +1327,8 @@ func _build_panels() -> void:
 		"R — ruins · M — mine · C — old camp · Grey — cache opened"), 14, GOLD))
 	chart.add_child(_label(_t("Крест — лагерь варваров с сундуком · Серый крест — сундук открыт",
 		"Cross — barbarian camp with a chest · Grey cross — chest opened"), 14, GOLD))
+	chart.add_child(_label(_t("События на время: колесо — караван с добычей · плюс — раненый торговец · лапа — волки",
+		"Events for a while: wheel — plunder caravan · plus — wounded trader · paw — wolves"), 14, GOLD))
 	chart.add_child(_label(_t("Круг — вы · Квадрат — житель · Ромб — пленные · Треугольник — опасность",
 		"Circle — you · Square — resident · Diamond — captives · Triangle — warning"), 14, DIM))
 	chart.add_child(_label(_t("Голубой круг с именем — друг, красный — друг упал · Рыжие камни — железо",
