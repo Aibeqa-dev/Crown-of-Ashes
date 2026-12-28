@@ -30,9 +30,12 @@ const RiverSites = preload("res://scripts/river_sites.gd")
 const MAP_FOG_SHADER = preload("res://art/map_fog.gdshader")
 const MAP_LAND_SHADER = preload("res://art/map_land.gdshader")
 const Chart = preload("res://scripts/map_chart.gd")
+## The tabs of the construction catalog in their order: Russian name, English name, picture.
 const BUILD_CATEGORIES := {
-	"village": ["Деревня", "Village"], "defense": ["Ловушки", "Traps"], "production": ["Производство", "Production"],
-	"farming": ["Фермерство", "Farming"], "social": ["Общественные", "Social"], "decor": ["Декор", "Decor"],
+	"homes": ["Жильё", "Homes", "house"], "hearth": ["Огонь и вода", "Fire and water", "campfire"],
+	"walls": ["Забор и охрана", "Fence and lookout", "palisade"], "defense": ["Ловушки", "Traps", "spike_pit"],
+	"production": ["Мастерские", "Workshops", "smithy"], "farming": ["Еда", "Food", "field"],
+	"social": ["Для всей деревни", "For the whole village", "warehouse"],
 }
 const NEED_ALERTS := [
 	["hunger", "hunger_damage", ["Вы голодны · Поешьте", "You are hungry · Eat something"],
@@ -614,7 +617,6 @@ var coords: Label
 var settled_name: Label
 var settlement_stock: Label
 var settlement_status: Label
-var construction_bottom := 566.0
 var settlement_controls: VBoxContainer
 var founding_hint: Label
 var founding_cost: Label
@@ -623,6 +625,9 @@ var build_buttons: Dictionary = {}
 var demolish_option: Button
 var build_rows: Dictionary = {}
 var build_category_sections: Dictionary = {}
+var build_tabs: Dictionary = {}
+var build_tab := "homes"
+var build_scroll: ScrollContainer
 var build_costs: Dictionary = {}
 var preview_info: PanelContainer
 var preview_title: Label
@@ -849,19 +854,72 @@ func _refresh_buildings(frame: Dictionary, pocket: Dictionary, settled: bool, ce
 			if counter.text != value:
 				counter.text = value
 				counter.add_theme_color_override("font_color",Color("bcda9f") if total >= required else Color("edb299"))
-	for category: String in build_category_sections:
-		build_category_sections[category].visible = open_categories.has(category)
-	var construction: Control = panel_views["build"]
-	construction_bottom = 708.0 if settled else 566.0
-	construction.offset_bottom = minf(construction_bottom, size.y - PANEL_HOTBAR_CLEARANCE)
+	for category: String in build_tabs:
+		var tab: Button = build_tabs[category]
+		var tab_name := _t(BUILD_CATEGORIES[category][0], BUILD_CATEGORIES[category][1])
+		tab.disabled = not open_categories.has(category)
+		tab.tooltip_text = tab_name if not tab.disabled else tab_name + "\n" + _t("Откроется, когда будет достроен центр деревни.", "Opens when the village center is finished.")
+	if build_tabs[build_tab].disabled and not open_categories.is_empty():
+		for category: String in build_tabs:
+			if open_categories.has(category):
+				build_tab = category
+				break
+	_show_build_tab()
+	# A settled village needs no advice, and its place goes to the buildings.
+	placement_hint.visible = not settled or not rebuild_hint.is_empty()
 	if not rebuild_hint.is_empty():
 		placement_hint.text = rebuild_hint
 	elif settled:
-		placement_hint.text = _t("Выберите доступную постройку. Цены показаны в формате «есть / нужно».", "Choose an unlocked building. Costs show what you have and need.")
+		placement_hint.text = ""
 	elif center_placed:
 		placement_hint.text = _t("Достройте центр деревни, чтобы открыть дома и другие постройки.", "Finish the village center to unlock houses and other buildings.")
 	else:
 		placement_hint.text = _t("Сначала постройте центр деревни. Под каждой постройкой указано, сколько материалов есть и сколько нужно.", "Build a village center first. Material counts show what you have and need.")
+
+func open_build_tab(category: String) -> void:
+	if category == build_tab or build_tabs[category].disabled:
+		_show_build_tab()
+		return
+	build_tab = category
+	build_scroll.scroll_vertical = 0
+	_show_build_tab()
+
+## What to press to pick this building: its tab first, then its own button.
+func build_control(kind: String) -> Control:
+	var category: String = Economy.BUILDINGS[kind].category
+	return build_buttons[kind] if category == build_tab else build_tabs[category]
+
+func _show_build_tab() -> void:
+	for category: String in build_tabs:
+		var chosen := category == build_tab
+		var tab: Button = build_tabs[category]
+		build_category_sections[category].visible = chosen
+		if tab.button_pressed != chosen:
+			tab.set_pressed_no_signal(chosen)
+		tab.modulate = Color(1, 1, 1, 0.35) if tab.disabled else Color.WHITE
+	_fit_build_list()
+
+## The catalog is as tall as the open tab, and scrolls only when the screen is too low for it.
+func _fit_build_list() -> void:
+	var pane: Control = panel_views["build"]
+	var list: Control = build_scroll.get_child(0)
+	var frame_height := pane.get_combined_minimum_size().y - build_scroll.custom_minimum_size.y
+	var room := size.y - PANEL_HOTBAR_CLEARANCE - pane.offset_top - frame_height
+	var wanted := maxf(0.0, minf(list.get_combined_minimum_size().y, room))
+	if not is_equal_approx(build_scroll.custom_minimum_size.y, wanted):
+		build_scroll.custom_minimum_size.y = wanted
+
+func _turn_build_tab(event: InputEvent) -> void:
+	if not event is InputEventMouseButton or not event.pressed or event.button_index not in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		return
+	var step := 1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1
+	var order: Array = build_tabs.keys()
+	var index: int = order.find(build_tab) + step
+	while index >= 0 and index < order.size():
+		if not build_tabs[order[index]].disabled:
+			open_build_tab(order[index])
+			break
+		index += step
 
 func _has_cost(pocket: Dictionary, cost: Dictionary) -> bool:
 	for item in cost:
@@ -1003,11 +1061,10 @@ func _layout_notice() -> void:
 
 func _layout_panels() -> void:
 	var bottom := size.y - PANEL_HOTBAR_CLEARANCE
-	# The panels of the settlement and of a building are as tall as their content.
-	var panel_bottoms := {"build": construction_bottom, "map": 860.0}
-	for key: String in panel_bottoms:
-		var pane: Control = panel_views[key]
-		pane.offset_bottom = minf(panel_bottoms[key], bottom)
+	# The other panels on the left are as tall as their content.
+	var chart: Control = panel_views["map"]
+	chart.offset_bottom = minf(860.0, bottom)
+	_fit_build_list()
 	_layout_notice()
 
 func _build_header() -> void:
@@ -1191,7 +1248,7 @@ func _build_needs_alerts() -> void:
 	needs_alerts_plate.hide()
 
 func _build_panels() -> void:
-	var building := _menu("build", _t("Строительство", "Construction"), Rect2(20, 40, 413, 668))
+	var building := _menu("build", _t("Строительство", "Construction"), Rect2(20, 40, 413, 0))
 	placement_hint = _label("", 14, DIM)
 	placement_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	building.add_child(placement_hint)
@@ -1199,20 +1256,39 @@ func _build_panels() -> void:
 	demolish_option.tooltip_text = _t("Наведите мышь на постройку и щёлкните левой кнопкой. Недострой возвращает все материалы, готовая постройка половину.",
 		"Point at a building and click. An unfinished site returns all materials, a finished building returns half.")
 	building.add_child(demolish_option)
+	var tabs := _row(5)
+	tabs.mouse_filter = Control.MOUSE_FILTER_STOP
+	tabs.gui_input.connect(_turn_build_tab)
+	building.add_child(tabs)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.follow_focus = true
 	building.add_child(scroll)
+	build_scroll = scroll
 	var list := _column(7)
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(list)
+	list.minimum_size_changed.connect(_fit_build_list)
 	var ordered: Array[String] = ["settlement_center", "house", "player_house", "warehouse"]
 	for kind: String in Economy.BUILDINGS:
 		if kind not in ordered:
 			ordered.append(kind)
 	for category: String in BUILD_CATEGORIES:
 		var names: Array = BUILD_CATEGORIES[category]
+		var tab := _button("", "", "")
+		tab.toggle_mode = true
+		tab.icon = Royal.relief(names[2])
+		tab.expand_icon = true
+		tab.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tab.custom_minimum_size = Vector2(0, 48)
+		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		Royal.faces(tab, "plain", Vector4(4, 4, 4, 4))
+		for state in ["pressed", "hover_pressed"]:
+			tab.add_theme_stylebox_override(state, Royal.tone("ember", Vector4(4, 4, 4, 4)))
+		tab.pressed.connect(open_build_tab.bind(category))
+		tabs.add_child(tab)
+		build_tabs[category] = tab
 		var section := _column(7)
 		list.add_child(section)
 		build_category_sections[category] = section
