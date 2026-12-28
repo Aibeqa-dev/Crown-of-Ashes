@@ -5,5 +5,8 @@ Windows x64. Нажми на ссылку, скачай файл и запуст
 | Версия | Дата | Размер | Скачать |
 |---|---|---|---|
 | **0.1.22** | 27.12.2026 | 289 МБ | [Setup.exe](https://github.com/Aibeqa-dev/Crown-of-Ashes/raw/builds/Crown-of-Ashes-0.1.22-Setup.exe) |
+| 0.1.21 | 27.12.2026 | 179 МБ | [Setup.exe](https://github.com/Aibeqa-dev/Crown-of-Ashes/raw/builds/Crown-of-Ashes-0.1.21-Setup.exe) |
+| 0.1.20 | 26.12.2026 | 179 МБ | [Setup.exe](https://github.com/Aibeqa-dev/Crown-of-Ashes/raw/builds/Crown-of-Ashes-0.1.20-Setup.exe) |
+| 0.1.19 | 26.12.2026 | 171 МБ | [Setup.exe](https://github.com/Aibeqa-dev/Crown-of-Ashes/raw/builds/Crown-of-Ashes-0.1.19-Setup.exe) |
 
 Контрольные суммы лежат в SHA256SUMS.txt. Кода игры в этой ветке нет, только установщики.
