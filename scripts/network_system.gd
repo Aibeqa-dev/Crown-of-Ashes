@@ -572,7 +572,7 @@ func sync_lobby_state(title: String, rows: Array, started: bool) -> void:
 	lobby_updated.emit(lobby_state)
 
 func _valid_profile(display_name: String, token: String, appearance: Dictionary) -> bool:
-	if display_name.is_empty() or display_name.length() > 28 or token.length() != 48 or appearance.size() > 8:
+	if display_name.is_empty() or display_name.length() > 28 or token.length() != 48 or appearance.size() > 16:
 		return false
 	for character in token:
 		if not character in "0123456789abcdef":

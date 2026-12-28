@@ -91,9 +91,9 @@ func setup(world: RefCounted, ground: Callable, motion: Node3D, entities: Dictio
 			_loops[kind].append(player)
 
 ## Plays one take of a cue at a place on the map. Louder kinds push out steps when every player is taken.
-func play_at(cue: String, place: Vector2, gain_db := 0.0, kind := WORK, delay := 0.0) -> void:
+func play_at(cue: String, place: Vector2, gain_db := 0.0, kind := WORK, delay := 0.0, pitch := 1.0) -> void:
 	if delay > 0.0:
-		_waiting.append({"cue": cue, "place": place, "gain": gain_db, "kind": kind, "left": delay})
+		_waiting.append({"cue": cue, "place": place, "gain": gain_db, "kind": kind, "left": delay, "pitch": pitch})
 		return
 	if place.distance_squared_to(_focus) > REACH * REACH:
 		return
@@ -116,6 +116,7 @@ func play_at(cue: String, place: Vector2, gain_db := 0.0, kind := WORK, delay :=
 	player.set_meta(&"kind", kind)
 	player.stream = stream
 	player.volume_db = CUE_DB + gain_db + crowd
+	player.pitch_scale = pitch
 	player.position = _ground.call(place) + Vector3.UP * (0.1 if kind == STEP else 1.0)
 	player.play()
 
@@ -143,7 +144,7 @@ func advance(delta: float, focus: Vector2, yaw: float) -> void:
 		next.left -= delta
 		if next.left <= 0.0:
 			_waiting.remove_at(index)
-			play_at(next.cue, next.place, next.gain, next.kind)
+			play_at(next.cue, next.place, next.gain, next.kind, 0.0, next.pitch)
 	_step_wait -= delta
 	for entity: Dictionary in _entities.values():
 		if entity.group in ACTORS:

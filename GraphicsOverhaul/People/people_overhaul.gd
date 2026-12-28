@@ -98,7 +98,7 @@ func _colors(id: String) -> Vector2i:
 			if free.size() > 1 and npcs.has(known) and is_woman(str(npcs[known].get("name", ""))) == woman:
 				free.erase(_colors_of[known].y)
 		var seed_value := absi(hash([other, "look"]))
-		_colors_of[other] = Vector2i(seed_value / 19 % Looks.HAIR_COLORS.size(), free[seed_value / 11 % free.size()])
+		_colors_of[other] = Vector2i(seed_value / 19 % Looks.NATURAL_HAIR, free[seed_value / 11 % free.size()])
 	return _colors_of[id]
 
 func _clothe(entity: Dictionary, data: Dictionary) -> void:
@@ -111,7 +111,7 @@ func _clothe(entity: Dictionary, data: Dictionary) -> void:
 	var woman := is_woman(str(data.get("name", "")))
 	var look := Looks.normalized(_view._resident_look(entity.id))
 	look.gender = int(woman)
-	look.hair_style = seed_value % Looks.HAIR_STYLES
+	look.hair_style = seed_value % Looks.LOOSE_HAIR
 	var colors := _colors(entity.id)
 	look.hair_color = colors.x
 	if not model.has_meta(OWN_SCALE):

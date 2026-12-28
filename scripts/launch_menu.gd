@@ -355,7 +355,6 @@ func show_character_editor(mode: String, initial: Dictionary = {}) -> void:
 		character_page.queue_free()
 	character_page = _center()
 	editor = Editor.new()
-	editor.custom_minimum_size.x = 640.0
 	character_page.add_child(editor)
 	editor.setup(language, initial)
 	editor.back_requested.connect(return_from_character)

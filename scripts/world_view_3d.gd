@@ -2153,8 +2153,8 @@ func _sync_building_state(entity: Dictionary, data: Dictionary) -> void:
 func _resident_look(id: String) -> Dictionary:
 	var seed_value := id.hash()
 	return {"build": posmod(seed_value, 81) + 10, "skin": posmod(seed_value >> 7, Character.SKIN_COLORS.size()),
-		"hair_style": posmod(seed_value >> 11, Character.HAIR_STYLES),
-		"hair_color": posmod(seed_value >> 16, Character.HAIR_COLORS.size())}
+		"hair_style": posmod(seed_value >> 11, Character.LOOSE_HAIR),
+		"hair_color": posmod(seed_value >> 16, Character.NATURAL_HAIR)}
 
 func _actor_warps(entity: Dictionary, data: Dictionary, target: Vector2) -> bool:
 	return entity.is_empty() or target.distance_squared_to(entity.target) > ACTOR_WARP_DISTANCE_SQUARED \
