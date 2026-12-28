@@ -85,5 +85,12 @@ static func title(id: String, language: String) -> String:
 static func fighter_title(id: String, language: String) -> String:
 	return str(text(FIGHTERS.get(id, {}), "", language))
 
+## How many repelled raids bring the next fighter, or 0 when the whole clan has come.
+static func next_renown(repelled: int) -> int:
+	for needed: int in FIGHTER_RENOWN:
+		if needed > repelled:
+			return needed
+	return 0
+
 static func fighter_limit(repelled: int) -> int:
 	return FIGHTER_RENOWN.filter(func(needed: int) -> bool: return repelled >= needed).size()

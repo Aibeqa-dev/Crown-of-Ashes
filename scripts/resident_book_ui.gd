@@ -3,6 +3,8 @@ extends Control
 signal action_requested(action: String, arguments: Array)
 signal close_requested
 signal zone_requested
+signal fighter_requested
+signal clan_requested
 
 const Economy = preload("res://scripts/economy_catalog.gd")
 const Inventory = preload("res://scripts/inventory_ui.gd")
@@ -13,6 +15,8 @@ const Winter = preload("res://scripts/winter.gd")
 const Resources = preload("res://scripts/resource_rules.gd")
 const Wildlife = preload("res://scripts/wildlife_catalog.gd")
 const Royal = preload("res://art/royal/royal.gd")
+const Clans = preload("res://scripts/clans.gd")
+const ClanUI = preload("res://scripts/clan_ui.gd")
 const GOLD := Royal.GOLD
 const BONE := Royal.BONE
 const DIM := Royal.DIM
@@ -105,6 +109,11 @@ var feedback: Label
 var controls: VBoxContainer
 var submit: Button
 var cancel: Button
+var clan := ""
+var clan_crest: TextureRect
+var fighter_line: Label
+var fighter_status: Label
+var fighter_button: Button
 
 func setup(selected_language: String) -> void:
 	language = selected_language
@@ -201,6 +210,7 @@ func setup(selected_language: String) -> void:
 	zone_settings.add_child(radius)
 	guard_hint = _label("", 14, DIM)
 	controls.add_child(guard_hint)
+	_add_fighter_plate(page)
 	var footer := _row(page)
 	feedback = _label("", 14, GOLD)
 	feedback.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -224,6 +234,60 @@ func refresh(snapshot: Dictionary, visible_drops: Dictionary) -> void:
 	else:
 		_update_locations()
 		_render_resident()
+
+func _add_fighter_plate(page: VBoxContainer) -> void:
+	var plate := PanelContainer.new()
+	plate.add_theme_stylebox_override("panel", Royal.inset(Vector4(14, 8, 14, 8)))
+	page.add_child(plate)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	plate.add_child(row)
+	clan_crest = Royal.image("clan_oak", Vector2(36, 44))
+	row.add_child(clan_crest)
+	var lines := _column(1)
+	lines.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lines.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(lines)
+	fighter_line = _label("", 16, BONE)
+	lines.add_child(fighter_line)
+	fighter_status = _label("", 14, DIM)
+	lines.add_child(fighter_status)
+	fighter_button = _button(row, "", func() -> void:
+		if clan.is_empty():
+			clan_requested.emit()
+		else:
+			fighter_requested.emit())
+	Royal.button(fighter_button, true)
+	fighter_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	refresh_clan({}, {})
+
+## The fighter's plate works without any residents: the first fighter often comes before them.
+func refresh_clan(state: Dictionary, materials: Dictionary) -> void:
+	clan = str(state.get("id", ""))
+	clan_crest.visible = not clan.is_empty()
+	if clan.is_empty():
+		fighter_line.text = _t("Боец клана", "Clan fighter")
+		fighter_status.text = _t("Сначала выберите клан: он пришлёт бойца на защиту поселения.", "Choose a clan first: it sends a fighter to defend the settlement.")
+		fighter_button.text = _t("Выбрать клан", "Choose a clan")
+		fighter_button.disabled = false
+		return
+	clan_crest.texture = Royal.icon("clan_" + str(Clans.CLANS[clan].crest))
+	var hired := int(state.get("fighters", 0))
+	var limit := int(state.get("limit", 1))
+	fighter_line.text = _t("%s · в строю %d из %d", "%s · %d of %d in service") % [Clans.fighter_title(clan, language), hired, limit]
+	fighter_button.text = _t("Призвать бойца", "Call a fighter")
+	if hired >= limit:
+		fighter_status.text = ClanUI.fighters_hint(state, language)
+		fighter_button.disabled = true
+		return
+	var affordable := true
+	var price := PackedStringArray()
+	for item: String in Clans.FIGHTER_COST:
+		var have := int(materials.get(item, 0))
+		affordable = affordable and have >= int(Clans.FIGHTER_COST[item])
+		price.append("%s %d / %d" % [_item(item), have, Clans.FIGHTER_COST[item]])
+	fighter_status.text = _t("Есть / нужно: ", "Have / need: ") + " · ".join(price)
+	fighter_button.disabled = not affordable
 
 func show_message(value: String) -> void:
 	feedback.text = value

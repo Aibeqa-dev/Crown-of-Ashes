@@ -1,13 +1,11 @@
 extends Control
-## The window where a settlement joins a clan, and where its fighters are called later.
+## The window where a settlement joins a clan and reads about it later. Fighters are called in the ledger.
 
 signal chosen(clan: String)
-signal fighter_requested
 signal close_requested
 
 const Royal = preload("res://art/royal/royal.gd")
 const Clans = preload("res://scripts/clans.gd")
-const Items = preload("res://scripts/inventory_ui.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Rules = preload("res://scripts/raid_rules.gd")
 
@@ -18,7 +16,6 @@ var contents: VBoxContainer
 var status: Label
 var raid_line: Label
 var fighters_line: Label
-var hire_button: Button
 var join_buttons: Dictionary[String, Button] = {}
 
 func setup(selected_language: String) -> void:
@@ -49,34 +46,25 @@ func refresh(frame: Dictionary) -> void:
 	if joined != clan:
 		clan = joined
 		_rebuild()
-	# Tutorial hints must not cover the join buttons, while answers to a fighter call stay on top.
+	# Tutorial hints must not cover the join buttons.
 	z_index = 11 if clan.is_empty() else 5
 	if clan.is_empty():
 		return
 	var repelled := int(state.get("repelled", 0))
-	var hired := int(state.get("fighters", 0))
-	var limit := int(state.get("limit", 1))
-	fighters_line.text = _t("Бойцов в строю: %d из %d. Отбито набегов: %d.", "Fighters: %d of %d. Raids repelled: %d.") % [hired, limit, repelled]
-	var book: Dictionary = frame.get("resident_book", {})
-	var materials: Dictionary = frame.get("available_materials", {})
-	var affordable := true
-	var price := PackedStringArray()
-	for item: String in Clans.FIGHTER_COST:
-		var have := int(materials.get(item, 0))
-		affordable = affordable and have >= int(Clans.FIGHTER_COST[item])
-		price.append("%s %d / %d" % [Items.item_name(item, language), have, Clans.FIGHTER_COST[item]])
-	var full := hired >= limit
-	hire_button.disabled = full or not affordable or not bool(book.get("available", false))
-	hire_button.text = _t("Призвать бойца", "Call a fighter")
-	if full:
-		var next := Clans.FIGHTER_RENOWN.filter(func(needed: int) -> bool: return needed > repelled)
-		status.text = _t("Все бойцы клана уже с вами.", "All fighters of the clan are with you.") if next.is_empty() \
-			else _t("Следующий боец придёт после %d отбитых набегов.", "The next fighter joins after %d repelled raids.") % next[0]
-	else:
-		status.text = _t("Есть / нужно: ", "Have / need: ") + " · ".join(price)
-		if not book.get("available", false):
-			status.text += "\n" + _t("Бойца призывают у книги в центре поселения.", "Fighters are called at the ledger in the village center.")
+	fighters_line.text = _t("Бойцов в строю: %d из %d. Отбито набегов: %d.", "Fighters: %d of %d. Raids repelled: %d.") % [
+		int(state.get("fighters", 0)), int(state.get("limit", 1)), repelled]
+	status.text = fighters_hint(state, language)
 	raid_line.text = raid_text(frame.get("raid", {}), float(frame.get("calendar_time", 0.0)), language)
+
+## Says whether a fighter can be called now, and if not, what brings the next one.
+static func fighters_hint(state: Dictionary, language: String) -> String:
+	var english := language == "en"
+	if int(state.get("fighters", 0)) < int(state.get("limit", 1)):
+		return "Fighters are called in the settlement ledger, in the village center." if english else "Бойца призывают в книге поселения, в центре деревни."
+	var needed := Clans.next_renown(int(state.get("repelled", 0)))
+	if needed == 0:
+		return "All fighters of the clan are with you." if english else "Все бойцы клана уже с вами."
+	return ("The next fighter joins after %d repelled raids." if english else "Следующий боец придёт после %d отбитых набегов.") % needed
 
 static func raid_text(raid: Dictionary, now: float, language: String) -> String:
 	var english := language == "en"
@@ -136,14 +124,7 @@ func _rebuild() -> void:
 	side.add_child(HSeparator.new())
 	fighters_line = _wrapped("", 16, Royal.BONE)
 	side.add_child(fighters_line)
-	hire_button = Button.new()
-	hire_button.name = "Hire"
-	hire_button.custom_minimum_size.y = 42
-	hire_button.focus_mode = Control.FOCUS_NONE
-	Royal.button(hire_button, true)
-	hire_button.pressed.connect(fighter_requested.emit)
-	side.add_child(hire_button)
-	status = _wrapped("", 14, Royal.DIM)
+	status = _wrapped("", 15, Royal.GOLD)
 	side.add_child(status)
 	side.add_child(_wrapped(_t("Боец сам защищает поселение. В режиме стратегии его можно отправить на место правой кнопкой мыши.",
 		"Fighters defend the settlement on their own. In strategy mode, right-click to send one to a place."), 14, Royal.DIM))
