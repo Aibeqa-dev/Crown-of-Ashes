@@ -8,6 +8,7 @@ const Gear = preload("res://scripts/hero_gear.gd")
 const LIVERY = preload("res://art/ash/livery.gdshader")
 const ART := "res://art/ash/people/%s.glb"
 const GEAR_ART := "res://art/ash/gear/%s.glb"
+const LOOKS_ART := "res://art/ash/looks/%s"
 # The armour is fitted to a head whose skin ends here, for a man and for a woman. Heroes differ with their hair.
 const GEAR_CROWN := [1.589, 1.601]
 # The helmets are fitted to a face that reaches this far forward. Below the jaw the neck stays where it is.
@@ -22,6 +23,8 @@ const FACE_HAIR := Vector2(0.075, 0.030)
 const EARS := Vector2(0.084, 1.40)
 const HERO_HEIGHT := 0.90
 const STANDING_HEIGHT := 1.619
+# How much the shortest and the tallest hero differ from the usual height.
+const TALLER := 0.06
 const HEIGHT_SCALE := HERO_HEIGHT / STANDING_HEIGHT
 # Paint used on the meshes. Player choices are applied as a ratio to it.
 const SKIN_BASE := Color("d6a27d")
@@ -63,6 +66,8 @@ const PELT_HEM := 1.25
 const COLLAR := 1.32
 const NECK := Vector2(0.07, 1.44)
 static var _faces: Dictionary[String, ArrayMesh] = {}
+static var _fits: Dictionary[Mesh, Vector2] = {}
+static var _face_sheets: Dictionary[Vector3i, Texture2D] = {}
 static var _cloth: Dictionary[Mesh, PackedStringArray] = {}
 
 
@@ -77,7 +82,9 @@ static func wears_shorts(clothing: String) -> bool:
 static func visual_scale(appearance: Dictionary = {}) -> Vector3:
 	var look := Looks.normalized(appearance)
 	var width := lerpf(0.88, 1.12, float(look.build) / 100.0)
-	return Vector3(width, 1.0, width) * HEIGHT_SCALE
+	var tall := lerpf(-TALLER, TALLER, float(look.height) / 100.0)
+	width *= 1.0 + tall * 0.5
+	return Vector3(width, 1.0 + tall, width) * HEIGHT_SCALE
 
 
 static func appearance_key(data: Dictionary, role := "") -> String:
@@ -85,6 +92,8 @@ static func appearance_key(data: Dictionary, role := "") -> String:
 	var clothing := str(data.get("clothing", ""))
 	var key := "%d:%d:%d:%d:%d:%s" % [look.gender, look.build, look.skin, look.hair_style, look.hair_color,
 		clothing if Looks.OUTFITS.has(clothing) else ""]
+	if role.is_empty():
+		key += ":%d:%d:%d:%d:%d" % [look.height, look.beard, look.eyes, look.paint, look.cloth]
 	if role.is_empty() and is_undressed(data):
 		key += ":undressed"
 	if role.is_empty():
@@ -110,7 +119,7 @@ static func apply(model: Node3D, appearance: Dictionary, clothing: String, role 
 			return
 	var look := Looks.normalized(appearance)
 	var hero := role.is_empty()
-	var kind := ("hero_%s%d" % ["f" if look.gender == 1 else "m", look.hair_style]) if hero else role
+	var kind := _hero_body(look) if hero else role
 	var source := _body_source(kind)
 	if source.is_empty():
 		return
@@ -129,6 +138,9 @@ static func apply(model: Node3D, appearance: Dictionary, clothing: String, role 
 		_body(skeleton, source, look, clothing, hero, bare, livery)
 		if not bare:
 			cloth = _cloth_of(source)
+		if hero:
+			for part: Array in _head_parts(look, false):
+				_hang(skeleton, "Hair", part[0], part[1], _palette(look, clothing, true))
 	model.set_meta(LOOK_META, key)
 	skeleton.set_meta(CLOTH_META, cloth)
 	var hands: Dictionary[String, BoneAttachment3D] = {"L": _attach(skeleton, "PalmL"), "R": _attach(skeleton, "PalmR")}
@@ -185,12 +197,49 @@ static func prepare_heroes(skeleton: Skeleton3D) -> void:
 			_cloth_of(bare)
 			Shorts.worn(bare[0])
 		for style in Looks.HAIR_STYLES:
+			_head_parts({"gender": int(sex == "f"), "hair_style": style, "beard": 0}, false)
+			if style >= Looks.LOOSE_HAIR:
+				continue
 			var hero := _body_source("hero_%s%d" % [sex, style])
 			if hero.is_empty():
 				continue
 			_cloth_of(hero)
 			if not _heads.has(hero[0]):
 				_heads[hero[0]] = _head_only(hero[0], hero[1], skeleton)
+
+
+## Haircuts from LOOSE_HAIR on sit on the shaved head.
+static func _hero_body(look: Dictionary) -> String:
+	return "hero_%s%d" % [_sex(look), mini(look.hair_style, Looks.LOOSE_HAIR - 1)]
+
+
+static func _sex(look: Dictionary) -> String:
+	return "f" if look.gender == 1 else "m"
+
+
+## The beard and the loose haircut of a hero as pairs of mesh and skin. A helmet hides the haircut but not the beard.
+static func _head_parts(look: Dictionary, helmet: bool) -> Array[Array]:
+	var kinds := PackedStringArray()
+	if look.beard > 0:
+		kinds.append("beard%d_%s" % [look.beard, _sex(look)])
+	if look.hair_style >= Looks.LOOSE_HAIR and not helmet:
+		kinds.append("hair%d_%s" % [look.hair_style, _sex(look)])
+	var parts: Array[Array] = []
+	for kind: String in kinds:
+		var source: Array = _bodies[kind] if _bodies.has(kind) else _load_body(kind, LOOKS_ART % (kind + ".glb"))
+		if not source.is_empty():
+			parts.append(source)
+	return parts
+
+
+static func _hang(skeleton: Skeleton3D, part_name: String, mesh: Mesh, skin: Skin, palette: Dictionary) -> void:
+	var part := MeshInstance3D.new()
+	part.name = PART_PREFIX + part_name
+	part.mesh = mesh
+	part.skin = skin
+	part.skeleton = ^".."
+	skeleton.add_child(part, true)
+	_dye(part, palette)
 
 
 static func _body_source(kind: String) -> Array:
@@ -200,7 +249,8 @@ static func _body_source(kind: String) -> Array:
 
 
 static func _load_body(kind: String, path: String) -> Array:
-	if not ResourceLoader.exists(path, "PackedScene") and kind != "worker" and not path.begins_with(GEAR_ART.get_base_dir()):
+	if not ResourceLoader.exists(path, "PackedScene") and kind != "worker" \
+			and not path.begins_with(GEAR_ART.get_base_dir()) and not path.begins_with(LOOKS_ART.get_base_dir()):
 		return _body_source("worker")
 	var packed := load(path) as PackedScene if ResourceLoader.exists(path, "PackedScene") else null
 	if packed == null:
@@ -242,10 +292,15 @@ static func _palette(look: Dictionary, clothing: String, hero: bool) -> Dictiona
 		# In linear light, or grey hair turns blue and fair hair green.
 		"hair": (Color(Looks.HAIR_COLORS[look.hair_color]).srgb_to_linear() / HAIR_BASE.srgb_to_linear()).linear_to_srgb(),
 	}
+	if hero and (look.eyes > 0 or look.paint > 0):
+		palette.face = Vector3i(look.gender, look.eyes, look.paint)
 	var outfit: Dictionary = Looks.OUTFITS.get(clothing, {})
 	if not outfit.is_empty():
 		palette.cloth = Color(outfit.torso) / Color("3b5758") if hero else Color(outfit.torso).lightened(0.33)
 		palette.legs = Color(outfit.legs) / Color("443d36")
+	# Plain clothes come in the colour that the hero has chosen. Leather and padding keep their own.
+	if hero and look.cloth > 0 and clothing in ["", "clothing"]:
+		palette.cloth = Color(Looks.CLOTH_COLORS[look.cloth]) / Color(Looks.CLOTH_COLORS[0])
 	return palette
 
 
@@ -286,6 +341,9 @@ static func _armoured_body(skeleton: Skeleton3D, source: Array, look: Dictionary
 	skeleton.add_child(face)
 	var palette := _palette(look, clothing, true)
 	_dye(face, palette)
+	var fit := _head_fit(source[0], look)
+	for part: Array in _head_parts(look, gear.has("head")):
+		_hang(skeleton, "Hair", _fitted(part[0], fit), part[1], palette)
 	if bare:
 		_undressed_body(skeleton, look, wears_shorts(clothing), gear)
 	var cloth := _cloth_of(source) if dressed else PackedStringArray()
@@ -320,16 +378,7 @@ static func _face_of(original: Mesh, look: Dictionary, helmet: bool, dressed := 
 	var key := "%d:%s:%s" % [original.get_instance_id(), helmet, dressed]
 	if _faces.has(key):
 		return _faces[key]
-	var crown := 0.0
-	var nose := -INF
-	for surface in original.get_surface_count():
-		if _surface_name(original, surface) == "skin":
-			for vertex: Vector3 in original.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]:
-				crown = maxf(crown, vertex.y)
-				if vertex.y > GEAR_NECK.y:
-					nose = maxf(nose, vertex.z)
-	var rise := float(GEAR_CROWN[look.gender]) / crown if crown > 0.0 else 1.0
-	var forward := GEAR_NOSE - nose if nose > 0.0 else 0.0
+	var fit := _head_fit(original, look)
 	var result := ArrayMesh.new()
 	for surface in original.get_surface_count():
 		var kind := _surface_name(original, surface)
@@ -339,9 +388,7 @@ static func _face_of(original: Mesh, look: Dictionary, helmet: bool, dressed := 
 		var arrays := original.surface_get_arrays(surface)
 		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		for index in vertices.size():
-			vertices[index].y *= rise
-			if head:
-				vertices[index].z += forward * smoothstep(GEAR_NECK.x, GEAR_NECK.y, vertices[index].y)
+			vertices[index] = _fit(vertices[index], fit, head)
 		arrays[Mesh.ARRAY_VERTEX] = vertices
 		if helmet and head and kind != "eye":
 			var shown := func(index: int) -> bool:
@@ -357,6 +404,47 @@ static func _face_of(original: Mesh, look: Dictionary, helmet: bool, dressed := 
 		result.surface_set_material(result.get_surface_count() - 1, original.surface_get_material(surface))
 	_faces[key] = result
 	return result
+
+
+## How far the head of a body must rise, as a factor, and move forward to meet the armour.
+static func _head_fit(original: Mesh, look: Dictionary) -> Vector2:
+	if _fits.has(original):
+		return _fits[original]
+	var crown := 0.0
+	var nose := -INF
+	for surface in original.get_surface_count():
+		if _surface_name(original, surface) == "skin":
+			for vertex: Vector3 in original.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]:
+				crown = maxf(crown, vertex.y)
+				if vertex.y > GEAR_NECK.y:
+					nose = maxf(nose, vertex.z)
+	_fits[original] = Vector2(float(GEAR_CROWN[look.gender]) / crown if crown > 0.0 else 1.0,
+		GEAR_NOSE - nose if nose > 0.0 else 0.0)
+	return _fits[original]
+
+
+static func _fit(place: Vector3, fit: Vector2, head: bool) -> Vector3:
+	place.y *= fit.x
+	if head:
+		place.z += fit.y * smoothstep(GEAR_NECK.x, GEAR_NECK.y, place.y)
+	return place
+
+
+## A beard or a haircut moved together with the head that wears armour.
+static func _fitted(original: Mesh, fit: Vector2) -> ArrayMesh:
+	var key := "%d:fitted" % original.get_instance_id()
+	if not _faces.has(key):
+		var result := ArrayMesh.new()
+		for surface in original.get_surface_count():
+			var arrays := original.surface_get_arrays(surface)
+			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			for index in vertices.size():
+				vertices[index] = _fit(vertices[index], fit, true)
+			arrays[Mesh.ARRAY_VERTEX] = vertices
+			result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			result.surface_set_material(result.get_surface_count() - 1, original.surface_get_material(surface))
+		_faces[key] = result
+	return _faces[key]
 
 
 static func _faces_where(indices: PackedInt32Array, shown: Callable) -> PackedInt32Array:
@@ -439,12 +527,56 @@ static func _dye(body: MeshInstance3D, palette: Dictionary) -> void:
 		if material == null or not palette.has(material.resource_name):
 			continue
 		var tint: Color = palette[material.resource_name]
+		var face: Vector3i = palette.get("face", Vector3i.ZERO) if material.resource_name == "skin" else Vector3i.ZERO
+		var key: Variant = tint if face == Vector3i.ZERO else [tint, face]
 		var colors: Dictionary = _dyes.get_or_add(material, {})
-		if not colors.has(tint):
+		if not colors.has(key):
 			var dyed := material.duplicate() as BaseMaterial3D
 			dyed.albedo_color = tint
-			colors[tint] = dyed
-		body.set_surface_override_material(index, colors[tint])
+			if face != Vector3i.ZERO:
+				# Paint lies over the skin, so the tone of the skin does not change it.
+				dyed.detail_enabled = true
+				dyed.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MIX
+				dyed.detail_albedo = _face_sheet(face)
+				dyed.detail_normal = material.normal_texture
+			colors[key] = dyed
+		body.set_surface_override_material(index, colors[key])
+
+
+## Eye colour and paint of a face in one see-through sheet: gender, eyes and paint.
+static func _face_sheet(face: Vector3i) -> Texture2D:
+	if _face_sheets.has(face):
+		return _face_sheets[face]
+	var sheet: Image = null
+	var file := LOOKS_ART % ("hero_%s_" % ("f" if face.x == 1 else "m"))
+	if face.z > 0:
+		sheet = _picture(file + "paint_%d.webp" % face.z)
+	if face.y > 0:
+		var iris := _picture(file + "iris.webp")
+		var spot := iris.get_used_rect()
+		var tint := Color(Looks.EYE_COLORS[face.y])
+		for y in range(spot.position.y, spot.end.y):
+			for x in range(spot.position.x, spot.end.x):
+				var pixel := iris.get_pixel(x, y)
+				if pixel.a > 0.0:
+					iris.set_pixel(x, y, Color(pixel.r * tint.r, pixel.g * tint.g, pixel.b * tint.b, pixel.a))
+		if sheet == null:
+			sheet = iris
+		else:
+			sheet.blend_rect(iris, spot, spot.position)
+	sheet.fix_alpha_edges()
+	sheet.generate_mipmaps()
+	_face_sheets[face] = ImageTexture.create_from_image(sheet)
+	return _face_sheets[face]
+
+
+static func _picture(path: String) -> Image:
+	var picture := (load(path) as Texture2D).get_image()
+	if picture.is_compressed():
+		picture.decompress()
+	picture.clear_mipmaps()
+	picture.convert(Image.FORMAT_RGBA8)
+	return picture
 
 
 # The bare body shares the rig, so it bends with every clip.

@@ -151,7 +151,8 @@
 | `gundar` | Гундар Костолом | Nester Surovy |
 | `morana` | Морана Вещая | Horpyna |
 | `artyom`, `elizaveta` | Жители | Artyom, Elizaveta |
-| `charlie`, `julianna` | Герои | Charlie, Julianna Evergreen |
+| `dmitry`, `eugene`, `gogi` | Герои, мужские голоса | Dmitry, Юджин Б, Gogi Kavkaz |
+| `ann`, `lumi`, `elen` | Герои, женские голоса | Ann Stille, Lumi, Elen Kuragina |
 
 ## Тревожная музыка
 

@@ -3,18 +3,25 @@ extends RefCounted
 ## Words are Russian, so in English the raiders only roar and the residents stay silent.
 
 const Library = preload("res://scripts/sound_library.gd")
+const Looks = preload("res://art/character_sprites.gd")
 
 const RAIDERS := ["harry", "callum", "ivan"]
 const BOSSES := {"boss_ulf": "ulf", "boss_ragna": "ragna", "boss_gundar": "gundar", "boss_morana": "morana"}
-const HEROES := ["charlie", "julianna"]
+## The voices that a player picks from: three men and three women, in the order of the hero editor.
+const HEROES := ["dmitry", "eugene", "gogi", "ann", "lumi", "elen"]
+## The lowest and the highest setting of a hero change the pitch by this factor.
+const HERO_PITCH := 1.12
 const MAN := "artyom"
 const WOMAN := "elizaveta"
 const WOMEN := ["Mira", "Vera", "Darya", "Lada", "Мира", "Вера", "Дарья", "Лада", "Алёна"]
-const DB := {"death": 0.0, "hurt": -2.0, "roar": 0.0, "arrive": 3.0, "move": 2.0}
+const DB := {"death": 0.0, "hurt": -2.0, "roar": 0.0, "arrive": 3.0, "move": 2.0, "cheer": 1.0}
 ## Two people never start to speak within this time. Cries of pain do not wait.
 const SPEECH_GAP := 1.6
 const RAID_CALLS := Vector2(3.5, 8.0)
 const CALL_REACH := 15.0
+## The heroes answer the alarm one after another.
+const CHEER_DELAY := 3.4
+const CHEER_GAP := 1.3
 const FIGHT_REACH := 4.0
 const GREETING_REACH := 2.3
 const GREETING_AGAIN := 90.0
@@ -45,12 +52,15 @@ func setup(sounds: Node3D, entities: Dictionary) -> void:
 static func voice_of(group: String, id: String, variant: String, data := {}) -> String:
 	match group:
 		"players":
-			return HEROES[clampi(int(data.get("appearance", {}).get("gender", 0)), 0, 1)]
+			return HEROES[Looks.normalized(data.get("appearance", {})).voice]
 		"npcs":
 			return WOMAN if str(data.get("name", "")).get_slice(" ", 0) in WOMEN else MAN
 		"bandits":
 			return BOSSES.get(variant, RAIDERS[posmod(id.hash(), RAIDERS.size())])
 	return ""
+
+static func pitch_of(appearance: Dictionary) -> float:
+	return pow(HERO_PITCH, float(Looks.normalized(appearance).pitch) / 50.0 - 1.0)
 
 ## A cry of pain or death. It cuts into any speech.
 func cry(entity: Dictionary, kind: String, delay := 0.0) -> void:
@@ -70,6 +80,7 @@ func observe(previous: Dictionary, frame: Dictionary, own_id: String, language: 
 	var raid: bool = frame.get("raid", {}).get("state") == "active"
 	if raid and not _raid and not initial:
 		_speak_up("alarm", 1.2)
+		_cheer(frame.get("players", {}))
 	_raid = raid
 	if not initial and _burning(frame) > _burning(previous):
 		_speak_up("fire", 0.8)
@@ -157,6 +168,19 @@ func _small_talk(focus: Vector2) -> void:
 			_say(entity, "work")
 			return
 
+# The heroes nearby shout their battle cry when a raid begins.
+func _cheer(players: Dictionary) -> void:
+	var hero: Dictionary = _entities.get("players:" + _own_id, {})
+	if _language != "ru" or hero.is_empty():
+		return
+	var delay := CHEER_DELAY
+	for entity: Dictionary in _entities.values():
+		if entity.group != "players" or float(players.get(entity.id, {}).get("health", 0.0)) <= 0.0 \
+				or entity.target.distance_to(hero.target) > CALL_REACH:
+			continue
+		_say(entity, "charge", delay, float(DB.cheer))
+		delay += CHEER_GAP
+
 # The nearest resident who has such a line says it.
 func _speak_up(kind: String, delay := 0.0) -> bool:
 	if _language != "ru":
@@ -176,13 +200,16 @@ func _speak_up(kind: String, delay := 0.0) -> bool:
 	_say(speaker, kind, delay)
 	return true
 
-func _say(entity: Dictionary, kind: String, delay := 0.0) -> void:
+func _say(entity: Dictionary, kind: String, delay := 0.0, gain_db := float(DB.get(kind, 0.0))) -> void:
 	_quiet = maxf(_quiet, SPEECH_GAP + delay if kind != "hurt" else 0.4)
-	_sounds.play_at(_line(_voice(entity), kind), entity.target, float(DB.get(kind, 0.0)), _sounds.VOICE, delay)
+	_sounds.play_at(_line(_voice(entity), kind), entity.target, gain_db, _sounds.VOICE, delay, entity.get("voice_pitch", 1.0))
 
 func _voice(entity: Dictionary) -> String:
 	if not entity.has("voice"):
-		entity.voice = voice_of(entity.group, entity.id, entity.spec, _sounds.record_of(entity))
+		var data: Dictionary = _sounds.record_of(entity)
+		entity.voice = voice_of(entity.group, entity.id, entity.spec, data)
+		if entity.group == "players":
+			entity.voice_pitch = pitch_of(data.get("appearance", {}))
 	return entity.voice
 
 static func _line(voice: String, kind: String) -> String:

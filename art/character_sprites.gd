@@ -2,9 +2,24 @@ extends RefCounted
 ## Shared character art for the editor and the isometric world.
 
 const GENDERS := 2
-const HAIR_STYLES := 5
+const HAIR_STYLES := 8
+## From this one on the hair is a part of its own on a shaved head.
+const LOOSE_HAIR := 5
+## Stubble, moustache, short, full, long and braided. Only men grow them.
+const BEARDS := 6
+## None, scar, war stripes, woad and soot.
+const FACE_PAINTS := 5
+## The first colour is the one that the face is painted with.
+const EYE_COLORS := ["8296a0", "3f78b8", "5c8a4a", "6e4425", "b3782c", "2b1c14"]
+## The first cloth keeps the colour of the coat.
+const CLOTH_COLORS := ["5f7371", "843a33", "465a86", "586b42", "93763f", "6a4d76", "9a968c", "36373b"]
+## Three men and then three women. Any hero may take any of them.
+const VOICES := 6
+const VOICES_OF_ONE := 3
 const SKIN_COLORS := ["efc49e", "dca97f", "bf885f", "9b684d", "774a39", "59382e"]
-const HAIR_COLORS := ["302a2b", "50362d", "84543b", "ac6f4b", "cfac74", "a3aaa6"]
+const HAIR_COLORS := ["302a2b", "50362d", "84543b", "ac6f4b", "cfac74", "a3aaa6", "6b2f20", "8d7d6c", "ddd7ca", "17181d"]
+## Residents are born with one of these.
+const NATURAL_HAIR := 6
 const MOSAIC_COLORS := ["464148", "75686a", "a28e83", "584e56", "867a7d"]
 const BANDIT_OUTFIT := "bandit"
 const OUTFITS := {
@@ -28,12 +43,21 @@ static var _textures: Dictionary = {}
 
 static func normalized(appearance: Variant) -> Dictionary:
 	var values: Dictionary = appearance if appearance is Dictionary else {}
+	var gender := _bounded(values.get("gender"), GENDERS - 1, 0)
+	# Whatever an older save does not know gets the value that changes nothing.
 	return {
-		"gender": _bounded(values.get("gender"), GENDERS - 1, 0),
+		"gender": gender,
 		"build": _bounded(values.get("build"), 100, 50),
 		"skin": _bounded(values.get("skin"), SKIN_COLORS.size() - 1, 1),
 		"hair_style": _bounded(values.get("hair_style"), HAIR_STYLES - 1, 0),
 		"hair_color": _bounded(values.get("hair_color"), HAIR_COLORS.size() - 1, 1),
+		"height": _bounded(values.get("height"), 100, 50),
+		"beard": 0 if gender == 1 else _bounded(values.get("beard"), BEARDS - 1, 0),
+		"eyes": _bounded(values.get("eyes"), EYE_COLORS.size() - 1, 0),
+		"paint": _bounded(values.get("paint"), FACE_PAINTS - 1, 0),
+		"cloth": _bounded(values.get("cloth"), CLOTH_COLORS.size() - 1, 0),
+		"voice": _bounded(values.get("voice"), VOICES - 1, gender * VOICES_OF_ONE),
+		"pitch": _bounded(values.get("pitch"), 100, 50),
 	}
 
 
@@ -47,8 +71,8 @@ static func texture(appearance: Variant, frame: int = 0, back: bool = false, gar
 	var look := normalized(appearance)
 	var stride := clampi(frame, 0, 2)
 	var outfit := garment if OUTFITS.has(garment) else ""
-	var key := "%d:%d:%d:%d:%d:%d:%d:%s" % [look.gender, roundi(look.build / 20.0), look.skin,
-		look.hair_style, look.hair_color, stride, int(back), outfit]
+	var key := "%d:%d:%d:%d:%d:%d:%d:%d:%s" % [look.gender, roundi(look.build / 20.0), look.skin,
+		look.hair_style, look.hair_color, look.beard, stride, int(back), outfit]
 	if not _textures.has(key):
 		if _textures.size() >= CACHE_LIMIT:
 			_textures.erase(_textures.keys().front())
@@ -150,7 +174,7 @@ static func _bandit_hood(image: Image, skin: Color, back: bool) -> void:
 static func _head(image: Image, look: Dictionary, skin: Color, shadow: Color, light: Color, hair: Color, ink: Color, back: bool) -> void:
 	var hair_dark := hair.darkened(0.29)
 	var hair_light := hair.lightened(0.17)
-	if look.hair_style == 3:
+	if look.hair_style in [3, 7]:
 		_rect(image, 6, 6, 2, 7, hair_dark)
 		_rect(image, 12, 6, 2, 6, hair)
 		_rect(image, 6, 8, 1, 3, hair_light)
@@ -162,6 +186,12 @@ static func _head(image: Image, look: Dictionary, skin: Color, shadow: Color, li
 		_rect(image, 12, 6, 1, 1, ink)
 		if look.gender == 1:
 			_rect(image, 10, 7, 1, 1, light)
+		if look.beard > 0:
+			_rect(image, 11, 7, 3, 1, hair_dark)
+		if look.beard > 1:
+			_poly(image, [[9,7],[11,8],[14,8],[13,10],[10,10]], hair)
+		if look.beard > 3:
+			_rect(image, 11, 10, 2, 2, hair_dark)
 	else:
 		_rect(image, 8, 7, 4, 1, shadow)
 	match int(look.hair_style):
@@ -171,15 +201,21 @@ static func _head(image: Image, look: Dictionary, skin: Color, shadow: Color, li
 		1:
 			_poly(image, [[6,4],[9,0],[13,0],[15,3],[14,4],[10,4],[7,7]], hair)
 			_rect(image, 9, 1, 4, 1, hair_light)
+		5:
+			_poly(image, [[8,3],[9,0],[13,0],[14,3],[11,4]], hair)
+			_rect(image, 9, 1, 3, 1, hair_light)
+		6:
+			_rect(image, 8, 0, 5, 2, hair)
+			_rect(image, 7, 1, 2, 6, hair_dark)
 		2:
 			_rect(image, 7, 2, 7, 3, hair)
 			for tuft in [Vector2i(7, 2), Vector2i(9, 1), Vector2i(11, 1), Vector2i(13, 2)]:
 				_rect(image, tuft.x, tuft.y, 2, 2, hair_light)
 			_rect(image, 6, 4, 3, 2, hair_dark)
-		3:
+		3, 7:
 			_poly(image, [[6,5],[8,1],[12,1],[14,3],[15,6],[13,5],[11,4],[8,5],[7,9]], hair)
 			_rect(image, 8, 2, 4, 1, hair_light)
-	if back and int(look.hair_style) != 4:
+	if back and int(look.hair_style) not in [4, 5, 6]:
 		_poly(image, [[7,4],[12,3],[14,5],[13,8],[11,9],[8,8],[7,7]], hair_dark)
 		_rect(image, 9, 5, 4, 1, hair)
 

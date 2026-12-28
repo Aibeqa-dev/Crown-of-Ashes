@@ -8,10 +8,14 @@ const Avatar3D = preload("res://scripts/world_avatar_3d.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
 const Profiles = preload("res://scripts/character_profiles.gd")
 
-const FIRST := {"name": "Алёна", "gender": 1, "build": 83, "skin": 4, "hair_style": 2, "hair_color": 1}
-const SECOND := {"name": "Ярослав", "gender": 0, "build": 18, "skin": 2, "hair_style": 3, "hair_color": 4}
-const HOST := {"name": "Светлана", "gender": 1, "build": 66, "skin": 1, "hair_style": 1, "hair_color": 5}
-const GUEST := {"name": "Фёдор", "gender": 0, "build": 42, "skin": 3, "hair_style": 4, "hair_color": 2}
+const FIRST := {"name": "Алёна", "gender": 1, "build": 83, "skin": 4, "hair_style": 2, "hair_color": 1,
+	"height": 71, "beard": 0, "eyes": 2, "paint": 1, "cloth": 4, "voice": 5, "pitch": 20}
+const SECOND := {"name": "Ярослав", "gender": 0, "build": 18, "skin": 2, "hair_style": 7, "hair_color": 9,
+	"height": 12, "beard": 5, "eyes": 5, "paint": 3, "cloth": 7, "voice": 1, "pitch": 88}
+const HOST := {"name": "Светлана", "gender": 1, "build": 66, "skin": 1, "hair_style": 6, "hair_color": 5,
+	"height": 50, "beard": 0, "eyes": 0, "paint": 0, "cloth": 0, "voice": 2, "pitch": 50}
+const GUEST := {"name": "Фёдор", "gender": 0, "build": 42, "skin": 3, "hair_style": 4, "hair_color": 2,
+	"height": 100, "beard": 3, "eyes": 1, "paint": 2, "cloth": 1, "voice": 0, "pitch": 0}
 
 class GuestProfiles extends Profiles:
 	var has_draft := false
@@ -256,11 +260,10 @@ func _confirm_character(client: Node, character: Dictionary, mode: String) -> bo
 		return false
 	var editor: Control = client.menu.editor
 	editor.name_field.text = "  " + character.name + "  "
-	for setting in ["gender", "skin", "hair_style", "hair_color"]:
-		var option: OptionButton = editor.selectors[setting]
-		option.select(character[setting])
-		option.item_selected.emit(character[setting])
-	editor.build_slider.value = character.build
+	for setting: String in editor.options:
+		editor.options[setting][character[setting]].pressed.emit()
+	for setting: String in editor.sliders:
+		editor.sliders[setting].value = character[setting]
 	var matches := false
 	if is_instance_valid(editor.preview_3d):
 		var model: Node3D = editor.preview_3d._avatar

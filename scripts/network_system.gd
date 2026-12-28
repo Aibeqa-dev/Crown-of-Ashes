@@ -10,7 +10,7 @@ signal lobby_updated(state: Dictionary)
 const Simulation = preload("res://scripts/simulation.gd")
 const LanDiscovery = preload("res://scripts/lan_discovery.gd")
 const SnapshotStream = preload("res://scripts/snapshot_stream.gd")
-const WIRE_VERSION := 68
+const WIRE_VERSION := 73
 const DEFAULT_PORT := 24680
 const CHANNEL_COUNT := 3
 const RATE := 42.0
@@ -572,7 +572,7 @@ func sync_lobby_state(title: String, rows: Array, started: bool) -> void:
 	lobby_updated.emit(lobby_state)
 
 func _valid_profile(display_name: String, token: String, appearance: Dictionary) -> bool:
-	if display_name.is_empty() or display_name.length() > 28 or token.length() != 48 or appearance.size() > 8:
+	if display_name.is_empty() or display_name.length() > 28 or token.length() != 48 or appearance.size() > 16:
 		return false
 	for character in token:
 		if not character in "0123456789abcdef":
