@@ -10,6 +10,7 @@ const SnowMotion = preload("res://scripts/snow_motion_3d.gd")
 const TrenchWorks = preload("res://scripts/trench_works_3d.gd")
 const RiverWorks = preload("res://scripts/river_works.gd")
 const RiverWorks3D = preload("res://scripts/river_works_3d.gd")
+const FellingArrow = preload("res://scripts/felling_arrow_3d.gd")
 const Drifts = preload("res://scripts/snow_drifts.gd")
 const World = preload("res://scripts/world_system.gd")
 const Placement = preload("res://scripts/building_placement.gd")
@@ -25,6 +26,7 @@ const BuildingFade = preload("res://scripts/building_fade_3d.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const TreeRemains = preload("res://scripts/tree_remains_3d.gd")
 const FallingTrunk = preload("res://scripts/falling_trunk.gd")
+const Wind = preload("res://scripts/wind.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const BossMarks = preload("res://scripts/boss_marks_3d.gd")
@@ -239,6 +241,7 @@ var yard_things := YardThings.new()
 var trench_works := TrenchWorks.new()
 ## The bridges, fords and dams of the rivers.
 var river := RiverWorks3D.new()
+var felling_arrow := FellingArrow.new()
 var _hearths := Hearths.new()
 var _wildfire := Wildfire.new()
 var sounds := WorldSounds.new()
@@ -303,6 +306,8 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	add_child(trench_works)
 	river.setup(_terrain, _models, motion.ground_fx, fog.is_explored)
 	add_child(river)
+	felling_arrow.ground = _ground
+	add_child(felling_arrow)
 	_boss_marks.setup(_ground, motion.ground_fx)
 	_boss_marks.shaken = _shake
 	_boss_marks.preferences(_quality == "low", _reduced_motion)
@@ -429,6 +434,20 @@ func reset_turn() -> void:
 	# Come back the short way, however many times the camera went around.
 	_yaw = wrapf(_yaw, -PI, PI)
 	_turn = 0.0
+
+## Shows where a tree falls if the hero chops it down now, by the same rule as `strike_deposit` on the host.
+func mark_felling(cell: Vector2i, hero: Vector2) -> void:
+	var blows := steady_wind()
+	var angle := blows.angle() if Wind.leans(blows) else (Vector2(cell) - hero).angle()
+	felling_arrow.point_from(cell, angle, FallingTrunk.length_at(_world.terrain(cell), cell), hero, _surface_revision)
+
+func steady_wind() -> Vector2:
+	return weather.steady_wind(_calendar)
+
+## How a direction on the map runs across the screen, with y pointing down.
+func map_direction_to_screen(direction: Vector2) -> Vector2:
+	var way := Vector3(direction.x, 0.0, direction.y)
+	return Vector2(way.dot(camera.global_basis.x), -way.dot(camera.global_basis.y)).normalized()
 
 ## Direction on the map that points up on the screen.
 func heading() -> Vector2:

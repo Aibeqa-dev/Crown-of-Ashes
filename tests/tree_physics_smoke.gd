@@ -6,6 +6,7 @@ const Trunk = preload("res://scripts/falling_trunk.gd")
 const TreeFalls = preload("res://scripts/tree_falls.gd")
 const Remains = preload("res://scripts/tree_remains_3d.gd")
 const Rules = preload("res://scripts/resource_rules.gd")
+const Wind = preload("res://scripts/wind.gd")
 const STEP := 0.05
 const QUIET := ["A piece keeps its length", "The host and a client get the same fall", "The pieces come to rest"]
 const HOUSE := [1.5, -1.5, 4.5, 1.5, 1.8]
@@ -29,8 +30,11 @@ func _initialize() -> void:
 	player = sim.data.players[id]
 	mate = sim.data.players[friend]
 	_check_people()
+	_check_stump()
 	_check_house()
+	_check_pieces()
 	_check_careful()
+	_check_wind()
 	print("TREE_PHYSICS_OK" if _passed else "TREE_PHYSICS_FAILED")
 	quit(0 if _passed else 1)
 
@@ -109,6 +113,28 @@ func _check_people() -> void:
 	_check(int(sim.intents[friend].combat_hits) == 1, "The blow is seen and heard")
 	_check(sim._input_summary(friend, mate).pace.walk > 0.0, "Then he walks again")
 
+## The woodcutter leans on the trunk, and beside a wall the trunk slides down whole.
+func _check_stump() -> void:
+	for wall: int in [0, 1, 2]:
+		for aside: float in [-0.35, 0.0, 0.35]:
+			var cell := _lonely_tree()
+			if wall > 0:
+				_place_house(cell + Vector2i(wall, -1))
+			var stands := Vector2(cell) + Vector2.LEFT.rotated(aside) * 0.45
+			player.merge({"x": stands.x, "y": stands.y, "stamina": 100.0, "health": 100.0}, true)
+			mate.merge({"x": cell.x - 9.0, "y": float(cell.y)}, true)
+			_chop(cell)
+			_let_fall(6.0)
+			_check(player.health > 99.0 and Sim.position(player).distance_to(stands) < 0.01,
+				"The foot of the trunk spares the woodcutter, house at %d, aside %.2f: %.1f" % [wall, aside, player.health])
+			_remove_house()
+	# A tree that comes down on the same spot still hurts.
+	var tree := _lonely_tree()
+	player.merge({"x": tree.x - 0.45, "y": float(tree.y), "health": 100.0}, true)
+	sim.storms.topple_tree(sim, tree, PI)
+	_let_fall(1.5)
+	_check(player.health < 80.0, "A tree that falls on somebody at the stump hurts: %.1f" % player.health)
+
 func _check_house() -> void:
 	var cell := _lonely_tree()
 	player.merge({"x": cell.x - 1.0, "y": float(cell.y), "stamina": 100.0, "health": 100.0}, true)
@@ -125,10 +151,26 @@ func _check_house() -> void:
 	_advance(5.0)
 	print("  %.2f ms per server step while the pieces move, %.2f ms after" % [busy, (Time.get_ticks_usec() - began) / 100000.0])
 	_check(absf(120.0 * (1.0 - TreeFalls.WRECK) - float(house.hp)) < 0.1, "The house is damaged: %.1f" % house.hp)
-	_check(mate.health < 100.0 and mate.health > 70.0, "Whoever stands under the pieces is hit once: %.1f" % mate.health)
 	_check(sim.save() == OK, "The world is saved with a broken tree")
 	_advance(8.0)
 	_check(not entry.has("walls") and sim.tree_falls._falling.is_empty(), "The finished fall costs nothing more")
+
+## Pieces fly differently every time, so several trees break on the house over the same place.
+func _check_pieces() -> void:
+	var hits := 0
+	_remove_house()
+	for turn in 6:
+		var cell := _lonely_tree()
+		_place_house(cell + Vector2i(2, -1))
+		player.merge({"x": cell.x - 9.0, "y": float(cell.y)}, true)
+		mate.merge({"x": cell.x + 1.0, "y": float(cell.y), "health": 100.0}, true)
+		sim.storms.topple_tree(sim, cell, -0.25 + turn * 0.1)
+		_let_fall(6.0)
+		hits += int(mate.health < 100.0)
+		_check(mate.health >= 100.0 - TreeFalls.PIECE_DAMAGE.y, "One tree hits only once: %.1f" % mate.health)
+		if turn < 5:
+			_remove_house()
+	_check(hits > 0, "Whoever stands under the pieces is hit: %d of 6" % hits)
 
 func _check_careful() -> void:
 	var house: Dictionary = sim.data.buildings.target
@@ -137,17 +179,71 @@ func _check_careful() -> void:
 	var trunk := _fall(cell, angle, [[house.x - 0.5, house.y - 0.5, house.x + 1.5, house.y + 1.5, 1.8]], 0.05)
 	_check(not trunk.hits_wall, "A resident does not fell a tree onto the house: %.2f" % angle)
 
+## The wind decides where a felled tree falls, wherever the woodcutter stands.
+func _check_wind() -> void:
+	_remove_house()
+	mate.merge({"x": player.spawn_x, "y": player.spawn_y}, true)
+	for quarter in 4:
+		var wished := quarter * PI * 0.5
+		var cell := _lonely_tree()
+		_set_air(func(blows: Vector2) -> bool: return Wind.leans(blows) and absf(angle_difference(blows.angle(), wished)) < 0.5)
+		var blows := Wind.steady(sim.calendar_time(), sim.weather_seed())
+		player.merge({"x": cell.x - 1.0, "y": float(cell.y), "health": 100.0}, true)
+		_strike_down(player, cell)
+		var fall: float = sim.data.deposits[Sim.cell_key(cell)].fall
+		_check(absf(angle_difference(fall, blows.angle())) < 0.11, "The tree falls with the wind: %.2f, wind %.2f" % [fall, blows.angle()])
+		_let_fall(3.0)
+		_check((player.health < 80.0) == (quarter == 2), "Only the wind in his face endangers the woodcutter: %.1f" % player.health)
+	# A resident fells with the wind too, but turns the tree away from a house.
+	for house: bool in [false, true]:
+		var cell := _lonely_tree()
+		_set_air(func(blows: Vector2) -> bool: return Wind.leans(blows) and absf(blows.angle()) < 0.3)
+		var blows := Wind.steady(sim.calendar_time(), sim.weather_seed())
+		if house:
+			_place_house(cell + Vector2i(2, -1))
+		player.merge({"x": player.spawn_x, "y": player.spawn_y}, true)
+		_strike_down({"x": float(cell.x), "y": cell.y - 1.0, "bag": player.bag}, cell)
+		var entry: Dictionary = sim.data.deposits[Sim.cell_key(cell)]
+		var aside := absf(angle_difference(entry.fall, blows.angle()))
+		_check(aside > 0.3 if house else aside < 0.01, "A resident heeds the wind, house %s: %.2f aside" % [house, aside])
+		_remove_house()
+
 func _place_house(at: Vector2i) -> void:
 	sim.data.buildings.target = {"type": "house", "x": at.x, "y": at.y, "owner": sim.settlement_owner(id), "progress": 100.0,
 		"hp": 120.0, "paid": {}, "stock": {}, "turns": 0, "entry_dx": 0, "entry_dy": 1, "width": 2, "height": 2}
 	sim.index_building("target")
 
+## Moves the calendar to a moment with the wished wind.
+func _set_air(wished: Callable) -> void:
+	for second in range(0, 40000, 3):
+		if wished.call(Wind.steady(second, sim.weather_seed())):
+			sim.calendar_offset = second - sim.clock
+			return
+	_check(false, "No such wind")
+
 func _chop(cell: Vector2i) -> void:
+	_set_air(func(blows: Vector2) -> bool: return not Wind.leans(blows))
+	_strike_down(player, cell)
+
+func _strike_down(actor: Dictionary, cell: Vector2i) -> void:
 	for _hit in 9:
-		player.stamina = 100.0
-		if sim.strike_deposit(player, cell, "wood", Rules.RULES.wood, true).begins_with("tree_felled:"):
+		if actor.has("stamina"):
+			actor.stamina = 100.0
+		if sim.strike_deposit(actor, cell, "wood", Rules.RULES.wood, true).begins_with("tree_felled:"):
 			return
 	_check(false, "The tree falls")
+
+func _remove_house() -> void:
+	for spot: Vector2i in sim.footprint.keys():
+		if sim.footprint[spot] == "target":
+			sim.footprint.erase(spot)
+	sim.data.buildings.erase("target")
+
+## Only the trees move, so no raider or wolf can disturb the count.
+func _let_fall(seconds: float) -> void:
+	for _step in roundi(seconds / STEP):
+		sim.clock += STEP
+		sim.tree_falls.advance(sim)
 
 func _advance(seconds: float) -> void:
 	for _step in roundi(seconds / STEP):

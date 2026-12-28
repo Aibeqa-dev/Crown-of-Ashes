@@ -8,6 +8,8 @@ const Economy = preload("res://scripts/economy_catalog.gd")
 
 const DAMAGE := 22.0
 const WIDTH := 0.6
+## The foot of the trunk only turns on the stump. Whoever stands behind it or right beside it is not under the tree.
+const CLEAR_OF_STUMP := 0.3
 ## Pieces that fly or roll off a building hurt less, and slow ones only roll past.
 const PIECE_DAMAGE := Vector2(6.0, 18.0)
 const PIECE_SPEED := Vector2(1.6, 6.0)
@@ -45,18 +47,18 @@ func fell(sim: RefCounted, cell: Vector2i, entry: Dictionary, angle: float) -> v
 		trunk.setup(cell, angle, length, [])
 	_falling.append({"trunk": trunk, "cell": cell, "at": sim.clock, "landed": false, "hurt": {}, "buildings": found})
 
-## The way a careful woodcutter brings a tree down: away from himself, but not on a house or on somebody.
-func careful_angle(sim: RefCounted, cell: Vector2i, away: float) -> float:
+## The way a careful woodcutter brings a tree down: as close to the wished angle as he can, but not on a house or on somebody.
+func careful_angle(sim: RefCounted, cell: Vector2i, wished: float) -> float:
 	var length := Trunk.length_at(sim.world.terrain(cell), cell)
 	var people: Array[Vector2] = []
 	for group: Dictionary in [sim.data.players, sim.data.npcs]:
 		for person: Dictionary in group.values():
 			if sim.position(person).distance_to(cell) < length + 1.0:
 				people.append(sim.position(person))
-	var best := away
+	var best := wished
 	var least := INF
 	for index in CAREFUL_TURNS:
-		var angle := away + TAU / CAREFUL_TURNS * (ceili(index * 0.5) * (1 if index % 2 == 0 else -1))
+		var angle := wished + TAU / CAREFUL_TURNS * (ceili(index * 0.5) * (1 if index % 2 == 0 else -1))
 		var tip := Vector2(cell) + Vector2.from_angle(angle) * length
 		var cost := 0.1 * index
 		for step in range(1, 9):
@@ -93,13 +95,18 @@ func _land(sim: RefCounted, fall: Dictionary) -> void:
 	var tip := from + Vector2(trunk.along.x, trunk.along.z) * trunk.length
 	_harm(sim, fall, func(point: Vector2) -> Vector2:
 		var nearest := Geometry2D.get_closest_point_to_segment(point, from, tip)
-		if nearest.distance_to(point) > WIDTH:
+		if _is_behind(fall, point) or nearest.distance_to(point) > WIDTH:
 			return Vector2.ZERO
 		# The trunk throws people to its side and a little along with it.
 		var aside := point - nearest
 		if aside.length() < 0.05:
 			aside = Vector2(trunk.along.x, trunk.along.z).orthogonal()
 		return aside.normalized() + Vector2(trunk.along.x, trunk.along.z) * 0.4, DAMAGE, SHOVE)
+
+## Whether the tree falls away from this point.
+static func _is_behind(fall: Dictionary, point: Vector2) -> bool:
+	var along: Vector3 = fall.trunk.along
+	return (point - Vector2(fall.cell)).dot(Vector2(along.x, along.z)) <= CLEAR_OF_STUMP
 
 func _strike_building(sim: RefCounted, fall: Dictionary) -> void:
 	var trunk: Trunk = fall.trunk
@@ -132,7 +139,7 @@ func _hit_with_pieces(sim: RefCounted, fall: Dictionary) -> void:
 		_harm(sim, fall, func(point: Vector2) -> Vector2:
 			var nearest := Geometry2D.get_closest_point_to_segment(point, from, to)
 			var along := from.distance_to(nearest) / maxf(0.01, from.distance_to(to))
-			if nearest.distance_to(point) > PIECE_WIDTH or lerpf(piece.a.y, piece.b.y, along) > PERSON:
+			if nearest.distance_to(point) > PIECE_WIDTH or lerpf(piece.a.y, piece.b.y, along) > PERSON or _is_behind(fall, point):
 				return Vector2.ZERO
 			var way := Vector2(speed.x, speed.z) + (point - nearest).normalized()
 			return way if way.length() > 0.05 else Vector2.RIGHT, lerpf(PIECE_DAMAGE.x, PIECE_DAMAGE.y, share), lerpf(0.5, 1.0, share) * SHOVE)

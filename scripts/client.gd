@@ -318,6 +318,8 @@ var frame := {}
 var world: RefCounted
 var view: Node3D
 var hud: Control
+## The tree with the arrow on the ground.
+var felling := Vector2i.MAX
 var inventory_view: Control
 var chest_view: Control
 var resident_book: Control
@@ -1350,6 +1352,7 @@ func _snapshot(next: Dictionary) -> void:
 		_refresh_resident_inventory()
 	_update_starter_hint()
 	_update_interaction_hint()
+	felling = _tree_to_fell()
 	if rebuilding and (not same_settlement or not was_rebuilding):
 		hud.notify(loc("Главный центр разрушен. Восстановите его, чтобы снова строить.",
 			"The main center was destroyed. Rebuild it to resume construction."))
@@ -1774,6 +1777,8 @@ func _physics_process(delta: float) -> void:
 		camera_anchor = player_position()
 		view.follow_player()
 	hud.set_heading(view.heading())
+	var blows: Vector2 = view.steady_wind()
+	hud.wind_plate.show_wind(blows, view.map_direction_to_screen(blows))
 	move_time += delta
 	var blocking := (not strategy and not blocked and not _pointer_builds() and bow_started_msec < 0
 		and not bow_cancelled_right and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))
@@ -1789,6 +1794,10 @@ func _physics_process(delta: float) -> void:
 		if prediction.active:
 			view.lead_player(prediction.position)
 	_mark_trench(blocked)
+	if felling == Vector2i.MAX or blocked:
+		view.felling_arrow.clear()
+	else:
+		view.mark_felling(felling, player_position())
 	if not selected_build.is_empty():
 		var cell := build_cell()
 		var dragging := fence_drag_start != Vector2i.MAX and fence_drag_start != cell
@@ -2420,6 +2429,16 @@ func _resource_tool_ready(source: String, held: String) -> bool:
 	if rule.is_empty():
 		return false
 	return Resources.tool_matches(rule.tool, held)
+
+## The tree that the axe in the hand would strike now.
+func _tree_to_fell() -> Vector2i:
+	if strategy or not panel.is_empty() or _pointer_builds() or _modal_open() or _is_down() \
+			or not Resources.tool_matches("axe", equipped_item()):
+		return Vector2i.MAX
+	var target := _pointed_resource(pointer_on_map())
+	if target.is_empty():
+		target = _near_resource()
+	return target.cell if target.get("source") == "wood" else Vector2i.MAX
 
 func _update_interaction_hint() -> void:
 	var hint := ""
