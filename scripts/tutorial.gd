@@ -377,7 +377,7 @@ func _control() -> Control:
 			return inventory._inventory_slot(_slot_of(["axe"]))
 		return null
 	if client.panel == "build":
-		return client.hud.build_buttons.get("settlement_center") if step == "build" and client.selected_build.is_empty() else null
+		return client.hud.build_control("settlement_center") if step == "build" and client.selected_build.is_empty() else null
 	if not client.panel.is_empty():
 		return null
 	var held := ["axe"] if step in ["hold_axe", "chop"] else (["pickaxe", "iron_pickaxe"] if step == "mine" else [])

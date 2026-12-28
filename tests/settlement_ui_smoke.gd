@@ -499,6 +499,8 @@ func blueprint(kind: String) -> bool:
 		await process_frame
 	if not check(client.panel == "build", "B opens construction catalog"):
 		return false
+	if client.hud.build_control(kind) != client.hud.build_buttons[kind]:
+		await press_button(client.hud.build_control(kind))
 	await press_button(client.hud.build_buttons[kind])
 	return check(client.selected_build == kind, "pick catalog blueprint " + kind)
 

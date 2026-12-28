@@ -140,6 +140,10 @@ func _windows() -> void:
 		if id == "inventory":
 			client.inventory_view.select_slot(0)
 		await _shot(id, 12)
+		if id == "build":
+			for category: String in client.hud.build_tabs:
+				client.hud.open_build_tab(category)
+				await _shot("build_" + category)
 	client.clan_view.refresh({})
 	await _shot("clan_choice", 1)
 	_open("inventory")
