@@ -58,6 +58,8 @@ var _resource_margin := 1
 ## Cells that people have turned into water, see trench_system.gd.
 var _trenches: Dictionary[Vector2i, bool] = {}
 var _trench_list := PackedInt32Array()
+## Water under a lowered drawbridge, see drawbridge.gd. People walk over it.
+var _bridged: Dictionary[Vector2i, bool] = {}
 var _survey: Survey
 ## Answers of is_puddle for the water seen so far.
 var _puddles: Dictionary[Vector2i, bool] = {}
@@ -214,6 +216,22 @@ func is_trench(cell: Vector2i) -> bool:
 	return _trenches.has(cell)
 
 
+## Replaces the water that lies under bridges. Returns whether anything changed.
+func set_bridged(cells: Dictionary[Vector2i, bool]) -> bool:
+	if cells == _bridged:
+		return false
+	_bridged = cells
+	return true
+
+
+func is_bridged(cell: Vector2i) -> bool:
+	return _bridged.has(cell)
+
+
+func bridged_cells() -> Array[Vector2i]:
+	return _bridged.keys()
+
+
 func has_trenches() -> bool:
 	return not _trenches.is_empty()
 
@@ -286,9 +304,14 @@ func resource_respawn_days(cell: Vector2i, kind: String, cycle: int = 0) -> int:
 
 
 func is_walkable(cell: Vector2i) -> bool:
-	return _walkable_tile(_terrain_value(cell))
+	return _walkable_tile(_terrain_value(cell)) or _bridged.has(cell)
 
 func is_swimmable(cell: Vector2i) -> bool:
+	return is_water(cell) and not _bridged.has(cell)
+
+
+## Water, whether a bridge lies over it or not.
+func is_water(cell: Vector2i) -> bool:
 	return contains_cell(cell) and _terrain_value(cell) in [Tile.WATER, Tile.RIVER]
 
 
@@ -329,7 +352,7 @@ func _natural_water(cell: Vector2i) -> bool:
 
 ## Any land a player can stand on. Marshes look like the ground around them, so they are not an exception.
 func is_buildable(cell: Vector2i) -> bool:
-	return is_walkable(cell)
+	return is_walkable(cell) and not _bridged.has(cell)
 
 
 func team_start(team: int) -> Vector2i:

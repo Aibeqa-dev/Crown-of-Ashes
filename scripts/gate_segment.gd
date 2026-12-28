@@ -3,13 +3,17 @@ extends Node3D
 const WorldModels = preload("res://scripts/world_models_3d.gd")
 const Motion = preload("res://scripts/asset_motion_3d.gd")
 const Line = preload("res://scripts/fence_line.gd")
+const Bridge = preload("res://scripts/drawbridge_3d.gd")
 const OPEN_CLIP := &"Open"
 
+var _model: Node3D
 var _animation: AnimationPlayer
 var _initialized := false
 var _open := false
 var _approaches: Array[int] = []
 var _links: Dictionary[int, NavigationLink3D] = {}
+var _bridges: Array[Bridge] = []
+var _bridge_plan: Array[Dictionary] = []
 
 @onready var barrier: CollisionShape3D = $Barrier/CollisionShape3D
 @onready var passage: NavigationLink3D = $Passage
@@ -18,6 +22,7 @@ func setup(models: WorldModels, height: float, span: int = 1) -> void:
 	var model := models.instantiate_model("gate_wide" if span > 1 else "gate", true)
 	models.fit_model(model, Vector2(span, 1.26 if span > 1 else 1.0), height)
 	$Visual.add_child(model)
+	_model = model
 	_animation = Motion.player_for(model)
 	var box := barrier.shape.duplicate() as BoxShape3D
 	box.size = Vector3(span, height, 0.26)
@@ -37,6 +42,43 @@ func setup(models: WorldModels, height: float, span: int = 1) -> void:
 func follow_ground(left: float, right: float) -> void:
 	$Visual.transform = Line.lean((barrier.shape as BoxShape3D).size.x, left, right)
 
+## Each bridge is {"side", "length", "near", "far"} with the heights of both banks over the node. Returns whether they changed.
+func set_bridges(plan: Array[Dictionary]) -> bool:
+	if plan == _bridge_plan:
+		return false
+	_bridge_plan = plan
+	for bridge in _bridges:
+		bridge.queue_free()
+		remove_child(bridge)
+	_bridges.clear()
+	# The wings open away from the bridge, which stands right in front of them.
+	_model.rotation.y = PI if plan.size() == 1 and plan[0].side > 0 else 0.0
+	var box := barrier.shape as BoxShape3D
+	for deck in plan:
+		var bridge := Bridge.new()
+		bridge.setup(deck.length, box.size.x - 0.06, box.size.y, deck.near, deck.far, _material("timber"), _material("metal"))
+		bridge.rotation.y = 0.0 if deck.side > 0 else PI
+		add_child(bridge)
+		bridge.set_lowered(_open, false)
+		_bridges.append(bridge)
+	return true
+
+## A bridge that stands upright hides people like the gate does. One that lies over the water hides nobody.
+func fading_parts(parts: Array[MeshInstance3D]) -> Array[MeshInstance3D]:
+	if not _open:
+		return parts
+	return parts.filter(func(part: MeshInstance3D) -> bool:
+		return not _bridges.any(func(bridge: Bridge) -> bool: return bridge.is_ancestor_of(part)))
+
+## The gate and its bridge are made of the same wood and iron.
+func _material(kind: String) -> Material:
+	for part: MeshInstance3D in $Visual.find_children("*", "MeshInstance3D", true, false):
+		for surface in part.mesh.get_surface_count():
+			var material := part.mesh.surface_get_material(surface)
+			if material != null and material.resource_name == kind:
+				return material
+	return null
+
 func set_approaches(lanes: Array[int]) -> void:
 	if _approaches != lanes:
 		_approaches = lanes
@@ -51,6 +93,8 @@ func set_open(open: bool, animate: bool = true) -> void:
 	_open = open
 	barrier.set_deferred("disabled", open)
 	_update_links()
+	for bridge in _bridges:
+		bridge.set_lowered(open, blend)
 
 	if not is_instance_valid(_animation) or not _animation.has_animation(OPEN_CLIP):
 		return

@@ -45,6 +45,7 @@ const RepairCost = preload("res://scripts/repair_cost.gd")
 const Profiles = preload("res://scripts/character_profiles.gd")
 const Resources = preload("res://scripts/resource_rules.gd")
 const Trenches = preload("res://scripts/trench_system.gd")
+const Drawbridge = preload("res://scripts/drawbridge.gd")
 const Obstacles = preload("res://scripts/obstacles.gd")
 const BOW_DRAW_SECONDS := preload("res://scripts/simulation.gd").BOW_DRAW_SECONDS
 const RANGE_SQUARED := 2.25 * 2.25
@@ -135,7 +136,9 @@ const RESULTS := {
 	"gate_widened": ["Ворота расширены до трёх секций.", "The gate now spans three fence sections."],
 	"gate_opened": ["Ворота открыты.", "Gate opened."],
 	"gate_closed": ["Ворота закрыты.", "Gate closed."],
-	"gate_occupied": ["Дождитесь, пока проход освободится.", "Wait for the passage to clear."],
+	"bridge_lowered": ["Ворота открыты, мост опущен.", "The gate is open and the bridge is down."],
+	"bridge_raised": ["Ворота закрыты, мост поднят.", "The gate is closed and the bridge is up."],
+	"gate_occupied": ["Дождитесь, пока в воротах и на мосту никого не будет.", "Wait until nobody is in the gate or on the bridge."],
 	"gate_straight_required": ["Для ворот нужны три готовые секции вашего забора в прямом ряду без ответвлений.", "A gate needs three finished sections of your fence in a straight row without branches."],
 	"build_in_progress": ["Улучшение уже начато. Продолжите работу у забора.", "The upgrade has started. Continue working beside the fence."],
 	"needs_home": ["Сначала достройте дом жителя.", "Finish a resident’s house first."],
@@ -2599,6 +2602,8 @@ func _near_building(unfinished := false) -> String:
 		if distance <= closest:
 			found = id
 			closest = distance
+		elif found.is_empty() and not unfinished and Drawbridge.is_at_far_end(view.bridges.get(id, []), player_position()):
+			found = id
 	return found
 
 func _open_building_use(id: String) -> void:
@@ -2785,6 +2790,10 @@ func _refresh_building_use() -> void:
 				else:
 					actions.push_front([loc("Расширить до трёх секций", "Widen to three sections"), "convert_gate"])
 			var open := Placement.gate_open(building)
+			if view.bridges.has(active_building):
+				detail += "\n" + (loc("Мост опущен", "The bridge is down") if open else loc("Мост поднят", "The bridge is up"))
+			elif Drawbridge.is_out_of_reach(world, building):
+				detail += "\n" + _too_wide_for_bridge()
 			detail = (loc("Открыто", "Open") if open else loc("Закрыто", "Closed")) + "\n" + detail
 			var caption := loc("Закрыть", "Close") if open else loc("Открыть", "Open")
 			actions.push_front([caption, "gate_toggle"])
@@ -2799,6 +2808,12 @@ func _refresh_building_use() -> void:
 				for item: String in cost:
 					missing = missing or int(materials.get(item, 0)) < int(cost[item])
 				actions.push_front([loc("Превратить три секции в ворота", "Convert three sections to a gate"), "convert_gate", missing])
+				var planned := building.duplicate()
+				planned.merge({"gate_axis": view.fence_gate_axis(active_building), "gate_span": Placement.WIDE_GATE_SPAN}, true)
+				if not view.bridges_of(planned).is_empty():
+					detail += "\n" + loc("Рядом вода: у ворот будет подъёмный мост.", "There is water beside it: the gate will have a drawbridge.")
+				elif Drawbridge.is_out_of_reach(world, planned):
+					detail += "\n" + _too_wide_for_bridge()
 	if frame.get("center_rebuild_required", false):
 		var locked := false
 		for action: Array in actions:
@@ -2811,16 +2826,25 @@ func _refresh_building_use() -> void:
 				locked = true
 		if locked:
 			detail += "\n" + message("rebuild_center_first")
+	# A gate can also be opened from the far end of its bridge.
+	var across := Drawbridge.is_at_far_end(view.bridges.get(active_building, []), player_position())
 	if not near:
-		detail += "\n" + (loc("Подойдите к секции забора.", "Approach the fence segment.") if fence
-			else loc("Подойдите ко входу.", "Approach the entrance."))
+		if not across:
+			detail += "\n" + (loc("Подойдите к секции забора.", "Approach the fence segment.") if fence
+				else loc("Подойдите ко входу.", "Approach the entrance."))
 		storage = null
 		for action: Array in actions:
+			if across and action[1] == "gate_toggle":
+				continue
 			if action.size() < 3:
 				action.append(true)
 			else:
 				action[2] = true
 	hud.update_interaction(kind, detail, actions, storage, title)
+
+func _too_wide_for_bridge() -> String:
+	return loc("Мост не достанет до другого берега: он длиной до %d клеток.",
+		"A bridge cannot reach the other bank: it is up to %d tiles long.") % Drawbridge.LONGEST
 
 func _building_action(action: String) -> void:
 	if active_building.is_empty():

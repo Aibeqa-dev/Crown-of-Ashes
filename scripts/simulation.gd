@@ -36,6 +36,7 @@ const Traps = preload("res://scripts/trap_system.gd")
 const Homes = preload("res://scripts/homes.gd")
 const Growth = preload("res://scripts/village_growth.gd")
 const Trenches = preload("res://scripts/trench_system.gd")
+const Drawbridge = preload("res://scripts/drawbridge.gd")
 const Prologue = preload("res://scripts/prologue.gd")
 const BUILDINGS := Economy.BUILDINGS
 const REACH := 2.25
@@ -130,6 +131,9 @@ var prologue := Prologue.new()
 var combat_until := {}
 var footprint := {}
 var open_gate_cells := {}
+# The drawbridges of all gates, see drawbridge.gd.
+var bridges: Dictionary[String, Array] = {}
+var _bridges_changed := true
 var _route_footprint := {}
 var _route_footprint_dirty := true
 var _obstacles := {}
@@ -230,11 +234,14 @@ func open(seed: int, path: String) -> String:
 	worker_system = Workers.new(self)
 	footprint.clear()
 	open_gate_cells.clear()
+	bridges.clear()
+	_bridges_changed = true
 	by_owner.clear()
 	var old_chests := Homes.retire_chests(data)
 	for id in data.buildings:
 		index_building(id)
 	_widen_saved_gates()
+	_lay_bridges()
 	for id in data.buildings:
 		var building: Dictionary = data.buildings[id]
 		if not building.has("entry_dx"):
@@ -752,6 +759,7 @@ func advance(delta: float) -> void:
 	gale = Calendar.weather(calendar_time(), weather_seed()) == "blizzard"
 	wind = Wind.at(calendar_time(), weather_seed())
 	var thawed := ice.select(calendar_time())
+	_lay_bridges()
 	for id in intents:
 		var player: Dictionary = data.players[id]
 		var intent: Dictionary = intents[id]
@@ -1768,6 +1776,7 @@ func land_changed() -> void:
 	# A trench takes deposits off the list, so their number alone does not tell what changed.
 	_deposits_known = -1
 	_route_footprint_dirty = true
+	_bridges_changed = true
 
 func resource_left(cell: Vector2i, kind: String) -> int:
 	if footprint.has(cell):
@@ -2183,15 +2192,57 @@ func set_gate(owner: String, player: Dictionary, id: String, open: bool) -> Stri
 	var building: Dictionary = data.buildings.get(id, {})
 	if building.get("owner") != owner or not Placement.is_gate(building):
 		return "denied"
-	if not near_entrance(player, building):
+	_lay_bridges()
+	var decks: Array = bridges.get(id, [])
+	if not near_entrance(player, building) and not (Drawbridge.is_at_far_end(decks, position(player)) and not afloat(position(player))):
 		return "near_entrance"
 	if Placement.gate_open(building) == open:
 		return ""
-	if not open and _gate_occupied(building):
+	if not open and (_gate_occupied(building) or _bridge_occupied(decks)):
 		return "gate_occupied"
 	building.gate_open = open
 	_sync_gate_passage(building)
+	_lay_bridges()
+	if not decks.is_empty():
+		return "bridge_lowered" if open else "bridge_raised"
 	return "gate_opened" if open else "gate_closed"
+
+## Lowers and raises the drawbridges after the gates, the buildings or the land have changed.
+func _lay_bridges() -> void:
+	if not _bridges_changed:
+		return
+	_bridges_changed = false
+	bridges = Drawbridge.all(world, data.buildings, footprint)
+	var before: Array[Vector2i] = world.bridged_cells()
+	if not world.set_bridged(Drawbridge.covered(world, data.buildings, bridges)):
+		return
+	if raid != null:
+		raid.march.renew()
+	var gone := {}
+	for cell in before:
+		if world.is_swimmable(cell):
+			gone[cell] = true
+	if gone.is_empty():
+		return
+	# The gate broke down or the land changed. Heroes and raiders fall into the water, the others jump ashore.
+	for group: String in ["npcs", "animals", "captives"]:
+		for actor: Dictionary in data[group].values():
+			var cell := Vector2i(position(actor).round())
+			if gone.has(cell):
+				var shore := _clear_standing_cell(cell, cell)
+				actor.x = float(shore.x)
+				actor.y = float(shore.y)
+
+func _bridge_occupied(decks: Array) -> bool:
+	for deck: Dictionary in decks:
+		for id: String in sessions.values():
+			if Vector2i(position(data.players[id]).round()) in deck.cells:
+				return true
+		for group: String in ["npcs", "animals", "bandits", "captives"]:
+			for actor: Dictionary in data[group].values():
+				if float(actor.get("health", actor.get("hp", 100.0))) > 0.0 and Vector2i(position(actor).round()) in deck.cells:
+					return true
+	return false
 
 func _sync_gate_passage(building: Dictionary) -> void:
 	var open := Placement.gate_open(building)
@@ -2201,6 +2252,7 @@ func _sync_gate_passage(building: Dictionary) -> void:
 		else:
 			open_gate_cells.erase(cell)
 	_route_footprint_dirty = true
+	_bridges_changed = true
 
 func _gate_occupied(building: Dictionary) -> bool:
 	var center := position(building)
@@ -2260,6 +2312,7 @@ func index_building(id: String) -> void:
 	by_owner[building.owner].append(id)
 	yards.touch()
 	_route_footprint_dirty = true
+	_bridges_changed = true
 
 func set_legacy_entrance(building: Dictionary) -> void:
 	var anchor := Vector2i(position(building))
@@ -2777,6 +2830,7 @@ func _destroy_building(id: String, building: Dictionary) -> void:
 			open_gate_cells.erase(cell)
 	yards.touch()
 	_route_footprint_dirty = true
+	_bridges_changed = true
 	var owner: String = building.owner
 	var owned: Array = by_owner.get(owner, [])
 	owned.erase(id)

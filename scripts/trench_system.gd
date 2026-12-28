@@ -33,9 +33,9 @@ var _digging: Dictionary[String, Dictionary] = {}
 static func problem(world: World, frame: Dictionary, id: String, cell: Vector2i, landmarks: Dictionary, live_resource := Callable()) -> String:
 	var origin := Placement.point(frame.players[id])
 	if not world.is_trench(cell):
-		if not world.contains_cell(cell) or not world.is_walkable(cell):
+		if not world.contains_cell(cell) or world.is_water(cell) or not world.is_walkable(cell):
 			return "dig_ground"
-		if not World.DIRECTIONS.any(func(side: Vector2i) -> bool: return world.contains_cell(cell + side) and world.is_swimmable(cell + side)):
+		if not World.DIRECTIONS.any(func(side: Vector2i) -> bool: return world.is_water(cell + side)):
 			return "dig_dry"
 	if origin.distance_to(Vector2(cell)) > REACH:
 		return "too_far"

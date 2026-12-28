@@ -149,7 +149,7 @@ static func fence_path(first: Vector2i, last: Vector2i, horizontal_first: bool) 
 
 ## A fence drawn over the water keeps only its sections on land. A line that is all water stays whole and is refused.
 static func land_path(world: RefCounted, path: Array[Vector2i]) -> Array[Vector2i]:
-	var land := path.filter(func(cell: Vector2i) -> bool: return not world.is_swimmable(cell))
+	var land := path.filter(func(cell: Vector2i) -> bool: return not world.is_water(cell))
 	return path if land.is_empty() else land
 
 static func fence_cost(kind: String, sections: int) -> Dictionary:

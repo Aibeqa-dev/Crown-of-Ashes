@@ -46,6 +46,8 @@ const YardThings = preload("res://scripts/yard_things_3d.gd")
 const Wildfire = preload("res://scripts/wildfire_3d.gd")
 const TrapFires = preload("res://scripts/trap_fires_3d.gd")
 const BuildingDamage = preload("res://scripts/building_damage_3d.gd")
+const Drawbridge = preload("res://scripts/drawbridge.gd")
+const Bridge3D = preload("res://scripts/drawbridge_3d.gd")
 const Lightning = preload("res://scripts/lightning_3d.gd")
 const WorldSounds = preload("res://scripts/world_sounds_3d.gd")
 const FlyingLeaves = preload("res://scripts/flying_leaves_3d.gd")
@@ -207,6 +209,9 @@ var _health_textures: Dictionary = {}
 var _sources: Dictionary = {}
 var _resources: Dictionary = {}
 var _occupied: Dictionary = {}
+## The drawbridges of all gates, see drawbridge.gd, and the cells of the lowered ones.
+var bridges: Dictionary[String, Array] = {}
+var _lowered: Dictionary[Vector2i, Dictionary] = {}
 var _surface_revision := 0
 var _placed_revision := -1
 var _selection: MeshInstance3D
@@ -588,6 +593,7 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 		if building.has("alight"):
 			motion.lit_tar[_point(building)] = float(building.alight)
 	var flooded := _flood(snapshot, not initial)
+	_lay_bridges(buildings)
 	var surface_changed := _terrain.set_footprints(_occupied, not initial, leaning) or flooded
 	if surface_changed:
 		_surface_revision += 1
@@ -626,6 +632,55 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 	if _book.visible:
 		_book.position = _ground(Placement.ledger_position(altar))
 	_update_hint()
+
+## The gates and the land of the snapshot tell where bridges lie, just as on the host.
+func _lay_bridges(buildings: Dictionary) -> void:
+	bridges = Drawbridge.all(_world, buildings, _occupied)
+	_world.set_bridged(Drawbridge.covered(_world, buildings, bridges))
+	_lowered.clear()
+	for id in bridges:
+		if not Placement.gate_open(buildings[id]):
+			continue
+		var out := Vector2(Placement.gate_across(buildings[id].gate_axis))
+		for deck: Dictionary in bridges[id]:
+			var line := {"from": _point(buildings[id]), "out": out * deck.side, "length": deck.length}
+			for cell: Vector2i in deck.cells + deck.landing:
+				_lowered[cell] = line
+
+## The height of the lowered bridge at this place, or -INF beside it.
+func _bridge_height(point: Vector2) -> float:
+	var cell := Vector2i(point.round())
+	if not _lowered.has(cell):
+		return -INF
+	var line: Dictionary = _lowered[cell]
+	var along: float = (point - line.from).dot(line.out) - Bridge3D.HINGE
+	var reach := Bridge3D.reach_of(line.length)
+	if along < 0.0 or along > reach:
+		return -INF
+	var banks := _bridge_banks(line.from, line.out, line.length)
+	return lerpf(banks.x, banks.y, along / reach) + Bridge3D.LIFT
+
+## The heights of the ground at the gate and on the far bank.
+func _bridge_banks(from: Vector2, out: Vector2, length: int) -> Vector2:
+	return Vector2(_terrain.height_at(from), _terrain.height_at(from + out * (length + Bridge3D.REST)))
+
+func _settle_bridges(entity: Dictionary, building: Dictionary) -> void:
+	var plan: Array[Dictionary] = []
+	var from := _point(building)
+	for deck: Dictionary in bridges.get(entity.id, []):
+		var banks := _bridge_banks(from, Vector2(Placement.gate_across(building.gate_axis)) * deck.side, deck.length)
+		plan.append({"side": deck.side, "length": deck.length,
+			"near": banks.x - entity.node.position.y, "far": banks.y - entity.node.position.y})
+	if entity.visual.set_bridges(plan) or (not plan.is_empty() and entity.get("bridge_down") != Placement.gate_open(building)):
+		entity.bridge_down = Placement.gate_open(building)
+		_renew_fade(entity)
+
+## The parts of a building have changed, so its fading has to know the new ones.
+func _renew_fade(entity: Dictionary) -> void:
+	entity.fade.update(false, 0.0, true)
+	var parts := _meshes(entity.visual)
+	entity.fade = BuildingFade.new(entity.visual.fading_parts(parts) if entity.spec == "gate" else parts)
+	entity.erase("snow_cap")
 
 ## Brings the land in line with the trenches of the server. Returns whether anything changed.
 func _flood(snapshot: Dictionary, later: bool) -> bool:
@@ -744,6 +799,10 @@ func _projected_bounds(bounds: AABB) -> Rect2:
 func set_building_selected(id: String) -> void:
 	_selected_building = id
 	_update_building_selection()
+
+## The bridges that this gate has or would have.
+func bridges_of(gate: Dictionary) -> Array[Dictionary]:
+	return Drawbridge.of_gate(_world, gate, _occupied)
 
 func fence_gate_axis(id: String) -> String:
 	var buildings: Dictionary = _frame.get("buildings", {})
@@ -1472,15 +1531,13 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {}), at_once :
 					entity.node.rotation.y = 0.0 if axis == "x" else PI * 0.5
 					entity.visual.set_approaches(_gate_lanes(cell, axis, entity.gate_span))
 					entity.visual.set_open(Placement.gate_open(data), not _reduced_motion)
+					_settle_bridges(entity, data)
 					_settle_fence(entity, cell, [])
 				elif Placement.is_fence(str(data.get("type", ""))):
 					var connections := _fence_connections(cell)
 					entity.node.rotation.y = _fence_yaw(connections, Placement.turns_of(data))
 					if spec != "site" and entity.visual.set_connections(connections):
-						var fade: BuildingFade = entity.fade
-						fade.update(false, 0.0, true)
-						entity.fade = BuildingFade.new(_meshes(entity.visual))
-						entity.erase("snow_cap")
+						_renew_fade(entity)
 					if spec != "site":
 						_settle_fence(entity, cell, connections)
 	for key: String in _entities.keys():
@@ -2321,7 +2378,7 @@ func _footing(point: Vector2) -> Vector3:
 # The water reaches a little into the cells around the puddle.
 func _by_puddle(point: Vector2) -> bool:
 	var cell := Vector2i(point.round())
-	if not _world.is_by_puddle(cell):
+	if _lowered.has(cell) or not _world.is_by_puddle(cell):
 		return false
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
@@ -2760,9 +2817,9 @@ static func _resource_size(source: String) -> Vector2:
 static func _heading_for(cell: Vector2i) -> float:
 	return float(posmod(hash(cell), 1000)) * TAU / 1000.0
 
-## Where things stand: on the land, or on the floor of an open pit.
+## Where things stand: on the land, on the floor of an open pit or on a bridge.
 func _ground(point: Vector2) -> Vector3:
-	return Vector3(point.x, _terrain.height_at(point) - _terrain.depth_at(point), point.y)
+	return Vector3(point.x, maxf(_terrain.height_at(point) - _terrain.depth_at(point), _bridge_height(point)), point.y)
 
 func _surface(point: Vector2) -> Vector3:
 	return Vector3(point.x, _terrain.height_at(point), point.y)
