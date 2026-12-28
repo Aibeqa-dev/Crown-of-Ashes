@@ -94,7 +94,7 @@ func _loot_spread(sim: RefCounted, exclude: Array) -> bool:
 	var meat_quantities := {"pig": {}, "chicken": {}}
 	for id: String in sim.data.animals:
 		var animal: Dictionary = sim.data.animals[id]
-		if id in exclude or not Wildlife.visible(animal):
+		if id in exclude or id == "den_bear" or not Wildlife.visible(animal):
 			continue
 		if sim.wildlife.hit(id, 99.0, Sim.position(animal)) != "animal_killed" or not _loot_valid(sim, id, animal.species):
 			return false
