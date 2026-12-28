@@ -33,8 +33,8 @@ func _run() -> void:
 		game.client.view.zoom_by(float(options.get("zoom", "1.0")))
 		if not game.client.panel.is_empty():
 			game.client.toggle_panel("")
-	_check(guest.client.frame.places.size() == 3 and guest.client.frame.places.values().all(func(place: Dictionary) -> bool: return place.kind == ""),
-		"the map has three unknown marks")
+	_check(guest.client.frame.places.size() == Places.KINDS.size() and guest.client.frame.places.values().all(func(place: Dictionary) -> bool: return place.kind == ""),
+		"the map marks every place as unknown")
 	# --stage=shrine plays only one part, so that the parts can run side by side.
 	for stage: String in options.get("stage", "smithy,mine,shrine,ballista").split(","):
 		match stage:

@@ -186,7 +186,8 @@ func check_upright(kind: String, model: Node3D, animation: AnimationPlayer) -> v
 			for _frame in ceili(animation.current_animation_length * 30.0) + 10:
 				animation.advance(1.0 / 30.0)
 				least = minf(least, body.basis.y.normalized().y)
-			check(least > 0.95, "%s stays upright from %s to %s: %.2f" % [kind, from, to, least])
+			# A bear rears up to strike.
+			check(least > (0.4 if kind == "bear" and to in ["Attack", "Slam"] else 0.95), "%s stays upright from %s to %s: %.2f" % [kind, from, to, least])
 
 ## Clears the field and puts the given animals there, counted from the hero.
 func stage(animals: Array) -> void:

@@ -7,7 +7,7 @@ from people import *
 
 GEAR = os.path.join(HERE, "../ash/gear")
 LOOT = os.path.join(HERE, "../ash/loot")
-STEEL_DARK, HIDE, HIDE_DARK, PELT = "7f888d", "70482b", "4b3020", "7c7870"
+STEEL_DARK, HIDE, HIDE_DARK, PELT, BEAR = "7f888d", "70482b", "4b3020", "7c7870", "6b472c"
 
 
 # -- clothes of the hero, split into layers ------------------------------------
@@ -121,6 +121,18 @@ def wolf_mantle(f):
     f.add(tube(pts, .0050, bone("Chest"), "metal", rgb(IRON), 6))
     for p in (pts[0], pts[-1]):
         f.add(ball(p + (0, 0, .003), (.019, .019, .009), bone("Chest"), "metal", rgb(BRASS), 12, 7))
+
+
+def bear_cloak(f):
+    """The heavy pelt of a bear down to the calves, with a thick collar and a wooden toggle."""
+    f.cloak(BEAR, hem=.40, seed=47, clasp=None, wide=1.70, lining="4d3320", clear=.024)
+    m = f.mantle(BEAR, hem=1.090, mat="base", off=.028, top=1.330)
+    up = np.nonzero((m.normals()[:, 1] > -.3) & (m.pos[:, 1] < 1.315))[0]
+    tufts(f, m, BEAR, up, 330, 2, .066)
+    tufts(f, m, "9c7148", up[m.pos[up, 1] > 1.235], 170, 5, .060)
+    pts = [front(f, x, y, .006) for x, y in ((-.060, 1.200), (-.030, 1.186), (0, 1.182), (.030, 1.186), (.060, 1.200))]
+    f.add(tube(pts, .0060, bone("Chest"), "base", rgb(HIDE_DARK), 6))
+    f.add(tube([pts[2] + (-.034, 0, .010), pts[2] + (.034, 0, .010)], .0105, bone("Chest"), "base", rgb("a98a5c"), 7))
 
 
 def iron_pauldrons(f):
@@ -242,7 +254,7 @@ LAYERS = [under, vest, shoes, wraps, cape, shoulders]
 # What is already on when the piece is fitted.
 ARMOUR = {
     leather_armor: (under,), iron_armor: (under,), leather_helmet: (under,), iron_helmet: (under, iron_armor),
-    wolf_mantle: (under, iron_armor, leather_armor), iron_pauldrons: (under, iron_armor), leather_gloves: (under,), iron_gloves: (under,),
+    wolf_mantle: (under, iron_armor, leather_armor), bear_cloak: (under, iron_armor, leather_armor), iron_pauldrons: (under, iron_armor), leather_gloves: (under,), iron_gloves: (under,),
     leather_greaves: (under, iron_boots), iron_greaves: (under, iron_boots), leather_boots: (under,), iron_boots: (under,),
     fang_amulet: (under, vest), herb_amulet: (under, vest), might_ring: (under,), swift_ring: (under,),
 }

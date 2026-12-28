@@ -55,6 +55,7 @@ const PLACE_HINTS := {
 	"smithy": ["Варвары стерегут сундук с чертежом баллисты.", "Barbarians guard a chest with the drawing of a ballista."],
 	"mine": ["Варвары стерегут клинок, который не выковать в деревне.", "Barbarians guard a blade that no village smith can forge."],
 	"shrine": ["Духов берёт только огонь. Зажгите все жаровни.", "Only fire hurts the spirits. Light all the braziers."],
+	"den": ["Медведь стережёт тёплый мех. Ночью и зимой он спит: подкрадитесь на корточках.", "A bear guards warm furs. It sleeps at night and in winter: creep up to it crouching."],
 }
 const BOON_NEWS := {
 	"ballista": ["Найден чертёж баллисты! Её можно построить в деревне: раздел «Оборона», нужна кузница.", "The ballista drawing is found! Build one in the village: section Defenses, a smithy is needed."],
@@ -174,6 +175,8 @@ const RESULTS := {
 	"captive_claimed": ["Спасённого ждут в другом поселении.", "The rescued person is waiting for another settlement."],
 	"chest_opened": ["Сундук открыт. Соберите добычу.", "The chest is open. Gather the loot."],
 	"boon_found": ["", ""],
+	"bear_guards": ["Медведь не подпустит к меху. Убейте его, отманите или дождитесь, пока он уснёт.", "The bear will not let you near its furs. Kill it, lure it away or wait until it sleeps."],
+	"furs_taken": ["Мех ваш! Подберите шкуры: из двух портной сошьёт медвежий плащ. Если медведь жив, бегите.", "The furs are yours! Pick up the pelts: a tailor makes a bear cloak from two. If the bear is alive, run."],
 	"shrine_haunted": ["Духи не подпускают к сундуку. Зажгите все жаровни святилища.", "The spirits guard the chest. Light all the braziers of the shrine."],
 	"spirit_unharmed": ["Оружие проходит сквозь духа. Заманите его к горящей жаровне.", "Your weapon passes through the spirit. Lure it to a burning brazier."],
 	"brazier_burns": ["Эта жаровня уже горит.", "This brazier is already burning."],
@@ -1573,6 +1576,8 @@ func _observe_places(initial: bool) -> void:
 			var kind: String = places[id].kind
 			if not kind.is_empty() and str(known_places.get(id, {}).get("kind", "")).is_empty() and not places[id].taken:
 				hud.notify("%s. %s" % [Places.text(kind, "title", language), loc(PLACE_HINTS[kind][0], PLACE_HINTS[kind][1])])
+			elif kind == "den" and known_places.get(id, {}).get("taken", false) and not places[id].taken:
+				hud.notify(loc("В медвежьем логове снова лежит мех, и его стережёт медведь.", "There are furs in the bear den again, and a bear guards them."))
 		for boon: String in boons:
 			if not known_boons.has(boon):
 				hud.notify(loc(BOON_NEWS[boon][0], BOON_NEWS[boon][1]))

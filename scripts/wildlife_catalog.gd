@@ -40,4 +40,12 @@ const SPECIES := {
 		"loot": {"wolf_hide": {"chance": 1.0, "amount": Vector2i.ONE},
 			"animal_fat": {"chance": 0.5, "amount": Vector2i.ONE}},
 	},
+	# The only bear of the world lives in the den, see den_bear.gd. Nobody finds one in the woods, and residents do not hunt it.
+	"bear": {
+		"terrain": {}, "chance": 0.0, "pack": Vector2i.ONE, "limit": 1, "respawn_days": Vector2i(8, 8), "lone": true,
+		"health": 260.0, "speed": 1.5, "flee_speed": 3.6, "roam": 2,
+		"hunt": {"sight": 7.0, "leash": 15.0, "speed": 3.6, "damage": 18.0, "pause": 1.7},
+		"loot": {"bear_hide": {"chance": 1.0, "amount": Vector2i(2, 2)},
+			"animal_fat": {"chance": 1.0, "amount": Vector2i(3, 5)}},
+	},
 }

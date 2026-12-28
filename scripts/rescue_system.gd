@@ -282,10 +282,17 @@ func open_chest(player: Dictionary, id: String) -> String:
 	var place := str(camp.get("place", ""))
 	if place == "shrine" and not camp.get("cleansed", false):
 		return "shrine_haunted"
+	if place == "den" and Places.DenBear.guards(sim, camp):
+		return "bear_guards"
 	if not sim.drop_materials(point(chest), chest_goods(sim, id, chest.wealth) if place.is_empty() else Places.goods(sim, place), "chest_" + id):
 		return "chest_no_room"
 	chest.opened = true
 	chest.opened_at = sim.clock
+	if place == "den":
+		# Even a sleeping bear feels that its bed is pulled away.
+		sim.emit_world_sound("gather", point(chest))
+		Places.DenBear.wake(sim, point(player))
+		return "furs_taken"
 	sim.emit_world_sound("gate-open", point(chest))
 	if place in ["smithy", "mine"]:
 		Places.grant(sim, Places.KINDS[place].boon)
@@ -358,6 +365,7 @@ func advance(delta: float) -> void:
 				if sim.drop_materials(point(parcel), parcel.items, id):
 					pending.erase(id)
 		_clear_looted(sim)
+		Places.DenBear.tend(sim)
 		_advance_captives(sim)
 	_elapsed += minf(maxf(delta, 0.0), Rules.SIM_STEP)
 	if _elapsed + 0.000001 < Rules.SIM_STEP:
@@ -440,9 +448,9 @@ func overview(origin: Vector2, mark_range := CAMP_MARK_RANGE) -> Dictionary:
 			camps[id].opened = camp.chest.opened
 	return camps
 
-## Barbarians sit by a fire. The shrine has only its braziers.
+## Barbarians sit by a fire. The shrine has only its braziers, and a bear has no fire at all.
 static func has_fire(camp: Dictionary) -> bool:
-	return camp.get("place", "") != "shrine"
+	return camp.get("place", "") not in ["shrine", "den"]
 
 func has_nearby_fire(position: Vector2, radius: float) -> bool:
 	var sim: RefCounted = _simulation.get_ref()

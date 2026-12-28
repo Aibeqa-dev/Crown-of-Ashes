@@ -1205,7 +1205,7 @@ func command(peer: int, action: String, args: Array) -> String:
 		"open_chest":
 			if args.size() == 1 and args[0] is String and args[0].length() <= 80:
 				var opened: String = rescue.open_chest(player, args[0])
-				if opened in ["chest_opened", "boon_found"]:
+				if opened in ["chest_opened", "boon_found", "furs_taken"]:
 					grant_xp(id, Heroes.XP.chest if opened == "chest_opened" else Heroes.XP.place)
 				return opened
 		"light_brazier":
@@ -3215,7 +3215,7 @@ func _hit_animal(actor: Dictionary, animal_id: String, damage: float, origin: Ve
 	if result == "animal_hit":
 		combat_until[animal_id] = clock + COMBAT_DISPLAY_TIME
 	elif result == "animal_killed":
-		_grant_kill(actor, Heroes.XP.animal)
+		_grant_kill(actor, Heroes.XP.bear if animal_id == Wildlife.DenBear.ID else Heroes.XP.animal)
 	return result
 
 func attack_bandit(actor: Dictionary, bandit_id: String, direction: Vector2, tool: String) -> String:

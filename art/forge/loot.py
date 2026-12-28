@@ -170,7 +170,7 @@ def repaint(name, source, gain):
 
 
 COPIES = {"raw_venison": ("raw_meat", (.55, .42, .50)), "roast_venison": ("roast_meat", (.55, .55, .60)),
-    "deer_hide": ("pig_hide", (.62, 1.0, 1.1)), "wolf_hide": ("pig_hide", (.44, 1.12, 2.9))}
+    "deer_hide": ("pig_hide", (.62, 1.0, 1.1)), "wolf_hide": ("pig_hide", (.44, 1.12, 2.9)), "bear_hide": ("pig_hide", (.36, .46, .52))}
 ITEMS = {"raw_chicken": raw_chicken, "roast_chicken": roast_chicken, "fried_eggs": fried_eggs}
 for item in sys.argv[1:] or [*ITEMS, *COPIES]:
     if item in COPIES:

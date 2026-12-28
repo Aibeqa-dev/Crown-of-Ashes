@@ -277,6 +277,8 @@ func _update_form() -> void:
 			for source: Dictionary in Resources.RULES.values():
 				item_choices[source.item] = _item(source.item)
 			for species: Dictionary in Wildlife.SPECIES.values():
+				if species.has("lone"):
+					continue
 				for item: String in species.loot:
 					item_choices[item] = _item(item)
 		_:
@@ -565,6 +567,7 @@ func _endpoint(id: String) -> String:
 		"chicken": return _t("Курица", "Chicken")
 		"wolf": return _t("Волк", "Wolf")
 		"deer": return _t("Олень", "Deer")
+		"bear": return _t("Медведь", "Bear")
 	return _item(id)
 
 func _form_kind(kind: String) -> String:

@@ -32,6 +32,7 @@ const Bosses = preload("res://scripts/raid_bosses.gd")
 const BossMarks = preload("res://scripts/boss_marks_3d.gd")
 const Engines = preload("res://scripts/siege_engines.gd")
 const CampChest = preload("res://scripts/camp_chest_3d.gd")
+const FurHeap = preload("res://scripts/fur_heap_3d.gd")
 const SiegeEngine = preload("res://scripts/siege_engine_3d.gd")
 const SiegeStones = preload("res://scripts/siege_stones_3d.gd")
 const Warriors = preload("res://scripts/raid_warriors.gd")
@@ -92,7 +93,7 @@ const MENU_LOD := 1.0
 const DAY_EXPOSURE := 1.16
 const NIGHT_EXPOSURE := 1.45
 const GROUPS := ["players", "npcs", "bandits", "animals", "buildings", "drops", "settlements", "camps", "chests", "captives", "sites", "places"]
-const PLACE_MODELS := {"smithy": "old_smithy", "mine": "lost_mine", "shrine": "shrine"}
+const PLACE_MODELS := {"smithy": "old_smithy", "mine": "lost_mine", "shrine": "shrine", "den": "bear_den"}
 const PLACE_WIDTH := 3.0
 const PLACE_NAME_HEIGHT := 2.5
 ## With this width the pack is a little over a third of the height of a hero.
@@ -1224,7 +1225,7 @@ func _chests() -> Dictionary:
 	var camps: Dictionary = _frame.get("camps", {})
 	for id: String in camps:
 		if camps[id].has("chest"):
-			chests[id] = {"x": camps[id].chest.x, "y": camps[id].chest.y, "opened": camps[id].opened, "remaining": camps[id].remaining}
+			chests[id] = {"x": camps[id].chest.x, "y": camps[id].chest.y, "opened": camps[id].opened, "remaining": camps[id].remaining, "place": camps[id].get("place", "")}
 	return chests
 
 ## The houses of the rare places. They come with the camps too.
@@ -1796,7 +1797,7 @@ func _entity_visible(group: String, id: String, data: Dictionary, target: Vector
 	var tile := Vector2i(target.round())
 	if group == "sites" and (_occupied.has(tile) or not Sites.TITLES.has(str(data.get("kind", "")))):
 		return false
-	if group == "camps" and data.get("place", "") == "shrine":
+	if group == "camps" and data.get("place", "") in ["shrine", "den"]:
 		return false
 	if not (fog.is_visible(tile) if group in Fog.MOVING_GROUPS else fog.is_explored(tile)):
 		return false
@@ -1825,7 +1826,7 @@ func _entity_spec(group: String, id: String, data: Dictionary) -> String:
 			return "loot_death_backpack" if item == "death_backpack" else _models.item_model(item)
 		"settlements": return "banner"
 		"camps": return "campfire"
-		"chests": return "chest"
+		"chests": return "fur_heap" if data.get("place", "") == "den" else "chest"
 		"captives": return "worker" if not str(data.get("owner", "")).is_empty() else "captive_cage"
 		"sites": return str(data.kind)
 		"places": return PLACE_MODELS[data.kind]
@@ -1845,7 +1846,7 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 	elif group == "animals":
 		visual = _models.animal_model(spec)
 	elif group == "chests":
-		visual = CampChest.new()
+		visual = FurHeap.new() if spec == "fur_heap" else CampChest.new()
 		visual.setup(_models.instantiate_model(spec))
 	elif siege:
 		visual = SiegeEngine.new()
@@ -2144,6 +2145,8 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		entity.running = bool(data.get("running", float(entity.motion_speed) > 3.75))
 	if entity.group == "animals":
 		entity.hurry = data.get("state") == "flee"
+		if entity.spec == "bear":
+			_play_bear(entity, data, sample_at)
 	elif entity.group == "npcs":
 		entity.hurry = data.get("job_status") == "seeking_shelter"
 	entity.delay = FIGHTER_DELAY if entity.group != "npcs" or data.get("job_status") in ["defending", "recovering_guard"] else RESIDENT_DELAY
@@ -2222,6 +2225,8 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		entity.labor = &"Build"
 	elif data.get("state") == "chop":
 		entity.labor = &"Chop"
+	elif data.get("state") == "sleep":
+		entity.labor = &"Sleep"
 	elif work is bool and work:
 		entity.labor = SWING_CLIPS.get(held, &"Idle")
 	if data.has("digging"):
@@ -2340,8 +2345,19 @@ func _play_cast(entity: Dictionary, data: Dictionary, now: float) -> void:
 	if Motion.play(animation, Bosses.CAST_CLIPS.get(cast.move, &"Attack"), false, 0.1, 1.0, true):
 		animation.seek(clampf(float(cast.wind) - (at - now), 0.0, float(cast.wind)), true)
 
+func _play_bear(entity: Dictionary, data: Dictionary, now: float) -> void:
+	var state := str(data.get("state", ""))
+	if state == "rise" and entity.get("bear_state", "") != "rise" and is_instance_valid(entity.animation):
+		entity.animation.speed_scale = 1.0
+		Motion.play(entity.animation, &"Howl", false, 0.15, 1.0, true)
+	entity.bear_state = state
+	_play_cast(entity, data, now)
+
 func _observe_casts(snapshot: Dictionary) -> void:
 	var casts := {}
+	for id: String in snapshot.get("animals", {}):
+		if snapshot.animals[id].has("cast") and _entities.has("animals:" + id):
+			casts[id] = snapshot.animals[id].cast
 	for id: String in snapshot.get("bandits", {}):
 		var bandit: Dictionary = snapshot.bandits[id]
 		if bandit.has("cast") and _entities.has("bandits:" + id):
@@ -2746,6 +2762,8 @@ func _update_hint() -> void:
 		anchor = _ground(_point(captive)) + Vector3.UP * 1.66
 	elif not chest.is_empty() and int(chest.remaining) == 0:
 		message = "Открыть сундук" if _language == "ru" else "Open the chest"
+		if chest.place == "den":
+			message = "Забрать мех" if _language == "ru" else "Take the furs"
 		anchor = _ground(_point(chest)) + Vector3.UP * 0.9
 	elif not drop.is_empty():
 		var item := str(drop.get("item", ""))

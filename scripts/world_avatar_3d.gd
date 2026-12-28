@@ -21,6 +21,8 @@ const FACE_HAIR := Vector2(0.075, 0.030)
 # Ears would stick out of a helmet.
 const EARS := Vector2(0.084, 1.40)
 const HERO_HEIGHT := 0.90
+## Cloaks of fur hide the cape and the back.
+const FURS := ["wolf_mantle", "bear_cloak"]
 const STANDING_HEIGHT := 1.619
 const HEIGHT_SCALE := HERO_HEIGHT / STANDING_HEIGHT
 # Paint used on the meshes. Player choices are applied as a ratio to it.
@@ -258,7 +260,7 @@ static func gear_layers(gear: Dictionary, bare: bool) -> PackedStringArray:
 			layers.append("vest")
 			if not gear.has("shoulders"):
 				layers.append("shoulders")
-		if gear.get("shoulders") != "wolf_mantle":
+		if gear.get("shoulders") not in FURS:
 			layers.append("cape_plate" if gear.has("chest") else "cape")
 		if not gear.has("feet"):
 			layers.append("shoes")
@@ -375,7 +377,7 @@ static func _bare_beside(original: Mesh, gear: Dictionary) -> ArrayMesh:
 	var trunk := INF
 	if gear.get("chest") == "iron_armor":
 		trunk = MAIL_HEM
-	elif gear.get("shoulders") == "wolf_mantle":
+	elif gear.get("shoulders") in FURS:
 		trunk = PELT_HEM
 	var helmeted := gear.has("head")
 	var key := "%d:%s:%s:%s:%s" % [original.get_instance_id(), booted, gloved, trunk, helmeted]

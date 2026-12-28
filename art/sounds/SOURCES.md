@@ -86,7 +86,7 @@
 | [326841](https://freesound.org/s/326841/) | JohnBuhr | Sword_Clash (2).wav | `sword` |
 | [328846](https://freesound.org/s/328846/) | dauser | Raven call.wav | `crow` |
 | [332661](https://freesound.org/s/332661/) | Reitanna | big thud.wav | `gate-break`, `ram-hit` |
-| [341090](https://freesound.org/s/341090/) | strongbot | Dog snarl.mp3 | `wolf-growl` |
+| [341090](https://freesound.org/s/341090/) | strongbot | Dog snarl.mp3 | `wolf-growl`, `bear-growl`, `bear-roar` |
 | [342546](https://freesound.org/s/342546/) | timbreknight | Ice cracking | `ice-break` |
 | [344887](https://freesound.org/s/344887/) | thearxx08 | Sound Of Strong Wind.mp3 | `blizzard-loop` |
 | [344972](https://freesound.org/s/344972/) | mrmunk | Pig in slop squealing | `pig-squeal` |
@@ -122,7 +122,7 @@
 | [419928](https://freesound.org/s/419928/) | 14FPanskaSilovsky_Petr | Chopping wood.wav | `wood-chop` |
 | [419931](https://freesound.org/s/419931/) | 14FPanskaSilovsky_Petr | Walk on a gravel.wav | `step-stone` |
 | [420482](https://freesound.org/s/420482/) | isaacpauls | river_01.WAV | `stream-loop` |
-| [434049](https://freesound.org/s/434049/) | klangfabrik | dog growls.wav | `wolf-growl` |
+| [434049](https://freesound.org/s/434049/) | klangfabrik | dog growls.wav | `wolf-growl`, `bear-growl`, `bear-roar` |
 | [434339](https://freesound.org/s/434339/) | draftcraft | Hammer hitting an anvil | `anvil` |
 
 ## Наборы
