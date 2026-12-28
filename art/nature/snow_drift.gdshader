@@ -59,7 +59,7 @@ void fragment() {
 		NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(grain.x, 0.0, grain.y, 0.0)).xyz);
 	}
 	ALBEDO = pigment(tone) * max(fog.r * 0.48, fog.g) * cloud_light(world_tile, TIME);
-	EMISSION = vec3(0.018, 0.023, 0.034) * (1.0 - fog.r);
+	EMISSION = UNKNOWN_LAND * (1.0 - fog.r);
 	SPECULAR = 0.10;
 	ROUGHNESS = 0.92;
 }

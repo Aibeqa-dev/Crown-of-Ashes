@@ -250,7 +250,7 @@ void fragment() {
 	tone += rings * 0.10 + 0.05 * ring_crest;
 
 	ALBEDO = tone * light_level * cloud_light(p, TIME);
-	EMISSION = vec3(0.018, 0.023, 0.034) * (1.0 - fog.r);
+	EMISSION = UNKNOWN_LAND * (1.0 - fog.r);
 	NORMAL = view_normal;
 	SPECULAR = 0.35 * light_level;
 	ROUGHNESS = 0.24 + 0.16 * rain;
@@ -286,7 +286,7 @@ void fragment() {
 	ALBEDO = max(paint, vec3(0.0)) * light_level * cloud_light(p, TIME);
 	EMISSION = bottom * through * (1.0 - mirroring) * (1.0 - 0.5 * foam)
 		+ image.rgb * image.a * mirroring * (1.0 - 0.5 * foam);
-	EMISSION = mix(vec3(0.018, 0.023, 0.034), EMISSION, fog.r);
+	EMISSION = mix(UNKNOWN_LAND, EMISSION, fog.r);
 	SPECULAR = 0.5 * light_level;
 	ROUGHNESS = 0.13 + 0.16 * rain;
 	ALPHA = mix(1.0, smoothstep(0.0, 0.055, depth), fog.r);
@@ -297,7 +297,7 @@ void fragment() {
 	EMISSION *= 1.0 - 0.55 * pit * fog.r;
 	if (sheet > 0.0) {
 		ALBEDO = mix(ALBEDO, ice_tone * light_level * cloud_light(p, TIME), sheet);
-		EMISSION = mix(EMISSION, vec3(0.018, 0.023, 0.034) * (1.0 - fog.r), sheet);
+		EMISSION = mix(EMISSION, UNKNOWN_LAND * (1.0 - fog.r), sheet);
 		NORMAL = normalize(mix(NORMAL, normalize((VIEW_MATRIX * vec4(-ice_tilt.x, 1.0, -ice_tilt.y, 0.0)).xyz), sheet));
 		ROUGHNESS = mix(ROUGHNESS, ice_rough, sheet);
 		SPECULAR = mix(SPECULAR, 0.5 * light_level, sheet);

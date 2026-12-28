@@ -12,6 +12,8 @@ const MATTER_SHADER = preload("res://art/nature/matter.gdshader")
 const GROUND_COLOR = preload("res://art/nature/ground_color.jpg")
 const GROUND_NORMAL = preload("res://art/nature/ground_normal.jpg")
 const WAVES = preload("res://art/nature/water_waves.png")
+## About the time a running hero needs for one cell.
+const FOG_SECONDS := 0.2
 const CHUNK_SIZE := World.CHUNK_SIZE
 const WATER_LEVEL := World.WATER_SURFACE_Y
 const SUB := 4
@@ -77,6 +79,11 @@ var _scout: RefCounted
 var _job_id := -1
 # Extra relief from GraphicsOverhaul/Terrain/hills.gd. Null keeps the land as it is.
 var _hills: RefCounted
+var _models: RefCounted
+var _fog_mask: Texture2D
+var _fog_next: Texture2D
+var _fog_area := Rect2()
+var _fog_turn := 1.0
 
 
 func setup(world: RefCounted) -> void:
@@ -121,6 +128,9 @@ func setup(world: RefCounted) -> void:
 	_grass_mesh = null
 	_cover_material = _material(0.9)
 	_cover_material.set_shader_parameter("ground_cover", true)
+	_fog_mask = null
+	_fog_next = null
+	_fog_turn = 1.0
 	_weather_amount = Vector3.ZERO
 	_ice_amount = 0.0
 	_ice_damage = {}
@@ -140,6 +150,7 @@ func add_surface(material: ShaderMaterial) -> void:
 	_surfaces.append(material)
 
 func set_undergrowth(models: RefCounted) -> void:
+	_models = models
 	for id: String in UNDERGROWTH:
 		_plants[id] = models.undergrowth(id)
 
@@ -158,7 +169,8 @@ func set_quality(grass: String, reflections: bool) -> void:
 func _exit_tree() -> void:
 	_finish_job(false)
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_fade_fog(delta)
 	_shape_ahead()
 	# One chunk per frame keeps scrolling smooth.
 	while not _grass_queue.is_empty():
@@ -212,13 +224,43 @@ func set_ice(amount: float, damage: Dictionary, center: Vector2) -> void:
 	_water_material.set_shader_parameter("ice_marks", _ice_marks)
 	_water_material.set_shader_parameter("ice_origin", Vector2(origin))
 
+## The land brightens and darkens over a moment, so the edge glides along with the hero and does not jump by cells.
 func set_visibility(fog: Fog) -> void:
+	var area := Rect2(fog.bounds)
+	if fog.texture == null or _fog_mask == null or area != _fog_area:
+		_fog_next = null
+		_fog_mask = fog.texture
+		_fog_area = area
+		_fog_turn = 1.0
+		_show_fog({&"fog_enabled": fog.texture != null, &"visibility_mask": fog.texture, &"visibility_before": fog.texture,
+			&"fog_turn": 1.0, &"fog_origin": area.position, &"fog_size": area.size if area.has_area() else Vector2.ONE})
+	elif _fog_turn < 1.0:
+		# The running change ends first. The newest mask replaces any that is still waiting.
+		_fog_next = fog.texture
+	else:
+		_turn_fog(fog.texture)
+
+func _turn_fog(mask: Texture2D) -> void:
+	_show_fog({&"visibility_before": _fog_mask, &"visibility_mask": mask, &"fog_turn": 0.0})
+	_fog_mask = mask
+	_fog_next = null
+	_fog_turn = 0.0
+
+func _fade_fog(delta: float) -> void:
+	if _fog_turn >= 1.0:
+		return
+	_fog_turn = minf(1.0, _fog_turn + delta / FOG_SECONDS)
+	if _fog_turn >= 1.0 and _fog_next != null:
+		_turn_fog(_fog_next)
+	else:
+		_show_fog({&"fog_turn": _fog_turn})
+
+func _show_fog(values: Dictionary) -> void:
 	for material: ShaderMaterial in _materials():
-		material.set_shader_parameter("fog_enabled", fog.texture != null)
-		if fog.texture != null:
-			material.set_shader_parameter("visibility_mask", fog.texture)
-			material.set_shader_parameter("fog_origin", Vector2(fog.bounds.position))
-			material.set_shader_parameter("fog_size", Vector2(fog.bounds.size))
+		for key: StringName in values:
+			material.set_shader_parameter(key, values[key])
+	if _models != null:
+		_models.set_fog(values)
 
 func recenter(minimum: Vector2, maximum: Vector2) -> bool:
 	if _world == null or not minimum.is_finite() or not maximum.is_finite():

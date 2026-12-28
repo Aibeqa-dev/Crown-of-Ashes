@@ -245,7 +245,7 @@ void fragment() {
 	}
 #endif
 	ALBEDO = max(tone, vec3(0.0)) * light_level * cloud_light(world_tile, TIME);
-	EMISSION = vec3(0.018, 0.023, 0.034) * (1.0 - explored);
+	EMISSION = UNKNOWN_LAND * (1.0 - explored);
 	SPECULAR = highlights * light_level;
 	ROUGHNESS = clamp(roughness, 0.0, 1.0);
 }

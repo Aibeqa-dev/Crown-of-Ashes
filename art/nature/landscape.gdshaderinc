@@ -1,10 +1,7 @@
 // Shared by the ground, grass and water so they agree on fog of war, weather and color.
 #include "res://art/nature/wind.gdshaderinc"
-uniform sampler2D visibility_mask : filter_linear, repeat_disable;
+#include "res://art/nature/fog.gdshaderinc"
 uniform sampler2D fields : filter_linear_mipmap, repeat_enable;
-uniform bool fog_enabled = false;
-uniform vec2 fog_origin;
-uniform vec2 fog_size = vec2(1.0);
 uniform float rain = 0.0;
 uniform float snow = 0.0;
 uniform float wind = 1.0;
@@ -16,16 +13,6 @@ uniform vec2 trodden_origin;
 uniform float trodden_size = 0.0;
 
 const mat2 MEDIUM_TURN = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8));
-
-// x: explored, y: visible now.
-vec2 fog_at(vec2 tile) {
-	if (!fog_enabled) {
-		return vec2(1.0);
-	}
-	vec2 mask_uv = (tile + vec2(0.5) - fog_origin) / fog_size;
-	vec2 inside = step(vec2(0.0), mask_uv) * (vec2(1.0) - step(vec2(1.0), mask_uv));
-	return textureLod(visibility_mask, mask_uv, 0.0).rg * inside.x * inside.y;
-}
 
 // How bare feet have worn the ground, from 0 to 1.
 float trodden_at(vec2 tile) {

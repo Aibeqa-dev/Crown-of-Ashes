@@ -65,7 +65,7 @@ void fragment() {
 #if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 	BACKLIGHT = ALBEDO * vec3(0.42, 0.46, 0.20);
 #endif
-	EMISSION = vec3(0.018, 0.023, 0.034) * unexplored;
+	EMISSION = UNKNOWN_LAND * unexplored;
 	SPECULAR = 0.10 + 0.12 * shine;
 	ROUGHNESS = mix(0.88, 0.62, rain);
 }

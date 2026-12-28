@@ -6,6 +6,9 @@ const CHUNK_BYTES := SIDE * SIDE / 8
 const LEGACY_RADIUS := 64
 const PLAYER_RADIUS := 24
 const RESIDENT_RADIUS := 9
+## The outline of the sight circles follows the cells. Shrinking the mask and stretching it back this often
+## smears it over several of them. More passes make the slope longer and the circle rounder.
+const SOFT_PASSES := 4
 const MOVING_GROUPS := ["players", "npcs", "bandits", "animals", "drops", "captives"]
 
 var bounds := Rect2i()
@@ -53,11 +56,21 @@ func apply_snapshot(fog: Dictionary) -> bool:
 					pixels[index] = 255
 					pixels[index + 1] = 255
 	_image = Image.create_from_data(area.size.x, area.size.y, false, Image.FORMAT_RG8, pixels)
-	if texture != null and texture.get_size() == Vector2(area.size):
-		texture.update(_image)
-	else:
-		texture = ImageTexture.create_from_image(_image)
+	# A new texture every time: the world fades from the old one to it.
+	texture = ImageTexture.create_from_image(_softened(_image))
 	return true
+
+## A copy without steps along its outlines. Half the size is enough for it. The rules keep the exact cells.
+static func _softened(exact: Image) -> Image:
+	var size := Vector2(exact.get_size())
+	var half := Vector2i((size * 0.5).ceil())
+	var quarter := Vector2i((size * 0.25).ceil())
+	var soft: Image = exact.duplicate()
+	soft.resize(half.x, half.y, Image.INTERPOLATE_BILINEAR)
+	for _index in SOFT_PASSES:
+		soft.resize(quarter.x, quarter.y, Image.INTERPOLATE_BILINEAR)
+		soft.resize(half.x, half.y, Image.INTERPOLATE_CUBIC)
+	return soft
 
 func is_explored(tile: Vector2i) -> bool:
 	return _image == null or (bounds.has_point(tile) and _image.get_pixelv(tile - bounds.position).r > 0.5)
