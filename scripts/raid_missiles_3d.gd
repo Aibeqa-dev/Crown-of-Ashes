@@ -1,12 +1,15 @@
 extends Node3D
-## Arrows and torches of the raiders in the air. They follow the clock of the server, so everybody can step aside in time.
+## Arrows and torches of the raiders and bolts of the ballistas in the air. They follow the clock of the server, so everybody can step aside in time.
 
 const Arrow = preload("res://scripts/arrow_flight_3d.gd")
 const HeldItem = preload("res://scripts/held_item_3d.gd")
 const START := 0.62
 const HOUSE_HEIGHT := 0.95
 ## The top of a flight: a flat shot, a shot over a fence and a thrown torch.
-const LIFT := {"flat": 0.22, "high": 1.75, "torch": 0.85}
+const LIFT := {"flat": 0.22, "high": 1.75, "torch": 0.85, "bolt": 0.35}
+## A bolt of a ballista is a spear and leaves from above.
+const BOLT_SCALE := 2.3
+const BOLT_START := 1.0
 const SPIN := 11.0
 const STUCK_SECONDS := 2.6
 const TRAIL_SECONDS := 0.05
@@ -60,13 +63,15 @@ func _create(missile: Dictionary) -> Dictionary:
 		shaft.mesh = Arrow.arrow_mesh()
 		shaft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node = shaft
+		if missile.kind == "bolt":
+			node.scale = Vector3.ONE * BOLT_SCALE
 	add_child(node)
-	return {"node": node, "torch": torch, "from": Vector2(missile.from[0], missile.from[1]), "to": Vector2(missile.to[0], missile.to[1]),
+	return {"node": node, "torch": torch, "bolt": missile.kind == "bolt", "from": Vector2(missile.from[0], missile.from[1]), "to": Vector2(missile.to[0], missile.to[1]),
 		"at": float(missile.at), "flight": maxf(0.05, float(missile.flight)), "puff_at": 0.0,
-		"lift": LIFT.torch if torch else (LIFT.high if missile.get("high", false) else LIFT.flat)}
+		"lift": LIFT.torch if torch else LIFT.bolt if missile.kind == "bolt" else (LIFT.high if missile.get("high", false) else LIFT.flat)}
 
 func _spot(missile: Dictionary, share: float) -> Vector3:
-	var start: Vector3 = _ground.call(missile.from) + Vector3.UP * START
+	var start: Vector3 = _ground.call(missile.from) + Vector3.UP * (BOLT_START if missile.bolt else START)
 	var finish: Vector3 = _ground.call(missile.to) + Vector3.UP * (HOUSE_HEIGHT if missile.torch else 0.10)
 	return start.lerp(finish, share) + Vector3.UP * float(missile.lift) * 4.0 * share * (1.0 - share)
 
@@ -84,6 +89,8 @@ func _place() -> void:
 			var heading := _spot(missile, minf(share, 0.98) + 0.02) - _spot(missile, minf(share, 0.98))
 			if heading.length_squared() > 0.000001:
 				node.basis = Basis.looking_at(heading, Vector3.UP if absf(heading.normalized().y) < 0.98 else Vector3.RIGHT, true)
+				if missile.bolt:
+					node.basis = node.basis.scaled_local(Vector3.ONE * BOLT_SCALE)
 
 func _land(missile: Dictionary) -> void:
 	var node: Node3D = missile.node

@@ -166,7 +166,7 @@ static func _burn(raids: RefCounted, sim: RefCounted, raid: Dictionary, anchor: 
 			bandit.torch_at = sim.clock + NEXT_TORCH
 			bandit.held_item = KNIFE
 			raids.forget_actor_route(id)
-			_launch(sim, raid, id, "torch", origin, _middle(raids, house), THROW_FLIGHT, {"target": id_of_house})
+			launch(sim, raid, id, "torch", origin, _middle(raids, house), THROW_FLIGHT, {"target": id_of_house})
 		return true
 	if sim.clock < float(bandit.get("torch_at", 0.0)) or sim.clock < float(bandit.get("wall_until", 0.0)):
 		return false
@@ -290,7 +290,7 @@ static func _loose(raids: RefCounted, sim: RefCounted, raid: Dictionary, id: Str
 	# Over a wall the arrow flies in a high arc and needs longer.
 	var flight := maxf(0.35, where.distance_to(origin) / ARROW_SPEED) * (1.5 if way.high else 1.0)
 	var power := SHOT_POWER * Bosses.damage(sim, raid, bandit, float(KINDS.bowman.damage)) / float(KINDS.bowman.damage)
-	_launch(sim, raid, id, "arrow", origin, where, flight, {"power": power, "high": way.high})
+	launch(sim, raid, id, "arrow", origin, where, flight, {"power": power, "high": way.high})
 	sim.emit_world_sound("arrow-shot", origin)
 
 static func _only_bowmen(raids: RefCounted, sim: RefCounted, raid: Dictionary) -> bool:
@@ -321,7 +321,7 @@ static func line(sim: RefCounted, from: Vector2, to: Vector2) -> Dictionary:
 
 # -- arrows and torches in the air --------------------------------------------
 
-static func _launch(sim: RefCounted, raid: Dictionary, id: String, kind: String, from: Vector2, to: Vector2, flight: float, extra: Dictionary) -> void:
+static func launch(sim: RefCounted, raid: Dictionary, id: String, kind: String, from: Vector2, to: Vector2, flight: float, extra: Dictionary) -> void:
 	var missile := {"id": "%s@%.2f" % [id, sim.clock], "kind": kind, "from": [from.x, from.y], "to": [to.x, to.y], "at": sim.clock + flight, "flight": flight}
 	missile.merge(extra)
 	raid.get_or_add("missiles", []).append(missile)
@@ -336,6 +336,8 @@ static func advance_missiles(raids: RefCounted, sim: RefCounted, raid: Dictionar
 		missiles.remove_at(index)
 		if missile.kind == "torch":
 			_land_torch(raids, sim, raid, anchor, missile)
+		elif missile.kind == "bolt":
+			sim.Ballistas.land(raids, sim, missile)
 		else:
 			_land_arrow(raids, sim, missile)
 

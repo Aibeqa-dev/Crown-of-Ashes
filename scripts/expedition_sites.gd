@@ -6,14 +6,12 @@ const MAX_START_WALK := 42
 const REVEAL_DISTANCE := 2.0
 const LOOT := {
 	"ruins": {"nails": 5, "cloth": 2},
-	"old_mine": {"iron_ore": 4, "stone": 3},
 	"old_camp": {"bandage": 2, "firewood": 3},
 }
-const TARGET_DISTANCE := {"ruins": 19.0, "old_mine": 31.0, "old_camp": 26.0}
-const MARKERS := {"ruins": "R", "old_mine": "M", "old_camp": "C"}
+const TARGET_DISTANCE := {"ruins": 19.0, "old_camp": 26.0}
+const MARKERS := {"ruins": "R", "old_camp": "C"}
 const TITLES := {
 	"ruins": ["Руины дозорной башни", "Watchtower ruins"],
-	"old_mine": ["Заброшенный рудник", "Abandoned mine"],
 	"old_camp": ["Старый лагерь", "Old campsite"],
 }
 
@@ -28,6 +26,10 @@ static func restore(world_data: Dictionary) -> void:
 				or typeof(site.get("x")) not in [TYPE_INT, TYPE_FLOAT] \
 				or typeof(site.get("y")) not in [TYPE_INT, TYPE_FLOAT] \
 				or not site.get("opened") is bool:
+			# The mine of older versions becomes a rare place, see rare_places.gd.
+			if site is Dictionary and site.get("kind") == "old_mine" and typeof(site.get("x")) in [TYPE_INT, TYPE_FLOAT] \
+					and typeof(site.get("y")) in [TYPE_INT, TYPE_FLOAT]:
+				world_data.get_or_add("mine_spots", []).append([int(site.x), int(site.y)])
 			sites.erase(id)
 
 static func seed_near(sim: RefCounted, origin: Vector2i) -> void:
@@ -61,8 +63,6 @@ static func seed_near(sim: RefCounted, origin: Vector2i) -> void:
 		var chosen := origin
 		for cell in candidates:
 			var score := rng.randf() * 8.0 - absf(cell.distance_to(origin) - float(TARGET_DISTANCE[kind]))
-			if kind == "old_mine" and sim.world.terrain(cell) == "hill":
-				score += 6.0
 			if score > best_score and _clear(sim, cell, sites):
 				best_score = score
 				chosen = cell

@@ -31,6 +31,7 @@ func _check_builds() -> bool:
 		ids.append(sim.login(peer + 1, "limit-qa-%d" % peer, "Игрок %d" % (peer + 1)))
 	var owner: String = sim.settlement_owner(ids[0])
 	var center: String = sim.place_building(owner, "settlement_center", Vector2i.ZERO, {})
+	sim.Places.grant(sim, "ballista")
 	sim.data.buildings[center].progress = 100.0
 	sim.building_finished(sim.data.buildings[center])
 	var spots := _open_ground()

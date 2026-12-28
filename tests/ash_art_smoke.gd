@@ -67,7 +67,7 @@ func _run() -> void:
 		elif name in Models.ANIMAL_SCALE:
 			_check(Motion.player_for(obj).has_animation("Run") and bounds.size.y < float({"wolf":0.8,"deer":1.15}.get(name,0.6)), name+" animal motion and height "+str(bounds.size.y))
 		else:
-			_check(obj.scene_file_path.begins_with("res://art/ash/buildings/"),name+" asset")
+			_check(obj.scene_file_path.begins_with("res://art/ash/places/" if name == "ballista" else "res://art/ash/buildings/"),name+" asset")
 			if View.BUILDING_HEIGHTS.has(name) or name in ["gate","gate_wide"]:
 				structures += 1
 				_check(absf(bounds.size.y-float(View.BUILDING_HEIGHTS.get(name,View.FENCE_HEIGHT)))<0.002,name+" height "+str(bounds.size.y))
@@ -84,7 +84,7 @@ func _run() -> void:
 				_check(absf(l.rotation.y)>1.4 and absf(r.rotation.y)>1.4 and l.rotation.y*r.rotation.y<0.0,name+" hinges")
 		checked += 1
 		await process_frame
-	_check(checked==66 and structures==21 and people==29,"catalog coverage")
+	_check(checked==67 and structures==21 and people==29,"catalog coverage")
 	if passed: print("ASH_ART_OK ",checked," models, ",structures," structures, ",people," skinned people, hero ",main_height)
 	quit(0 if passed else 1)
 

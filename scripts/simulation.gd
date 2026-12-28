@@ -39,6 +39,8 @@ const Trenches = preload("res://scripts/trench_system.gd")
 const Drawbridge = preload("res://scripts/drawbridge.gd")
 const RiverWorks = preload("res://scripts/river_works.gd")
 const Prologue = preload("res://scripts/prologue.gd")
+const Places = preload("res://scripts/rare_places.gd")
+const Ballistas = preload("res://scripts/ballista_system.gd")
 const BUILDINGS := Economy.BUILDINGS
 const REACH := 2.25
 const TERRITORY := Placement.TERRITORY
@@ -89,7 +91,7 @@ const HIT_MORALE := 5.0
 const VICTORY_MORALE := 15.0
 const COMMAND_INTERVALS := {
 	"gather": 0.30, "mine": 0.50, "attack": 0.64, "found": 0.40, "build": 0.30,
-	"rescue": 0.35, "open_chest": 0.35, "transfer": 0.16, "order": 0.22, "slot_move": 0.10,
+	"rescue": 0.35, "open_chest": 0.35, "light_brazier": 0.35, "transfer": 0.16, "order": 0.22, "slot_move": 0.10,
 	"stock_move": 0.10, "resident_item_move": 0.10,
 	"slot_split": 0.16, "slot_drop": 0.20, "craft": 0.25, "equip": 0.08,
 	"pickup": 0.20, "dig": 0.35, "river": 0.35, "plant": 0.3, "harvest_crop": 0.3, "use_item": 0.3,
@@ -105,7 +107,7 @@ const COMMAND_INTERVALS := {
 }
 
 # A person lying in the snow needs both hands to get out.
-const HAND_ACTIONS := ["gather", "mine", "attack", "bow_draw", "bow_release", "found", "build", "fence_line", "demolish", "work", "dig", "river", "plant", "harvest_crop", "use_skill"]
+const HAND_ACTIONS := ["gather", "mine", "attack", "bow_draw", "bow_release", "found", "build", "fence_line", "demolish", "work", "dig", "river", "plant", "harvest_crop", "use_skill", "light_brazier"]
 
 var world: RefCounted
 var drifts := Drifts.new()
@@ -131,6 +133,7 @@ var trenches := Trenches.new()
 var river := RiverWorks.new()
 # New heroes who still lie where they came into the world.
 var prologue := Prologue.new()
+var ballistas := Ballistas.new()
 var combat_until := {}
 var footprint := {}
 var open_gate_cells := {}
@@ -178,6 +181,7 @@ func open(seed: int, path: String) -> String:
 	trenches = Trenches.new()
 	river = RiverWorks.new()
 	prologue = Prologue.new()
+	ballistas = Ballistas.new()
 	world_sound_serial = 0
 	recovered = loaded.get("recovered", false)
 	data = loaded.get("data", {
@@ -852,6 +856,7 @@ func advance(delta: float) -> void:
 	if thawed:
 		raid.leave_stranded(self, raid.living_ids(self, data.first_raid.id))
 	raid.advance(delta)
+	ballistas.advance(self)
 	rescue.advance(delta)
 	worker_system.advance(delta)
 	_retry_siege_loot()
@@ -1200,9 +1205,12 @@ func command(peer: int, action: String, args: Array) -> String:
 		"open_chest":
 			if args.size() == 1 and args[0] is String and args[0].length() <= 80:
 				var opened: String = rescue.open_chest(player, args[0])
-				if opened == "chest_opened":
-					grant_xp(id, Heroes.XP.chest)
+				if opened in ["chest_opened", "boon_found"]:
+					grant_xp(id, Heroes.XP.chest if opened == "chest_opened" else Heroes.XP.place)
 				return opened
+		"light_brazier":
+			if args.size() == 2 and args[0] is String and args[0].length() <= 80 and args[1] is int:
+				return rescue.spirits.kindle(self, id, args[0], args[1])
 		"transfer":
 			if args.size() == 2 and args[0] is String and args[1] is bool:
 				return warehouse_transfer(owner, player, args[0], args[1])
@@ -2024,6 +2032,8 @@ func building_counts(owner: String) -> Dictionary:
 		completed.erase("settlement_center")
 	elif data.settlements.has(owner):
 		completed.settlement_center = 1
+	if Places.has_boon(self, "ballista"):
+		completed.ballista_plan = 1
 	return {"counts": counts, "completed": completed}
 
 func has_completed_building(owner: String, kind: String) -> bool:
@@ -2801,6 +2811,8 @@ func attack(id: String, player: Dictionary, direction: Vector2, target_id := "")
 		result = _bow_hit(player, direction, target_id)
 	else:
 		result = _melee_hit(player, direction, target_id, tool)
+	if result == "miss" and rescue.spirits.passes_through(position(player), direction, Items.BOW_REACH if ranged else MELEE_REACH):
+		return "spirit_unharmed"
 	match result:
 		"bandit_hit", "bandit_blocked", "animal_hit", "engine_hit":
 			if not ranged:
@@ -2853,6 +2865,8 @@ func npc_attack_building(origin: Vector2, target_id: String, damage: float) -> S
 
 func _damage_building(id: String, damage: float) -> String:
 	var building: Dictionary = data.buildings[id]
+	if building.type in Places.BLESSED and Places.has_boon(self, "walls"):
+		damage /= Places.BLESSED_STRENGTH
 	building.hp = maxf(0.0, float(building.hp) - damage)
 	if float(building.hp) > 0.0:
 		return "building_hit"
@@ -3487,6 +3501,11 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 	var sites := Sites.known(self, explored, sight)
 	if not sites.is_empty():
 		result.sites = sites
+	result.places = Places.known(self, func(cell: Vector2i) -> bool: return Fog.is_in_sight(cell, sight))
+	result.boons = data.get("boons", {})
+	var shrines: Dictionary = rescue.spirits.overview(self, point, rescue.CAMP_MARK_RANGE)
+	if not shrines.is_empty():
+		result.shrines = shrines
 	var draw := _active_bow_draw(player, intents[id])
 	if not draw.is_empty():
 		result.bow_draw = {"id": draw.id, "ready_at": draw.ready_at}

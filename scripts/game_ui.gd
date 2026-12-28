@@ -28,6 +28,7 @@ const World = preload("res://scripts/world_system.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
 const RiverSites = preload("res://scripts/river_sites.gd")
+const Places = preload("res://scripts/rare_places.gd")
 const MAP_FOG_SHADER = preload("res://art/map_fog.gdshader")
 const MAP_LAND_SHADER = preload("res://art/map_land.gdshader")
 const Chart = preload("res://scripts/map_chart.gd")
@@ -139,6 +140,8 @@ class TerrainMap extends Control:
 	var chart: Chart
 	var chart_revision := -1
 	var friends: Dictionary = {}
+	var places: Dictionary = {}
+	var language := "ru"
 	var fallen: Array = []
 	var ground: ColorRect
 	var ground_material: ShaderMaterial
@@ -258,7 +261,9 @@ class TerrainMap extends Control:
 		var next_fog_revision := visibility.revision if visibility != null else -1
 		var next_friends: Dictionary = frame.get("friends", {})
 		var next_fallen: Array = frame.get("fallen", {}).keys()
-		if friends != next_friends or fallen != next_fallen:
+		var next_places: Dictionary = frame.get("places", {})
+		if friends != next_friends or fallen != next_fallen or places != next_places:
+			places = next_places
 			friends = next_friends
 			fallen = next_fallen
 			people.queue_redraw()
@@ -360,6 +365,9 @@ class TerrainMap extends Control:
 			draw_circle(marker, 6.5, Color("262322"))
 			draw_string(ThemeDB.fallback_font, marker + Vector2(-5, 3.7), letter, HORIZONTAL_ALIGNMENT_CENTER, 10, 10, tint)
 		for camp: Dictionary in camps.values():
+			# Rare places have marks of their own above the fog.
+			if camp.has("place"):
+				continue
 			var marker := (map_zero + Placement.point(camp) * cell_size).round()
 			if not board_rect.has_point(marker):
 				continue
@@ -444,6 +452,21 @@ class TerrainMap extends Control:
 		arrow.append(arrow[0])
 		people.draw_polyline(arrow, Color("2c100a"), 1.6, true)
 
+	## A rare place is a question mark until somebody has seen it, then a letter, and grey when its treasure is taken.
+	func _draw_place(place: Dictionary, font: Font) -> void:
+		var marker := (_map_zero + Placement.point(place) * _tile_size).round()
+		if not board_rect.has_point(marker):
+			return
+		var tint := Color("a3a79d") if place.taken else Color("ffd35c")
+		var letter := "?" if str(place.kind).is_empty() else Places.text(place.kind, "letter", language)
+		var rim := PackedVector2Array()
+		for corner in 7:
+			rim.append(marker + Vector2.UP.rotated(TAU * corner / 6.0) * 10.0)
+		people.draw_colored_polygon(rim.slice(0, 6), Color("2a1d12"))
+		people.draw_polyline(rim, tint, 1.8, true)
+		var width := font.get_string_size(letter, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+		people.draw_string(font, marker + Vector2(-width * 0.5, 4.6), letter, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, tint)
+
 	## Friends and the hero are drawn above the fog.
 	func _draw_people() -> void:
 		if world == null or _tile_size <= 0.0:
@@ -451,6 +474,8 @@ class TerrainMap extends Control:
 		_draw_raid_way()
 		var font := get_theme_default_font()
 		var middle := board_rect.get_center()
+		for place: Dictionary in places.values():
+			_draw_place(place, font)
 		for id: String in friends:
 			var friend: Dictionary = friends[id]
 			var marker := _map_zero + Placement.point(friend) * _tile_size
@@ -941,6 +966,8 @@ func building_name(kind: String) -> String:
 
 func _building_name(kind: String) -> String:
 	var definition: Resource = Economy.BUILDINGS.get(kind)
+	if kind == "ballista_plan":
+		return _t("чертёж баллисты из старой кузницы", "the ballista drawing from the old smithy")
 	if definition == null:
 		return kind
 	return _t(definition.name_ru, definition.name_en)
@@ -1223,6 +1250,7 @@ func _build_minimap() -> void:
 	var stack := _column(6)
 	minimap_frame.add_child(stack)
 	mini_map = TerrainMap.new()
+	mini_map.language = language
 	mini_map.chart = map_chart
 	var lens := MapLens.new()
 	lens.custom_minimum_size = Vector2(208, 208)
@@ -1401,6 +1429,7 @@ func _build_panels() -> void:
 		button.pressed.connect(func() -> void: main_map.zoom_step(step[1]))
 		summary_row.add_child(button)
 	main_map = TerrainMap.new()
+	main_map.language = language
 	main_map.chart = map_chart
 	main_map.radius = 35
 	main_map.show_world = true
@@ -1425,8 +1454,10 @@ func _build_panels() -> void:
 		[_t("Ромб — пленные", "Diamond — captives"), DIM],
 		[_t("Треугольник — опасность", "Triangle — warning"), DIM],
 		[_t("Рыжие камни — железо", "Rusty rocks — iron"), DIM],
-		[_t("R — руины · M — рудник · C — старый лагерь", "R — ruins · M — mine · C — old camp"), GOLD],
-		[_t("Серая буква — тайник открыт", "Grey letter — cache opened"), GOLD],
+		[_t("R — руины · C — старый лагерь", "R — ruins · C — old camp"), GOLD],
+		[_t("Серая буква — тайник открыт или награда взята", "Grey letter — cache opened or treasure taken"), GOLD],
+		[_t("? — неизвестное редкое место", "? — unknown rare place"), GOLD],
+		[_t("К — старая кузница · Ш — шахта · Д — святилище с духами", "S — old smithy · M — mine · H — haunted shrine"), GOLD],
 		[_t("Крест — лагерь варваров с сундуком, серый — сундук открыт", "Cross — barbarian camp with a chest, grey — chest opened"), GOLD],
 		[_t("Две черты — мост, рыжие — мост сломан", "Two lines — bridge, orange — broken bridge"), GOLD],
 		[_t("Три точки — брод", "Three dots — ford"), GOLD],

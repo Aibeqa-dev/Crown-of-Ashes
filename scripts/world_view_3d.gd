@@ -44,6 +44,9 @@ const WorldMotion = preload("res://scripts/world_motion_3d.gd")
 const Trail = preload("res://scripts/actor_trail_3d.gd")
 const ForwardLook = preload("res://scripts/forward_look_3d.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
+const Places = preload("res://scripts/rare_places.gd")
+const ShrineView = preload("res://scripts/shrine_view_3d.gd")
+const Ballista = preload("res://scripts/ballista_3d.gd")
 const VillageGround = preload("res://scripts/village_ground.gd")
 const Hearths = preload("res://scripts/hearths_3d.gd")
 const YardThings = preload("res://scripts/yard_things_3d.gd")
@@ -88,7 +91,10 @@ const PICTURE_LOD := {"high": 1.0, "medium": 2.0, "low": 2.0}
 const MENU_LOD := 1.0
 const DAY_EXPOSURE := 1.16
 const NIGHT_EXPOSURE := 1.45
-const GROUPS := ["players", "npcs", "bandits", "animals", "buildings", "drops", "settlements", "camps", "chests", "captives", "sites"]
+const GROUPS := ["players", "npcs", "bandits", "animals", "buildings", "drops", "settlements", "camps", "chests", "captives", "sites", "places"]
+const PLACE_MODELS := {"smithy": "old_smithy", "mine": "lost_mine", "shrine": "shrine"}
+const PLACE_WIDTH := 3.0
+const PLACE_NAME_HEIGHT := 2.5
 ## With this width the pack is a little over a third of the height of a hero.
 const BACKPACK_WIDTH := 0.28
 const STRATEGY_GROUPS := ["npcs", "buildings"]
@@ -164,6 +170,7 @@ var weather := Weather.new()
 var motion := WorldMotion.new()
 var _boss_marks := BossMarks.new()
 var _siege_stones := SiegeStones.new()
+var _shrines := ShrineView.new()
 var _missiles := RaidMissiles.new()
 var _tremor := 0.0
 # Set only when the game runs on the Forward+ renderer.
@@ -327,6 +334,9 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 		if not _reduced_motion and _quality != "low":
 			motion.ground_fx.puff(&"dust", at, 1, Color("b8ac94a0"), 0.06)
 	add_child(_siege_stones)
+	_shrines.setup(_surface, _hearths, func() -> Node3D: return _models.instantiate_model("brazier"))
+	_shrines.preferences(_quality == "low", _reduced_motion)
+	add_child(_shrines)
 	_missiles.setup(_ground)
 	_missiles.is_taken = _is_somebody_at
 	_missiles.trail = func(at: Vector3) -> void:
@@ -366,6 +376,8 @@ func set_language(language: String) -> void:
 	for entity: Dictionary in _entities.values():
 		if entity.group == "sites":
 			entity.site_label.text = _site_title(entity.spec)
+		elif entity.group == "places":
+			entity.site_label.text = Places.text(PLACE_MODELS.find_key(entity.spec), "title", language)
 	_update_hint()
 
 ## detail holds the values that differ from the ones of the quality level.
@@ -393,6 +405,7 @@ func set_display_preferences(quality: String, reduce_motion: bool, interact_key:
 	_building_damage.preferences(reduce_motion, _language)
 	_leaves.preferences(quality == "low", reduce_motion)
 	_boss_marks.preferences(quality == "low", reduce_motion)
+	_shrines.preferences(quality == "low", reduce_motion)
 	_interact_key = interact_key
 	_light.shadow_enabled = _detail.shadows != "off"
 	_apply_picture_quality()
@@ -1214,6 +1227,35 @@ func _chests() -> Dictionary:
 			chests[id] = {"x": camps[id].chest.x, "y": camps[id].chest.y, "opened": camps[id].opened, "remaining": camps[id].remaining}
 	return chests
 
+## The houses of the rare places. They come with the camps too.
+func _places() -> Dictionary:
+	var places := {}
+	var camps: Dictionary = _frame.get("camps", {})
+	for id: String in camps:
+		if camps[id].has("place"):
+			var where := Places.house(camps[id])
+			places[id] = {"x": where.x, "y": where.y, "kind": camps[id].place, "opened": camps[id].get("opened", false)}
+	return places
+
+func _records(group: String) -> Dictionary:
+	match group:
+		"chests": return _chests()
+		"places": return _places()
+	return _frame.get(group, {})
+
+## An unlit brazier of a haunted shrine within reach: its camp and number, or nothing.
+func get_nearby_brazier() -> Array:
+	var here := _point(_frame.get("players", {}).get(_own_id, {}))
+	for id: String in _frame.get("shrines", {}):
+		var camp: Dictionary = _frame.get("camps", {}).get(id, {})
+		if camp.is_empty():
+			continue
+		var spots := Places.braziers(camp)
+		for index in spots.size():
+			if not _frame.shrines[id].lit[index] and here.distance_to(spots[index]) <= Sim.Rescues.Spirits.LIGHT_REACH:
+				return [id, index]
+	return []
+
 func _process(delta: float) -> void:
 	var weight := 1.0 if _reduced_motion else 1.0 - exp(-11.0 * delta)
 	_gliding = _gliding and absf(camera.size - _zoom) > 0.05 and not _reduced_motion
@@ -1580,7 +1622,7 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {}), at_once :
 	_newcomers.clear()
 	var drop_slots: Dictionary = {}
 	for group: String in GROUPS:
-		var records: Dictionary = _chests() if group == "chests" else _frame.get(group, {})
+		var records := _records(group)
 		for raw_id: Variant in records:
 			var id := str(raw_id)
 			var data: Dictionary = records[raw_id]
@@ -1630,6 +1672,9 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {}), at_once :
 				entity.node.position = _ground(target)
 				var opened := bool(data.get("opened", false)) and fog.is_visible(Vector2i(target.round()))
 				entity.site_label.modulate = Color("b1b7ae") if opened else Color("f0cf91")
+			elif group == "places":
+				entity.node.position = _surface(target)
+				entity.site_label.modulate = Color("b1b7ae") if data.opened else Color("f0cf91")
 			elif group in ACTORS:
 				if entity.get("crowd", false) and not spawned and not at_once:
 					# Whoever still waits from the last snapshot keeps the place in the queue.
@@ -1751,6 +1796,8 @@ func _entity_visible(group: String, id: String, data: Dictionary, target: Vector
 	var tile := Vector2i(target.round())
 	if group == "sites" and (_occupied.has(tile) or not Sites.TITLES.has(str(data.get("kind", "")))):
 		return false
+	if group == "camps" and data.get("place", "") == "shrine":
+		return false
 	if not (fog.is_visible(tile) if group in Fog.MOVING_GROUPS else fog.is_explored(tile)):
 		return false
 	return target.distance_squared_to(_camera_center) <= float((_radius + 4) * (_radius + 4))
@@ -1781,6 +1828,7 @@ func _entity_spec(group: String, id: String, data: Dictionary) -> String:
 		"chests": return "chest"
 		"captives": return "worker" if not str(data.get("owner", "")).is_empty() else "captive_cage"
 		"sites": return str(data.kind)
+		"places": return PLACE_MODELS[data.kind]
 	return id
 
 func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, target: Vector2, just_built: bool) -> Dictionary:
@@ -1802,6 +1850,9 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 	elif siege:
 		visual = SiegeEngine.new()
 		visual.setup(_models.instantiate_model(spec), spec, _reduced_motion)
+	elif spec == "ballista":
+		visual = Ballista.new()
+		visual.setup(_models.instantiate_model(spec), _reduced_motion)
 	else:
 		visual = _models.instantiate_model(spec, humanoid or group == "captives" or ambient != &"" or construct)
 	if visual == null:
@@ -1854,6 +1905,13 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 		site_label = _label(_site_title(spec), Color("f0cf91"), 20)
 		site_label.name = "SiteTitle"
 		site_label.position.y = 1.79
+		holder.add_child(site_label)
+	elif group == "places":
+		_models.fit_model(visual, Vector2.ONE * PLACE_WIDTH)
+		extent = Vector3(PLACE_WIDTH, 2.0, PLACE_WIDTH)
+		site_label = _label(Places.text(data.kind, "title", _language), Color("f0cf91"), 32)
+		site_label.name = "PlaceTitle"
+		site_label.position.y = PLACE_NAME_HEIGHT
 		holder.add_child(site_label)
 	elif group == "drops":
 		_models.fit_model(visual, Vector2.ONE * (BACKPACK_WIDTH if spec == "loot_death_backpack" else 0.78 if str(data.get("item", "")) == "log" else 0.54))
@@ -2302,7 +2360,14 @@ func _observe_casts(snapshot: Dictionary) -> void:
 	for stone: Dictionary in stones:
 		casts[str(stone.id)] = stone
 	_siege_stones.observe(stones, float(snapshot.get("game_time", 0.0)))
-	_missiles.observe(snapshot.get("raid", {}).get("missiles", []), float(snapshot.get("game_time", 0.0)))
+	var missiles: Array = snapshot.get("raid", {}).get("missiles", [])
+	_missiles.observe(missiles, float(snapshot.get("game_time", 0.0)))
+	for missile: Dictionary in missiles:
+		if missile.kind == "bolt":
+			var ballista: Dictionary = _entities.get("buildings:" + str(missile.id).get_slice("@", 0), {})
+			if ballista.get("spec", "") == "ballista":
+				ballista.visual.shoot(str(missile.id), Vector2(missile.to[0] - missile.from[0], missile.to[1] - missile.from[1]))
+	_shrines.observe(snapshot.get("shrines", {}), snapshot.get("camps", {}), fog.is_explored, fog.is_visible)
 	_boss_marks.observe(casts, float(snapshot.get("game_time", 0.0)))
 
 func _shake(strength: float, at: Vector2) -> void:
@@ -2668,7 +2733,14 @@ func _update_hint() -> void:
 	var drop: Dictionary = _frame.get("drops", {}).get(drop_id, {})
 	var message := ""
 	var anchor := Vector3.ZERO
-	if not captive.is_empty() and int(captive.get("remaining", 0)) == 0:
+	var brazier := get_nearby_brazier()
+	if not brazier.is_empty():
+		var kindling := float(_frame.shrines[brazier[0]].kindling[brazier[1]])
+		message = "Зажечь жаровню" if _language == "ru" else "Light the brazier"
+		if kindling > 0.0:
+			message = ("Разгорается: %d%%" if _language == "ru" else "Catching fire: %d%%") % roundi(kindling * 100.0)
+		anchor = _surface(Places.braziers(_frame.camps[brazier[0]])[brazier[1]]) + Vector3.UP * 1.25
+	elif not captive.is_empty() and int(captive.get("remaining", 0)) == 0:
 		var freed := not str(captive.get("owner", "")).is_empty()
 		message = ("Поговорить" if freed else "Открыть клетку") if _language == "ru" else ("Talk" if freed else "Free captive")
 		anchor = _ground(_point(captive)) + Vector3.UP * 1.66

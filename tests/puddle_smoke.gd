@@ -28,6 +28,10 @@ func _run() -> void:
 		return
 	sim.calendar_offset = 100.0 - sim.clock
 	owner = sim.login(1, "puddle-check", "Путник")
+	# Nobody guards a rare place beside the puddle and strikes the hero.
+	sim.data.rescue_camps.clear()
+	sim.data.captives.clear()
+	sim.data.bandits.clear()
 	var player: Dictionary = sim.data.players[owner]
 	var bodies := water_bodies()
 	for body: Array in bodies:

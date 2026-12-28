@@ -15,11 +15,13 @@ const TYPES := [
 const TOOLS := [
 	"axe", "pickaxe", "iron_pickaxe", "shovel", "stone_knife", "stone_sword",
 	"iron_shovel", "iron_sword", "iron_knife", "iron_shield", "bow",
+	# Found in the lost mine only, see rare_places.gd.
+	"dawn_blade",
 ]
 const BOW_DAMAGE := 16.0
 const BOW_REACH := 12.0
-const WEAPON_DAMAGE := {"axe": 18.0, "stone_knife": 14.0, "stone_sword": 26.0, "iron_knife": 18.0, "iron_sword": 32.0}
-const WEAPON_USES := {"axe": 72, "stone_knife": 60, "stone_sword": 80, "iron_knife": 110, "iron_sword": 140, "bow": 75}
+const WEAPON_DAMAGE := {"axe": 18.0, "stone_knife": 14.0, "stone_sword": 26.0, "iron_knife": 18.0, "iron_sword": 32.0, "dawn_blade": 52.0}
+const WEAPON_USES := {"axe": 72, "stone_knife": 60, "stone_sword": 80, "iron_knife": 110, "iron_sword": 140, "dawn_blade": 600, "bow": 75}
 const WEAPON_VARIANTS := ["axe_2", "axe_3", "stone_knife_2", "stone_knife_3", "stone_sword_2", "stone_sword_3"]
 const WEAPON_UPGRADE_STONE := [4, 8]
 const STORABLE := TYPES + TOOLS + WEAPON_VARIANTS
