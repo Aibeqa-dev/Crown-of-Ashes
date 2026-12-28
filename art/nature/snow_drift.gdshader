@@ -7,6 +7,8 @@ shader_type spatial;
 uniform float amount = 0.0;
 // Where people have pressed the snow down: position, radius, depth from 0 to 1.
 uniform vec4 furrow[96];
+// How many of them are in use.
+uniform int furrow_count = 0;
 
 varying vec2 world_tile;
 varying float share;
@@ -15,7 +17,7 @@ varying vec2 facing;
 
 float press_at(vec2 tile) {
 	float deepest = 0.0;
-	for (int i = 0; i < 96; i++) {
+	for (int i = 0; i < furrow_count; i++) {
 		vec4 mark = furrow[i];
 		if (mark.w > 0.0) {
 			deepest = max(deepest, mark.w * (1.0 - smoothstep(0.55, 1.35, distance(tile, mark.xy) / mark.z)));

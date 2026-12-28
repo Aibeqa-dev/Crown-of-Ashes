@@ -27,6 +27,7 @@ var _shown: Dictionary[Vector2, MeshInstance3D] = {}
 var _waiting: Array[Dictionary] = []
 var _furrow := PackedVector4Array()
 var _next := 0
+var _pressed := 0
 
 func setup(terrain: Terrain, world: RefCounted) -> void:
 	name = "SnowDrifts"
@@ -89,8 +90,10 @@ func tread(entity: Dictionary, crawling: bool) -> void:
 		return
 	var press := CRAWLED if crawling else WADED
 	_furrow[_next] = Vector4(point.x, point.y, press.x, press.y)
+	_pressed = maxi(_pressed, _next + 1)
 	_next = (_next + 1) % FURROW_POINTS
 	_paint.set_shader_parameter("furrow", _furrow)
+	_paint.set_shader_parameter("furrow_count", _pressed)
 
 func _survey(center: Vector2, radius: float) -> void:
 	_stale = false
@@ -162,4 +165,7 @@ func _clear() -> void:
 
 func _clear_furrow() -> void:
 	_furrow.fill(Vector4.ZERO)
+	_next = 0
+	_pressed = 0
 	_paint.set_shader_parameter("furrow", _furrow)
+	_paint.set_shader_parameter("furrow_count", 0)

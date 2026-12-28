@@ -1081,6 +1081,7 @@ func _process(delta: float) -> void:
 	_models.climate(weather.wet, weather.snow, _reduced_motion or _quality == "low", weather.autumn, weather.bare)
 	_models.reveal(player.node.position if not player.is_empty() else Vector3.ZERO, not player.is_empty())
 	_terrain.set_climate(weather.wet, weather.snow, _reduced_motion, _quality == "low", weather.autumn)
+	_terrain.set_zoom(camera.size)
 	_update_daylight(delta)
 	_village.take_survey()
 	if _village.follow(_camera_center):

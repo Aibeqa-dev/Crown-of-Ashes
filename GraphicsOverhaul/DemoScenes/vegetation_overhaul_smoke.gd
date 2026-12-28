@@ -77,8 +77,7 @@ func _look() -> Dictionary:
 			trees.append(_leaves(record.node))
 	var tufts := []
 	for chunk: Node3D in _view._terrain._chunks.values():
-		var field := chunk.get_node_or_null(^"Grass") as MultiMeshInstance3D
-		if field != null:
+		for field in _view._terrain._meadow(chunk):
 			tufts.append(field.multimesh.mesh)
 	return {"trees": trees, "tufts": tufts}
 

@@ -36,7 +36,10 @@ vec2 fog_at(vec2 tile) {
 	}
 	vec2 mask_uv = (tile + vec2(0.5) - fog_origin) / fog_size;
 	// The mask repeats its last cells outside, so the land behind the border is as well known as the border.
-	vec2 seen = mix(textureLod(visibility_before, mask_uv, 0.0).rg, textureLod(visibility_mask, mask_uv, 0.0).rg, fog_turn);
+	vec2 seen = textureLod(visibility_mask, mask_uv, 0.0).rg;
+	if (fog_turn < 1.0) {
+		seen = mix(textureLod(visibility_before, mask_uv, 0.0).rg, seen, fog_turn);
+	}
 	// The blurred mask is about one half on the outline, so nearly all of the fade lies on the known side. Same in map_fog.gdshader.
 	return smoothstep(vec2(0.35), vec2(0.85), seen);
 }

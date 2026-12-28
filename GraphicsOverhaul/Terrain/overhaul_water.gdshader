@@ -20,30 +20,37 @@ vec3 seen_at(vec2 uv, mat4 inv_projection) {
 	return point.xyz / point.w;
 }
 
+// Only the z of seen_at. The other two numbers of a projection do not change it.
+float seen_depth(vec2 uv, mat4 inv_projection) {
+	vec2 point = mat2(inv_projection[2].zw, inv_projection[3].zw) * vec2(textureLod(screen_depth, uv, 0.0).r, 1.0);
+	return point.x / point.y;
+}
+
 // Follows the mirrored ray across the picture. rgb: what it meets, a: how sure the hit is.
 vec4 mirror(vec3 from, vec3 heading, float jitter, mat4 projection, mat4 inv_projection) {
 	float reach = 0.0;
+	// The way across the picture is a straight line, so a step costs no matrix.
+	vec4 clip_from = projection * vec4(from, 1.0);
+	vec4 clip_heading = projection * vec4(heading, 0.0);
 	for (int i = 0; i < REFLECTION_STEPS; i++) {
 		// Short steps near the surface, long ones far away.
 		float share = (float(i) + 0.7 + 0.3 * jitter) / float(REFLECTION_STEPS);
 		float previous = reach;
 		reach = REFLECTION_REACH * mix(share, share * share, 0.75);
-		vec3 at = from + heading * reach;
-		vec4 clip = projection * vec4(at, 1.0);
+		vec4 clip = clip_from + clip_heading * reach;
 		vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
 		if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
 			return vec4(0.0);
 		}
-		float gap = seen_at(uv, inv_projection).z - at.z;
+		float gap = seen_depth(uv, inv_projection) - from.z - heading.z * reach;
 		if (gap > 0.0 && gap < 1.2) {
 			float near = previous;
 			float far = reach;
 			for (int j = 0; j < 5; j++) {
 				float middle = 0.5 * (near + far);
-				at = from + heading * middle;
-				clip = projection * vec4(at, 1.0);
+				clip = clip_from + clip_heading * middle;
 				uv = clip.xy / clip.w * 0.5 + 0.5;
-				if (seen_at(uv, inv_projection).z > at.z) {
+				if (seen_depth(uv, inv_projection) > from.z + heading.z * middle) {
 					far = middle;
 				} else {
 					near = middle;
@@ -60,6 +67,8 @@ vec4 mirror(vec3 from, vec3 heading, float jitter, mat4 projection, mat4 inv_pro
 
 // Rings left by swimmers. x, y: place, z: age in seconds, w: strength.
 uniform vec4 wake[24];
+// Rings behind this number have died away.
+uniform int wake_count = 0;
 
 // Thickness of the ice and the damage of its cells. r: cracks, g: hole.
 uniform float ice = 0.0;
@@ -141,7 +150,7 @@ void fragment() {
 	float ring_crest = 0.0;
 	float churn = 0.0;
 	if (detail) {
-		for (int i = 0; i < 24; i++) {
+		for (int i = 0; i < wake_count; i++) {
 			vec4 ring = wake[i];
 			vec2 away = p - ring.xy;
 			float reach = length(away);
@@ -274,8 +283,10 @@ void fragment() {
 	vec3 calm_normal = normalize(vec3(-tilt.x * 0.075, 1.0, -tilt.y * 0.075));
 	vec3 heading = normalize((VIEW_MATRIX * vec4(reflect(-water_view, calm_normal), 0.0)).xyz);
 	float jitter = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
-	vec4 image = sheet > 0.99 || !reflections ? vec4(0.0) : mirror(VERTEX, heading, jitter, PROJECTION_MATRIX, INV_PROJECTION_MATRIX);
 	float mirroring = clamp(0.26 + 2.0 * reflection, 0.0, 0.8) * smoothstep(0.0, 0.13, depth);
+	// Ice, dry banks and unknown water show no mirror image.
+	bool mirrors = reflections && sheet <= 0.99 && mirroring > 0.004 && fog.r > 0.0;
+	vec4 image = mirrors ? mirror(VERTEX, heading, jitter, PROJECTION_MATRIX, INV_PROJECTION_MATRIX) : vec4(0.0);
 
 	// The sky takes the light of the scene, so ambient light paints it instead of a fixed color.
 	vec3 murk = pigment(body) * 0.9 * (1.0 - through);

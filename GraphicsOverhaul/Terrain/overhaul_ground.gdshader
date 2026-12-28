@@ -16,6 +16,8 @@ uniform sampler2DArray layer_shape : filter_linear_mipmap, repeat_enable;
 
 // Picks a slightly sharper mipmap, because the camera always looks down at the same angle.
 const float SHARPEN = 0.62;
+// The same for a plain texture read, as a step between mipmaps: log2(SHARPEN).
+const float SHARPEN_BIAS = -0.6897;
 const float MEADOW = 0.0;
 const float LITTER = 1.0;
 const float PATH = 2.0;
@@ -62,6 +64,14 @@ vec2 drops(vec2 p, float time) {
 	return tilt;
 }
 
+// One side of a steep face. Sides that hardly show are not read.
+void face(inout vec3 stone, inout vec3 crag, vec2 uv, vec2 dx, vec2 dy, float share) {
+	if (share > 0.01) {
+		stone += textureGrad(layer_color, vec3(uv, ROCK), dx, dy).rgb * share;
+		crag += textureGrad(layer_shape, vec3(uv, ROCK), dx, dy).rgb * share;
+	}
+}
+
 void lay(inout vec3 tone, inout vec3 relief, vec2 uv, vec2 dx, vec2 dy, float layer, vec3 paint, float weight, float bumps) {
 	if (weight < 0.004) {
 		return;
@@ -87,7 +97,8 @@ void fragment() {
 	if (ground_cover) {
 		tone = mix(0.62 * pow(COLOR.rgb, vec3(1.35)) * (1.0 - 0.22 * rain), vec3(0.59, 0.64, 0.69), snow * 0.89);
 		highlights = 0.04;
-	} else if (mist < 0.995) {
+	} else if (mist < 0.995 && light_level > 0.0) {
+		// Land that nobody has seen stays black, so it needs none of this.
 		vec2 p = world_tile;
 		vec4 broad = texture(fields, p * 0.044);
 		vec4 medium = texture(fields, MEDIUM_TURN * p * 0.143);
@@ -104,15 +115,17 @@ void fragment() {
 		vec2 dx = dFdx(p) * SHARPEN;
 		vec2 dy = dFdy(p) * SHARPEN;
 
-		vec3 meadow = textureGrad(layer_color, vec3(p * 0.21, MEADOW), dx * 0.21, dy * 0.21).rgb * 2.0;
-		vec3 shape = textureGrad(layer_shape, vec3(p * 0.21, MEADOW), dx * 0.21, dy * 0.21).rgb;
+		vec3 meadow = texture(layer_color, vec3(p * 0.21, MEADOW), SHARPEN_BIAS).rgb * 2.0;
+		vec3 shape = texture(layer_shape, vec3(p * 0.21, MEADOW), SHARPEN_BIAS).rgb;
 		if (detail) {
 			// A second, turned copy hides the repeating tile.
 			vec2 q = MEDIUM_TURN * p * 0.157 + 0.37;
 			mat2 turned = MEDIUM_TURN * 0.157;
 			float mask = smoothstep(0.42, 0.58, medium.g + (shape.b - 0.5) * 0.3);
-			meadow = mix(meadow, textureGrad(layer_color, vec3(q, MEADOW), turned * dx, turned * dy).rgb * 2.0, mask);
-			shape = mix(shape, textureGrad(layer_shape, vec3(q, MEADOW), turned * dx, turned * dy).rgb, mask);
+			if (mask > 0.0) {
+				meadow = mix(meadow, textureGrad(layer_color, vec3(q, MEADOW), turned * dx, turned * dy).rgb * 2.0, mask);
+				shape = mix(shape, textureGrad(layer_shape, vec3(q, MEADOW), turned * dx, turned * dy).rgb, mask);
+			}
 		}
 		vec3 turf = turf_color(straw, forest);
 		tone = turf * meadow * (0.80 + 0.40 * medium.r) * (0.90 + 0.20 * COLOR.a);
@@ -170,12 +183,13 @@ void fragment() {
 			vec3 facing = pow(abs(ground_normal), vec3(4.0));
 			facing /= facing.x + facing.y + facing.z;
 			vec3 at = ground_position * 0.23;
-			vec3 stone = texture(layer_color, vec3(at.xz, ROCK)).rgb * facing.y
-				+ texture(layer_color, vec3(at.zy, ROCK)).rgb * facing.x
-				+ texture(layer_color, vec3(at.xy, ROCK)).rgb * facing.z;
-			vec3 crag = texture(layer_shape, vec3(at.xz, ROCK)).rgb * facing.y
-				+ texture(layer_shape, vec3(at.zy, ROCK)).rgb * facing.x
-				+ texture(layer_shape, vec3(at.xy, ROCK)).rgb * facing.z;
+			vec3 at_dx = dFdx(ground_position) * 0.23;
+			vec3 at_dy = dFdy(ground_position) * 0.23;
+			vec3 stone = vec3(0.0);
+			vec3 crag = vec3(0.0);
+			face(stone, crag, at.xz, at_dx.xz, at_dy.xz, facing.y);
+			face(stone, crag, at.zy, at_dx.zy, at_dy.zy, facing.x);
+			face(stone, crag, at.xy, at_dx.xy, at_dy.xy, facing.z);
 			vec4 crack = texture(fields, (p + ground_position.yy * 0.7) * 0.083);
 			vec3 granite = stone * 2.0 * mix(vec3(0.120, 0.112, 0.100), vec3(0.255, 0.232, 0.196), broad.r);
 			// Bedding layers tilt gently and are broken up by the noise.

@@ -43,16 +43,23 @@ vec3 stronger(vec3 a, vec3 b) {
 
 vec3 still(vec2 at, float count, float share) {
 	vec2 cell = floor(at * count);
+	vec2 inside = at * count - cell;
 	vec3 found = vec3(0.0);
 	for (int x = -1; x <= 1; x++) {
 		for (int y = -1; y <= 1; y++) {
+			// Most neighbors are too far away: a drop keeps to the middle of its cell and reaches half a cell at most.
+			vec2 gap = abs(inside - vec2(float(x), float(y)) - 0.5) - 0.28;
+			if (gap.x > 0.58 || gap.y > 0.70) {
+				continue;
+			}
 			vec2 home = cell + vec2(float(x), float(y));
 			vec3 dice = hash3(home + shower * 3.0 + count);
 			// A drop lands, sits for a while and dries.
 			float life = clock / mix(9.0, 21.0, dice.z) + dice.x * 5.0;
 			vec3 now = hash3(home + floor(life) * 7.31 + count * 1.7);
 			vec2 center = (home + 0.22 + 0.56 * now.xy) / count;
-			if (now.z > share * amount * patches(center)) {
+			// The first question is cheap and turns most of them away.
+			if (now.z > share * amount || now.z > share * amount * patches(center)) {
 				continue;
 			}
 			float age = fract(life);
@@ -72,13 +79,17 @@ vec3 running(vec2 at) {
 	float column = floor(at.x * COLUMNS);
 	vec3 found = vec3(0.0);
 	for (int x = -1; x <= 1; x++) {
+		// A drop and its trail stay within a quarter of a column from their line.
+		if (abs(at.x * COLUMNS - column - float(x) - 0.5) - 0.25 > 0.28) {
+			continue;
+		}
 		float home = column + float(x);
 		vec3 dice = hash3(vec2(home, shower + 4.0));
 		float life = clock / mix(5.0, 9.0, dice.x) + dice.y * 9.0;
 		vec3 now = hash3(vec2(home + 0.5, floor(life) + shower * 5.0));
 		float start = now.y * 0.55 - 0.1;
 		float middle = (home + 0.25 + 0.5 * now.x) / COLUMNS;
-		if (now.z > 0.75 * amount * smoothstep(0.0, 0.5, patches(vec2(middle, start + 0.25)))) {
+		if (now.z > 0.75 * amount || now.z > 0.75 * amount * smoothstep(0.0, 0.5, patches(vec2(middle, start + 0.25)))) {
 			continue;
 		}
 		float t = fract(life);

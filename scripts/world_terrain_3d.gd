@@ -39,6 +39,11 @@ const PIT_DEPTH := 0.80
 const PIT_FLOOR := 0.50
 const PIT_WALL := Vector2(0.30, 0.46)
 const GRASS_SHARE := {"high": 1.0, "medium": 0.5, "off": 0.0}
+## The meadow of a chunk is cut into squares of this many cells, so the processor drops the squares outside the picture.
+const GRASS_PATCH := 8
+## Height of the picture in cells where the grass starts to thin out, where it stops, and the share that is left.
+const THINNING := Vector2(14.0, 26.0)
+const THINNED_SHARE := 0.6
 
 var _beds: Dictionary[Vector2i, PackedFloat32Array] = {}
 var _pads: Dictionary = {}
@@ -63,6 +68,8 @@ var _surfaces: Array[ShaderMaterial] = []
 # Mesh and material of every decorative plant.
 var _plants: Dictionary[String, Array] = {}
 var _grass_share := 1.0
+# Share of the tufts that a wide view still draws. The camera has no perspective, so zoom counts here and not distance.
+var _zoom_share := 1.0
 var _grass_queue: Array[Vector2i] = []
 var _weather_amount := Vector3.ZERO
 var _reduced_motion := false
@@ -175,13 +182,31 @@ func set_quality(grass: String, reflections: bool) -> void:
 	_water_material.set_shader_parameter(&"reflections", reflections)
 	_grass_share = GRASS_SHARE.get(grass, 1.0)
 	for coordinate: Vector2i in _chunks:
-		var field := _chunks[coordinate].get_node_or_null(^"Grass") as MultiMeshInstance3D
-		if field != null:
-			_show_grass(field)
+		var fields := _meadow(_chunks[coordinate])
+		if not fields.is_empty():
+			for field in fields:
+				_show_grass(field, _zoom_share)
 			for plants in _chunks[coordinate].find_children("Plants_*", "MultiMeshInstance3D", false, false):
 				_show_grass(plants)
 		elif _grass_share > 0.0 and coordinate not in _grass_queue:
 			_grass_queue.append(coordinate)
+
+## Tufts become smaller than a few pixels in a wide view, and fewer of them cover the ground as well.
+func set_zoom(extent: float) -> void:
+	# Whole passes over the meadow, so the grass does not change with every frame of a zoom.
+	var share := lerpf(1.0, THINNED_SHARE, clampf(inverse_lerp(THINNING.x, THINNING.y, extent), 0.0, 1.0))
+	share = ceilf(share * GRASS_PER_CELL) / GRASS_PER_CELL
+	if share == _zoom_share:
+		return
+	_zoom_share = share
+	for chunk: MeshInstance3D in _chunks.values():
+		for field in _meadow(chunk):
+			_show_grass(field, _zoom_share)
+
+static func _meadow(chunk: MeshInstance3D) -> Array[MultiMeshInstance3D]:
+	var fields: Array[MultiMeshInstance3D] = []
+	fields.assign(chunk.find_children("Grass*", "MultiMeshInstance3D", false, false))
+	return fields
 
 func _exit_tree() -> void:
 	_finish_job(false)
@@ -211,7 +236,12 @@ func set_climate(wet: float, snow: float, reduced: bool, low: bool, autumn := 0.
 		material.set_shader_parameter("detail", not low)
 
 func set_wake(rings: PackedVector4Array) -> void:
+	var live := 0
+	for index in rings.size():
+		if rings[index].w > 0.0:
+			live = index + 1
 	_water_material.set_shader_parameter("wake", rings)
+	_water_material.set_shader_parameter("wake_count", live)
 
 ## Shows where people have trodden the grass down. The mask covers a square with its corner in the given cell.
 func set_trodden(mask: Texture2D, origin: Vector2, size: float) -> void:
@@ -823,7 +853,7 @@ static func _flatten(job: Dictionary) -> void:
 	job.water = []
 	job.cover = []
 	job.scenery = {}
-	job.grass = PackedFloat32Array()
+	job.grass = []
 	job.plants = {}
 
 ## Cells of the puddles that reach this chunk, with their banks, where the water ends.
@@ -893,7 +923,7 @@ func _place_chunk(job: Dictionary) -> MeshInstance3D:
 
 func _plant_grass(coordinate: Vector2i) -> void:
 	var chunk := _chunks[coordinate]
-	if chunk.has_node(^"Grass"):
+	if not _meadow(chunk).is_empty():
 		return
 	var origin := coordinate * CHUNK_SIZE
 	var fields := _fields(origin, _world, {})
@@ -969,7 +999,8 @@ func _add_plants(chunk: MeshInstance3D, buffers: Dictionary) -> void:
 		_show_grass(field)
 		chunk.add_child(field)
 
-func _grass_buffer(origin: Vector2i, bed: PackedFloat32Array, fields: Array[PackedColorArray], pads: Dictionary) -> PackedFloat32Array:
+# One buffer for every square of GRASS_PATCH cells.
+func _grass_buffer(origin: Vector2i, bed: PackedFloat32Array, fields: Array[PackedColorArray], pads: Dictionary) -> Array[PackedFloat32Array]:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([_noise.seed, origin / CHUNK_SIZE, "meadow"])
 	var meadow: Array[Vector2i] = []
@@ -984,7 +1015,10 @@ func _grass_buffer(origin: Vector2i, bed: PackedFloat32Array, fields: Array[Pack
 					or not _has_turf(origin + Vector2i(x, z)):
 				continue
 			meadow.append(Vector2i(x, z))
-	var buffer := PackedFloat32Array()
+	var across := CHUNK_SIZE / GRASS_PATCH
+	var buffers: Array[PackedFloat32Array] = []
+	for patch in across * across:
+		buffers.append(PackedFloat32Array())
 	# Each pass covers the whole chunk, so a lower quality can draw only the first passes.
 	for layer_index in GRASS_PER_CELL:
 		for cell in meadow:
@@ -998,12 +1032,12 @@ func _grass_buffer(origin: Vector2i, bed: PackedFloat32Array, fields: Array[Pack
 			var shade := fields[0][(cell.y + MARGIN) * SIDE + cell.x + MARGIN]
 			var size := rng.randf_range(0.11, 0.21) * (0.75 + 0.5 * density)
 			var turn := Vector2.from_angle(rng.randf() * TAU) * size
-			buffer.append_array(PackedFloat32Array([
+			buffers[cell.y / GRASS_PATCH * across + cell.x / GRASS_PATCH].append_array(PackedFloat32Array([
 				turn.x, 0.0, turn.y, at.x,
 				0.0, size, 0.0, height - 0.008,
 				-turn.y, 0.0, turn.x, at.y,
 				shade.a, shade.b, rng.randf(), 1.0]))
-	return buffer
+	return buffers
 
 func _has_turf(cell: Vector2i) -> bool:
 	return _edge == null or _edge.has_turf(Vector2(cell))
@@ -1046,25 +1080,27 @@ func _add_scenery(chunk: MeshInstance3D, buffers: Dictionary, far: bool) -> void
 			field.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		chunk.add_child(field)
 
-func _add_grass(chunk: MeshInstance3D, buffer: PackedFloat32Array) -> void:
-	if buffer.is_empty():
-		return
-	var tufts := MultiMesh.new()
-	tufts.transform_format = MultiMesh.TRANSFORM_3D
-	tufts.use_colors = true
-	tufts.mesh = _tuft()
-	tufts.instance_count = buffer.size() >> 4
-	tufts.buffer = buffer
-	var field := MultiMeshInstance3D.new()
-	field.name = "Grass"
-	field.multimesh = tufts
-	field.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_show_grass(field)
-	chunk.add_child(field)
+func _add_grass(chunk: MeshInstance3D, buffers: Array) -> void:
+	for index in buffers.size():
+		var buffer: PackedFloat32Array = buffers[index]
+		if buffer.is_empty():
+			continue
+		var tufts := MultiMesh.new()
+		tufts.transform_format = MultiMesh.TRANSFORM_3D
+		tufts.use_colors = true
+		tufts.mesh = _tuft()
+		tufts.instance_count = buffer.size() >> 4
+		tufts.buffer = buffer
+		var field := MultiMeshInstance3D.new()
+		field.name = "Grass_%d" % index
+		field.multimesh = tufts
+		field.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_show_grass(field, _zoom_share)
+		chunk.add_child(field)
 
-func _show_grass(field: MultiMeshInstance3D) -> void:
+func _show_grass(field: MultiMeshInstance3D, thinned := 1.0) -> void:
 	field.visible = _grass_share > 0.0
-	field.multimesh.visible_instance_count = ceili(field.multimesh.instance_count * _grass_share)
+	field.multimesh.visible_instance_count = ceili(field.multimesh.instance_count * _grass_share * thinned)
 
 ## UV.x runs from the root to the tip, UV.y differs from blade to blade.
 func _tuft() -> ArrayMesh:
