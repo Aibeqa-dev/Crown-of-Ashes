@@ -70,10 +70,10 @@ func _run() -> void:
 			_check(obj.scene_file_path.begins_with("res://art/ash/buildings/"),name+" asset")
 			if View.BUILDING_HEIGHTS.has(name) or name in ["gate","gate_wide"]:
 				structures += 1
-				_check(absf(bounds.size.y-2.0*Avatar.HERO_HEIGHT)<0.002,name+" height "+str(bounds.size.y))
+				_check(absf(bounds.size.y-float(View.BUILDING_HEIGHTS.get(name,View.FENCE_HEIGHT)))<0.002,name+" height "+str(bounds.size.y))
 				_check(absf(bounds.position.y)<0.002,name+" ground contact")
 			else:
-				_check(bounds.size.y<View.STRUCTURE_HEIGHT,name+" prop")
+				_check(bounds.size.y<View.FENCE_HEIGHT,name+" prop")
 			if name in ["gate","gate_wide"]:
 				var ap := Motion.player_for(obj)
 				var l := obj.get_node("LeafL") as Node3D
@@ -85,7 +85,7 @@ func _run() -> void:
 		checked += 1
 		await process_frame
 	_check(checked==66 and structures==21 and people==29,"catalog coverage")
-	if passed: print("ASH_ART_OK ",checked," models, ",structures," two-height structures, ",people," skinned people, hero ",main_height)
+	if passed: print("ASH_ART_OK ",checked," models, ",structures," structures, ",people," skinned people, hero ",main_height)
 	quit(0 if passed else 1)
 
 

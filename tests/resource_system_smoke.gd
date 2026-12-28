@@ -226,7 +226,7 @@ func ranged_recipes_and_wear(file: String) -> bool:
 func save_and_regrow(file: String, stump: Vector2i) -> bool:
 	var open_cell := NONE
 	for record in sim.data.deposits.values():
-		if record.kind == "stone" and int(record.left) == 0:
+		if record.kind == "stone" and int(record.left) == 0 and not sim.footprint.has(Vector2i(Sim.position(record))):
 			open_cell = Vector2i(Sim.position(record))
 			break
 	if not check(open_cell != NONE, "an exhausted stone deposit"):

@@ -4,6 +4,7 @@ extends RefCounted
 
 const World = preload("res://scripts/world_system.gd")
 const Placement = preload("res://scripts/building_placement.gd")
+const RiverSites = preload("res://scripts/river_sites.gd")
 ## The server describes buildings and used up deposits up to 50 tiles away. What is missing closer than this is gone.
 const CERTAIN_RANGE := 40.0
 # How high each kind of ground stands on the drawing, in the order of World.Tile.
@@ -23,6 +24,7 @@ var _codes: Image
 var _resources := PackedByteArray()
 var _spent: Dictionary = {}
 var _trenches := PackedInt32Array()
+var _broken: Array[String] = []
 
 ## Old worlds without borders have no chart and keep the plain map.
 func survey(world: RefCounted) -> void:
@@ -37,6 +39,7 @@ func survey(world: RefCounted) -> void:
 	buildings = {}
 	_spent = {}
 	_trenches = PackedInt32Array()
+	_broken = []
 	revision += 1
 	if not area.has_area():
 		return
@@ -65,6 +68,7 @@ func observe(frame: Dictionary, place: Vector2) -> void:
 			changed = true
 	var deposits: Dictionary = frame.get("deposits", {})
 	var redraw := _dig(frame.get("trenches", PackedInt32Array()))
+	redraw = _break(frame.get("river", {})) or redraw
 	for key: String in deposits:
 		var record: Dictionary = deposits[key]
 		if int(record.get("left", 1)) == 0 and not _spent.has(key):
@@ -97,6 +101,23 @@ func _dig(trenches: PackedInt32Array) -> bool:
 		if area.has_point(cell):
 			_set_tile(cell, World.Tile.WATER)
 			_set_resource(cell, 0)
+	return true
+
+# The survey shows a road where a bridge stands. When it is broken, there is water.
+func _break(river: Dictionary) -> bool:
+	var broken: Array[String] = []
+	for id: String in river:
+		if river[id].get("broken", false):
+			broken.append(id)
+	if broken == _broken:
+		return false
+	var plan := RiverSites.plan(_world)
+	for ids: Array in [_broken, broken]:
+		for id: String in ids:
+			for cell: Vector2i in plan.get(id, {}).get("channel", []):
+				if area.has_point(cell):
+					_set_tile(cell, World.Tile.WATER if id in broken else World.Tile.PLAIN)
+	_broken = broken
 	return true
 
 func _set_tile(cell: Vector2i, code: int) -> void:

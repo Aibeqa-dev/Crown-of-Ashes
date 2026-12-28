@@ -124,7 +124,10 @@ func _show_fire() -> void:
 			entry.burning = sim.clock - 11.0
 			entry.burns = 30.0
 	await _frames(60, 13.0, Vector2(trees[0]))
-	_check(view._wildfire.count() >= 4, "Burning trees are shown: %d" % view._wildfire.count())
+	# The larger village leaves few trees near by, and some of them stand beyond the edge of the picture.
+	var near := trees.slice(0, 4).filter(func(cell: Vector2i) -> bool: return view._resources.has(cell))
+	_check(near.size() >= 2 and view._wildfire.count() == near.size() + 1,
+			"The house and the trees near by are shown burning: %d of %d" % [view._wildfire.count(), near.size() + 1])
 	await _shoot("fire")
 	for id: String in sim.data.buildings:
 		if sim.data.buildings[id].has("burning"):

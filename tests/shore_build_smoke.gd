@@ -34,7 +34,9 @@ func _run() -> void:
 	for y in range(bounds.position.y, bounds.end.y):
 		for x in range(bounds.position.x, bounds.end.x):
 			var cell := Vector2i(x, y)
-			if not check(sim.world.is_buildable(cell) == sim.world.is_walkable(cell), "ground that can be walked can be built on"):
+			# Bridges and fords carry people, but they stay water that nobody builds on.
+			var crossing: bool = sim.world.is_bridged(cell) or sim.world.is_ford(cell)
+			if not check(sim.world.is_buildable(cell) == (sim.world.is_walkable(cell) and not crossing), "ground that can be walked can be built on"):
 				return
 			if marsh == NONE and sim.world.terrain(cell) == "swamp" and free_line(cell, 1):
 				marsh = cell
@@ -72,7 +74,7 @@ func free_line(cell: Vector2i, length: int) -> bool:
 	if not sim.can_move(Vector2(cell + Vector2i.LEFT)):
 		return false
 	return range(length).all(func(step: int) -> bool:
-		return sim.can_build_at(cell + Vector2i.RIGHT * step) and sim.can_move(Vector2(cell + Vector2i.RIGHT * step)))
+		return sim.can_build_at(cell + Vector2i.RIGHT * step, false) and sim.can_move(Vector2(cell + Vector2i.RIGHT * step)))
 
 func stand(cell: Vector2i) -> void:
 	player.x = float(cell.x)

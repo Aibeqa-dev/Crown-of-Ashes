@@ -62,7 +62,7 @@ func check_build_rotation() -> bool:
 	player.x = entry.x
 	player.y = entry.y
 	var well: Vector2i = sim.entrance_of(center) + Vector2i.RIGHT
-	if well in [cell, entry, cell + Vector2i.RIGHT, cell + Vector2i.DOWN]:
+	if well in Placement.cells(entry, Vector2i(5, 5)):
 		well += Vector2i.DOWN * 3
 	var well_id: String = sim.place_building(sim.settlement_owner(owner), "well", well, {})
 	sim.data.buildings[well_id].progress = 100.0
@@ -75,7 +75,7 @@ func check_build_rotation() -> bool:
 		return false
 	client._ui_action("select_build", kind)
 	client.view.snap_focus(Vector2(entry))
-	client.pointer_position = client.view.camera.unproject_position(client.view._ground(Vector2(cell)))
+	client.pointer_position = client.view.camera.unproject_position(client.view._ground(Vector2(cell + Vector2i.RIGHT)))
 	if not check(client.placement_code(cell).is_empty(), "the unrotated preview accepts this site"):
 		return false
 	var key := InputEventKey.new()
@@ -86,8 +86,8 @@ func check_build_rotation() -> bool:
 	if not await wait_for(func() -> bool: return client.view._preview_turns == 1, "Q rotates the visible preview"):
 		return false
 	var preview: Node3D = client.view._preview
-	var holder: Node3D = preview.get_child(2)
-	var entrance_marker: Node3D = preview.get_child(3)
+	var holder: Node3D = preview.get_child(8)
+	var entrance_marker: Node3D = preview.get_child(9)
 	if not check(preview.get_child(1).position.is_equal_approx(client.view._ground(Vector2(cell + Vector2i.RIGHT)))
 			and entrance_marker.position.is_equal_approx(client.view._ground(Vector2(entry)))
 			and is_equal_approx(holder.rotation.y, -PI * 0.5), "preview rotates footprint, entrance marker and model together"):
@@ -97,9 +97,9 @@ func check_build_rotation() -> bool:
 		return false
 	var id: String = sim.footprint[cell]
 	var record: Dictionary = sim.data.buildings[id]
-	if not check(record.turns == 1 and Placement.size_of(record) == Vector2i(2, 1)
+	if not check(record.turns == 1 and Placement.size_of(record) == Vector2i(4, 2)
 			and sim.entrance_of(record) == entry and sim.footprint.get(cell + Vector2i.RIGHT) == id
-			and sim.footprint.get(cell + Vector2i.DOWN) != id, "the server indexes the same cells and entrance"):
+			and sim.footprint.get(cell + Vector2i.DOWN * 2) != id, "the server indexes the same cells and entrance"):
 		return false
 	record.progress = 100.0
 	if not await wait_for(func() -> bool: return client.view._entities.get("buildings:" + id, {}).get("spec") == Models.BUILDINGS[kind],
@@ -180,11 +180,10 @@ func check_fence_and_camera() -> bool:
 	return check(detached_center.y > 0.1, "strategy camera can pan away from the player")
 
 func find_rectangular_site(spawn: Vector2i) -> Vector2i:
-	for y in range(-5, 6):
-		for x in range(-5, 6):
+	for y in range(-8, 9):
+		for x in range(-8, 9):
 			var candidate := spawn + Vector2i(x, y)
-			var offsets := [Vector2i.ZERO, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.DOWN * 2, Vector2i.DOWN]
-			if offsets.all(func(offset: Vector2i) -> bool: return sim.can_build_at(candidate + offset)):
+			if Placement.cells(candidate + Vector2i.LEFT, Vector2i(5, 5)).all(sim.can_build_at):
 				return candidate
 	return NONE
 

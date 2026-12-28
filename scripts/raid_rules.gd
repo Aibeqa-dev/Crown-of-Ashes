@@ -27,6 +27,8 @@ const PURSUIT_FROM_ALTAR := 23.0
 const SPAWN_RETRY := 2.0
 const SIM_STEP := 0.125
 const REST_DAYS := 2
+## So many seconds before the raid the lookouts see where the raiders gather.
+const WARNING := 125.0
 const AFTERMATH := 6.0
 const BRUTE_WAVE := 2
 # Every repelled raid makes the next one stronger, up to a limit.

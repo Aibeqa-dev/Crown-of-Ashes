@@ -69,7 +69,7 @@ func _open_ground() -> Array[Vector2i]:
 		for x in range(-ring, ring + 1):
 			for y in range(-ring, ring + 1):
 				if maxi(absi(x), absi(y)) == ring:
-					spots.append(Vector2i(x, y) * 5)
+					spots.append(Vector2i(x, y) * 7)
 	return spots
 
 func _build(index: int, kind: String, spots: Array[Vector2i]) -> String:
@@ -77,6 +77,9 @@ func _build(index: int, kind: String, spots: Array[Vector2i]) -> String:
 	var reply := "no ground left"
 	while not spots.is_empty():
 		var cell: Vector2i = spots.pop_front()
+		for square: Vector2i in Sim.Placement.cells(cell, Vector2i(4, 4)):
+			var deposit: String = sim.world.resource_at(square)
+			sim.take_resource(square, deposit, sim.resource_left(square, deposit))
 		var stand: Vector2i = cell + Vector2i(-1, -1)
 		if not sim.can_move(Vector2(stand)):
 			continue

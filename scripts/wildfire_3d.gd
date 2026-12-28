@@ -126,10 +126,12 @@ func _quench(key: String) -> void:
 
 static func _roof_flames(extent: Vector3) -> Array:
 	var spots := []
+	# The flames were drawn for a house of 1.8.
+	var share := maxf(1.0, sqrt(extent.y / 1.8))
 	for index in 9:
 		var x := (index % 3 - 1) * 0.32
 		var z := (index / 3 - 1) * 0.30
 		# The roof falls away from the ridge.
 		var high: float = extent.y * (0.92 - 0.75 * absf(z)) - 0.10
-		spots.append([Vector3(x * extent.x, high, z * extent.z), Vector2(0.85, 0.95 + 0.22 * (index % 3))])
+		spots.append([Vector3(x * extent.x, high, z * extent.z), Vector2(0.85, 0.95 + 0.22 * (index % 3)) * share])
 	return spots

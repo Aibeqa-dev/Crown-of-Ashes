@@ -34,7 +34,10 @@ const TreeFalls = preload("res://scripts/tree_falls.gd")
 const Fallen = preload("res://scripts/fallen_heroes.gd")
 const Traps = preload("res://scripts/trap_system.gd")
 const Homes = preload("res://scripts/homes.gd")
+const Growth = preload("res://scripts/village_growth.gd")
 const Trenches = preload("res://scripts/trench_system.gd")
+const Drawbridge = preload("res://scripts/drawbridge.gd")
+const RiverWorks = preload("res://scripts/river_works.gd")
 const Prologue = preload("res://scripts/prologue.gd")
 const BUILDINGS := Economy.BUILDINGS
 const REACH := 2.25
@@ -89,7 +92,7 @@ const COMMAND_INTERVALS := {
 	"rescue": 0.35, "open_chest": 0.35, "transfer": 0.16, "order": 0.22, "slot_move": 0.10,
 	"stock_move": 0.10, "resident_item_move": 0.10,
 	"slot_split": 0.16, "slot_drop": 0.20, "craft": 0.25, "equip": 0.08,
-	"pickup": 0.20, "dig": 0.35, "plant": 0.3, "harvest_crop": 0.3, "use_item": 0.3,
+	"pickup": 0.20, "dig": 0.35, "river": 0.35, "plant": 0.3, "harvest_crop": 0.3, "use_item": 0.3,
 	"work": 0.30, "job": 0.25, "use_building": 0.25, "fence_line": 0.40,
 	"upgrade_fence": 0.30, "upgrade_weapon": 0.30,
 	"convert_gate": 0.30, "set_gate": 0.30, "demolish": 0.15,
@@ -102,7 +105,7 @@ const COMMAND_INTERVALS := {
 }
 
 # A person lying in the snow needs both hands to get out.
-const HAND_ACTIONS := ["gather", "mine", "attack", "bow_draw", "bow_release", "found", "build", "fence_line", "demolish", "work", "dig", "plant", "harvest_crop", "use_skill"]
+const HAND_ACTIONS := ["gather", "mine", "attack", "bow_draw", "bow_release", "found", "build", "fence_line", "demolish", "work", "dig", "river", "plant", "harvest_crop", "use_skill"]
 
 var world: RefCounted
 var drifts := Drifts.new()
@@ -124,11 +127,16 @@ var sunk: Dictionary[String, Dictionary] = {}
 var fallen := Fallen.new()
 # Heroes who dig trenches.
 var trenches := Trenches.new()
+# The bridges over the rivers and the old dams.
+var river := RiverWorks.new()
 # New heroes who still lie where they came into the world.
 var prologue := Prologue.new()
 var combat_until := {}
 var footprint := {}
 var open_gate_cells := {}
+# The drawbridges of all gates, see drawbridge.gd.
+var bridges: Dictionary[String, Array] = {}
+var _bridges_changed := true
 var _route_footprint := {}
 var _route_footprint_dirty := true
 var _obstacles := {}
@@ -168,13 +176,14 @@ func open(seed: int, path: String) -> String:
 	combat_until.clear()
 	fallen = Fallen.new()
 	trenches = Trenches.new()
+	river = RiverWorks.new()
 	prologue = Prologue.new()
 	world_sound_serial = 0
 	recovered = loaded.get("recovered", false)
 	data = loaded.get("data", {
 		"version": Saves.VERSION, "layout": World.CURRENT_LAYOUT, "seed": seed, "next_id": 1, "clock": 0.0,
 		"players": {}, "settlements": {}, "buildings": {}, "npcs": {}, "deposits": {},
-		"drops": {}, "death_packs": {}, "excavations": {},
+		"drops": {}, "death_packs": {}, "excavations": {}, Growth.MARK: true,
 	})
 	var save_version := int(data.version)
 	data.erase("match_winner_team")
@@ -229,11 +238,15 @@ func open(seed: int, path: String) -> String:
 	worker_system = Workers.new(self)
 	footprint.clear()
 	open_gate_cells.clear()
+	bridges.clear()
+	_bridges_changed = true
 	by_owner.clear()
 	var old_chests := Homes.retire_chests(data)
 	for id in data.buildings:
 		index_building(id)
 	_widen_saved_gates()
+	river.open(self)
+	_lay_bridges()
 	for id in data.buildings:
 		var building: Dictionary = data.buildings[id]
 		if not building.has("entry_dx"):
@@ -249,6 +262,7 @@ func open(seed: int, path: String) -> String:
 	wildlife = Wildlife.new(self)
 	raid = Raids.new(self)
 	rescue = Rescues.new(self)
+	Growth.grow(self)
 	storms = Storms.new()
 	storms.setup(self)
 	tree_falls = TreeFalls.new()
@@ -706,6 +720,7 @@ func logout(peer: int) -> void:
 		respawn(id, data.players[id])
 	fallen.forget(id)
 	trenches.stop(id)
+	river.stop(id)
 	prologue.forget(id)
 	intents.erase(id)
 	combat_until.erase(id)
@@ -750,6 +765,7 @@ func advance(delta: float) -> void:
 	gale = Calendar.weather(calendar_time(), weather_seed()) == "blizzard"
 	wind = Wind.at(calendar_time(), weather_seed())
 	var thawed := ice.select(calendar_time())
+	_lay_bridges()
 	for id in intents:
 		var player: Dictionary = data.players[id]
 		var intent: Dictionary = intents[id]
@@ -831,6 +847,7 @@ func advance(delta: float) -> void:
 	_advance_sunk(delta)
 	fallen.advance(self, delta)
 	trenches.advance(self, delta)
+	river.advance(self, delta)
 	prologue.advance(clock)
 	if thawed:
 		raid.leave_stranded(self, raid.living_ids(self, data.first_raid.id))
@@ -934,6 +951,9 @@ func snow_speed(id: String, speed: float) -> float:
 	if gale:
 		speed *= Winter.WALKER_PACE
 	speed *= traps.pace(id)
+	var walker: Dictionary = data.bandits.get(id, data.npcs.get(id, {}))
+	if not walker.is_empty() and wades(position(walker)):
+		speed = minf(speed, RiverWorks.FORD_PACE)
 	var state: Dictionary = snowbound.get(id, {})
 	return speed if state.is_empty() else minf(speed, Drifts.speed(state.stage, state.depth))
 
@@ -985,7 +1005,12 @@ func _advance_ice(delta: float) -> void:
 		emit_world_sound("ice-crack", events.creak)
 	if not events.has("broken"):
 		return
-	var broken: Array[Vector2i] = events.broken
+	break_ice(events.broken)
+
+## Whoever stands on these cells falls into the water.
+func break_ice(broken: Array[Vector2i]) -> void:
+	if broken.is_empty():
+		return
 	emit_world_sound("ice-break", Vector2(broken[0]))
 	for id: String in intents.keys():
 		if Vector2i(position(data.players[id]).round()) in broken:
@@ -1075,6 +1100,8 @@ func command(peer: int, action: String, args: Array) -> String:
 		fallen.let_go(id)
 		if action != "dig":
 			trenches.stop(id)
+		if action != "river":
+			river.stop(id)
 	if action in ["bow_draw", "bow_cancel", "bow_release"]:
 		return _bow_action(id, player, intent, action, args)
 	if action == "attack" and equipped_item(player) == "bow":
@@ -1228,6 +1255,9 @@ func command(peer: int, action: String, args: Array) -> String:
 		"pickup":
 			if args.size() == 1 and args[0] is String and args[0].length() <= 24:
 				return pickup_item(player, args[0], 2147483647, id)
+		"river":
+			if args.size() == 1 and args[0] is String and args[0].length() <= 24:
+				return river.use(self, id, args[0])
 		"dig":
 			if args.size() == 1 and args[0] is Vector2i and safe_cell(args[0]):
 				return dig(id, player, args[0])
@@ -1766,6 +1796,7 @@ func land_changed() -> void:
 	# A trench takes deposits off the list, so their number alone does not tell what changed.
 	_deposits_known = -1
 	_route_footprint_dirty = true
+	_bridges_changed = true
 
 func resource_left(cell: Vector2i, kind: String) -> int:
 	if footprint.has(cell):
@@ -1906,11 +1937,12 @@ func pay_repair(building: Dictionary, points: float, player: Dictionary) -> bool
 	commit_payment(payer, payment)
 	return true
 
-func can_build_at(cell: Vector2i) -> bool:
+## `covers` is for buildings, which stand over grass and branches. Fences and traps need the cell itself clear.
+func can_build_at(cell: Vector2i, covers := true) -> bool:
 	if not world.is_buildable(cell) or footprint.has(cell):
 		return false
 	var kind: String = world.resource_at(cell)
-	return kind.is_empty() or resource_left(cell, kind) == 0
+	return kind.is_empty() or (covers and kind in Placement.COVERED_SOURCES) or resource_left(cell, kind) == 0
 
 func place_building(owner: String, kind: String, cell: Vector2i, paid: Dictionary, turns: int = 0, builder := "") -> String:
 	var building_id := next_id("b")
@@ -2180,15 +2212,67 @@ func set_gate(owner: String, player: Dictionary, id: String, open: bool) -> Stri
 	var building: Dictionary = data.buildings.get(id, {})
 	if building.get("owner") != owner or not Placement.is_gate(building):
 		return "denied"
-	if not near_entrance(player, building):
+	_lay_bridges()
+	var decks: Array = bridges.get(id, [])
+	if not near_entrance(player, building) and not (Drawbridge.is_at_far_end(decks, position(player)) and not afloat(position(player))):
 		return "near_entrance"
 	if Placement.gate_open(building) == open:
 		return ""
-	if not open and _gate_occupied(building):
+	if not open and (_gate_occupied(building) or _bridge_occupied(decks)):
 		return "gate_occupied"
 	building.gate_open = open
 	_sync_gate_passage(building)
+	_lay_bridges()
+	if not decks.is_empty():
+		return "bridge_lowered" if open else "bridge_raised"
 	return "gate_opened" if open else "gate_closed"
+
+## Lowers and raises the drawbridges after the gates, the buildings or the land have changed.
+func _lay_bridges() -> void:
+	if not _bridges_changed:
+		return
+	_bridges_changed = false
+	bridges = Drawbridge.all(world, data.buildings, footprint)
+	var before: Array[Vector2i] = world.bridged_cells()
+	if not world.set_bridged(Drawbridge.covered(world, data.buildings, bridges)):
+		return
+	if raid != null:
+		raid.march.renew()
+	var gone := {}
+	for cell in before:
+		if world.is_swimmable(cell):
+			gone[cell] = true
+	_send_ashore(gone)
+
+## The ways over the river have changed. `gone` holds the cells that nobody can walk on any more.
+func crossings_changed(gone: Dictionary) -> void:
+	_bridges_changed = true
+	if raid != null:
+		raid.march.renew()
+	_send_ashore(gone)
+
+## A bridge is gone. Heroes and raiders fall into the water, the others jump ashore.
+func _send_ashore(gone: Dictionary) -> void:
+	if gone.is_empty():
+		return
+	for group: String in ["npcs", "animals", "captives"]:
+		for actor: Dictionary in data[group].values():
+			var cell := Vector2i(position(actor).round())
+			if gone.has(cell):
+				var shore := _clear_standing_cell(cell, cell)
+				actor.x = float(shore.x)
+				actor.y = float(shore.y)
+
+func _bridge_occupied(decks: Array) -> bool:
+	for deck: Dictionary in decks:
+		for id: String in sessions.values():
+			if Vector2i(position(data.players[id]).round()) in deck.cells:
+				return true
+		for group: String in ["npcs", "animals", "bandits", "captives"]:
+			for actor: Dictionary in data[group].values():
+				if float(actor.get("health", actor.get("hp", 100.0))) > 0.0 and Vector2i(position(actor).round()) in deck.cells:
+					return true
+	return false
 
 func _sync_gate_passage(building: Dictionary) -> void:
 	var open := Placement.gate_open(building)
@@ -2198,6 +2282,7 @@ func _sync_gate_passage(building: Dictionary) -> void:
 		else:
 			open_gate_cells.erase(cell)
 	_route_footprint_dirty = true
+	_bridges_changed = true
 
 func _gate_occupied(building: Dictionary) -> bool:
 	var center := position(building)
@@ -2250,13 +2335,14 @@ func index_building(id: String) -> void:
 			open_gate_cells[cell] = true
 		var key := cell_key(cell)
 		var source: String = world.resource_at(cell)
-		if not source.is_empty() and not data.deposits.has(key):
+		if not source.is_empty() and int(data.deposits.get(key, {}).get("left", 1)) > 0:
 			data.deposits[key] = {"x": cell.x, "y": cell.y, "kind": source, "left": 0, "regrow_at": clock}
 	if not by_owner.has(building.owner):
 		by_owner[building.owner] = []
 	by_owner[building.owner].append(id)
 	yards.touch()
 	_route_footprint_dirty = true
+	_bridges_changed = true
 
 func set_legacy_entrance(building: Dictionary) -> void:
 	var anchor := Vector2i(position(building))
@@ -2774,6 +2860,7 @@ func _destroy_building(id: String, building: Dictionary) -> void:
 			open_gate_cells.erase(cell)
 	yards.touch()
 	_route_footprint_dirty = true
+	_bridges_changed = true
 	var owner: String = building.owner
 	var owned: Array = by_owner.get(owner, [])
 	owned.erase(id)
@@ -3133,6 +3220,14 @@ func _hit_bandit(actor: Dictionary, bandit_id: String, damage: float, origin: Ve
 			return "engine_broken"
 	return "engine_hit" if result == "bandit_hit" and Raids.Engines.is_engine(variant) else result
 
+## The flood takes a raider. The hero who let the water loose gets the experience.
+func flood_hit(slayer: String, bandit_id: String, damage: float) -> void:
+	var where := position(data.bandits[bandit_id])
+	if data.players.has(slayer) and slayer in sessions.values():
+		_hit_bandit(data.players[slayer], bandit_id, damage, where, true)
+	else:
+		(rescue if data.bandits[bandit_id].has("camp_id") else raid).hit(bandit_id, damage, where, true)
+
 func respawn(id: String, player: Dictionary) -> void:
 	fallen.forget(id)
 	prologue.forget(id)
@@ -3229,6 +3324,9 @@ func refresh_moving() -> void:
 		var friend := fallen.helped_by(id)
 		if not friend.is_empty():
 			record.lifting = friend
+		var labor := river.labor(self, id)
+		if not labor.is_empty():
+			record.river_work = labor
 		var digging := trenches.public(self, id)
 		if not digging.is_empty():
 			record.digging = digging
@@ -3366,6 +3464,8 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 		result.ice = cracks
 	if world.has_trenches():
 		result.trenches = world.trench_list()
+	if not river.plan.is_empty():
+		result.river = river.public(self)
 	var strikes := storms.visible_strikes(point)
 	if not strikes.is_empty():
 		result.strikes = strikes

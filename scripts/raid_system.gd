@@ -13,6 +13,8 @@ const March = preload("res://scripts/raid_march.gd")
 const ResidentJobs = preload("res://scripts/resident_jobs.gd")
 const Trenches = preload("res://scripts/trench_system.gd")
 const STRUCTURE_DAMAGE := 4.0
+## Raiders tear down what stands so near to the town hall. Larger buildings make a village wider than its TERRITORY.
+const VILLAGE_REACH := 12.0
 const SIEGE_RETRY := 0.75
 const MOAT_NEAR := 12.0
 const MOAT_MEMORY := 3.0
@@ -54,7 +56,7 @@ func summary() -> Dictionary:
 	var public := {"id": raid.id, "state": raid.state, "day": int(raid.day), "minute": int(raid.minute),
 		"due_minute": int(raid.due_minute), "due_at": float(raid.due_at), "size": _group_size(sim, raid) if raid.state in ["scheduled", "awaiting_settlement"] else int(raid.size), "remaining": 0,
 		"owner": raid.owner, "target": raid.target, "wave": int(raid.get("wave", 1))}
-	for field in ["spawned_at", "spawned_minute", "completed_at", "repelled"]:
+	for field in ["spawned_at", "spawned_minute", "completed_at", "repelled", "way"]:
 		if raid.has(field):
 			public[field] = raid[field]
 	if raid.state == "active":
@@ -82,6 +84,10 @@ func advance(delta: float) -> void:
 		return
 	if raid.state != "active":
 		var minute := Calendar.minutes(sim.calendar_time() + 0.000001)
+		if not raid.has("way") and sim.calendar_time() >= float(raid.due_at) - Rules.WARNING:
+			var altar := raid_altar(sim, int(raid.get("serial", 1)))
+			if not altar.is_empty():
+				raid.way = march.foresee(self, sim, raid.id, sim.data.buildings[altar], altar)
 		if minute >= int(raid.due_minute) and sim.clock >= _retry_spawn_at:
 			start_raid(sim, raid, minute)
 		# A time jump that triggers the raid leaves the attackers at their visible spawn.
@@ -152,7 +158,7 @@ func start_raid(sim: RefCounted, raid: Dictionary, minute: int) -> void:
 	var center: Dictionary = sim.data.buildings[altar]
 	var approach: Vector2i = sim.entrance_of(center)
 	raid.size = _group_size(sim, raid)
-	var cells: Array[Vector2i] = march.gather(self, sim, raid.id, center, approach, int(raid.size), siege_blockers(sim, center.owner, point(center), altar))
+	var cells: Array[Vector2i] = march.gather(self, sim, raid.id, center, approach, int(raid.size), siege_blockers(sim, center.owner, point(center), altar), raid.get("way", {}))
 	if cells.size() != int(raid.size):
 		raid.state = "awaiting_settlement"
 		_retry_spawn_at = sim.clock + Rules.SPAWN_RETRY
@@ -285,7 +291,7 @@ func siege_objectives(sim: RefCounted, owner: String, anchor: Vector2, near: Vec
 
 static func local_structure(sim: RefCounted, owner: String, anchor: Vector2, building: Dictionary) -> bool:
 	return not owner.is_empty() and building.get("owner") == owner and float(building.get("hp", 0.0)) > 0.0 \
-		and anchor.distance_squared_to(point(building)) <= float(sim.TERRITORY) * float(sim.TERRITORY)
+		and anchor.distance_squared_to(sim.building_attack_point(anchor, building)) <= VILLAGE_REACH * VILLAGE_REACH
 
 func siege_blockers(sim: RefCounted, owner: String, anchor: Vector2, objective: String) -> Dictionary:
 	var breaches := {}

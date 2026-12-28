@@ -180,45 +180,45 @@ func _camp_bow() -> bool:
 func _settlement_loss() -> bool:
 	var center := _building(defending_owner, "settlement_center", Vector2i(12, 4))
 	var outpost := _building(defending_owner, "settlement_center", Vector2i(25, 4))
-	var surviving_house := _building(defending_owner, "house", Vector2i(24, 5))
-	var home := _building(defending_owner, "player_house", Vector2i(29, 8))
+	var surviving_house := _building(defending_owner, "house", Vector2i(22, 5))
+	var home := _building(defending_owner, "player_house", Vector2i(31, 8))
 	defender.home_building = home
 	var destination: Vector2i = sim.entrance_of(sim.data.buildings[surviving_house])
 	if not _check(sim.send_rescued_resident(defending_owner, {"name": "Arriving"}, surviving_house,
 			Vector2i(20, 6), destination) == "rescued", "give a resident a route with a coordinate target"):
 		return false
 	var resident: String = sim.data.npcs.keys().back()
-	var unfinished := _building(defending_owner, "wood_fence", Vector2i(14, 6), 45.0)
-	var remaining_section := _building(defending_owner, "wood_fence", Vector2i(15, 6), 0.0)
+	var unfinished := _building(defending_owner, "wood_fence", Vector2i(17, 6), 45.0)
+	var remaining_section := _building(defending_owner, "wood_fence", Vector2i(18, 6), 0.0)
 	for section: String in [unfinished, remaining_section]:
 		sim.data.buildings[section].fence_line = unfinished
 		sim.data.buildings[section].fence_step = 0 if section == unfinished else 1
 		sim.worker_system.queue_construction(section)
 	_stand(defender, Vector2(sim.entrance_of(sim.data.buildings[unfinished])))
 	if not _check(sim.work_at(ids.Ally, defender, unfinished) == "working"
-			and sim.npc_attack_building(Vector2(14, 7), unfinished, 200.0) == "building_destroyed"
+			and sim.npc_attack_building(Vector2(17, 7), unfinished, 200.0) == "building_destroyed"
 			and not sim.intents[ids.Ally].has("work_on") and not sim.worker_system.construction_sites.has(unfinished)
 			and sim.worker_system.routes[resident].target is Vector2i
 			and sim.next_fence_segment(defending_owner, unfinished) == remaining_section,
 			"remove a damaged construction site without deleting its fence line or leaving work assigned to it"):
 		return false
-	if not _check(sim.npc_attack_building(Vector2(14.75, 4), center, 200.0) == "building_destroyed"
+	if not _check(sim.npc_attack_building(Vector2(16.75, 4), center, 200.0) == "building_destroyed"
 			and sim.altar_id(defending_owner) == outpost and Sim.position(sim.data.settlements[defending_owner]) == Vector2(12, 4)
 			and sim.center_rebuild_required(defending_owner) and not sim.center_rebuild_placed(defending_owner),
-			"hit the near edge of a 2x2 center and preserve the outpost without promoting it"):
+			"hit the near edge of a large center and preserve the outpost without promoting it"):
 		return false
-	if not _check(sim.npc_attack_building(Vector2(27, 4), outpost, 200.0) == "building_destroyed"
+	if not _check(sim.npc_attack_building(Vector2(29, 4), outpost, 200.0) == "building_destroyed"
 			and sim.center_rebuild_required(defending_owner) and sim.altar_id(defending_owner).is_empty()
 			and sim.data.buildings.has(surviving_house), "lose the final altar and retain the settlement and surviving buildings"):
 		return false
-	if not _check(sim.npc_attack_building(Vector2(29, 10), home, 1000.0) == "building_destroyed"
+	if not _check(sim.npc_attack_building(Vector2(31, 12), home, 1000.0) == "building_destroyed"
 			and not defender.has("home_building")
 			and sim.npc_attack_building(Vector2(24, 6), surviving_house, 200.0) == "building_destroyed"
 			and sim.data.npcs.has(resident) and not sim.data.npcs[resident].has("home"),
 			"destroy homes without leaving a stale respawn point or removing the resident"):
 		return false
 	sim.respawn(ids.Ally, defender)
-	_stand(defender, Vector2(25, 6))
+	_stand(defender, Vector2(26, 8))
 	for item: String in Sim.BUILDINGS.settlement_center.cost():
 		Pack.add(defender.bag, item, int(Sim.BUILDINGS.settlement_center.cost()[item]))
 	if not _check(sim.found(ids.Ally, defender) == "placed", "found a replacement on the freed settlement site"):
@@ -230,14 +230,14 @@ func _settlement_loss() -> bool:
 		"reuse the original settlement ownership and unlock construction after completing the replacement")
 
 func _loot_after_reload() -> bool:
-	var chest := _building(defending_owner, "warehouse", Vector2i(27, 7))
+	var chest := _building(defending_owner, "warehouse", Vector2i(31, 14))
 	var stock: Dictionary = sim.data.buildings[chest].stock
 	stock.wood = 7
 	stock[Items.stock_key("stone_sword", 13)] = 1
 	var resident_id: String = sim.data.npcs.keys().back()
 	var resident: Dictionary = sim.data.npcs[resident_id]
 	sim.worker_system.jobs.prepare(resident)
-	_stand(resident, Vector2(27, 9))
+	_stand(resident, Vector2(32, 18))
 	resident.bag = Pack.new_bag()
 	for index in Pack.SLOT_COUNT:
 		Pack.add_to_slot(resident.bag, "stone", Pack.STACK_LIMIT, index)
@@ -245,7 +245,7 @@ func _loot_after_reload() -> bool:
 	resident.task = {"kind": "transfer", "item": "rope", "source": "", "destination": chest}
 	while sim.data.drops.size() < Sim.MAX_GROUND_PILES:
 		sim.drop_materials(Vector2(40, 12), {"stone": 1})
-	if not _check(sim.npc_attack_building(Vector2(27, 8), chest, 200.0) == "building_destroyed"
+	if not _check(sim.npc_attack_building(Vector2(30, 15), chest, 200.0) == "building_destroyed"
 			and sim.data.siege_loot[chest].stock.wood == 7 and resident.cargo.is_empty() and resident.task.is_empty()
 			and sim.data.siege_loot["%s:%s" % [chest, resident_id]].stock.rope == 2 and sim.save() == OK,
 			"retain the stock and a full-bag resident's redirected cargo when all ground piles are taken"):
@@ -259,12 +259,12 @@ func _loot_after_reload() -> bool:
 	for _slot in 3:
 		loaded.data.drops.erase(loaded.data.drops.keys().front())
 	loaded.advance(0.25)
-	var piles: Array = loaded.data.drops.values().filter(func(drop: Dictionary) -> bool: return Sim.position(drop) == Vector2(27, 7))
+	var piles: Array = loaded.data.drops.values().filter(func(drop: Dictionary) -> bool: return Sim.position(drop) == Vector2(31, 14))
 	return _check(piles.size() == 2 and not loaded.data.siege_loot.has(chest)
 		and piles.any(func(drop: Dictionary) -> bool: return drop.item == "wood" and int(drop.qty) == 7)
 		and piles.any(func(drop: Dictionary) -> bool: return drop.item == "stone_sword" and Pack.remaining_durability(drop) == 13)
 		and loaded.data.drops.values().any(func(drop: Dictionary) -> bool:
-			return drop.item == "rope" and int(drop.qty) == 2 and Sim.position(drop) == Vector2(27, 9)),
+			return drop.item == "rope" and int(drop.qty) == 2 and Sim.position(drop) == Vector2(32, 18)),
 		"release the persisted overflow once with its original amounts and remaining durability")
 
 func _building(owner: String, kind: String, cell: Vector2i, progress := 100.0) -> String:

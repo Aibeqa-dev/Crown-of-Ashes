@@ -59,7 +59,7 @@ func _run() -> void:
 	var free: Array[Vector2i] = []
 	for y in range(-2, 5, 2):
 		for x in range(-2, 5, 2):
-			if (x or y) and sim.can_build_at(place + Vector2i(x, y)):
+			if (x or y) and sim.can_build_at(place + Vector2i(x, y), false):
 				free.append(place + Vector2i(x, y))
 	_check(free.size() >= 3, "Room for three traps")
 	var spots := {Traps.PIT: free[0], Traps.JAWS: free[1], Traps.TAR: free[2]}

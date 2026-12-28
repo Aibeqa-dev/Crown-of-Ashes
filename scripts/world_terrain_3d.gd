@@ -107,7 +107,7 @@ func setup(world: RefCounted) -> void:
 	_ahead.clear()
 	_world = world
 	_scout = world.get_script().new(int(world.get("_world_seed")), int(world.layout_revision))
-	_scout.set_trenches(World.trench_cells(world.trench_list()))
+	_scout.follow(world)
 	for chunk: MeshInstance3D in _chunks.values():
 		remove_child(chunk)
 		chunk.queue_free()
@@ -508,8 +508,10 @@ func set_hills(hills: RefCounted) -> void:
 	_reshape(_chunks.keys())
 
 ## Lets water into the trenches in these cells and takes it out of all others. Returns the cells that changed.
+## `channels` and `shallows` are the water under the bridges and the beds of the fords, see river_sites.gd.
 ## With `later` a worker thread shapes the new banks, see set_footprints.
-func flood(cells: Array[Vector2i], later := false) -> Array[Vector2i]:
+func flood(cells: Array[Vector2i], later := false, channels: Dictionary[Vector2i, bool] = _world.channels(),
+		shallows: Dictionary[Vector2i, bool] = _world.shallows()) -> Array[Vector2i]:
 	# The worker reads its own copy of the world, so it has to stop first. Its records would be out of date too.
 	if _job_id >= 0:
 		(_stale if _chunks.has(_job.at) else _ahead).push_front(_job.at)
@@ -517,7 +519,8 @@ func flood(cells: Array[Vector2i], later := false) -> Array[Vector2i]:
 		_job_id = -1
 		_job = {}
 	var changed: Array[Vector2i] = _world.set_trenches(cells)
-	_scout.set_trenches(cells)
+	changed.append_array(_world.set_river(channels, shallows))
+	_scout.follow(_world)
 	if changed.is_empty():
 		return changed
 	var dirty := {}
@@ -862,11 +865,11 @@ static func _puddles_near(origin: Vector2i, world: RefCounted) -> Dictionary[Vec
 	for z in range(-MARGIN, SIDE - MARGIN):
 		for x in range(-MARGIN, SIDE - MARGIN):
 			var cell := origin + Vector2i(x, z)
-			if world.is_puddle(cell):
+			if world.is_puddle(cell) or world.is_shallow(cell):
 				for dz in range(-1, 2):
 					for dx in range(-1, 2):
 						var bank := cell + Vector2i(dx, dz)
-						if world.is_puddle(bank) or world.is_walkable(bank):
+						if world.is_puddle(bank) or world.is_shallow(bank) or world.is_walkable(bank):
 							found[bank] = true
 	return found
 

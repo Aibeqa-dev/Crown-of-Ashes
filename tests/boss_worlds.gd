@@ -18,7 +18,7 @@ const VILLAGE := ["campfire", "house", "warehouse", "smith", "well", "watchtower
 const GEAR := {"iron_sword": 1, "bow": 1, "arrow": 30, "remedy": 5, "bandage": 5, "camp_meal": 6, "axe": 1, "iron_pickaxe": 1}
 const STORES := {"wood": 60, "stone": 40, "rope": 10}
 const GUARDS := ["Мирон", "Савва", "Лада"]
-const GLADE := 9
+const GLADE := 15
 const NOTICE_SECONDS := 70.0
 
 func _initialize() -> void:
@@ -114,7 +114,7 @@ static func clear_glade(sim: RefCounted, center: Vector2i) -> void:
 ## Puts a finished building on the nearest free place, with a way around it.
 static func build(sim: RefCounted, owner: String, kind: String, center: Vector2i) -> String:
 	var size: Vector2i = Sim.BUILDINGS[kind].footprint
-	for reach in range(0, 24):
+	for reach in range(0, 40):
 		for turn in 32:
 			var cell := center + Vector2i((Vector2.from_angle(TAU * turn / 32.0) * reach).round())
 			var free := true

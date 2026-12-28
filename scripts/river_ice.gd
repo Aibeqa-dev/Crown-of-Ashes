@@ -91,8 +91,19 @@ func is_wet(cell: Vector2i) -> bool:
 func is_open_water(cell: Vector2i) -> bool:
 	return is_wet(cell) and not _world.is_puddle(cell)
 
+## Water that people walk through: a puddle or a ford.
 func is_open_puddle(cell: Vector2i) -> bool:
-	return is_wet(cell) and _world.is_puddle(cell)
+	return (is_wet(cell) and _world.is_puddle(cell)) or (not firm and _world.is_ford(cell))
+
+## A flood breaks the ice from below. Returns the cells that were whole until now.
+func burst(flooded: Array[Vector2i], now: float) -> Array[Vector2i]:
+	var broken: Array[Vector2i] = []
+	for cell in flooded:
+		if is_solid(cell):
+			cells[cell] = BROKEN
+			_refreeze[cell] = now + REFREEZE_SECONDS
+			broken.append(cell)
+	return broken
 
 ## Cracks the ice under the crowd. `people` holds a place and a weight for everyone who may stand on it.
 ## Returns the cells that broke and the place of the loudest crack.

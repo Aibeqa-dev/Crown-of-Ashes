@@ -117,7 +117,7 @@ func show_item(i: int) -> void:
 	var k := str(items.keys()[index])
 	var human := k.begins_with("hero_") or k.begins_with("actor_")
 	var id := k.trim_prefix("actor_") if human else str(Models.BUILDINGS.get(k,k))
-	var target := float(View.BUILDING_HEIGHTS.get(k, View.STRUCTURE_HEIGHT if k in ["gate_wide","gate"] else 0.0))
+	var target := float(View.BUILDING_HEIGHTS.get(k, View.FENCE_HEIGHT if k in ["gate_wide","gate"] else 0.0))
 	var size := Vector2(3,1.26) if k == "gate_wide" else Vector2.ONE
 	if k in Economy.BUILDINGS:
 		size = Vector2(Economy.BUILDINGS[k].footprint) * (1.0 if k.ends_with("_fence") else 0.97)
@@ -129,7 +129,7 @@ func show_item(i: int) -> void:
 		model = _human(id)
 	else:
 		model = models.instantiate_model(id)
-		models.fit_model(model,size,target)
+		models.fit_model(model,size,target,false,View._largest_model(k,id))
 	pivot.add_child(model)
 	motion = Motion.player_for(model)
 	clip.clear()

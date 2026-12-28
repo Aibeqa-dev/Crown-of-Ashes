@@ -559,7 +559,7 @@ func _leave_steps(entity: Dictionary, velocity: Vector2) -> void:
 	var at := node.position + side - Vector3(velocity.x, 0.0, velocity.y).normalized() * 0.08
 	var cell := Vector2i(Vector2(at.x, at.z).round())
 	var back := -Vector3(velocity.x, 0.0, velocity.y) * 0.10
-	if ice.is_wet(cell):
+	if ice.is_wet(cell) or ice.is_open_puddle(cell):
 		at.y = World.WATER_SURFACE_Y
 		ground_fx.puff(GroundFx.WATER, at, 6 if entity.get("wading", false) else 4, Color("cfe4e8c8"), 0.12, back)
 		if entity.get("wading", false):
@@ -621,7 +621,7 @@ func _dust(at: Vector3, count: int, spread := 0.08, push := Vector3.ZERO) -> voi
 	if not _detailed():
 		return
 	var cell := Vector2i(Vector2(at.x, at.z).round())
-	if ice.is_wet(cell):
+	if ice.is_wet(cell) or ice.is_open_puddle(cell):
 		ground_fx.puff(GroundFx.WATER, at, count, Color("cfe4e8c8"), spread, push)
 	elif climate.y > 0.3:
 		ground_fx.puff(GroundFx.SNOW, at, count, Color("eef3f7d8"), spread, push)

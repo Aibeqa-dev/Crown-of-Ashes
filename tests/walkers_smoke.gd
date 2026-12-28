@@ -4,6 +4,7 @@ extends SceneTree
 const Sim = preload("res://scripts/simulation.gd")
 const Obstacles = preload("res://scripts/obstacles.gd")
 const World = preload("res://scripts/world_system.gd")
+const Placement = preload("res://scripts/building_placement.gd")
 const STEP := 0.05
 
 var _passed := true
@@ -25,11 +26,14 @@ func _open(value: int) -> Sim:
 	return sim
 
 func _build(sim: Sim, owner: String, kind: String, near: Vector2i) -> String:
-	for radius in 9:
+	var doors: Array = sim.data.buildings.values().map(sim.entrance_of)
+	for radius in 20:
 		for y in range(-radius, radius + 1):
 			for x in range(-radius, radius + 1):
 				var cell := near + Vector2i(x, y)
-				if maxi(absi(x), absi(y)) == radius and sim.can_build_at(cell):
+				var plot: Array[Vector2i] = Placement.cells(cell, Sim.BUILDINGS[kind].footprint + Vector2i.DOWN)
+				if maxi(absi(x), absi(y)) == radius and plot.all(sim.can_build_at) \
+						and not doors.any(func(door: Vector2i) -> bool: return door in plot):
 					var player: Dictionary = sim.data.players.values()[0]
 					var id: String = sim.place_building(owner, kind, cell, player)
 					sim.data.buildings[id].progress = 100.0
@@ -46,8 +50,12 @@ func _check_world(value: int) -> void:
 	var owner: String = sim.settlement_owner(id)
 	var spawn := Vector2i(Sim.position(player))
 	var altar := _build(sim, owner, "settlement_center", spawn)
-	_build(sim, owner, "house", spawn + Vector2i(5, 3))
-	_build(sim, owner, "warehouse", spawn + Vector2i(-5, 3))
+	# Trees by the wall would close a pocket that nobody enters without passing a trunk.
+	var hall: Dictionary = sim.data.buildings[altar]
+	for cell: Vector2i in Placement.cells(Vector2i(hall.x - 2, hall.y - 2), Placement.size_of(hall) + Vector2i(4, 4)):
+		sim.take_resource(cell, "wood", 99)
+	_build(sim, owner, "house", spawn + Vector2i(6, 3))
+	_build(sim, owner, "warehouse", spawn + Vector2i(-6, 3))
 	_build(sim, owner, "watchtower", spawn + Vector2i(-5, -4))
 	var jobs := ["wood", "wood", "stone", "guard", ""]
 	for index in jobs.size():

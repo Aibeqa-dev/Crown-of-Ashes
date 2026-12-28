@@ -104,23 +104,23 @@ func _shared_village() -> bool:
 			and Pack.summary(teammate.bag) == before_duplicate, "one team retains a single paid village center"):
 		return false
 	_supply(teammate, "house")
-	_stand(leader, Vector2i(3, 1))
-	_stand(teammate, Vector2i(4, 1))
-	guest.send_action("build", ["house", Vector2i(3, 0)])
+	_stand(leader, Vector2i(6, 3))
+	_stand(teammate, Vector2i(7, 3))
+	guest.send_action("build", ["house", Vector2i(6, 0)])
 	if not await _wait_for(func() -> bool: return results.Ally == "placed", "the guest can use the team's finished center to build a house"):
 		return false
-	var house: String = sim.footprint[Vector2i(3, 0)]
+	var house: String = sim.footprint[Vector2i(6, 0)]
 	host.send_action("work", [house])
 	if not await _wait_for(func() -> bool: return float(sim.data.buildings[house].progress) >= 100.0, "the host completes the guest's house"):
 		return false
 	var building: Dictionary = sim.data.buildings[house]
 	building.hp = float(building.hp) - 2.0
 	_supply(teammate, "house")
-	_stand(teammate, Vector2i(3, 1))
+	_stand(teammate, Vector2i(6, 2))
 	guest.send_action("work", [house])
 	if not await _wait_for(func() -> bool: return float(building.hp) >= 120.0, "allies can repair team structures"):
 		return false
-	var chest: String = sim.place_building(owner, "warehouse", Vector2i(5, 0), {})
+	var chest: String = sim.place_building(owner, "warehouse", Vector2i(9, 0), {})
 	sim.data.buildings[chest].progress = 100.0
 	sim.data.buildings[chest].stock.wood = 7
 	var entrance: Vector2i = sim.entrance_of(sim.data.buildings[chest])
@@ -155,7 +155,7 @@ func _shared_village() -> bool:
 		return false
 	var guest_id := restored.login(2, ALLY_TOKEN, "Ally")
 	var returning: Dictionary = restored.data.players[guest_id]
-	_stand(returning, Vector2i(3, 1))
+	_stand(returning, Vector2i(6, 2))
 	var damaged: Dictionary = restored.data.buildings[house]
 	damaged.hp = float(damaged.hp) - 2.0
 	return _check(damaged.owner == owner and restored.settlement_owner(guest_id) == owner
@@ -163,14 +163,14 @@ func _shared_village() -> bool:
 			"a returning player keeps access to the shared village")
 
 func _build_fence_line(host: Node, guest: Node, sim: RefCounted, leader: Dictionary, teammate: Dictionary, owner: String) -> bool:
-	var first := Vector2i(-3, 1)
-	var last := Vector2i(-1, 2)
-	var cells: Array[Vector2i] = [first, Vector2i(-2, 1), Vector2i(-1, 1), last]
+	var first := Vector2i(-5, 1)
+	var last := Vector2i(-3, 2)
+	var cells: Array[Vector2i] = [first, Vector2i(-4, 1), Vector2i(-3, 1), last]
 	var price: Dictionary = Sim.Placement.fence_cost("wood_fence", cells.size())
 	leader.bag = Pack.new_bag()
 	for item: String in price:
 		Pack.add(leader.bag, item, int(price[item]) - 1)
-	var work_cell := Vector2i(-3, 2)
+	var work_cell := Vector2i(-5, 2)
 	_stand(leader, work_cell)
 	_stand(teammate, work_cell)
 	host.send_action("fence_line", ["wood_fence", [first, last], true])
@@ -390,20 +390,20 @@ func _prepare_siege_work(sim: RefCounted, defender_id: String, ally_id: String) 
 	var far_cell := Vector2i(-18, 0)
 	if not _check(sim.build(ally_id, ally, "warehouse", far_cell) == "too_far", "placement still requires player proximity"):
 		return {}
-	_stand(ally, far_cell + Vector2i.DOWN * 2)
+	_stand(ally, far_cell + Vector2i.DOWN * 4)
 	if not _check(sim.build(ally_id, ally, "warehouse", far_cell) == "placed", "place a chest well outside the former radius"):
 		return {}
 	sim.data.buildings[sim.footprint[far_cell]].progress = 100.0
 	var chest_cell := Vector2i(-6, 0)
 	_supply(ally, "warehouse")
-	_stand(ally, chest_cell + Vector2i.DOWN * 2)
+	_stand(ally, chest_cell + Vector2i.DOWN * 4)
 	if not _check(sim.build(ally_id, ally, "warehouse", chest_cell) == "placed", "queue a chest near the resident"):
 		return {}
 	var chest: String = sim.footprint[chest_cell]
 	var chest_entry: Vector2i = sim.entrance_of(sim.data.buildings[chest])
 	sim.send_rescued_resident(owner, {"name": "Builder"}, "", chest_entry, chest_entry)
 	var resident: String = sim.data.npcs.keys()[0]
-	var fence_cell := Vector2i(-5, 4)
+	var fence_cell := Vector2i(-5, 6)
 	_stand(defender, fence_cell + Vector2i.DOWN)
 	var line_price := Sim.Placement.fence_cost("wood_fence", 2)
 	for item: String in line_price:

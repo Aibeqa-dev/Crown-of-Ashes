@@ -101,7 +101,7 @@ func _run() -> void:
 		# The gate leans with the slope, so measure it in its own axes.
 		var box: AABB = gate.get_node("Visual").global_transform.affine_inverse() * mesh.global_transform * mesh.get_aabb()
 		gate_bounds = gate_bounds.merge(box) if gate_bounds.has_volume() else box
-	if not check(gate_bounds.size.x >= 2.85 and is_equal_approx(gate_bounds.size.y, View.STRUCTURE_HEIGHT),
+	if not check(gate_bounds.size.x >= 2.85 and is_equal_approx(gate_bounds.size.y, View.FENCE_HEIGHT),
 			"the visible gate spans three sections at the supplied model height (%s)" % gate_bounds.size):
 		return
 	var wing := center + Vector2i.RIGHT

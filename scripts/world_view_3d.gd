@@ -8,6 +8,8 @@ const Motion = preload("res://scripts/asset_motion_3d.gd")
 const SwimMotion = preload("res://scripts/swim_motion_3d.gd")
 const SnowMotion = preload("res://scripts/snow_motion_3d.gd")
 const TrenchWorks = preload("res://scripts/trench_works_3d.gd")
+const RiverWorks = preload("res://scripts/river_works.gd")
+const RiverWorks3D = preload("res://scripts/river_works_3d.gd")
 const Drifts = preload("res://scripts/snow_drifts.gd")
 const World = preload("res://scripts/world_system.gd")
 const Placement = preload("res://scripts/building_placement.gd")
@@ -46,6 +48,8 @@ const YardThings = preload("res://scripts/yard_things_3d.gd")
 const Wildfire = preload("res://scripts/wildfire_3d.gd")
 const TrapFires = preload("res://scripts/trap_fires_3d.gd")
 const BuildingDamage = preload("res://scripts/building_damage_3d.gd")
+const Drawbridge = preload("res://scripts/drawbridge.gd")
+const Bridge3D = preload("res://scripts/drawbridge_3d.gd")
 const Lightning = preload("res://scripts/lightning_3d.gd")
 const WorldSounds = preload("res://scripts/world_sounds_3d.gd")
 const FlyingLeaves = preload("res://scripts/flying_leaves_3d.gd")
@@ -92,20 +96,21 @@ const BOW_LOOSED := 0.55
 const TORCH_LOOSED := 0.30
 const ACTION_CLIPS := [&"Chop", &"Mine", &"Attack", &"Shoot", &"Hit", &"Howl", &"Charge", &"Slam", &"Cast"]
 const TALL_SOURCES := ["wood", "stone", "iron_ore"]
-# A standing founder is the reference. The grid, entrances and saved cells are unchanged.
-const STRUCTURE_HEIGHT := 2.0 * Avatar.HERO_HEIGHT
-const FENCE_HEIGHT := STRUCTURE_HEIGHT
-const WIDE_GATE_HEIGHT := STRUCTURE_HEIGHT
+# A standing founder is the reference: a door is a little higher than a person and a floor holds one easily.
+const FENCE_HEIGHT := 2.0 * Avatar.HERO_HEIGHT
+const WIDE_GATE_HEIGHT := FENCE_HEIGHT
+const STRUCTURE_HEIGHT := 4.3 * Avatar.HERO_HEIGHT
 const SPRUNG := {"spike_pit": "spike_pit_open", "jaw_trap": "jaw_trap_shut"}
 const TRAP_HEIGHT := 0.14
+## Heights of buildings of the full size. A building of an older world that had no room to grow is lower.
 const BUILDING_HEIGHTS := {
-	"shelter": STRUCTURE_HEIGHT,
+	"shelter": 2.9 * Avatar.HERO_HEIGHT,
 	"house": STRUCTURE_HEIGHT,
 	"builder_hut": STRUCTURE_HEIGHT,
-	"settlement_center": STRUCTURE_HEIGHT,
+	"settlement_center": 4.7 * Avatar.HERO_HEIGHT,
 	"washhouse": STRUCTURE_HEIGHT,
 	"player_house": STRUCTURE_HEIGHT,
-	"watchtower": STRUCTURE_HEIGHT,
+	"watchtower": 5.4 * Avatar.HERO_HEIGHT,
 	"carpenter": STRUCTURE_HEIGHT,
 	"smith": STRUCTURE_HEIGHT,
 	"warehouse": STRUCTURE_HEIGHT,
@@ -115,10 +120,16 @@ const BUILDING_HEIGHTS := {
 	"crematorium": STRUCTURE_HEIGHT,
 	"trader": STRUCTURE_HEIGHT,
 	"tavern": STRUCTURE_HEIGHT,
-	"church": STRUCTURE_HEIGHT,
-	"wood_fence": STRUCTURE_HEIGHT,
-	"stone_fence": STRUCTURE_HEIGHT,
+	"church": 5.0 * Avatar.HERO_HEIGHT,
+	"wood_fence": FENCE_HEIGHT,
+	"stone_fence": FENCE_HEIGHT,
 }
+## A guard on the deck of any watchtower looks over the fence, even when the tower stands on one cell.
+const LOWEST_TOWER := 4.3 * Avatar.HERO_HEIGHT
+## Other buildings on their old plot become narrow, but no lower than this share of the full height.
+const LOWEST_SHARE := 0.65
+const LARGEST_MODEL := 2.2
+const SITE_MODEL := 3.0
 const PLAYER_NAME_HEIGHT := 1.32
 const RESIDENT_NAME_HEIGHT := 1.22
 const BOSS_NAME := Color("ffb347")
@@ -200,6 +211,9 @@ var _health_textures: Dictionary = {}
 var _sources: Dictionary = {}
 var _resources: Dictionary = {}
 var _occupied: Dictionary = {}
+## The drawbridges of all gates, see drawbridge.gd, and the cells of the lowered ones.
+var bridges: Dictionary[String, Array] = {}
+var _lowered: Dictionary[Vector2i, Dictionary] = {}
 var _surface_revision := 0
 var _placed_revision := -1
 var _selection: MeshInstance3D
@@ -222,6 +236,8 @@ var _calendar := 0.0
 var _village := VillageGround.new()
 var yard_things := YardThings.new()
 var trench_works := TrenchWorks.new()
+## The bridges, fords and dams of the rivers.
+var river := RiverWorks3D.new()
 var _hearths := Hearths.new()
 var _wildfire := Wildfire.new()
 var sounds := WorldSounds.new()
@@ -284,6 +300,8 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 		var animation: AnimationPlayer = _entities.get("players:" + id, {}).get("animation")
 		return animation.current_animation_position if is_instance_valid(animation) and animation.current_animation == SnowMotion.DIG else 0.0
 	add_child(trench_works)
+	river.setup(_terrain, _models, motion.ground_fx, fog.is_explored)
+	add_child(river)
 	_boss_marks.setup(_ground, motion.ground_fx)
 	_boss_marks.shaken = _shake
 	_boss_marks.preferences(_quality == "low", _reduced_motion)
@@ -581,6 +599,7 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 		if building.has("alight"):
 			motion.lit_tar[_point(building)] = float(building.alight)
 	var flooded := _flood(snapshot, not initial)
+	_lay_bridges(buildings)
 	var surface_changed := _terrain.set_footprints(_occupied, not initial, leaning) or flooded
 	if surface_changed:
 		_surface_revision += 1
@@ -620,12 +639,65 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 		_book.position = _ground(Placement.ledger_position(altar))
 	_update_hint()
 
+## The gates and the land of the snapshot tell where bridges lie, just as on the host.
+func _lay_bridges(buildings: Dictionary) -> void:
+	bridges = Drawbridge.all(_world, buildings, _occupied)
+	_world.set_bridged(Drawbridge.covered(_world, buildings, bridges))
+	_lowered = river.decks()
+	for id in bridges:
+		if not Placement.gate_open(buildings[id]):
+			continue
+		var out := Vector2(Placement.gate_across(buildings[id].gate_axis))
+		for deck: Dictionary in bridges[id]:
+			var line := {"from": _point(buildings[id]), "out": out * deck.side, "length": deck.length}
+			for cell: Vector2i in deck.cells + deck.landing:
+				_lowered[cell] = line
+
+## The height of the lowered bridge at this place, or -INF beside it.
+func _bridge_height(point: Vector2) -> float:
+	var cell := Vector2i(point.round())
+	if not _lowered.has(cell):
+		return -INF
+	var line: Dictionary = _lowered[cell]
+	var along: float = (point - line.from).dot(line.out) - Bridge3D.HINGE
+	var reach := Bridge3D.reach_of(line.length)
+	if along < 0.0 or along > reach:
+		return -INF
+	var banks := _bridge_banks(line.from, line.out, line.length)
+	return lerpf(banks.x, banks.y, along / reach) + Bridge3D.LIFT
+
+## The heights of the ground at the gate and on the far bank.
+func _bridge_banks(from: Vector2, out: Vector2, length: int) -> Vector2:
+	return Vector2(_terrain.height_at(from), _terrain.height_at(from + out * (length + Bridge3D.REST)))
+
+func _settle_bridges(entity: Dictionary, building: Dictionary) -> void:
+	var plan: Array[Dictionary] = []
+	var from := _point(building)
+	for deck: Dictionary in bridges.get(entity.id, []):
+		var banks := _bridge_banks(from, Vector2(Placement.gate_across(building.gate_axis)) * deck.side, deck.length)
+		plan.append({"side": deck.side, "length": deck.length,
+			"near": banks.x - entity.node.position.y, "far": banks.y - entity.node.position.y})
+	if entity.visual.set_bridges(plan) or (not plan.is_empty() and entity.get("bridge_down") != Placement.gate_open(building)):
+		entity.bridge_down = Placement.gate_open(building)
+		_renew_fade(entity)
+
+## The parts of a building have changed, so its fading has to know the new ones.
+func _renew_fade(entity: Dictionary) -> void:
+	entity.fade.update(false, 0.0, true)
+	var parts := _meshes(entity.visual)
+	entity.fade = BuildingFade.new(entity.visual.fading_parts(parts) if entity.spec == "gate" else parts)
+	entity.erase("snow_cap")
+
 ## Brings the land in line with the trenches of the server. Returns whether anything changed.
 func _flood(snapshot: Dictionary, later: bool) -> bool:
 	var trenches: PackedInt32Array = snapshot.get("trenches", PackedInt32Array())
-	if trenches == _world.trench_list():
-		return false
-	var changed: Array[Vector2i] = _terrain.flood(World.trench_cells(trenches), later)
+	river.learn(_world, snapshot.get("river", {}))
+	var changed: Array[Vector2i] = []
+	var channels := RiverWorks.channels_of(river.sites)
+	var shallows := RiverWorks.shallows_of(river.sites)
+	if trenches != _world.trench_list() or channels != _world.channels() or shallows != _world.shallows():
+		changed = _terrain.flood(World.trench_cells(trenches), later, channels, shallows)
+	RiverWorks.lay(_world, river.sites, river.states)
 	if changed.is_empty():
 		return false
 	motion.drifts.drifts.setup(_world)
@@ -738,6 +810,10 @@ func set_building_selected(id: String) -> void:
 	_selected_building = id
 	_update_building_selection()
 
+## The bridges that this gate has or would have.
+func bridges_of(gate: Dictionary) -> Array[Dictionary]:
+	return Drawbridge.of_gate(_world, gate, _occupied)
+
 func fence_gate_axis(id: String) -> String:
 	var buildings: Dictionary = _frame.get("buildings", {})
 	return Placement.gate_axis(buildings.get(id, {}), buildings, _occupied)
@@ -825,7 +901,7 @@ func set_preview(cell: Vector2i, kind: String, valid: bool, turns: int = 0) -> v
 		ghost = _models.instantiate_model(model_id)
 		if ghost == null:
 			return
-		_models.fit_model(ghost, Vector2(original_size) * 0.97, float(BUILDING_HEIGHTS.get(kind, 0.0)))
+		_models.fit_model(ghost, Vector2(original_size) * 0.97, _building_height(kind, footprint), false, _largest_model(kind, model_id))
 		holder.rotation.y = Placement.building_yaw(turns)
 		holder.add_child(ghost)
 	var material := _flat_material(tint.lightened(0.16))
@@ -1069,6 +1145,8 @@ func _process(delta: float) -> void:
 	_building_damage.visible = not quiet
 	_building_damage.advance(delta, camera.size)
 	trench_works.advance()
+	river.survey(_camera_center, _surface_revision, _reduced_motion)
+	river.advance(delta)
 	motion.wind = weather.wind
 	motion.climate = Vector2(weather.wet, weather.snow)
 	sounds.voices.weather(weather.snow > 0.3, weather.kind == "storm")
@@ -1466,15 +1544,13 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {}), at_once :
 					entity.node.rotation.y = 0.0 if axis == "x" else PI * 0.5
 					entity.visual.set_approaches(_gate_lanes(cell, axis, entity.gate_span))
 					entity.visual.set_open(Placement.gate_open(data), not _reduced_motion)
+					_settle_bridges(entity, data)
 					_settle_fence(entity, cell, [])
 				elif Placement.is_fence(str(data.get("type", ""))):
 					var connections := _fence_connections(cell)
 					entity.node.rotation.y = _fence_yaw(connections, Placement.turns_of(data))
 					if spec != "site" and entity.visual.set_connections(connections):
-						var fade: BuildingFade = entity.fade
-						fade.update(false, 0.0, true)
-						entity.fade = BuildingFade.new(_meshes(entity.visual))
-						entity.erase("snow_cap")
+						_renew_fade(entity)
 					if spec != "site":
 						_settle_fence(entity, cell, connections)
 	for key: String in _entities.keys():
@@ -1629,14 +1705,14 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 	if group == "buildings":
 		var footprint := Placement.size_of(data)
 		var kind := str(data.get("type", ""))
-		var height := 0.0 if spec == "site" else float(BUILDING_HEIGHTS.get(kind, 0.0))
+		var height := 0.0 if spec == "site" else _building_height(kind, footprint)
 		holder.position = _surface(target if spec == "gate" else _foundation(target, footprint))
 		if trap:
 			holder.rotation.y = Placement.building_yaw(Placement.turns_of(data))
 		elif not fence:
 			var turns := Placement.turns_of(data)
 			var original_size := Placement.rotated_size(footprint, turns)
-			_models.fit_model(visual, Vector2(original_size) * 0.97, height)
+			_models.fit_model(visual, Vector2(original_size) * 0.97, height, false, _largest_model(kind, spec))
 			holder.rotation.y = Placement.building_yaw(turns)
 		extent = Vector3(footprint.x, height if height > 0.0 else maxf(0.52, Vector2(footprint).length() * 0.88), footprint.y)
 		if spec == "gate" and Placement.gate_span(data) > 1:
@@ -1646,7 +1722,7 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 			else:
 				extent.x = 1.26
 		if spec == "site":
-			extent.y = 0.43
+			extent.y = 0.43 * visual.scale.y
 		elif trap:
 			extent.y = TRAP_HEIGHT
 	elif siege:
@@ -1981,6 +2057,9 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	if data.has("digging"):
 		entity.labor = SnowMotion.DIG
 		motion.aim(entity, Vector2(data.digging.cell) - target)
+	elif data.has("river_work"):
+		entity.labor = &"Build"
+		motion.aim(entity, data.river_work.at - target)
 	elif entity.labor != &"" and distance <= 0.012:
 		_face_work(entity, target)
 	var hand := "hammer" if entity.labor == &"Build" else ("" if entity.lifting else held)
@@ -2315,7 +2394,7 @@ func _footing(point: Vector2) -> Vector3:
 # The water reaches a little into the cells around the puddle.
 func _by_puddle(point: Vector2) -> bool:
 	var cell := Vector2i(point.round())
-	if not _world.is_by_puddle(cell):
+	if _lowered.has(cell) or not _world.is_by_puddle(cell):
 		return false
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
@@ -2754,15 +2833,28 @@ static func _resource_size(source: String) -> Vector2:
 static func _heading_for(cell: Vector2i) -> float:
 	return float(posmod(hash(cell), 1000)) * TAU / 1000.0
 
-## Where things stand: on the land, or on the floor of an open pit.
+## Where things stand: on the land, on the floor of an open pit or on a bridge.
 func _ground(point: Vector2) -> Vector3:
-	return Vector3(point.x, _terrain.height_at(point) - _terrain.depth_at(point), point.y)
+	return Vector3(point.x, maxf(_terrain.height_at(point) - _terrain.depth_at(point), _bridge_height(point)), point.y)
 
 func _surface(point: Vector2) -> Vector3:
 	return Vector3(point.x, _terrain.height_at(point), point.y)
 
 static func _point(record: Dictionary) -> Vector2:
 	return Vector2(float(record.get("x", 0.0)), float(record.get("y", 0.0)))
+
+static func _building_height(kind: String, size: Vector2i) -> float:
+	var full := float(BUILDING_HEIGHTS.get(kind, 0.0))
+	if full == 0.0 or Placement.is_fence(kind):
+		return full
+	var design: Vector2i = Economy.BUILDINGS[kind].footprint
+	var height := full * clampf(float(mini(size.x, size.y)) / mini(design.x, design.y), LOWEST_SHARE, 1.0)
+	return maxf(height, LOWEST_TOWER) if kind == "watchtower" else height
+
+static func _largest_model(kind: String, spec: String) -> float:
+	if spec == "site":
+		return SITE_MODEL
+	return LARGEST_MODEL if BUILDING_HEIGHTS.has(kind) else 1.0
 
 static func _foundation(anchor: Vector2, footprint: Vector2i) -> Vector2:
 	return anchor + (Vector2(footprint) - Vector2.ONE) * 0.5

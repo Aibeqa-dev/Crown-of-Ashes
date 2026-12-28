@@ -335,7 +335,7 @@ func resource(sim: RefCounted, near: Vector2, kind: String) -> Dictionary:
 		for x in range(-radius, radius + 1):
 			for y in range(-radius, radius + 1):
 				var cell := origin + Vector2i(x, y)
-				if maxi(absi(x), absi(y)) != radius or sim.world.resource_at(cell) != kind:
+				if maxi(absi(x), absi(y)) != radius or sim.world.resource_at(cell) != kind or sim.footprint.has(cell):
 					continue
 				for side: Vector2i in Sim.World.DIRECTIONS:
 					if sim.can_move(Vector2(cell + side)):

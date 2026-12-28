@@ -167,7 +167,7 @@ func water_bodies() -> Array:
 	for y in range(bounds.position.y, bounds.end.y):
 		for x in range(bounds.position.x, bounds.end.x):
 			var first := Vector2i(x, y)
-			if seen.has(first) or not sim.world.is_swimmable(first):
+			if seen.has(first) or not sim.world.is_water(first):
 				continue
 			seen[first] = true
 			var body: Array[Vector2i] = [first]
@@ -175,7 +175,7 @@ func water_bodies() -> Array:
 			while index < body.size():
 				for side in World.DIRECTIONS:
 					var next := body[index] + side
-					if not seen.has(next) and sim.world.is_swimmable(next):
+					if not seen.has(next) and sim.world.is_water(next):
 						seen[next] = true
 						body.append(next)
 				index += 1
