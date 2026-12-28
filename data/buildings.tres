@@ -139,7 +139,6 @@ before_settlement = false
 function_id = "home"
 build_seconds = 6.0
 hit_points = 170
-storage = 60
 
 [sub_resource type="Resource" id="watchtower"]
 script = ExtResource("2")
@@ -191,7 +190,6 @@ before_settlement = false
 function_id = "carpentry"
 build_seconds = 4.5
 hit_points = 125
-storage = 60
 
 [sub_resource type="Resource" id="smith"]
 script = ExtResource("2")
@@ -209,7 +207,6 @@ before_settlement = false
 function_id = "forge"
 build_seconds = 6.0
 hit_points = 155
-storage = 60
 
 [sub_resource type="Resource" id="warehouse"]
 script = ExtResource("2")
@@ -227,7 +224,6 @@ before_settlement = false
 function_id = "storage"
 build_seconds = 3.0
 hit_points = 160
-storage = 160
 
 [sub_resource type="Resource" id="kitchen"]
 script = ExtResource("2")
@@ -245,7 +241,6 @@ before_settlement = false
 function_id = "cook"
 build_seconds = 5.25
 hit_points = 145
-storage = 60
 
 [sub_resource type="Resource" id="herbalist"]
 script = ExtResource("2")
@@ -263,7 +258,6 @@ before_settlement = false
 function_id = "medicine"
 build_seconds = 3.75
 hit_points = 105
-storage = 40
 
 [sub_resource type="Resource" id="tailor"]
 script = ExtResource("2")
@@ -281,7 +275,6 @@ before_settlement = false
 function_id = "tailor"
 build_seconds = 4.5
 hit_points = 120
-storage = 60
 
 [sub_resource type="Resource" id="crematorium"]
 script = ExtResource("2")
@@ -333,7 +326,6 @@ before_settlement = false
 function_id = "crop"
 build_seconds = 2.25
 hit_points = 55
-storage = 30
 
 [sub_resource type="Resource" id="pen"]
 script = ExtResource("2")

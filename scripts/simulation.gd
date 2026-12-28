@@ -62,7 +62,6 @@ const MAX_WORLD_SOUNDS := 64
 const SAVE_PERIOD := 5.0
 const GAME_DAY_SECONDS := Calendar.DAY_SECONDS
 const MAX_GROUND_PILES := 512
-const CONSTRUCTION_STOCK := 80
 # The entrance of a building lies at its walls, so a hero in reach of it stands no farther than this from the corner.
 const STATION_SEARCH := 8.0
 const UNLIMITED_STORAGE_TYPES := ["warehouse", "player_house"]
@@ -276,6 +275,7 @@ func open(seed: int, path: String) -> String:
 	tree_falls = TreeFalls.new()
 	traps = Traps.new(self)
 	Homes.settle(self, old_chests)
+	Homes.empty_workshops(self)
 	worker_system.resume_construction(self)
 	var altar := altar_id(SHARED_OWNER)
 	world.survey_ahead(world.find_spawn(0) if altar.is_empty() else entrance_of(data.buildings[altar]))
@@ -1638,16 +1638,14 @@ func craft_item(owner: String, player: Dictionary, item: String, station_id := "
 	if not Pack.RECIPES.has(item):
 		return "denied"
 	var stations := Pack.recipe_stations(item)
-	var local_stocks: Array[String] = []
 	if not stations.is_empty():
 		var station := reachable_station(owner, player, station_id)
 		if str(station.get("type", "")) not in stations:
 			return "station_required"
-		local_stocks.append(station_id)
-	var ingredients := Pack.ingredients_for(item, available_materials(owner, player, local_stocks))
+	var ingredients := Pack.ingredients_for(item, available_materials(owner, player))
 	if ingredients.is_empty():
 		return "cost"
-	var payment := prepare_payment(owner, player, ingredients, local_stocks)
+	var payment := prepare_payment(owner, player, ingredients)
 	var output := Pack.output_amount(item)
 	if payment.is_empty():
 		return "cost"
@@ -2597,20 +2595,15 @@ func storage_for(id: String, point: Vector2, require_space: bool) -> String:
 			nearest = building_id
 	return nearest
 
+## Only a finished warehouse or player house keeps things. Workshops and building sites hold nothing.
 func storage_capacity(building: Dictionary) -> int:
-	if building.is_empty() or float(building.progress) < 100.0:
+	if building.is_empty() or float(building.progress) < 100.0 or building.type not in UNLIMITED_STORAGE_TYPES:
 		return 0
-	if building.type in UNLIMITED_STORAGE_TYPES:
-		return UNLIMITED_STOCK_CAPACITY
-	return maxi(int(BUILDINGS[building.type].storage), Items.count(building.stock))
+	return UNLIMITED_STOCK_CAPACITY
 
 ## Residents and the other players have no access to a player house.
 func resident_storage_capacity(building: Dictionary) -> int:
-	if building.is_empty() or Homes.is_house(building):
-		return 0
-	if float(building.progress) < 100.0:
-		return maxi(CONSTRUCTION_STOCK, Items.count(building.stock))
-	return storage_capacity(building)
+	return 0 if Homes.is_house(building) else storage_capacity(building)
 
 func warehouse_transfer(id: String, player: Dictionary, kind: String, deposit: bool, selected := "") -> String:
 	var target := selected if not selected.is_empty() else storage_for(id, position(player), false)
@@ -2729,26 +2722,19 @@ func shared_storage(owner: String) -> Array[String]:
 			ids.append(id)
 	return ids
 
-func available_materials(owner: String, player: Dictionary, nearby_stocks: Array[String] = []) -> Dictionary:
+func available_materials(owner: String, player: Dictionary) -> Dictionary:
 	var totals := Pack.summary(player.bag)
-	for id in payment_stocks(owner, nearby_stocks):
+	for id in shared_storage(owner):
 		var stock := Items.stock_totals(data.buildings[id].stock)
 		for item: String in stock:
 			totals[item] = int(totals.get(item, 0)) + int(stock[item])
 	return totals
 
-func payment_stocks(owner: String, nearby_stocks: Array[String]) -> Array[String]:
-	var ids := nearby_stocks.duplicate()
-	for id in shared_storage(owner):
-		if id not in ids:
-			ids.append(id)
-	return ids
-
-func prepare_payment(owner: String, player: Dictionary, cost: Dictionary, nearby_stocks: Array[String] = []) -> Dictionary:
+func prepare_payment(owner: String, player: Dictionary, cost: Dictionary) -> Dictionary:
 	var bag: Array = player.bag.duplicate(true)
 	var carry := Pack.summary(bag)
 	var stocks := {}
-	var warehouses := payment_stocks(owner, nearby_stocks)
+	var warehouses := shared_storage(owner)
 	for item in cost:
 		var remaining := int(cost[item])
 		var held := mini(int(carry.get(item, 0)), remaining)
@@ -2992,7 +2978,8 @@ func release_store_tasks(id: String) -> void:
 	for resident_id: String in data.npcs:
 		var npc: Dictionary = data.npcs[resident_id]
 		for order: Dictionary in [npc.get("task", {}), npc.get("pending_task", {})]:
-			if order.get("source") == id or order.get("destination") == id:
+			# A craft order names its workshop as the source, and that is no store.
+			if order.get("destination") == id or (order.get("source") == id and order.get("kind") != "craft"):
 				_release_task(id, resident_id, npc)
 				break
 
@@ -3614,7 +3601,7 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 			stocks[bid] = Items.stock_totals(building.stock)
 		var stock: Dictionary = stocks[bid] if not private or opens else {}
 		if Pack.is_workstation(building.type) and not reachable_station(owner, player, bid).is_empty():
-			result.craft_stations[bid] = {"type": building.type, "stock": stock, "crop": building.get("crop", {})}
+			result.craft_stations[bid] = {"type": building.type, "crop": building.get("crop", {})}
 		if building.type == "warning_sign" and float(building.progress) >= 100.0 and building.get("marked", true):
 			result.map_marks[bid] = {"x": building.x, "y": building.y, "type": building.type, "marked": true}
 		if book.available:
@@ -3636,7 +3623,7 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 			continue
 		var station := station_near(owner, player, kind)
 		if not station.is_empty():
-			result.stations[kind] = {"id": station, "crop": data.buildings[station].get("crop", {}), "stock": Items.stock_totals(data.buildings[station].stock)}
+			result.stations[kind] = {"id": station, "crop": data.buildings[station].get("crop", {})}
 	for nid in data.npcs:
 		var npc: Dictionary = data.npcs[nid]
 		if npc.owner == owner and npc.get("arrived", true):

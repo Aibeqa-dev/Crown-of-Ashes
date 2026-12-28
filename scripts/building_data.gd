@@ -14,7 +14,6 @@ extends Resource
 @export var function_id := ""
 @export var hit_points := 100
 @export var build_seconds := 4.5
-@export var storage := 0
 @export var beds := 0
 
 func cost() -> Dictionary:
