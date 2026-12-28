@@ -2,6 +2,7 @@ extends RefCounted
 
 const Economy = preload("res://scripts/economy_catalog.gd")
 const World = preload("res://scripts/world_system.gd")
+const Places = preload("res://scripts/rare_places.gd")
 const TERRITORY := 8.0
 const MAX_DISTANCE := 12.0
 const MAX_FENCE_SECTIONS := 16
@@ -90,6 +91,8 @@ static func preview(world: RefCounted, frame: Dictionary, owner: String, kind: S
 		for camp: Dictionary in frame.get("camps", {}).values():
 			if camp.has("chest") and Vector2i(camp.chest.round()) == cell:
 				return "occupied"
+			if camp.has("place") and cell in Places.cells(camp):
+				return "place_stands"
 		if not trap:
 			blocked[cell] = true
 	var origin := Vector2i(player_position.round())

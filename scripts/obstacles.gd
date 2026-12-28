@@ -5,6 +5,7 @@ extends RefCounted
 const World = preload("res://scripts/world_system.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
 const Placement = preload("res://scripts/building_placement.gd")
+const Places = preload("res://scripts/rare_places.gd")
 
 ## How near the middle of a hero comes to the middle of a thing.
 const RESOURCES := {"wood": 0.42, "stone": 0.62, "iron_ore": 0.62}
@@ -42,7 +43,10 @@ static func loose(point: Vector2, sites: Dictionary, camps: Dictionary, captives
 	for site: Dictionary in sites.values():
 		_add(found, point, Placement.point(site), SITE)
 	for camp: Dictionary in camps.values():
-		_add(found, point, camp.fire_position, CAMP_FIRE)
+		if camp.has("fire_position"):
+			_add(found, point, camp.fire_position, CAMP_FIRE)
+		for circle in Places.circles(camp):
+			_add(found, point, Vector2(circle.x, circle.y), circle.z)
 		if camp.has("chest"):
 			_add(found, point, camp.chest, CHEST)
 	for captive: Dictionary in captives.values():
@@ -56,7 +60,10 @@ static func landmarks(sites: Dictionary, camps: Dictionary, captives: Dictionary
 	for site: Dictionary in sites.values():
 		cells[Vector2i(Placement.point(site).round())] = true
 	for camp: Dictionary in camps.values():
-		cells[Vector2i(camp.fire_position.round())] = true
+		if camp.has("fire_position"):
+			cells[Vector2i(camp.fire_position.round())] = true
+		for cell in Places.cells(camp):
+			cells[cell] = true
 		if camp.has("chest"):
 			cells[Vector2i(camp.chest.round())] = true
 	for captive: Dictionary in captives.values():

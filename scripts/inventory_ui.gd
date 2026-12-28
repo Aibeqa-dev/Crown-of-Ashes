@@ -67,6 +67,7 @@ const ITEM_NAMES := {
 	"metal_parts": ["Металлические детали", "Metal parts"], "iron_pickaxe": ["Железная кирка", "Iron pickaxe"],
 	"iron_shovel": ["Железная лопата", "Iron shovel"],
 	"iron_sword": ["Железный меч", "Iron sword"],
+	"dawn_blade": ["Рассветный клинок", "Dawn blade"],
 	"iron_knife": ["Железный нож", "Iron knife"],
 	"iron_shield": ["Железный щит", "Iron shield"],
 	"raw_meat": ["Сырая свинина", "Raw pork"], "pig_hide": ["Свиная шкура", "Pig hide"],
@@ -1029,6 +1030,7 @@ func _item_use(item: String) -> String:
 		"stone_knife": return _t("Лёгкое оружие ближнего боя", "Light melee weapon")
 		"stone_sword": return _t("Бьёт сильнее ножа", "Strikes harder than a knife")
 		"iron_knife", "iron_sword": return _t("Урон в ближнем бою: %d", "Melee damage: %d") % int(Items.melee_damage(item))
+		"dawn_blade": return _t("Урон в ближнем бою: %d. Такой не выковать, его нашли в заброшенной шахте.", "Melee damage: %d. No smith can forge it, it was found in the abandoned mine.") % int(Items.melee_damage(item))
 		"iron_shield": return _t("Выберите на панели и удерживайте ПКМ для усиленного блока.", "Select on the hotbar and hold RMB to strengthen your block.")
 		"rope": return _t("Свивается вручную из волокон", "Twist by hand from plant fibers")
 		"plank": return _t("Из бревна на верстаке", "Saw a log at the workbench")

@@ -61,6 +61,8 @@ python3 village.py house gate   # только названные
 
 Значки ловушек: `relief.gd -- spike_pit_open --light=7`, `jaw_trap --light=14`, `tar_patch --light=34`, первый из них сохранён под именем `spike_pit.png`.
 
+Редкие места, жаровню и баллисту собирает `python3 places.py` в `art/ash/places/`. У баллисты отдельные узлы `Turret` и `Bolt`, их двигает `scripts/ballista_3d.gd`. Рассветный клинок собирает `tools.py`. Значки: `relief.gd -- ballista --light=6` и `dawn_blade`.
+
 Костры и грядка доработаны из прежних моделей. Чтобы пересобрать их, достаньте исходные из истории. Скрипт без имён перезапишет и новые постройки, поэтому имена указывайте всегда:
 
 ```

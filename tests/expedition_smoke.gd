@@ -37,8 +37,8 @@ func _verify() -> bool:
 		return false
 	var player: Dictionary = sim.data.players[owner]
 	var sites: Dictionary = sim.data.get("expedition_sites", {})
-	if not _check(sites.size() == 3 and Sim.Pack.summary(player.bag).branch == 7
-			and Sites.known(sim, {}, []).is_empty(), "retain inventory, seed three sites and hide unsurveyed land"):
+	if not _check(sites.size() == 2 and Sim.Pack.summary(player.bag).branch == 7
+			and Sites.known(sim, {}, []).is_empty(), "retain inventory, seed two sites and hide unsurveyed land"):
 		return false
 	var cache_id := ""
 	var origin := Vector2i(player.spawn_x, player.spawn_y)

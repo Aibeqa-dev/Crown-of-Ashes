@@ -7,6 +7,8 @@ const Placement = preload("res://scripts/building_placement.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
+const Places = preload("res://scripts/rare_places.gd")
+const Spirits = preload("res://scripts/shrine_spirits.gd")
 ## The first captive waits from the first day, then one more may appear every so many days.
 const CAPTIVE_DAYS := 10
 const CAPTIVE_WALK := 60
@@ -51,6 +53,7 @@ var _simulation: WeakRef
 var _elapsed := 0.0
 var _followup_at := 0.0
 var _search_at := 0.0
+var spirits := Spirits.new()
 
 func _init(sim: RefCounted) -> void:
 	_simulation = weakref(sim)
@@ -103,6 +106,11 @@ static func _new_chest(where: Vector2, wealth: String) -> Dictionary:
 
 func ensure_near(origin: Vector2i) -> void:
 	var sim: RefCounted = _simulation.get_ref()
+	_ensure_camps(sim, origin)
+	# After the camps, so that these keep the places they had in older versions.
+	Places.settle(self, sim, origin)
+
+func _ensure_camps(sim: RefCounted, origin: Vector2i) -> void:
 	var origin_key := "%d:%d" % [origin.x, origin.y]
 	for record: Dictionary in sim.data.rescue_origins.values():
 		if Vector2(origin).distance_squared_to(point(record)) < ORIGIN_SPACING * ORIGIN_SPACING:
@@ -236,16 +244,18 @@ func _place_camp(sim: RefCounted, cell: Vector2i, crew: Array, wealth: String, s
 		camp.chest = _new_chest(Vector2(cell), wealth)
 	for index in crew.size():
 		# The first free side is left to the fire.
-		var start: Vector2i = steps[index + 1]
-		var bandit_id := "%s_bandit_%d" % [camp_id, index + 1]
-		var enemy: Dictionary = ENEMIES[crew[index]]
-		camp.guards.append(bandit_id)
-		sim.data.bandits[bandit_id] = {"raid_id": "", "camp_id": camp_id, "variant": crew[index],
-			"x": start.x, "y": start.y, "base_x": start.x, "base_y": start.y,
-			"health": enemy.health, "max_health": enemy.health, "held_item": enemy.weapon,
-			"state": "waiting", "attack_at": 0.0, "swing_until": 0.0}
+		_post_guard(sim, camp_id, camp, crew[index], steps[index + 1])
 	sim.data.rescue_camps[camp_id] = camp
 	return true
+
+func _post_guard(sim: RefCounted, camp_id: String, camp: Dictionary, variant: String, start: Vector2i) -> void:
+	var bandit_id := "%s_bandit_%d" % [camp_id, camp.guards.size() + 1]
+	var enemy: Dictionary = ENEMIES[variant]
+	camp.guards.append(bandit_id)
+	sim.data.bandits[bandit_id] = {"raid_id": "", "camp_id": camp_id, "variant": variant,
+		"x": start.x, "y": start.y, "base_x": start.x, "base_y": start.y,
+		"health": enemy.health, "max_health": enemy.health, "held_item": enemy.weapon,
+		"state": "waiting", "attack_at": 0.0, "swing_until": 0.0}
 
 ## The things in a chest depend on the world and the place, so they are the same after a reload.
 static func chest_goods(sim: RefCounted, id: String, wealth: String) -> Dictionary:
@@ -269,18 +279,24 @@ func open_chest(player: Dictionary, id: String) -> String:
 		return "too_far"
 	if not camp.guards.is_empty():
 		return "captive_guarded"
-	if not sim.drop_materials(point(chest), chest_goods(sim, id, chest.wealth), "chest_" + id):
+	var place := str(camp.get("place", ""))
+	if place == "shrine" and not camp.get("cleansed", false):
+		return "shrine_haunted"
+	if not sim.drop_materials(point(chest), chest_goods(sim, id, chest.wealth) if place.is_empty() else Places.goods(sim, place), "chest_" + id):
 		return "chest_no_room"
 	chest.opened = true
 	chest.opened_at = sim.clock
 	sim.emit_world_sound("gate-open", point(chest))
+	if place in ["smithy", "mine"]:
+		Places.grant(sim, Places.KINDS[place].boon)
+		return "boon_found"
 	return "chest_opened"
 
 ## An opened chest stays for a day, and goes when no hero is beside it. Then the place is free for a building.
 func _clear_looted(sim: RefCounted) -> void:
 	for id: String in sim.data.rescue_camps.keys():
 		var camp: Dictionary = sim.data.rescue_camps[id]
-		if camp.has("chest") and camp.chest.opened and camp.guards.is_empty() and camp.loot_pending.is_empty() \
+		if camp.has("chest") and not camp.has("place") and camp.chest.opened and camp.guards.is_empty() and camp.loot_pending.is_empty() \
 				and sim.clock - float(camp.chest.opened_at) >= Calendar.DAY_SECONDS and not _is_visited(sim, point(camp)):
 			sim.data.rescue_camps.erase(id)
 
@@ -347,6 +363,7 @@ func advance(delta: float) -> void:
 	if _elapsed + 0.000001 < Rules.SIM_STEP:
 		return
 	_elapsed = maxf(0.0, _elapsed - Rules.SIM_STEP)
+	spirits.advance(sim, Rules.SIM_STEP)
 	var players: Array[Dictionary] = []
 	for id: String in sim.sessions.values():
 		if not sim.fallen.has(id):
@@ -413,18 +430,25 @@ func overview(origin: Vector2, mark_range := CAMP_MARK_RANGE) -> Dictionary:
 		var camp: Dictionary = sim.data.rescue_camps[id]
 		if not stands(camp) or point(camp).distance_squared_to(origin) > mark_range * mark_range:
 			continue
-		camps[id] = {"x": camp.x, "y": camp.y, "remaining": camp.guards.size(), "captives": camp.captives.size(),
-			"fire_position": _fire_position(sim, camp)}
+		camps[id] = {"x": camp.x, "y": camp.y, "remaining": camp.guards.size(), "captives": camp.captives.size()}
+		if camp.has("place"):
+			camps[id].place = camp.place
+		if has_fire(camp):
+			camps[id].fire_position = _fire_position(sim, camp)
 		if camp.has("chest"):
 			camps[id].chest = point(camp.chest)
 			camps[id].opened = camp.chest.opened
 	return camps
 
+## Barbarians sit by a fire. The shrine has only its braziers.
+static func has_fire(camp: Dictionary) -> bool:
+	return camp.get("place", "") != "shrine"
+
 func has_nearby_fire(position: Vector2, radius: float) -> bool:
 	var sim: RefCounted = _simulation.get_ref()
 	var max_distance := radius + 1.0
 	for camp: Dictionary in sim.data.rescue_camps.values():
-		if not stands(camp) or point(camp).distance_squared_to(position) > max_distance * max_distance:
+		if not stands(camp) or not has_fire(camp) or point(camp).distance_squared_to(position) > max_distance * max_distance:
 			continue
 		if _fire_position(sim, camp).distance_squared_to(position) <= radius * radius:
 			return true
@@ -432,6 +456,8 @@ func has_nearby_fire(position: Vector2, radius: float) -> bool:
 
 static func _fire_position(sim: RefCounted, camp: Dictionary) -> Vector2:
 	var center := point(camp)
+	if camp.has("place"):
+		return center + Vector2.UP
 	for offset: Vector2i in FIRE_OFFSETS:
 		var cell := Vector2i(center.round()) + offset
 		if not sim.world.is_walkable(cell) or sim.footprint.has(cell) or not sim.world.resource_at(cell).is_empty():

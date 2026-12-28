@@ -43,8 +43,9 @@ func _render() -> void:
 		if id.begins_with("--"):
 			continue
 		var path := "res://art/ash/loot/%s.glb" % id
-		if not ResourceLoader.exists(path):
-			path = "res://art/ash/buildings/%s.glb" % id
+		for folder: String in ["buildings", "places", "tools"]:
+			if not ResourceLoader.exists(path):
+				path = "res://art/ash/%s/%s.glb" % [folder, id]
 		var model := (load(path) as PackedScene).instantiate() as Node3D
 		view.add_child(model)
 		var seen := Rect2()

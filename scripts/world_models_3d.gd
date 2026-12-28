@@ -16,7 +16,10 @@ const TREE_PATH := "res://GraphicsOverhaul/Vegetation/models/%s.glb"
 const ASH_LOOT_PATH := "res://art/ash/loot/%s.glb"
 const ASH_SIEGE_PATH := "res://art/ash/siege/%s.glb"
 const SIEGE := ["ram", "catapult"]
-const NATURE_PROPS := ["pine", "spruce", "birch", "tree", "stump", "banner", "old_camp", "ruins", "old_mine"]
+const ASH_PLACES_PATH := "res://art/ash/places/%s.glb"
+const PLACES := ["old_smithy", "lost_mine", "shrine", "brazier", "ballista"]
+const FOUND_BLADE_PATH := "res://art/ash/tools/dawn_blade.glb"
+const NATURE_PROPS := ["pine", "spruce", "birch", "tree", "stump", "banner", "old_camp", "ruins"]
 # Extra shapes of the same thing. The cell picks one, so neighbors do not look copied.
 const VARIANTS := {"tree": ["tree", "tree_b", "tree_c"], "birch": ["birch", "birch_b"], "pine": ["pine", "pine_b"],
 	"spruce": ["spruce", "spruce_b"], "rock": ["rock", "rock_b", "rock_c"]}
@@ -76,6 +79,7 @@ const BUILDINGS := {
 	"trader": "market", "garden": "field", "pen": "coop", "tavern": "tavern", "church": "temple",
 	"floor_torch": "torch", "warning_sign": "warning_sign", "wood_fence": "palisade", "stone_fence": "stone_wall",
 	"spike_pit": "spike_pit", "jaw_trap": "jaw_trap", "tar_patch": "tar_patch",
+	"ballista": "ballista",
 }
 const RESIDENTS := {
 	"idle": "worker", "lumberjack": "worker", "builder": "builder", "guard": "guard",
@@ -298,6 +302,10 @@ func instantiate_model(id: String, animated := false) -> Node3D:
 		art_path = (TREE_PATH if _family(id) in TREES else ASH_NATURE_PATH) % id
 	elif id in SIEGE:
 		art_path = ASH_SIEGE_PATH % id
+	elif id in PLACES:
+		art_path = ASH_PLACES_PATH % id
+	elif id == "dawn_blade":
+		return _lying(_ash_scene(FOUND_BLADE_PATH))
 	var ash_scene := _ash_scene(art_path)
 	if ash_scene != null:
 		var model := ash_scene.instantiate() as Node3D
@@ -319,6 +327,14 @@ func instantiate_model(id: String, animated := false) -> Node3D:
 		return scene.instantiate() as Node3D
 	return _temporary_model("parcel")
 
+## The model of a tool stands on its handle. On the ground it lies flat.
+func _lying(scene: PackedScene) -> Node3D:
+	var holder := Node3D.new()
+	var tool := scene.instantiate() as Node3D
+	tool.rotation.x = PI * 0.5
+	holder.add_child(tool)
+	return holder
+
 func resource_model(source: String, terrain: String, cell: Vector2i) -> String:
 	var model := str(RESOURCES.get(source, ""))
 	if source == "wood":
@@ -335,6 +351,8 @@ func resident_model(role: String) -> String:
 func item_model(item: String) -> String:
 	if item in Items.STORABLE and _ash_scene(ASH_LOOT_PATH % item) != null:
 		return "loot_" + item
+	if item == "dawn_blade":
+		return item
 	item = Items.base_item(item)
 	return str(ITEM_SUBSTITUTES.get(item, item if Catalogue.MODELS.has(item) else "parcel"))
 

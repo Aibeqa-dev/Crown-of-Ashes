@@ -8,7 +8,7 @@ const Royal = preload("res://art/royal/royal.gd")
 const SEED := 1848
 const TIMES := [38.0, 93.0, 129.0, 349.0]
 const LABELS := ["Ясно", "Дождь", "Гроза", "Снег", "Удар киркой", "Рубка", "Локация"]
-const PLACES := ["ruins", "old_mine", "old_camp"]
+const PLACES := ["ruins", "old_camp"]
 const Library = preload("res://scripts/sound_library.gd")
 
 var view := WorldScene.instantiate()

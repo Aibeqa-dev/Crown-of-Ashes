@@ -348,7 +348,7 @@ def torch():
     return o
 
 
-TOOLS = {"axe": axe, "pickaxe": pickaxe, "iron_pickaxe": lambda: pickaxe("868f94", "ccd3d6"), "stone_sword": sword, "iron_sword": lambda: sword(*STEELY, BRASS, .74, .024),
+TOOLS = {"axe": axe, "pickaxe": pickaxe, "iron_pickaxe": lambda: pickaxe("868f94", "ccd3d6"), "stone_sword": sword, "iron_sword": lambda: sword(*STEELY, BRASS, .74, .024), "dawn_blade": lambda: sword("d9b36a", "fff0c4", "d08a2c", .86, .034),
          "stone_knife": knife, "iron_knife": lambda: knife(*STEELY), "shovel": shovel, "iron_shovel": lambda: shovel("8f989d"), "hammer": hammer, "bow": bow, "arrow": arrow,
          "shield": shield, "spear": spear, "fork": fork, "rod": rod, "ladle": ladle, "basket": basket, "crate": crate,
          "maul": maul, "war_axe": war_axe, "cleaver": cleaver, "seer_staff": seer_staff, "raid_shield": raid_shield, "torch": torch}

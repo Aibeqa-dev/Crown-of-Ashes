@@ -258,7 +258,7 @@ func _iron_nearby(victim: Dictionary, place: Vector2) -> bool:
 		return false
 	for entity: Dictionary in _entities.values():
 		if entity != victim and entity.group in ["players", "npcs", "bandits"] and entity.swing \
-				and str(entity.get("held_item", "")) in ["iron_sword", "iron_knife", "cleaver", "war_axe"] \
+				and str(entity.get("held_item", "")) in ["iron_sword", "dawn_blade", "iron_knife", "cleaver", "war_axe"] \
 				and place.distance_squared_to(entity.target) < 6.0:
 			return true
 	return false

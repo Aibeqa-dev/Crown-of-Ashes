@@ -46,6 +46,17 @@ const Profiles = preload("res://scripts/character_profiles.gd")
 const Resources = preload("res://scripts/resource_rules.gd")
 const Trenches = preload("res://scripts/trench_system.gd")
 const Obstacles = preload("res://scripts/obstacles.gd")
+const Places = preload("res://scripts/rare_places.gd")
+const PLACE_HINTS := {
+	"smithy": ["Варвары стерегут сундук с чертежом баллисты.", "Barbarians guard a chest with the drawing of a ballista."],
+	"mine": ["Варвары стерегут клинок, который не выковать в деревне.", "Barbarians guard a blade that no village smith can forge."],
+	"shrine": ["Духов берёт только огонь. Зажгите все жаровни.", "Only fire hurts the spirits. Light all the braziers."],
+}
+const BOON_NEWS := {
+	"ballista": ["Найден чертёж баллисты! Её можно построить в деревне: раздел «Оборона», нужна кузница.", "The ballista drawing is found! Build one in the village: section Defenses, a smithy is needed."],
+	"blade": ["Найден Рассветный клинок! Он сильнее любого оружия из кузницы.", "The Dawn blade is found! It is stronger than any forged weapon."],
+	"walls": ["Святилище очищено! Заборы, ворота, башни и баллисты теперь в полтора раза прочнее.", "The shrine is clean! Fences, gates, towers and ballistas are now half again as strong."],
+}
 const BOW_DRAW_SECONDS := preload("res://scripts/simulation.gd").BOW_DRAW_SECONDS
 const RANGE_SQUARED := 2.25 * 2.25
 const DEMOLISH_ASK_MSEC := 4000
@@ -145,6 +156,11 @@ const RESULTS := {
 	"captive_missing": ["Этот человек уже покинул лагерь.", "That person has already left the camp."],
 	"captive_claimed": ["Спасённого ждут в другом поселении.", "The rescued person is waiting for another settlement."],
 	"chest_opened": ["Сундук открыт. Соберите добычу.", "The chest is open. Gather the loot."],
+	"boon_found": ["", ""],
+	"shrine_haunted": ["Духи не подпускают к сундуку. Зажгите все жаровни святилища.", "The spirits guard the chest. Light all the braziers of the shrine."],
+	"spirit_unharmed": ["Оружие проходит сквозь духа. Заманите его к горящей жаровне.", "Your weapon passes through the spirit. Lure it to a burning brazier."],
+	"brazier_burns": ["Эта жаровня уже горит.", "This brazier is already burning."],
+	"place_stands": ["Здесь стоит старая постройка. Её не снести.", "An old building stands here. It cannot be removed."],
 	"chest_empty": ["Этот сундук уже пуст.", "This chest is already empty."],
 	"chest_no_room": ["На земле слишком много вещей. Соберите что-нибудь и откройте сундук снова.", "Too many things lie on the ground. Pick some up and open the chest again."],
 	"rescue_found_first": ["Человек свободен. Он ждёт, когда вы достроите центр поселения.", "The person is free and will wait for your village center to be completed."],
@@ -312,6 +328,8 @@ var hero_view: Control
 var clan_offered := false
 var raid_warned := ""
 var known_captive_camps: Array[String] = []
+var known_places := {}
+var known_boons := {}
 var observed_season := ""
 # What the client last told about the ice: that it bears people or that it melts.
 var observed_ice := ""
@@ -636,6 +654,8 @@ func show_menu(reason := "") -> void:
 	observed_engines.clear()
 	raid_warned = ""
 	known_captive_camps.clear()
+	known_places = {}
+	known_boons = {}
 	observed_season = ""
 	observed_ice = ""
 	ice_warned_at = -INF
@@ -1316,6 +1336,8 @@ func _snapshot(next: Dictionary) -> void:
 	if not initial and Heroes.level(current) > Heroes.level(previous):
 		hud.notify(loc("Уровень %d! Здоровье и силы восстановлены. Новое очко умений ждёт вас (%s).",
 			"Level %d! Health and stamina are restored. A new skill point is waiting (%s).") % [Heroes.level(current), OS.get_keycode_string(settings.key("hero"))])
+	# A treasure is rarer than a new level, so its notice comes last and stays.
+	_observe_places(initial)
 	if frame.has("clan") and not clan_offered and not prologue_view.active and not tutorial.active:
 		clan_offered = true
 		if frame.clan.is_empty() and panel.is_empty():
@@ -1513,6 +1535,22 @@ func _observe_captives(initial: bool) -> void:
 		if not initial and int(frame.camps[id].remaining) > 0:
 			hud.notify(loc("Варвары держат пленного неподалёку. Лагерь отмечен на карте (%s).",
 				"Barbarians hold a captive nearby. The camp is marked on the map (%s).") % OS.get_keycode_string(settings.key("map")))
+
+## Everybody hears what one of the heroes has found in a rare place.
+func _observe_places(initial: bool) -> void:
+	var places: Dictionary = frame.get("places", {})
+	var boons: Dictionary = frame.get("boons", {})
+	if not initial:
+		for id: String in places:
+			var kind: String = places[id].kind
+			if not kind.is_empty() and str(known_places.get(id, {}).get("kind", "")).is_empty() and not places[id].taken:
+				hud.notify("%s. %s" % [Places.text(kind, "title", language), loc(PLACE_HINTS[kind][0], PLACE_HINTS[kind][1])])
+		for boon: String in boons:
+			if not known_boons.has(boon):
+				hud.notify(loc(BOON_NEWS[boon][0], BOON_NEWS[boon][1]))
+				audio.play_cue("level-up")
+	known_places = places
+	known_boons = boons
 
 func _observe_ice(hero: Dictionary) -> void:
 	var elapsed := float(frame.get("calendar_time", 0.0))
@@ -2284,6 +2322,9 @@ func gather() -> void:
 	var id := str(target.get("id", ""))
 	match target.action:
 		"rescue", "open_chest", "pickup", "lift": session.send_action(target.action, [id])
+		"light_brazier":
+			view.face_target(target.at)
+			session.send_action("light_brazier", target.brazier)
 		"book": _open_resident_book()
 		"work": _manual_build(id)
 		"storage": _open_storage(id)
@@ -2305,6 +2346,9 @@ func _interaction_target() -> Dictionary:
 	var captive: Dictionary = frame.get("captives", {}).get(captive_id, {})
 	if not captive.is_empty() and int(captive.get("remaining", 0)) == 0:
 		return {"action": "rescue", "id": captive_id}
+	var brazier: Array = view.get_nearby_brazier()
+	if not brazier.is_empty():
+		return {"action": "light_brazier", "brazier": brazier, "at": Places.braziers(frame.camps[brazier[0]])[brazier[1]]}
 	var chest_id: String = view.get_nearby_chest_id()
 	var chest_camp: Dictionary = frame.get("camps", {}).get(chest_id, {})
 	if not chest_camp.is_empty() and int(chest_camp.remaining) == 0:
@@ -2755,6 +2799,9 @@ func _refresh_building_use() -> void:
 				actions.append([loc("Собрать яйца", "Collect eggs"), "collect"])
 			"trap":
 				detail = _trap_detail(building)
+			"ballista":
+				detail += "\n" + loc("Сама стреляет по варварам во время набега. Достаёт на 14 клеток, перезаряжается 5 секунд.",
+					"Shoots at barbarians by itself during a raid. It reaches 14 tiles and reloads in 5 seconds.")
 			"marker":
 				actions.append([loc("Убрать отметку", "Hide marker") if building.get("marked", true) else loc("Показать отметку", "Show marker"), "mark"])
 		if Pack.is_workstation(kind):
@@ -2768,6 +2815,8 @@ func _refresh_building_use() -> void:
 					if not bool(frame.get("completed", {}).get(required, false)):
 						detail += "\n" + loc("Сначала достройте: %s", "Complete first: %s") % hud.building_name(required)
 				actions.append([loc("Улучшить до каменного забора", "Upgrade to stone fence"), "upgrade_fence"])
+	if progress >= 100.0 and kind in Places.BLESSED and frame.get("boons", {}).has("walls"):
+		detail += "\n" + loc("Благословение святилища: выдерживает в полтора раза больше ударов", "Blessing of the shrine: takes half again as many blows")
 	var title := ""
 	if kind == "player_house" and not str(building.get("keeper_name", "")).is_empty():
 		title = loc("Дом · %s", "House · %s") % building.keeper_name

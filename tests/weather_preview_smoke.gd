@@ -60,7 +60,7 @@ func _run() -> void:
 	await process_frame
 	_check(root.msaa_3d == Viewport.MSAA_DISABLED, "The world left edge smoothing on for the menus")
 	if _passed:
-		print("WEATHER_PREVIEW_OK four skies, three landmarks, both impacts, picture quality and reduced motion")
+		print("WEATHER_PREVIEW_OK four skies, two landmarks, both impacts, picture quality and reduced motion")
 	quit(0 if _passed else 1)
 
 func _check_picture(view: Node3D, quality: String, msaa: Viewport.MSAA, glow: bool, grading: bool) -> void:
