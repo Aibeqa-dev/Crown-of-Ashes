@@ -115,8 +115,10 @@ func _show_fire() -> void:
 	var trees := _trees()
 	for index in 4:
 		sim.storms.ignite(sim, trees[index])
+	var house := ""
 	for id: String in sim.data.buildings:
 		if sim.data.buildings[id].type == "house" and not str(sim.data.buildings[id].owner).is_empty():
+			house = id
 			sim.storms.ignite_building(sim, id)
 			break
 	for entry: Dictionary in sim.data.deposits.values():
@@ -126,9 +128,11 @@ func _show_fire() -> void:
 	await _frames(60, 13.0, Vector2(trees[0]))
 	# The larger village leaves few trees near by, and some of them stand beyond the edge of the picture.
 	var near := trees.slice(0, 4).filter(func(cell: Vector2i) -> bool: return view._resources.has(cell))
-	_check(near.size() >= 2 and view._wildfire.count() == near.size() + 1,
-			"The house and the trees near by are shown burning: %d of %d" % [view._wildfire.count(), near.size() + 1])
+	var lit: int = near.filter(func(cell: Vector2i) -> bool: return view._wildfire._fires.has(sim.cell_key(cell))).size()
+	_check(near.size() >= 2 and lit == near.size(), "The trees near by are shown burning: %d of %d" % [lit, near.size()])
 	await _shoot("fire")
+	await _frames(4, 13.0, sim.position(sim.data.buildings[house]))
+	_check(view._wildfire._fires.has("buildings:" + house), "The house is shown burning")
 	for id: String in sim.data.buildings:
 		if sim.data.buildings[id].has("burning"):
 			await _frames(30, 6.5, sim.position(sim.data.buildings[id]))

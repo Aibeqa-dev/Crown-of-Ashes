@@ -47,8 +47,12 @@ func _run() -> void:
 	for id: String in _frame.buildings:
 		if _frame.buildings[id].type == "house":
 			count += 1
-			houses[_bodies()["buildings:" + id]] = true
-	_check(count >= 3 and houses.size() == mini(count, 5), "%d houses share %d models" % [count, houses.size()])
+			var mesh: Mesh = _bodies()["buildings:" + id]
+			var place := Vector2(_frame.buildings[id].x, _frame.buildings[id].y)
+			for other: Vector2 in houses:
+				_check(houses[other] != mesh or place.distance_to(other) >= VillageOverhaul.NEIGHBORS, "two neighbors share a model")
+			houses[place] = mesh
+	_check(count >= 3, "only %d houses" % count)
 	var things := _check_yards(village)
 	_check(things >= 12, "only %d things in the yards" % things)
 	for yard: Node3D in village._yards.values():
