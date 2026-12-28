@@ -30,6 +30,7 @@ const Sites = preload("res://scripts/expedition_sites.gd")
 const RiverSites = preload("res://scripts/river_sites.gd")
 const Places = preload("res://scripts/rare_places.gd")
 const Village = preload("res://scripts/lost_village.gd")
+const Marks = preload("res://scripts/map_marks.gd")
 const MapEvents = preload("res://scripts/map_events.gd")
 const MAP_FOG_SHADER = preload("res://art/map_fog.gdshader")
 const MAP_LAND_SHADER = preload("res://art/map_land.gdshader")
@@ -359,22 +360,16 @@ class TerrainMap extends Control:
 		for position: Vector2 in resident_positions.values():
 			var marker := (map_zero + position * cell_size).round()
 			if board_rect.has_point(marker):
-				draw_rect(Rect2(marker - Vector2(4, 4), Vector2(8, 8)), Color("252820"))
-				draw_rect(Rect2(marker - Vector2(2.5, 2.5), Vector2(5, 5)), Color("9de0dc"))
+				Marks.resident(self, marker)
 		for warning: Dictionary in warnings.values():
 			var marker := map_zero + Placement.point(warning) * cell_size
 			if not board_rect.has_point(marker):
 				continue
-			draw_colored_polygon(PackedVector2Array([marker + Vector2(0, -7), marker + Vector2(-6, 4), marker + Vector2(6, 4)]), Color("ed9d72"))
-			draw_line(marker + Vector2(0, -3), marker + Vector2(0, 1), Color("4a302a"), 1.4)
+			Marks.warning(self, marker)
 		for site: Dictionary in sites.values():
 			var marker := (map_zero + Placement.point(site) * cell_size).round()
-			var letter: String = Sites.MARKERS.get(site.get("kind"), "")
-			if letter.is_empty() or not board_rect.has_point(marker):
-				continue
-			var tint := Color("a3a79d") if site.get("opened", false) else Color("ffdc91")
-			draw_circle(marker, 6.5, Color("262322"))
-			draw_string(ThemeDB.fallback_font, marker + Vector2(-5, 3.7), letter, HORIZONTAL_ALIGNMENT_CENTER, 10, 10, tint)
+			if Sites.MARKERS.has(site.get("kind")) and board_rect.has_point(marker):
+				Marks.site(self, marker, site.kind, site.get("opened", false))
 		for camp: Dictionary in camps.values():
 			# Rare places and caravans have marks of their own above the fog.
 			if camp.has("place") or camp.has("village") or camp.has("carts"):
@@ -382,19 +377,11 @@ class TerrainMap extends Control:
 			var marker := (map_zero + Placement.point(camp) * cell_size).round()
 			if not board_rect.has_point(marker):
 				continue
-			if int(camp.get("captives", 0)) <= 0:
-				var cross := Color("a3a79d") if camp.get("opened", false) else (Color("e18d74") if int(camp.get("remaining", 0)) > 0 else Color("f6d291"))
-				draw_circle(marker, 6.5, Color("2c211c"))
-				draw_line(marker + Vector2(-3.5, -3.5), marker + Vector2(3.5, 3.5), cross, 2.0, true)
-				draw_line(marker + Vector2(3.5, -3.5), marker + Vector2(-3.5, 3.5), cross, 2.0, true)
-				continue
-			var outline := PackedVector2Array([marker + Vector2.UP * 7.0, marker + Vector2.RIGHT * 7.0,
-				marker + Vector2.DOWN * 7.0, marker + Vector2.LEFT * 7.0])
-			var tint := Color("e18d74") if int(camp.get("remaining", 0)) > 0 else Color("f6d291")
-			draw_colored_polygon(outline, Color("2c211c"))
-			draw_polyline(PackedVector2Array([outline[0], outline[1], outline[2], outline[3], outline[0]]), tint, 1.5, true)
-			draw_line(marker + Vector2(-1.5, -2.0), marker + Vector2(-1.5, 2.0), tint)
-			draw_line(marker + Vector2(1.5, -2.0), marker + Vector2(1.5, 2.0), tint)
+			var guarded := int(camp.get("remaining", 0)) > 0
+			if int(camp.get("captives", 0)) > 0:
+				Marks.captives(self, marker, guarded)
+			else:
+				Marks.camp(self, marker, guarded, camp.get("opened", false))
 		_draw_river(map_zero, cell_size)
 		for engine: Dictionary in engines:
 			var marker := (map_zero + Placement.point(engine) * cell_size).round()
@@ -418,32 +405,15 @@ class TerrainMap extends Control:
 			var site: Dictionary = plan[id]
 			var marker := (map_zero + Vector2(site.near + site.far) * 0.5 * cell_size).round()
 			var along := Vector2(site.along)
-			var aside := along.orthogonal()
 			if site.kind == RiverSites.DAM:
 				var ford: Dictionary = plan[site.ford]
 				var ripple := (map_zero + Vector2(ford.near + ford.far) * 0.5 * cell_size).round()
 				if board_rect.has_point(ripple):
-					var way := Vector2(ford.along)
-					for step: float in [-1.0, 0.0, 1.0]:
-						draw_circle(ripple + way * step * 5.0, 2.6, Color("16222c"))
-						draw_circle(ripple + way * step * 5.0, 1.6, Color("d9ecf2"))
-				if not board_rect.has_point(marker):
-					continue
-				var tint: Color = {"ruin": Color("a3a79d"), "filling": Color("79c7ff"), "ready": Color("ffdc91"), "flood": Color("ff8a70")}.get(river[id], Color("a3a79d"))
-				draw_line(marker - along * 7.0, marker + along * 7.0, Color("16222c"), 7.0)
-				draw_line(marker - along * 5.5, marker + along * 5.5, tint, 3.6)
-				continue
-			if not board_rect.has_point(marker):
-				continue
-			var whole: bool = river[id] == "whole"
-			for side: float in [-1.0, 1.0]:
-				var offset := aside * side * 2.6
-				draw_line(marker - along * 7.0 + offset, marker + along * 7.0 + offset, Color("16222c"), 4.0)
-				if whole:
-					draw_line(marker - along * 6.0 + offset, marker + along * 6.0 + offset, Color("e2c08c"), 2.0)
-				else:
-					for end: float in [-1.0, 1.0]:
-						draw_line(marker + along * 6.0 * end + offset, marker + along * 3.0 * end + offset, Color("ff8a70"), 2.0)
+					Marks.ford(self, ripple, Vector2(ford.along))
+				if board_rect.has_point(marker):
+					Marks.dam(self, marker, along, river[id])
+			elif board_rect.has_point(marker):
+				Marks.bridge(self, marker, along, river[id] == "whole")
 
 	## An arrow at the place where the raiders come over the river. Everybody has heard of it, so no fog hides it.
 	func _draw_raid_way() -> void:
@@ -456,34 +426,7 @@ class TerrainMap extends Control:
 		var edge := _edge_point(tip - board_rect.get_center())
 		if edge.is_finite():
 			return
-		var side := ahead.orthogonal()
-		var arrow := PackedVector2Array([tip, tip - ahead * 9.0 + side * 8.0, tip - ahead * 9.0 + side * 3.0, tip - ahead * 20.0 + side * 3.0,
-			tip - ahead * 20.0 - side * 3.0, tip - ahead * 9.0 - side * 3.0, tip - ahead * 9.0 - side * 8.0])
-		people.draw_colored_polygon(arrow, Color("ff6a45"))
-		arrow.append(arrow[0])
-		people.draw_polyline(arrow, Color("2c100a"), 1.6, true)
-
-	## A rare place is a question mark until somebody has seen it, then a letter, and grey when its treasure is taken.
-	func _draw_place(place: Dictionary, font: Font) -> void:
-		_draw_seal(place, "?" if str(place.kind).is_empty() else Places.text(place.kind, "letter", language),
-			Color("a3a79d") if place.taken else Color("ffd35c"), font)
-
-	## The abandoned village is red while barbarians hold it and green when it is a post of the heroes.
-	func _draw_village(font: Font) -> void:
-		var tint := Color("ffd35c") if not village.seen else Color("a5e08a") if village.held else Color("f08a70")
-		_draw_seal(village, Village.text(Village.LETTER, language) if village.seen else "?", tint, font)
-
-	func _draw_seal(place: Dictionary, letter: String, tint: Color, font: Font) -> void:
-		var marker := (_map_zero + Placement.point(place) * _tile_size).round()
-		if not board_rect.has_point(marker):
-			return
-		var rim := PackedVector2Array()
-		for corner in 7:
-			rim.append(marker + Vector2.UP.rotated(TAU * corner / 6.0) * 10.0)
-		people.draw_colored_polygon(rim.slice(0, 6), Color("2a1d12"))
-		people.draw_polyline(rim, tint, 1.8, true)
-		var width := font.get_string_size(letter, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-		people.draw_string(font, marker + Vector2(-width * 0.5, 4.6), letter, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, tint)
+		Marks.raid_way(people, tip, ahead)
 
 	func _open_events(frame: Dictionary) -> Dictionary:
 		var open := {}
@@ -507,25 +450,9 @@ class TerrainMap extends Control:
 			var edge := _edge_point(marker - middle)
 			if edge.is_finite():
 				marker = middle + edge
-			var ink := Color("2a1712")
-			var tint := Color("ffcf5c")
-			people.draw_circle(marker, 10.5, ink, true, -1.0, true)
-			people.draw_arc(marker, 9.0, 0.0, TAU, 24, tint, 1.8, true)
-			match event.kind:
-				"caravan":
-					people.draw_arc(marker, 4.6, 0.0, TAU, 16, tint, 1.6, true)
-					for turn in 3:
-						var spoke := Vector2.from_angle(PI * turn / 3.0) * 4.6
-						people.draw_line(marker - spoke, marker + spoke, tint, 1.2, true)
-				"trader":
-					people.draw_line(marker + Vector2(-5, 0), marker + Vector2(5, 0), tint, 3.4)
-					people.draw_line(marker + Vector2(0, -5), marker + Vector2(0, 5), tint, 3.4)
-				"wolves":
-					people.draw_circle(marker + Vector2(0, 2.4), 2.9, tint, true, -1.0, true)
-					for toe: Vector2 in [Vector2(-4.2, -0.8), Vector2(-1.6, -3.9), Vector2(1.6, -3.9), Vector2(4.2, -0.8)]:
-						people.draw_circle(marker + toe, 1.5, tint, true, -1.0, true)
+			Marks.event(people, marker, event.kind)
 			if event.has("title"):
-				_write_beside(font, marker, event.title, tint.lightened(0.35))
+				_write_beside(font, marker, event.title, Color("ffcf5c").lightened(0.35))
 
 	func _write_beside(font: Font, marker: Vector2, title: String, tint: Color) -> void:
 		var width := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
@@ -545,13 +472,17 @@ class TerrainMap extends Control:
 		_draw_events(font)
 		var middle := board_rect.get_center()
 		for place: Dictionary in places.values():
-			_draw_place(place, font)
+			var marker := (_map_zero + Placement.point(place) * _tile_size).round()
+			if board_rect.has_point(marker):
+				Marks.place(people, marker, str(place.kind), place.taken, language, font)
 		if not village.is_empty():
-			_draw_village(font)
+			var marker := (_map_zero + Placement.point(village) * _tile_size).round()
+			if board_rect.has_point(marker):
+				Marks.village(people, marker, village.seen, village.held, language, font)
 		for id: String in friends:
 			var friend: Dictionary = friends[id]
 			var marker := _map_zero + Placement.point(friend) * _tile_size
-			var tint := Color("ff8a70") if id in fallen else Color("79c7ff")
+			var tint := Marks.friend_tint(id in fallen)
 			var edge := _edge_point(marker - middle)
 			if edge.is_finite():
 				# Out of the window: an arrow on the rim shows the way.
@@ -564,9 +495,7 @@ class TerrainMap extends Control:
 				people.draw_polyline(arrow, Color("16222c"), 1.6, true)
 				marker -= forward * 11.0
 			else:
-				people.draw_circle(marker, 6.5, Color("16222c"), true, -1.0, true)
-				people.draw_circle(marker, 4.8, tint, true, -1.0, true)
-				people.draw_circle(marker, 1.7, Color("16222c"), true, -1.0, true)
+				Marks.friend(people, marker, id in fallen)
 			if show_world:
 				var title := str(friend.get("name", ""))
 				var width := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
@@ -585,8 +514,7 @@ class TerrainMap extends Control:
 			people.draw_colored_polygon(tip, Color("faefc8"))
 			tip.append(tip[0])
 			people.draw_polyline(tip, Color("282a1d"), 1.4, true)
-		people.draw_arc(avatar, 7.0, 0.0, TAU, 16, Color("282a1d"), 2.4, true)
-		people.draw_arc(avatar, 5.6, 0.0, TAU, 16, Color("faefc8"), 1.8, true)
+		Marks.hero(people, avatar)
 
 	## Where the rim is met on the way to a mark outside of the window, or infinity for a mark inside.
 	func _edge_point(offset: Vector2) -> Vector2:
@@ -1517,27 +1445,23 @@ func _build_panels() -> void:
 	chart.add_child(sheet)
 	sheet.add_child(lens)
 	# The legend stands beside the map, because below it every line would take height from the map.
-	var legend := _column(2)
+	var legend := _row(10)
 	legend.custom_minimum_size.x = 370
 	sheet.add_child(legend)
-	for entry: Array in [
-		[_t("Круг — вы · Квадрат — житель · Ромб — пленные", "Circle — you · Square — resident · Diamond — captives"), DIM],
-		[_t("Голубой круг с именем — друг, красный — друг упал", "Blue circle with a name — friend, red — fallen friend"), DIM],
-		[_t("Треугольник — опасность · Рыжие камни — железо", "Triangle — warning · Rusty rocks — iron"), DIM],
-		[_t("Крест — лагерь варваров с сундуком", "Cross — barbarian camp with a chest"), GOLD],
-		[_t("R — руины · C — старый лагерь", "R — ruins · C — old camp"), GOLD],
-		[_t("К — старая кузница · Ш — шахта · Д — святилище с духами · М — медвежье логово · ? — ещё не найдено",
-			"S — old smithy · M — mine · H — haunted shrine · B — bear den · ? — not found yet"), GOLD],
-		[_t("Серая буква или крест — добыча уже взята", "Grey letter or cross — treasure taken"), GOLD],
-		[_t("В красная — заброшенная деревня у варваров, зелёная — ваш второй пост", "Red V — abandoned village held by barbarians, green — your second post"), GOLD],
-		[_t("Колесо — караван с добычей · Плюс — раненый торговец · Лапа — волки", "Wheel — plunder caravan · Plus — wounded trader · Paw — wolves"), GOLD],
-		[_t("Две черты — мост, рыжие — мост сломан · Три точки — брод", "Two lines — bridge, orange — broken bridge · Three dots — ford"), GOLD],
-		[_t("Толстая черта — плотина, жёлтая — она полна", "Thick line — dam, yellow — it is full"), GOLD],
-		[_t("Красная стрелка — путь варваров", "Red arrow — where barbarians come"), GOLD],
-	]:
-		var line := _label(entry[0], 13, entry[1])
-		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		legend.add_child(line)
+	for part: Array in Marks.legend(language, get_theme_default_font()):
+		var column := _column(4)
+		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		legend.add_child(column)
+		for entry: Array in part:
+			var line := _row(6)
+			column.add_child(line)
+			for painter: Callable in entry[0]:
+				line.add_child(Marks.Sample.new(painter))
+			var name_label := _label(entry[1], 14, BONE)
+			name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			line.add_child(name_label)
 	chart.add_child(_label(_t("Щелчок или колесо — ближе · Правая кнопка — дальше · Зажмите и ведите — сдвинуть",
 		"Click or wheel — closer · Right click — farther · Hold and drag — move"), 14, DIM))
 
