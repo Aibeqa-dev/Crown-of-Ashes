@@ -89,6 +89,10 @@ func preferences(low: bool, reduce_motion: bool, wet_screen := true) -> void:
 func phase_shift(day: int) -> float:
 	return Calendar.weather_shift(day, _seed)
 
+## The wind without its gusts: a felled tree falls this way.
+func steady_wind(clock: float) -> Vector2:
+	return Wind.steady(clock, _seed)
+
 ## Follows the wind and tells the plants, flames and smoke about it.
 func blow(clock: float, delta: float) -> void:
 	var now := Wind.at(clock, _seed)

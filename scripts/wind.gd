@@ -8,6 +8,8 @@ const Calendar = preload("res://scripts/game_calendar.gd")
 const FELT := 0.45
 ## From this strength people shield their faces.
 const HARSH := 0.6
+## A felled tree falls with wind of this steady strength. In a calmer air it falls away from the axe.
+const LEANS := 0.15
 ## What a full storm leaves of the pace of someone who walks straight into it, and what it adds with the wind behind.
 const AGAINST := 0.45
 const ALONG := 0.10
@@ -28,12 +30,21 @@ static func heading(elapsed: float, world_seed: int) -> float:
 	return turned + 0.7 * (_noise(elapsed / SPELL_SECONDS, world_seed, "veer") - 0.5)
 
 static func strength(elapsed: float, world_seed: int) -> float:
+	var gust := _noise(elapsed / GUST_SECONDS, world_seed, "gust")
+	return clampf(_base(elapsed, world_seed) * (0.72 + 0.56 * gust), 0.0, 1.0)
+
+## The wind without its gusts. It decides where a felled tree falls and is what the screen shows,
+## so the arrow does not come and go while somebody chops.
+static func steady(elapsed: float, world_seed: int) -> Vector2:
+	return Vector2.from_angle(heading(elapsed, world_seed)) * _base(elapsed, world_seed)
+
+static func leans(steady_wind: Vector2) -> bool:
+	return steady_wind.length() >= LEANS
+
+static func _base(elapsed: float, world_seed: int) -> float:
 	# Most of the time there is hardly any wind. Fresh spells come now and then.
 	var spell := _noise(elapsed / SPELL_SECONDS, world_seed, "spell")
-	var base := 0.05 + 0.42 * spell * spell
-	base = lerpf(base, 0.86, storm(elapsed, world_seed))
-	var gust := _noise(elapsed / GUST_SECONDS, world_seed, "gust")
-	return clampf(base * (0.72 + 0.56 * gust), 0.0, 1.0)
+	return lerpf(0.05 + 0.42 * spell * spell, 0.86, storm(elapsed, world_seed))
 
 ## Strength of a thunderstorm or a blizzard, from 0 to 1. It builds up and dies down slowly.
 static func storm(elapsed: float, world_seed: int) -> float:

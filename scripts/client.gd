@@ -1754,6 +1754,8 @@ func _physics_process(delta: float) -> void:
 		camera_anchor = player_position()
 		view.follow_player()
 	hud.set_heading(view.heading())
+	var blows: Vector2 = view.steady_wind()
+	hud.wind_plate.show_wind(blows, view.map_direction_to_screen(blows))
 	move_time += delta
 	var blocking := (not strategy and not blocked and not _pointer_builds() and bow_started_msec < 0
 		and not bow_cancelled_right and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))

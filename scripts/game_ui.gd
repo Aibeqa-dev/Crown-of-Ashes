@@ -21,6 +21,7 @@ const Clans = preload("res://scripts/clans.gd")
 const Heroes = preload("res://scripts/heroes.gd")
 const SkillBar = preload("res://scripts/skill_bar.gd")
 const SeasonUI = preload("res://scripts/season_ui.gd")
+const WindUI = preload("res://scripts/wind_ui.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const Engines = preload("res://scripts/siege_engines.gd")
 const World = preload("res://scripts/world_system.gd")
@@ -523,6 +524,7 @@ var resource_plate: PanelContainer
 var vitals: VBoxContainer
 var need_values: Dictionary[String, Label] = {}
 var weather_plate: PanelContainer
+var wind_plate: WindUI
 var weather_icon: TextureRect
 var weather_value: Label
 var warmth_value: Label
@@ -839,6 +841,7 @@ func show_panel(which: String) -> void:
 	skill_bar.visible = vitals.visible
 	minimap_frame.visible = which not in ["map","inventory","storage","resident_book","resident_inventory"]
 	weather_plate.visible = which not in ["build", "settlement", "building_use"]
+	wind_plate.visible = weather_plate.visible
 	needs_alerts_dock.visible = which not in ["map", "inventory", "storage", "resident_book", "resident_inventory"]
 	starter_tip.visible = active_panel.is_empty() and not starter_label.text.is_empty()
 	for key in panel_views:
@@ -1016,10 +1019,14 @@ func _build_header() -> void:
 	_set_shortcut(pause, pause.text, "pause", "Esc")
 	_pin(pause, 1, 0, Rect2(-127, 20, 107, 54))
 
-## Warmth of the hero and the sky above, in the upper left corner.
+## Warmth of the hero, the sky above and the wind, in the upper left corner.
 func _build_weather() -> void:
 	weather_plate = _plate(INK, EDGE, Vector4(16, 8, 16, 8))
-	_pin(weather_plate, 0, 0, Rect2(20, 20, 236, 54))
+	weather_plate.custom_minimum_size.x = 236
+	# The wind moves aside when a long name of the weather makes its neighbour wider.
+	var sky := _row(8)
+	_pin(sky, 0, 0, Rect2(20, 20, 0, 54))
+	sky.add_child(weather_plate)
 	var row := _row(7)
 	weather_plate.add_child(row)
 	row.add_child(Royal.image("warmth", Vector2(22, 22)))
@@ -1032,6 +1039,9 @@ func _build_weather() -> void:
 	row.add_child(weather_icon)
 	weather_value = _label("", 16, BONE)
 	row.add_child(weather_value)
+	wind_plate = WindUI.new()
+	wind_plate.setup(language)
+	sky.add_child(wind_plate)
 
 func set_weather(kind: String, night: bool) -> void:
 	weather_kind = kind

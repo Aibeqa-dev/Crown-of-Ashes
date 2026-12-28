@@ -6,6 +6,7 @@ const Trunk = preload("res://scripts/falling_trunk.gd")
 const TreeFalls = preload("res://scripts/tree_falls.gd")
 const Remains = preload("res://scripts/tree_remains_3d.gd")
 const Rules = preload("res://scripts/resource_rules.gd")
+const Wind = preload("res://scripts/wind.gd")
 const STEP := 0.05
 const QUIET := ["A piece keeps its length", "The host and a client get the same fall", "The pieces come to rest"]
 const HOUSE := [1.5, -1.5, 4.5, 1.5, 1.8]
@@ -33,6 +34,7 @@ func _initialize() -> void:
 	_check_house()
 	_check_pieces()
 	_check_careful()
+	_check_wind()
 	print("TREE_PHYSICS_OK" if _passed else "TREE_PHYSICS_FAILED")
 	quit(0 if _passed else 1)
 
@@ -177,15 +179,57 @@ func _check_careful() -> void:
 	var trunk := _fall(cell, angle, [[house.x - 0.5, house.y - 0.5, house.x + 1.5, house.y + 1.5, 1.8]], 0.05)
 	_check(not trunk.hits_wall, "A resident does not fell a tree onto the house: %.2f" % angle)
 
+## The wind decides where a felled tree falls, wherever the woodcutter stands.
+func _check_wind() -> void:
+	_remove_house()
+	mate.merge({"x": player.spawn_x, "y": player.spawn_y}, true)
+	for quarter in 4:
+		var wished := quarter * PI * 0.5
+		var cell := _lonely_tree()
+		_set_air(func(blows: Vector2) -> bool: return Wind.leans(blows) and absf(angle_difference(blows.angle(), wished)) < 0.5)
+		var blows := Wind.steady(sim.calendar_time(), sim.weather_seed())
+		player.merge({"x": cell.x - 1.0, "y": float(cell.y), "health": 100.0}, true)
+		_strike_down(player, cell)
+		var fall: float = sim.data.deposits[Sim.cell_key(cell)].fall
+		_check(absf(angle_difference(fall, blows.angle())) < 0.11, "The tree falls with the wind: %.2f, wind %.2f" % [fall, blows.angle()])
+		_let_fall(3.0)
+		_check((player.health < 80.0) == (quarter == 2), "Only the wind in his face endangers the woodcutter: %.1f" % player.health)
+	# A resident fells with the wind too, but turns the tree away from a house.
+	for house: bool in [false, true]:
+		var cell := _lonely_tree()
+		_set_air(func(blows: Vector2) -> bool: return Wind.leans(blows) and absf(blows.angle()) < 0.3)
+		var blows := Wind.steady(sim.calendar_time(), sim.weather_seed())
+		if house:
+			_place_house(cell + Vector2i(2, -1))
+		player.merge({"x": player.spawn_x, "y": player.spawn_y}, true)
+		_strike_down({"x": float(cell.x), "y": cell.y - 1.0, "bag": player.bag}, cell)
+		var entry: Dictionary = sim.data.deposits[Sim.cell_key(cell)]
+		var aside := absf(angle_difference(entry.fall, blows.angle()))
+		_check(aside > 0.3 if house else aside < 0.01, "A resident heeds the wind, house %s: %.2f aside" % [house, aside])
+		_remove_house()
+
 func _place_house(at: Vector2i) -> void:
 	sim.data.buildings.target = {"type": "house", "x": at.x, "y": at.y, "owner": sim.settlement_owner(id), "progress": 100.0,
 		"hp": 120.0, "paid": {}, "stock": {}, "turns": 0, "entry_dx": 0, "entry_dy": 1, "width": 2, "height": 2}
 	sim.index_building("target")
 
+## Moves the calendar to a moment with the wished wind.
+func _set_air(wished: Callable) -> void:
+	for second in range(0, 40000, 3):
+		if wished.call(Wind.steady(second, sim.weather_seed())):
+			sim.calendar_offset = second - sim.clock
+			return
+	_check(false, "No such wind")
+
 func _chop(cell: Vector2i) -> void:
+	_set_air(func(blows: Vector2) -> bool: return not Wind.leans(blows))
+	_strike_down(player, cell)
+
+func _strike_down(actor: Dictionary, cell: Vector2i) -> void:
 	for _hit in 9:
-		player.stamina = 100.0
-		if sim.strike_deposit(player, cell, "wood", Rules.RULES.wood, true).begins_with("tree_felled:"):
+		if actor.has("stamina"):
+			actor.stamina = 100.0
+		if sim.strike_deposit(actor, cell, "wood", Rules.RULES.wood, true).begins_with("tree_felled:"):
 			return
 	_check(false, "The tree falls")
 

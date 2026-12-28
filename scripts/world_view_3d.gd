@@ -410,6 +410,14 @@ func reset_turn() -> void:
 	_yaw = wrapf(_yaw, -PI, PI)
 	_turn = 0.0
 
+func steady_wind() -> Vector2:
+	return weather.steady_wind(_calendar)
+
+## How a direction on the map runs across the screen, with y pointing down.
+func map_direction_to_screen(direction: Vector2) -> Vector2:
+	var way := Vector3(direction.x, 0.0, direction.y)
+	return Vector2(way.dot(camera.global_basis.x), -way.dot(camera.global_basis.y)).normalized()
+
 ## Direction on the map that points up on the screen.
 func heading() -> Vector2:
 	return screen_direction_to_map(Vector2.UP)

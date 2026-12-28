@@ -1457,12 +1457,18 @@ func strike_deposit(actor: Dictionary, cell: Vector2i, kind: String, rule: Dicti
 		updated.left = 0
 		updated.regrow_at = clock + GAME_DAY_SECONDS * world.resource_respawn_days(cell, kind, cycle)
 		if tree:
-			var away := (Vector2(cell) - position(actor)).angle()
+			var way := (Vector2(cell) - position(actor)).angle()
+			var blows := Wind.steady(calendar_time(), weather_seed())
+			var spread := 0.2
+			if Wind.leans(blows):
+				way = blows.angle()
+				# The arrow on the screen promises this direction.
+				spread = 0.1
 			if actor.has("stamina"):
-				# A hero fells the tree away from himself, whatever stands there.
-				tree_falls.fell(self, cell, updated, away + _combat_rng.randf_range(-0.2, 0.2))
+				# A hero fells the tree with the wind, or away from himself in calm air, whatever stands there.
+				tree_falls.fell(self, cell, updated, way + _combat_rng.randf_range(-spread, spread))
 			else:
-				tree_falls.fell(self, cell, updated, tree_falls.careful_angle(self, cell, away))
+				tree_falls.fell(self, cell, updated, tree_falls.careful_angle(self, cell, way))
 		result = "tree_felled:%d" % quantity if tree else "rock_broken:%s:%d" % [item, quantity]
 		cue = "tree-fall" if tree else "stone-break"
 	if stamina_cost > 0.0:
