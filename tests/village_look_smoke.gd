@@ -27,7 +27,7 @@ func _run() -> void:
 	_check_ground(sim, frame.buildings)
 	_check_view(sim, frame)
 	if _passed:
-		print("VILLAGE_LOOK_OK yards, footpaths, gates, same paths for everyone, smoke, windows, flames, low quality, reduced motion")
+		print("VILLAGE_LOOK_OK yards, footpaths, gates, same paths for everyone, smoke, windows, flames of old and new fires, low quality, reduced motion")
 	quit(0 if _passed else 1)
 
 func _check_ground(sim: RefCounted, buildings: Dictionary) -> void:
@@ -115,6 +115,7 @@ func _check_view(sim: RefCounted, frame: Dictionary) -> void:
 			_check(mouth.y <= top and mouth.y > top * 0.8, "Smoke of %s leaves the chimney" % entity.spec)
 	_check(house.has("smoke") and house.smoke[0].visible, "A house smokes")
 	_check(fire.has("flame") and fire.smoke.size() == 1, "A campfire has a flame and smoke")
+	_check_new_fires(view, frame, fire)
 	var window: BaseMaterial3D = view._hearths._windows.keys()[0]
 	var by_day := window.emission_energy_multiplier
 	_show(view, frame, NIGHT)
@@ -124,6 +125,26 @@ func _check_view(sim: RefCounted, frame: Dictionary) -> void:
 	view.set_display_preferences("high", true, "E")
 	_check(not house.smoke[0].visible and view._hearths._flame.get_shader_parameter("pace") == 0.0, "Reduced motion stops smoke and flames")
 	view.queue_free()
+
+## A fire built before the player's eyes burns where the same fire burns after coming back.
+func _check_new_fires(view: Node3D, frame: Dictionary, old: Dictionary) -> void:
+	var pattern: Dictionary = frame.buildings[old.id]
+	for kind: String in ["campfire", "bonfire", "floor_torch"]:
+		var heights := []
+		for steps: Array in [[100.0], [40.0, 100.0]]:
+			var id := "%s%d" % [kind, steps.size()]
+			var fires := frame.duplicate(true)
+			var record := pattern.duplicate(true)
+			record.type = kind
+			for progress: float in steps:
+				record.progress = progress
+				fires.buildings[id] = record
+				_show(view, fires, NOON)
+			var entity: Dictionary = view._entities["buildings:" + id]
+			heights.append(entity.flame.position.y)
+			if entity.spec == "torch":
+				_check(entity.flame.position.y > 0.8, "The flame of a torch is in its basket")
+		_check(is_equal_approx(heights[0], heights[1]), "The flame of a new %s is at %.2f and not at %.2f" % [kind, heights[1], heights[0]])
 
 func _show(view: Node3D, frame: Dictionary, moment: float) -> void:
 	frame.calendar_time = moment

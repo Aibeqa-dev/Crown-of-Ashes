@@ -7,6 +7,8 @@ render_mode blend_add, unshaded, fog_disabled, depth_draw_never, cull_disabled, 
 uniform float pace = 1.0;
 // Where many flames stand close together, each one is fainter.
 uniform float strength = 1.0;
+// How far the card comes to the camera, in widths of the flame. The picture stays in place, but the logs no longer hide the fire.
+uniform float forward = 0.0;
 
 varying float seen;
 varying float phase;
@@ -26,6 +28,7 @@ void vertex() {
 	VERTEX = root + side * (VERTEX.x + sway) * wide + vec3(0.0, VERTEX.y * high * (1.0 - 0.38 * power * power), 0.0) - toward * up * high * 0.30;
 	// The wind lays the flame down, the tip most of all.
 	VERTEX += vec3(wind_way().x, 0.0, wind_way().y) * power * flap * up * (0.35 + 0.65 * up) * high * 0.95;
+	VERTEX += INV_VIEW_MATRIX[2].xyz * forward * wide;
 	MODELVIEW_MATRIX = VIEW_MATRIX;
 	seen = fog_at(root.xz).g;
 }

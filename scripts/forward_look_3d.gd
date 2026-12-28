@@ -14,6 +14,10 @@ const FINE_SHADOW_MAP := 4096
 const SHADOW_MAP := 2048
 ## The time of day, from 0 at night to 1 at noon, when the shadows of fires fade, and when they are gone.
 const FIRE_SHADOWS := Vector2(0.6, 0.8)
+## How much farther a fire lights at night than its own range.
+const NIGHT_REACH := 1.85
+## How much a fire dims beside another one.
+const CROWDING := 0.9
 
 var _environment: Environment
 var _light: DirectionalLight3D
@@ -22,6 +26,8 @@ var _mist: FogVolume
 var _shadows := "high"
 var _calm := false
 var _time := 0.0
+## The fires whose light was shared out last.
+var _sharing: Array[OmniLight3D] = []
 
 static func active() -> bool:
 	return DisplayServer.get_name() != "headless" and RenderingServer.get_current_rendering_method() == "forward_plus"
@@ -130,8 +136,10 @@ func daylight(day: float, turn: float, cloud: float, snow: float, flash: float, 
 	_environment.volumetric_fog_density = 0.0004 + 0.005 * cloud + 0.026 * gale
 
 # Fires light the ground, cast moving shadows and glow in the mist.
-func kindle(fire: OmniLight3D, visual: Node3D) -> void:
+func kindle(fire: OmniLight3D, visual: Node3D, power := 1.0) -> void:
 	fire.set_meta(&"range", fire.omni_range)
+	fire.set_meta(&"power", power)
+	fire.set_meta(&"share", power)
 	fire.omni_attenuation = 1.3
 	fire.light_color = Color("ff9a4a")
 	fire.shadow_blur = 1.4
@@ -140,11 +148,24 @@ func kindle(fire: OmniLight3D, visual: Node3D) -> void:
 		# The light sits inside the flames and must not be shut in by its own logs.
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
+# Fires that stand close together light the same ground, so each one gives less. Otherwise a few of them bleach the whole yard.
+func share_light(fires: Array[OmniLight3D]) -> void:
+	if fires == _sharing:
+		return
+	_sharing = fires
+	for fire in fires:
+		var others := 0.0
+		for other in fires:
+			if other != fire:
+				var reach := float(other.get_meta(&"range")) * NIGHT_REACH
+				others += float(other.get_meta(&"power")) * maxf(0.0, 1.0 - fire.global_position.distance_to(other.global_position) / reach)
+		fire.set_meta(&"share", float(fire.get_meta(&"power")) / (1.0 + CROWDING * others))
+
 func flicker(fire: OmniLight3D, day: float) -> void:
 	var seed := float(fire.get_instance_id() % 997)
 	var wave := 0.0 if _calm else 0.09 * sin(_time * 7.3 + seed) + 0.06 * sin(_time * 12.7 + seed * 1.7) + 0.04 * sin(_time * 23.1 + seed)
-	fire.omni_range = float(fire.get_meta(&"range")) * lerpf(1.85, 1.2, day)
-	fire.light_energy = lerpf(3.2, 0.9, day) * (1.0 + wave)
+	fire.omni_range = float(fire.get_meta(&"range")) * lerpf(NIGHT_REACH, 1.2, day)
+	fire.light_energy = lerpf(3.2, 0.9, day) * (1.0 + wave) * float(fire.get_meta(&"share"))
 	fire.light_volumetric_fog_energy = lerpf(1.8, 0.3, day)
 	# In the sun nobody sees the shadows of a fire, but the card draws the people around it six times for them.
 	fire.shadow_opacity = 1.0 - smoothstep(FIRE_SHADOWS.x, FIRE_SHADOWS.y, day) if _shadows == "high" else 1.0

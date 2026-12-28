@@ -38,6 +38,8 @@ const GLOW_AT_NIGHT := 1.15
 var _smoke := ShaderMaterial.new()
 var _soot := ShaderMaterial.new()
 var _flame := ShaderMaterial.new()
+## Flames of a hearth stand before their own logs.
+var _hearth := ShaderMaterial.new()
 ## Flames of a fire that covers the ground. They overlap, so each one is fainter.
 var _sheet := ShaderMaterial.new()
 var _puffs: ArrayMesh
@@ -57,11 +59,14 @@ func setup(terrain: Node3D, lamps: bool) -> void:
 	_soot.set_shader_parameter(&"strength", 1.35)
 	_flame.shader = FLAME_SHADER
 	HeldItem.flame = _flame
+	_hearth.shader = FLAME_SHADER
+	_hearth.set_shader_parameter(&"forward", 0.32)
 	_sheet.shader = FLAME_SHADER
 	_sheet.set_shader_parameter(&"strength", 0.42)
 	terrain.add_surface(_smoke)
 	terrain.add_surface(_soot)
 	terrain.add_surface(_flame)
+	terrain.add_surface(_hearth)
 	terrain.add_surface(_sheet)
 	_puffs = _queue_of_puffs()
 	_card.size = Vector2.ONE
@@ -73,6 +78,7 @@ func preferences(low: bool, calm: bool, entities: Dictionary) -> void:
 	_low = low
 	_calm = calm
 	_flame.set_shader_parameter(&"pace", 0.0 if calm else 1.0)
+	_hearth.set_shader_parameter(&"pace", 0.0 if calm else 1.0)
 	_sheet.set_shader_parameter(&"pace", 0.0 if calm else 1.0)
 	_dusk = -1.0
 	for entity: Dictionary in entities.values():
@@ -82,11 +88,12 @@ func preferences(low: bool, calm: bool, entities: Dictionary) -> void:
 ## Adds smoke, a flame and a lamp to a finished building.
 func furnish(entity: Dictionary) -> void:
 	var spec: String = entity.spec
+	var stand := _stand(entity)
 	var visual: Node3D = entity.visual
 	var holder: Node3D = entity.node
 	var plumes: Array[MeshInstance3D] = []
 	for mouth: Vector3 in CHIMNEYS.get(spec, []):
-		plumes.append(_plume(holder, visual.transform * mouth, HEAVY.get(spec, 1.0)))
+		plumes.append(_plume(holder, stand * mouth, HEAVY.get(spec, 1.0)))
 	if FLAMES.has(spec):
 		_ignite(entity)
 		if spec != "torch":
@@ -153,11 +160,17 @@ func _plume(holder: Node3D, at: Vector3, amount: float) -> MeshInstance3D:
 	holder.add_child(plume)
 	return plume
 
+## Where the model stands once it has risen out of the ground.
+static func _stand(entity: Dictionary) -> Transform3D:
+	var stand: Transform3D = entity.visual.transform
+	stand.origin.y = float(entity.get("rest_y", stand.origin.y))
+	return stand
+
 func _ignite(entity: Dictionary) -> void:
 	var embers: Node3D = entity.visual.find_child("Embers", true, false)
 	if embers == null:
 		return
-	var at: Vector3 = entity.visual.transform * embers.position
+	var at := _stand(entity) * embers.position
 	# The clip of the model moves this node, so its mesh is hidden and not the node.
 	for part in embers.find_children("*", "GeometryInstance3D", true, false) + [embers]:
 		if part is GeometryInstance3D:
@@ -167,7 +180,7 @@ func _ignite(entity: Dictionary) -> void:
 	var flame := MeshInstance3D.new()
 	flame.name = "Flame"
 	flame.mesh = _card
-	flame.material_override = _flame
+	flame.material_override = _hearth
 	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	flame.position = at - Vector3.UP * 0.03
 	flame.scale = Vector3(size.x, size.y, size.x)
