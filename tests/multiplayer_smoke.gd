@@ -694,7 +694,8 @@ func _things_around(client: Client, center: Vector2i) -> Dictionary:
 	for cell: Vector2i in Yards.solid_of(client.frame.buildings.values()):
 		things[cell] = true
 	for camp: Dictionary in client.frame.get("camps", {}).values():
-		things[Vector2i(camp.fire_position.round())] = true
+		if camp.has("fire_position"):
+			things[Vector2i(camp.fire_position.round())] = true
 		if camp.has("chest"):
 			things[Vector2i(camp.chest.round())] = true
 	for group: String in ["captives", "sites"]:
