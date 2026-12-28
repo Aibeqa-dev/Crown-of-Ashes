@@ -96,7 +96,7 @@ const COMMAND_INTERVALS := {
 	"rescue": 0.35, "open_chest": 0.35, "light_brazier": 0.35, "tend": 0.35, "transfer": 0.16, "order": 0.22, "slot_move": 0.10,
 	"stock_move": 0.10, "resident_item_move": 0.10,
 	"slot_split": 0.16, "slot_drop": 0.20, "craft": 0.25, "equip": 0.08,
-	"pickup": 0.20, "dig": 0.35, "river": 0.35, "plant": 0.3, "harvest_crop": 0.3, "use_item": 0.3,
+	"pickup": 0.20, "dig": 0.35, "dig_line": 0.40, "dig_cancel": 0.3, "river": 0.35, "plant": 0.3, "harvest_crop": 0.3, "use_item": 0.3,
 	"work": 0.30, "job": 0.25, "use_building": 0.25, "fence_line": 0.40,
 	"upgrade_fence": 0.30, "upgrade_weapon": 0.30,
 	"convert_gate": 0.30, "set_gate": 0.30, "demolish": 0.15,
@@ -277,6 +277,7 @@ func open(seed: int, path: String) -> String:
 	traps = Traps.new(self)
 	Homes.settle(self, old_chests)
 	worker_system.resume_construction(self)
+	trenches.load_plan(self)
 	var altar := altar_id(SHARED_OWNER)
 	world.survey_ahead(world.find_spawn(0) if altar.is_empty() else entrance_of(data.buildings[altar]))
 	return ""
@@ -1279,6 +1280,14 @@ func command(peer: int, action: String, args: Array) -> String:
 		"dig":
 			if args.size() == 1 and args[0] is Vector2i and safe_cell(args[0]):
 				return dig(id, player, args[0])
+		"dig_line":
+			if args.size() == 2 and args[0] is Array and args[1] is bool:
+				var ends: Array = args[0]
+				if ends.size() == 2 and ends[0] is Vector2i and ends[1] is Vector2i and safe_cell(ends[0]) and safe_cell(ends[1]):
+					return trenches.mark_line(self, id, ends[0], ends[1], args[1]) if Resources.tool_matches("shovel", equipped_item(player)) else "tool_required"
+		"dig_cancel":
+			if args.size() == 1 and args[0] is Vector2i and safe_cell(args[0]):
+				return trenches.unmark(self, args[0])
 		"plant":
 			if args.size() in [1, 2] and args[0] is String:
 				if args.size() == 1:
@@ -3402,6 +3411,9 @@ func refresh_moving() -> void:
 				record = spatial_npc(record)
 				if snowbound.has(id):
 					record.snow = snow_stage(id)
+				var digging: Dictionary = worker_system.trench_helpers.public(self, worker_system, id)
+				if not digging.is_empty():
+					record.digging = digging
 			if kind == "captives":
 				record = rescue.public_captive(record)
 			index_snapshot(spatial, kind, id, record)
@@ -3519,6 +3531,8 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 		result.ice = cracks
 	if world.has_trenches():
 		result.trenches = world.trench_list()
+	if not trenches.plan_list().is_empty():
+		result.trench_plan = trenches.plan_list()
 	if not river.plan.is_empty():
 		result.river = river.public(self)
 	var strikes := storms.visible_strikes(point)

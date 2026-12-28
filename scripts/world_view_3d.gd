@@ -324,7 +324,7 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 			motion.ground_fx.puff(&"dust", at, 7, Color("6b5238d0"), 0.16, Vector3.UP * 0.5)
 	trench_works.sound = sounds.play_at
 	trench_works.stroke = func(id: String) -> float:
-		var animation: AnimationPlayer = _entities.get("players:" + id, {}).get("animation")
+		var animation: AnimationPlayer = _entities.get(id, {}).get("animation")
 		return animation.current_animation_position if is_instance_valid(animation) and animation.current_animation == SnowMotion.DIG else 0.0
 	add_child(trench_works)
 	river.setup(_terrain, _models, motion.ground_fx, fog.is_explored)
@@ -678,7 +678,8 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 		_recenter(false)
 	_sync_resources(surface_changed or camera_warp)
 	motion.observe(previous, snapshot, _entities, _occupied, own_id)
-	trench_works.observe(snapshot.get("players", {}), fog.is_visible)
+	trench_works.observe(snapshot, fog.is_visible)
+	trench_works.show_plan(snapshot.get("trench_plan", PackedInt32Array()), _surface_revision)
 	_sync_entities(previous.get("drops", {}) if not initial else snapshot.get("drops", {}), initial or camera_warp)
 	if camera_warp:
 		_update_camera()

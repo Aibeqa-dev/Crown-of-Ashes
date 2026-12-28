@@ -1,6 +1,8 @@
 extends Node3D
-## The cell under the cursor of a hero with a shovel, and the pits that heroes are digging right now.
+## The cell under the cursor of a hero with a shovel, and the pits that heroes and residents are digging right now,
+## and the cells that are marked for later.
 
+const Trenches = preload("res://scripts/trench_system.gd")
 const SnowMotion = preload("res://scripts/snow_motion_3d.gd")
 const GROUND_LAYERS := preload("res://art/nature/ground_color.jpg")
 const EARTH_LAYER := 2
@@ -10,6 +12,8 @@ const PIT_EDGE := Color("46372a")
 const PIT_BOTTOM := Color("261d16")
 const ALLOWED := Color("82cf9490")
 const REFUSED := Color("e7796790")
+const TO_DIG := Color("e2b65a78")
+const TO_FILL := Color("a98a6a90")
 const FULL_SIZE := 0.94
 const CLODS := 44.0
 
@@ -18,45 +22,72 @@ var tile: Callable
 var ground: Callable
 var puff: Callable
 var sound: Callable
-## How far the clip of a digging hero has come, in seconds.
+## How far the clip of a digger has come, in seconds.
 var stroke: Callable
 
 static var _clod: SphereMesh
 static var _earth: StandardMaterial3D
-var _marked := Vector2i.MAX
+var _marked: Array[Vector2i] = []
 var _allowed := false
 var _marker_revision := -1
-var _marker: MeshInstance3D
-# By hero: the cell, the shown share, the pit with the heap beside it and the last seen moment of the stroke.
+var _marker: Node3D
+var _planned := PackedInt32Array()
+var _plan_revision := -1
+var _plan: Node3D
+# By the entity of the digger: the cell, the shown share, the pit with the heap beside it and the last seen moment of the stroke.
 var _works: Dictionary[String, Dictionary] = {}
 
-func mark(cell: Vector2i, allowed: bool, revision: int) -> void:
-	if cell == _marked and allowed == _allowed and revision == _marker_revision:
+func mark(cells: Array[Vector2i], allowed: bool, revision: int) -> void:
+	if cells == _marked and allowed == _allowed and revision == _marker_revision:
 		return
 	clear_mark()
-	_marked = cell
+	_marked = cells
 	_allowed = allowed
 	_marker_revision = revision
-	_marker = tile.call(Vector2(cell), 0.96, ALLOWED if allowed else REFUSED, 0.03)
+	_marker = Node3D.new()
 	add_child(_marker)
+	for cell in cells:
+		_marker.add_child(tile.call(Vector2(cell), 0.96, ALLOWED if allowed else REFUSED, 0.03))
 
 func clear_mark() -> void:
-	_marked = Vector2i.MAX
+	_marked = []
 	if _marker != null:
 		_marker.queue_free()
 		_marker = null
 
-func observe(players: Dictionary, visible_at: Callable) -> void:
+## Marked cells stay on the ground until they are done. `revision` changes when the ground does.
+func show_plan(plan: PackedInt32Array, revision: int) -> void:
+	if plan == _planned and (revision == _plan_revision or plan.is_empty()):
+		return
+	_planned = plan
+	_plan_revision = revision
+	if _plan != null:
+		_plan.queue_free()
+		_plan = null
+	if plan.is_empty():
+		return
+	_plan = Node3D.new()
+	add_child(_plan)
+	var cells := Trenches.plan_cells(plan)
+	for cell in cells:
+		_plan.add_child(tile.call(Vector2(cell), 0.84, TO_FILL if cells[cell] else TO_DIG, 0.024))
+
+func observe(snapshot: Dictionary, visible_at: Callable) -> void:
+	var diggers: Dictionary[String, Dictionary] = {}
+	for group: String in ["players", "npcs"]:
+		for id: String in snapshot.get(group, {}):
+			if snapshot[group][id].has("digging"):
+				diggers["%s:%s" % [group, id]] = snapshot[group][id]
 	for id: String in _works.keys():
-		var digging: Dictionary = players.get(id, {}).get("digging", {})
+		var digging: Dictionary = diggers.get(id, {}).get("digging", {})
 		if digging.is_empty() or digging.cell != _works[id].cell:
 			_works[id].node.queue_free()
 			_works.erase(id)
-	for id: String in players:
-		var digging: Dictionary = players[id].get("digging", {})
-		if digging.is_empty() or not visible_at.call(digging.cell):
+	for id: String in diggers:
+		var digging: Dictionary = diggers[id].digging
+		if not visible_at.call(digging.cell):
 			continue
-		var from := Vector2(float(players[id].x), float(players[id].y))
+		var from := Vector2(float(diggers[id].x), float(diggers[id].y))
 		var work: Dictionary = _works.get_or_add(id, {"cell": digging.cell, "share": -1.0, "time": 0.0})
 		if not work.has("node"):
 			work.node = Node3D.new()

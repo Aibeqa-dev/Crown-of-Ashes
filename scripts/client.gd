@@ -277,7 +277,11 @@ const RESULTS := {
 	"already_dug": ["Здесь уже копали. Выберите другую клетку.", "This tile has been dug. Try another one."],
 	"trench_started": ["Копаем ров. Одна клетка — 30 секунд, вдвоём 15.", "Digging a trench. One tile takes 30 seconds, or 15 for two."],
 	"trench_filling": ["Засыпаем ров. Это займёт 30 секунд, вдвоём 15.", "Filling in the trench. This takes 30 seconds, or 15 for two."],
-	"dig_dry": ["Начните у воды: копать можно клетку рядом с водой или с готовым рвом.", "Start at the water: dig a tile next to water or next to a finished trench."],
+	"dig_dry": ["Начните у воды: копать можно рядом с водой, готовым рвом или его разметкой.", "Start at the water: dig a tile next to water or next to a finished trench."],
+	"trench_marked": ["Размечено клеток рва: %s. Свободные жители выкопают их сами, а рядом с разметкой с лопатой в руках копаете и вы.", "Trench tiles marked: %s. Free residents will dig them, and so will you when you stand beside them with a shovel."],
+	"trench_fill_marked": ["Размечено клеток на засыпку: %s. Свободные жители засыпают их сами, а рядом с разметкой с лопатой в руках помогаете и вы.", "Trench tiles marked for filling: %s. Free residents will fill them in, and so will you when you stand beside them with a shovel."],
+	"trench_unmarked": ["Разметка рва убрана.", "The trench marks are gone."],
+	"trench_line_too_long": ["За один раз можно разметить до 16 клеток рва.", "One line can mark up to 16 trench tiles."],
 	"dig_ground": ["Здесь ров не выкопать.", "A trench cannot be dug here."],
 	"dig_underfoot": ["Вы стоите на этой клетке. Отойдите на соседнюю.", "You are standing on this tile. Step off it first."],
 	"dig_site": ["Встаньте на место залежи глины.", "Stand on a clay deposit to use the shovel."],
@@ -434,6 +438,10 @@ var fence_preview_stamp := []
 var fence_preview_reason := ""
 var frame_serial := 0
 var preview_serial := -1
+var trench_drag_start := Vector2i.MAX
+var trench_drag_id := 0
+var trench_line_stamp := []
+var trench_line_code := ""
 var trench_cell := Vector2i.MAX
 var trench_serial := -1
 var trench_code := ""
@@ -726,6 +734,7 @@ func show_menu(reason := "") -> void:
 	clan_offered = false
 	preview_kind = ""
 	fence_drag_start = Vector2i.MAX
+	trench_drag_start = Vector2i.MAX
 	strategy = false
 	starter_hint_active = true
 
@@ -2022,12 +2031,16 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 		if fence_drag_start != Vector2i.MAX and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
 			_cancel_unhandled_drag.call_deferred(fence_drag_id)
+		if trench_drag_start != Vector2i.MAX and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+			_cancel_unhandled_trench.call_deferred(trench_drag_id)
 		return
 	if not event is InputEventKey or not event.pressed or event.echo or frame.is_empty() or settings_view.visible:
 		return
 	if event.physical_keycode == KEY_ESCAPE:
 		if bow_started_msec >= 0:
 			_end_bow_draw()
+		elif trench_drag_start != Vector2i.MAX:
+			trench_drag_start = Vector2i.MAX
 		elif pause_view.visible:
 			_pause_action("resume")
 		elif selection_start.is_finite():
@@ -2081,6 +2094,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif fence_drag_start != Vector2i.MAX:
 				_place_fence_drag(cursor_cell())
 			get_viewport().set_input_as_handled()
+		elif event.button_index == MOUSE_BUTTON_LEFT and event.pressed and _can_mark_trench():
+			trench_drag_id += 1
+			trench_drag_start = cursor_cell()
+			get_viewport().set_input_as_handled()
+		elif event.button_index == MOUSE_BUTTON_LEFT and not event.pressed and trench_drag_start != Vector2i.MAX:
+			_place_trench_drag(cursor_cell())
+			get_viewport().set_input_as_handled()
 		elif not event.pressed:
 			return
 		elif event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
@@ -2100,6 +2120,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				_finish_resident_zone()
 			elif _pointer_builds():
 				clear_build()
+			elif trench_drag_start != Vector2i.MAX:
+				trench_drag_start = Vector2i.MAX
+			elif _is_marked_trench(cursor_cell()):
+				session.send_action("dig_cancel", [cursor_cell()])
 			elif selection_start.is_finite():
 				_cancel_strategy_drag()
 			elif strategy:
@@ -2205,6 +2229,7 @@ func _update_selection_box(screen: Vector2) -> void:
 		selection_box.show()
 
 func _cancel_strategy_drag() -> void:
+	trench_drag_start = Vector2i.MAX
 	selection_start = Vector2.INF
 	if is_instance_valid(selection_box):
 		selection_box.hide()
@@ -2225,7 +2250,7 @@ func _play_key(code: int) -> bool:
 	# A fallen hero can only look at the map and wait.
 	if _is_down() and code not in [settings.key("map"), settings.key("reset_camera")]:
 		return false
-	if code == KEY_ALT and Placement.is_fence(selected_build):
+	if code == KEY_ALT and (Placement.is_fence(selected_build) or trench_drag_start != Vector2i.MAX):
 		fence_horizontal_first = not fence_horizontal_first
 		return true
 	if not selected_build.is_empty() and code == settings.key("rotate_build"):
@@ -2381,6 +2406,46 @@ func primary() -> void:
 	view.face_target(pointer)
 	session.send_action("attack", [direction.normalized()])
 
+## Whether a press of the left button may begin a line of trench. Whatever stands under the pointer comes first.
+func _can_mark_trench() -> bool:
+	if strategy or not panel.is_empty() or resident_zone_selecting or _pointer_builds() or _is_down() \
+			or not Resources.tool_matches("shovel", equipped_item()) or _foe_near():
+		return false
+	var pointer := pointer_on_map()
+	var source: String = view.resource_at_point(pointer).get("source", "")
+	return (source.is_empty() or source in Placement.COVERED_SOURCES) and _resident_at_pointer().is_empty() \
+		and _combat_target().is_empty()
+
+func _cancel_unhandled_trench(id: int) -> void:
+	if id == trench_drag_id:
+		trench_drag_start = Vector2i.MAX
+
+func _is_marked_trench(cell: Vector2i) -> bool:
+	return not strategy and panel.is_empty() and Resources.tool_matches("shovel", equipped_item()) \
+		and Trenches.plan_cells(frame.get("trench_plan", PackedInt32Array())).has(cell)
+
+func _trench_line_code(cell: Vector2i, cells: Array[Vector2i]) -> String:
+	var stamp := [trench_drag_start, cell, fence_horizontal_first, frame_serial]
+	if trench_line_stamp != stamp:
+		trench_line_stamp = stamp
+		trench_line_code = Trenches.line_problem(world, frame, own_id, cells, Trenches.is_too_long(trench_drag_start, cell),
+			Trenches.plan_cells(frame.get("trench_plan", PackedInt32Array())), _landmarks())
+	return trench_line_code
+
+## A click digs one cell beside the hero, a drag marks a whole line.
+func _place_trench_drag(cell: Vector2i) -> void:
+	var first := trench_drag_start
+	if first == cell:
+		trench_drag_start = Vector2i.MAX
+		primary()
+		return
+	var reason := _trench_line_code(cell, Trenches.line_cells(world, first, cell, fence_horizontal_first))
+	trench_drag_start = Vector2i.MAX
+	if not reason.is_empty():
+		hud.notify(message(reason))
+		return
+	session.send_action("dig_line", [[first, cell], fence_horizontal_first])
+
 func _dig(cell: Vector2i) -> void:
 	var reason := _trench_code(cell)
 	if not reason.is_empty():
@@ -2393,28 +2458,53 @@ func _trench_code(cell: Vector2i) -> String:
 	if trench_cell != cell or trench_serial != frame_serial:
 		trench_cell = cell
 		trench_serial = frame_serial
-		trench_code = Trenches.problem(world, frame, own_id, cell, Obstacles.landmarks(frame.get("sites", {}), frame.get("camps", {}), frame.get("captives", {})))
+		trench_code = Trenches.problem(world, frame, own_id, cell, _landmarks())
 	return trench_code
 
-## A hero with a shovel sees which cell the next click would dig.
+func _landmarks() -> Dictionary:
+	return Obstacles.landmarks(frame.get("sites", {}), frame.get("camps", {}), frame.get("captives", {}))
+
+## A hero with a shovel sees which cell the next click would dig, or the line that is being drawn.
 func _mark_trench(blocked: bool) -> void:
 	var cell := cursor_cell()
+	if trench_drag_start != Vector2i.MAX and (blocked or strategy or not Resources.tool_matches("shovel", equipped_item())):
+		trench_drag_start = Vector2i.MAX
+	if trench_drag_start != Vector2i.MAX and trench_drag_start != cell:
+		var too_long := Trenches.is_too_long(trench_drag_start, cell)
+		var cells: Array[Vector2i] = [trench_drag_start, cell]
+		if not too_long:
+			cells = Trenches.line_cells(world, trench_drag_start, cell, fence_horizontal_first)
+		view.trench_works.mark(cells, _trench_line_code(cell, cells).is_empty(), view.surface_revision())
+		return
 	if blocked or strategy or not panel.is_empty() or _pointer_builds() or _is_down() \
 			or not Resources.tool_matches("shovel", equipped_item()) or not view.resource_at_point(pointer_on_map()).is_empty() \
-			or player_position().distance_to(Vector2(cell)) > Trenches.REACH * 2.0 or player_record().get("digging", {}).get("cell") == cell:
+			or player_position().distance_to(Vector2(cell)) > Trenches.REACH * 2.0 or player_record().get("digging", {}).get("cell") == cell \
+			or (_is_marked_trench(cell) and not _trench_code(cell).is_empty()):
 		view.trench_works.clear_mark()
 		return
-	view.trench_works.mark(cell, _trench_code(cell).is_empty(), view.surface_revision())
+	view.trench_works.mark([cell] as Array[Vector2i], _trench_code(cell).is_empty(), view.surface_revision())
 
 func _trench_hint() -> String:
+	if trench_drag_start != Vector2i.MAX and trench_drag_start != cursor_cell():
+		var cells := Trenches.line_cells(world, trench_drag_start, cursor_cell(), fence_horizontal_first)
+		var reason := _trench_line_code(cursor_cell(), cells)
+		if not reason.is_empty():
+			return message(reason)
+		return loc("Отпустите ЛКМ · Разметить клеток: %d\nALT · Другой угол   ПКМ · Отмена", "Release LMB · Mark tiles: %d\nALT · Other corner   RMB · Cancel") % cells.size()
 	var digging: Dictionary = player_record().get("digging", {})
 	if not digging.is_empty():
 		var verb := loc("Засыпаем ров", "Filling in the trench") if world.is_trench(digging.cell) else loc("Копаем ров", "Digging a trench")
 		return "%s · %d%%" % [verb, floori(100.0 * float(digging.share))]
-	if not Resources.tool_matches("shovel", equipped_item()) or not _trench_code(cursor_cell()).is_empty():
+	if not Resources.tool_matches("shovel", equipped_item()):
 		return ""
-	return loc("ЛКМ · Засыпать ров · 30 с", "LMB · Fill in the trench · 30 s") if world.is_trench(cursor_cell()) \
-		else loc("ЛКМ · Копать ров · 30 с", "LMB · Dig a trench · 30 s")
+	if _is_marked_trench(cursor_cell()):
+		return loc("ПКМ · Убрать разметку рва", "RMB · Remove the trench marks")
+	var line := loc("Зажмите ЛКМ и ведите · Разметить линию", "Hold LMB and drag · Mark a line")
+	var reason := _trench_code(cursor_cell())
+	if not reason.is_empty():
+		return line if reason == "too_far" else ""
+	return (loc("ЛКМ · Засыпать ров · 30 с", "LMB · Fill in the trench · 30 s") if world.is_trench(cursor_cell())
+		else loc("ЛКМ · Копать ров · 30 с", "LMB · Dig a trench · 30 s")) + "\n" + line
 
 func _combat_target() -> Dictionary:
 	var pointer := pointer_on_map()
@@ -2644,7 +2734,7 @@ func _refresh_interaction_hint() -> void:
 		if not _resident_at_pointer().is_empty() and _fallen_friend().is_empty():
 			hud.set_interaction_hint(loc("ЛКМ · Инвентарь жителя", "LMB · Resident inventory"))
 			return
-		if player_record().has("digging"):
+		if player_record().has("digging") or trench_drag_start != Vector2i.MAX:
 			hud.set_interaction_hint(_trench_hint())
 			return
 		var target := _interaction_target()
