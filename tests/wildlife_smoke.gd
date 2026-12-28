@@ -28,6 +28,10 @@ func _run() -> void:
 	var counts := {}
 	for id in sim.data.animals:
 		var row: Dictionary = sim.data.animals[id]
+		# The bear of the den lives where its cave is.
+		if id == "den_bear":
+			first_by_species[row.species] = str(id)
+			continue
 		var home := Vector2i(row.home_x, row.home_y)
 		var rule: Dictionary = Species.SPECIES[row.species]
 		var key := "%s:%s" % [Vector2i((Vector2(home) / Species.REGION_SIDE).floor()), row.species]

@@ -1518,28 +1518,24 @@ func _build_panels() -> void:
 	sheet.add_child(lens)
 	# The legend stands beside the map, because below it every line would take height from the map.
 	var legend := _column(2)
-	legend.custom_minimum_size.x = 330
+	legend.custom_minimum_size.x = 370
 	sheet.add_child(legend)
 	for entry: Array in [
-		[_t("Круг — вы", "Circle — you"), DIM],
+		[_t("Круг — вы · Квадрат — житель · Ромб — пленные", "Circle — you · Square — resident · Diamond — captives"), DIM],
 		[_t("Голубой круг с именем — друг, красный — друг упал", "Blue circle with a name — friend, red — fallen friend"), DIM],
-		[_t("Квадрат — житель", "Square — resident"), DIM],
-		[_t("Ромб — пленные", "Diamond — captives"), DIM],
-		[_t("Треугольник — опасность", "Triangle — warning"), DIM],
-		[_t("Рыжие камни — железо", "Rusty rocks — iron"), DIM],
+		[_t("Треугольник — опасность · Рыжие камни — железо", "Triangle — warning · Rusty rocks — iron"), DIM],
+		[_t("Крест — лагерь варваров с сундуком", "Cross — barbarian camp with a chest"), GOLD],
 		[_t("R — руины · C — старый лагерь", "R — ruins · C — old camp"), GOLD],
-		[_t("Серая буква — тайник открыт или награда взята", "Grey letter — cache opened or treasure taken"), GOLD],
-		[_t("? — неизвестное редкое место", "? — unknown rare place"), GOLD],
-		[_t("К — старая кузница · Ш — шахта · Д — святилище с духами · М — медвежье логово", "S — old smithy · M — mine · H — haunted shrine · B — bear den"), GOLD],
+		[_t("К — старая кузница · Ш — шахта · Д — святилище с духами · М — медвежье логово · ? — ещё не найдено",
+			"S — old smithy · M — mine · H — haunted shrine · B — bear den · ? — not found yet"), GOLD],
+		[_t("Серая буква или крест — добыча уже взята", "Grey letter or cross — treasure taken"), GOLD],
 		[_t("В красная — заброшенная деревня у варваров, зелёная — ваш второй пост", "Red V — abandoned village held by barbarians, green — your second post"), GOLD],
-		[_t("Крест — лагерь варваров с сундуком, серый — сундук открыт", "Cross — barbarian camp with a chest, grey — chest opened"), GOLD],
 		[_t("Колесо — караван с добычей · Плюс — раненый торговец · Лапа — волки", "Wheel — plunder caravan · Plus — wounded trader · Paw — wolves"), GOLD],
-		[_t("Две черты — мост, рыжие — мост сломан", "Two lines — bridge, orange — broken bridge"), GOLD],
-		[_t("Три точки — брод", "Three dots — ford"), GOLD],
+		[_t("Две черты — мост, рыжие — мост сломан · Три точки — брод", "Two lines — bridge, orange — broken bridge · Three dots — ford"), GOLD],
 		[_t("Толстая черта — плотина, жёлтая — она полна", "Thick line — dam, yellow — it is full"), GOLD],
 		[_t("Красная стрелка — путь варваров", "Red arrow — where barbarians come"), GOLD],
 	]:
-		var line := _label(entry[0], 14, entry[1])
+		var line := _label(entry[0], 13, entry[1])
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		legend.add_child(line)
 	chart.add_child(_label(_t("Щелчок или колесо — ближе · Правая кнопка — дальше · Зажмите и ведите — сдвинуть",

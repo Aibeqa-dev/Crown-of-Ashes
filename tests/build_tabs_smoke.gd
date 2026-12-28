@@ -69,6 +69,7 @@ func _check_village(language: String) -> void:
 	frame.completed = {}
 	for kind: String in Economy.BUILDINGS:
 		frame.completed[kind] = 1
+	frame.completed.ballista_plan = 1
 	await _refresh()
 	check(hud.build_tab == "hearth", "the chosen tab is remembered " + language)
 	await _wheel(MOUSE_BUTTON_WHEEL_UP)

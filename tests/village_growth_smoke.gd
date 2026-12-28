@@ -103,6 +103,8 @@ func _check_village(before: Dictionary, reached: Dictionary) -> void:
 	check(sim.data.buildings.size() == before.size(), "no building is lost")
 	for id: String in sim.data.buildings:
 		var building: Dictionary = sim.data.buildings[id]
+		if building.owner != owner:
+			continue
 		for cell in Placement.building_cells(building):
 			check(not taken.has(cell), "%s overlaps another building at %s" % [building.type, cell])
 			check(sim.footprint.get(cell) == id, "%s fills its plot" % building.type)
@@ -182,5 +184,5 @@ func _check_dense() -> void:
 	_check_village(before, reached)
 	var yard := Rect2i(center + Vector2i(-3, -4), Vector2i(9, 8))
 	for building: Dictionary in sim.data.buildings.values():
-		if not Placement.is_fence(building.type):
+		if building.owner == owner and not Placement.is_fence(building.type):
 			check(yard.encloses(Rect2i(Vector2i(Placement.point(building)), Placement.size_of(building))), building.type + " stays inside the palisade")

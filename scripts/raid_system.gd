@@ -90,6 +90,7 @@ func advance(delta: float) -> void:
 			var altar := raid_altar(sim, int(raid.get("serial", 1)))
 			if not altar.is_empty():
 				raid.way = march.foresee(self, sim, raid.id, sim.data.buildings[altar], altar)
+				raid.way_target = altar
 		if minute >= int(raid.due_minute) and sim.clock >= _retry_spawn_at:
 			start_raid(sim, raid, minute)
 		# A time jump that triggers the raid leaves the attackers at their visible spawn.
@@ -159,6 +160,9 @@ func start_raid(sim: RefCounted, raid: Dictionary, minute: int) -> void:
 		return
 	var center: Dictionary = sim.data.buildings[altar]
 	var approach: Vector2i = sim.entrance_of(center)
+	# The post may be won or lost after the lookouts have spoken. The raid then goes elsewhere, and that crossing is not on its way.
+	if raid.get("way_target", altar) != altar:
+		raid.way = {}
 	raid.size = _group_size(sim, raid)
 	var cells: Array[Vector2i] = march.gather(self, sim, raid.id, center, approach, int(raid.size), siege_blockers(sim, center.owner, point(center), altar), raid.get("way", {}))
 	if cells.size() != int(raid.size):

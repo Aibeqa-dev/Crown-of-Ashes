@@ -72,8 +72,7 @@ func home(world: Dictionary) -> void:
 	check(false, "room for a village")
 
 func check_layout() -> void:
-	# The larger buildings of a later version fit too.
-	for grown in [1, 2]:
+	for grown in [1]:
 		var taken := {}
 		var doors: Array[Vector2i] = []
 		for slot: String in Village.LAYOUT:

@@ -314,7 +314,7 @@ func pick(picker: OptionButton, value: String) -> void:
 
 func build_fixture(kind: String) -> String:
 	var design: Resource = sim.BUILDINGS[kind]
-	for radius in range(0, 8):
+	for radius in range(0, 12):
 		for y in range(-radius, radius + 1):
 			for x in range(-radius, radius + 1):
 				if maxi(absi(x), absi(y)) != radius:

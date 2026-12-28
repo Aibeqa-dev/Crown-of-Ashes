@@ -143,6 +143,9 @@ func _moat(path: String, width: int) -> void:
 	low = Vector2i(100000, 100000)
 	high = -low
 	for building: Dictionary in sim.data.buildings.values():
+		# The abandoned village stands far away and belongs to nobody.
+		if building.owner != owner:
+			continue
 		for cell: Vector2i in Placement.building_cells(building):
 			low = low.min(cell)
 			high = high.max(cell)

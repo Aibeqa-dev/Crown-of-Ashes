@@ -19,7 +19,7 @@ const HALL := "hall"
 ## Where the middle of the front wall of each building stands, seen from the square. A building may be larger than
 ## it is now: up to four cells wide and deep it still finds room here.
 const LAYOUT := {
-	"hall": ["settlement_center", Vector2i(0, -2)],
+	"hall": ["settlement_center", Vector2i(0, -1)],
 	"store": ["warehouse", Vector2i(-5, -1)],
 	"house_1": ["house", Vector2i(5, -3)],
 	"house_2": ["house", Vector2i(5, 2)],
@@ -37,7 +37,7 @@ const WORN := 0.35
 const GOODS := {"log": 12, "plank": 10, "rope": 6, "nails": 8, "firewood": 12, "camp_meal": 6, "bandage": 3}
 const CREW: Array[String] = ["enforcer", "sentry", "sentry", "enforcer", "sentry", "sentry", "enforcer", "sentry"]
 const POSTS: Array[Vector2i] = [Vector2i(-1, 1), Vector2i(1, 1), Vector2i(-3, 0), Vector2i(3, 0),
-	Vector2i(3, -1), Vector2i(-3, 1), Vector2i(0, 2), Vector2i(1, -1)]
+	Vector2i(3, -1), Vector2i(-3, 1), Vector2i(0, 2), Vector2i(2, -1)]
 ## Barbarians of the village follow a hero this far from the square.
 const LEASH := 13.0
 ## Weeds and trees are gone from the square and from the doors.
