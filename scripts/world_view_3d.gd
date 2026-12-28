@@ -58,6 +58,8 @@ const GLIDE_PACE := 1.9
 const GLOW_RANGE := 3.4
 const GLOW_ENERGY := 1.5
 const PICKUP_REACH := 2.25
+# Things lie low, so a pointer on what stands behind them does not catch them.
+const DROP_EXTENT := Vector3(0.6, 0.22, 0.6)
 const HEALTH_BAR_WIDTH := 56
 const BUILDING_FADE_RANGE := 8.0
 const BUILDING_FADE_RAY_LENGTH := 12.0
@@ -205,6 +207,14 @@ var _placed_revision := -1
 var _selection: MeshInstance3D
 var _building_selection: MeshInstance3D
 var _selected_building := ""
+# What the interaction key would use: the group and the id. The client keeps it up to date.
+var _target: Array[String] = ["", ""]
+var _target_known := false
+var _target_caption := ""
+var _target_mark: Node3D
+var _target_stamp := []
+var _target_ring: MeshInstance3D
+var _target_paint: StandardMaterial3D
 var _demolition_stamp := []
 var _strategy_markers: Dictionary[String, MeshInstance3D] = {}
 var _hint: Label3D
@@ -312,6 +322,12 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	_building_selection = _tile(Vector2.ONE * 1.15, Color("eac879bb"), 0.037)
 	_building_selection.hide()
 	add_child(_building_selection)
+	_target_paint = _flat_material(Color("ffd98a38"))
+	_target_paint.grow = true
+	_target_paint.grow_amount = 0.015
+	_target_ring = _flat_marker(ImmediateMesh.new(), Color("ffd98acc"))
+	_target_ring.hide()
+	add_child(_target_ring)
 	_hint = _label("", Color("ffe6ac"), 30)
 	_hint.no_depth_test = true
 	_hint.hide()
@@ -1002,6 +1018,81 @@ func building_attack_target(screen_point: Vector2) -> Dictionary:
 	# Use the surface point's column so tall roofs and wide gates aim at the clicked part of the footprint.
 	var cell := Vector2i(Vector2(surface.x, surface.z).round()).clamp(cells.front(), cells.back())
 	return {"id": building_id, "point": Vector2(cell), "distance": closest_opaque}
+
+## Marks what the interaction key would use, so that the player sees it before pressing.
+func set_interaction_target(group: String, id: String, caption := "") -> void:
+	_target_known = true
+	if _target != ([group, id] as Array[String]) or _target_caption != caption:
+		_target = [group, id]
+		_target_caption = caption
+		_update_hint()
+	_update_target_mark()
+
+func _update_target_mark() -> void:
+	var entity: Dictionary = _entities.get("%s:%s" % _target, {})
+	_target_ring.visible = _target[0] == "drops" and not entity.is_empty() and not quiet
+	if _target_ring.visible:
+		_place_ring(_target_ring, entity.node.position)
+	if _target[0] != "buildings" or entity.is_empty() or quiet:
+		_clear_target_mark()
+		return
+	# The model changes while people build, and the mark follows it.
+	var stamp := [_target[1], entity.visual.get_instance_id(), _surface_revision]
+	if stamp == _target_stamp:
+		return
+	_clear_target_mark()
+	_target_stamp = stamp
+	_target_mark = Node3D.new()
+	_target_mark.name = "InteractionMark"
+	add_child(_target_mark)
+	for mesh in _meshes(entity.visual):
+		if not mesh.is_visible_in_tree():
+			continue
+		var shell := MeshInstance3D.new()
+		shell.mesh = mesh.mesh
+		shell.material_override = _target_paint
+		shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_target_mark.add_child(shell)
+		shell.global_transform = mesh.global_transform
+
+func _clear_target_mark() -> void:
+	_target_stamp = []
+	if is_instance_valid(_target_mark):
+		_target_mark.queue_free()
+		_target_mark = null
+
+## Everything on the ground that the hero can pick up from where they stand.
+func drops_in_reach() -> Array[String]:
+	var found: Array[String] = []
+	var player: Dictionary = _frame.get("players", {}).get(_own_id, {})
+	if player.is_empty():
+		return found
+	var drops: Dictionary = _frame.get("drops", {})
+	for id: String in drops:
+		if not _is_foreign_pack(drops[id]) and _point(player).distance_squared_to(_point(drops[id])) <= PICKUP_REACH * PICKUP_REACH + 0.0001:
+			found.append(id)
+	return found
+
+## A thing within reach that is drawn under the pointer and is not behind a building.
+func drop_under_cursor(screen_point: Vector2) -> String:
+	var reach := drops_in_reach()
+	if reach.is_empty():
+		return ""
+	var ray: Array[Vector3] = [camera.project_ray_origin(screen_point), camera.project_ray_normal(screen_point)]
+	var closest := float(building_attack_target(screen_point).get("distance", INF))
+	var result := ""
+	for id in reach:
+		var entity: Dictionary = _entities.get("drops:" + id, {})
+		if entity.is_empty():
+			continue
+		var distance := _hit_distance(ray, entity.node.position, DROP_EXTENT)
+		if distance < closest:
+			closest = distance
+			result = id
+	return result
+
+func book_position() -> Vector2:
+	return Vector2(_book.global_position.x, _book.global_position.z)
 
 func get_nearby_drop_id() -> String:
 	return _nearby_id("drops")
@@ -2469,7 +2560,9 @@ func _update_hint() -> void:
 	var captive: Dictionary = _frame.get("captives", {}).get(get_nearby_captive_id(), {})
 	var chest: Dictionary = _chests().get(get_nearby_chest_id(), {})
 	var drop_id := get_nearby_drop_id()
-	if drop_id.is_empty():
+	if _target_known:
+		drop_id = _target[1] if _target[0] == "drops" else ""
+	if drop_id.is_empty() and _target[0].is_empty():
 		drop_id = _nearby_id("drops", true)
 	var drop: Dictionary = _frame.get("drops", {}).get(drop_id, {})
 	var message := ""
@@ -2493,6 +2586,10 @@ func _update_hint() -> void:
 				Inventory.item_name(item, _language), int(drop.get("qty", 1))])
 		var holder: Node3D = _entities.get("drops:" + drop_id, {}).get("node")
 		anchor = (holder.position if holder != null else _ground(_point(drop))) + Vector3.UP * 0.73
+	elif not _target_caption.is_empty() and _entities.has("buildings:" + _target[1]):
+		var building: Dictionary = _entities["buildings:" + _target[1]]
+		message = _target_caption
+		anchor = building.node.position + Vector3.UP * (building.extent.y + 0.35)
 	# The same key helps a fallen friend first.
 	var here := _point(_frame.get("players", {}).get(_own_id, {}))
 	for id: String in _frame.get("fallen", {}):
@@ -2500,7 +2597,7 @@ func _update_hint() -> void:
 			message = ""
 	_hint.visible = not message.is_empty() and not quiet
 	if _hint.visible:
-		_hint.text = message if _is_foreign_pack(drop) and captive.is_empty() else "%s  %s" % [_interact_key, message]
+		_hint.text = message if message == _target_caption or (_is_foreign_pack(drop) and captive.is_empty()) else "%s  %s" % [_interact_key, message]
 		_hint.position = anchor
 
 func _observe_world_sounds(events: Array, initial: bool) -> void:
