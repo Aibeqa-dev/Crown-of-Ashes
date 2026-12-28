@@ -60,6 +60,13 @@ var _trenches: Dictionary[Vector2i, bool] = {}
 var _trench_list := PackedInt32Array()
 ## Water under a lowered drawbridge, see drawbridge.gd. People walk over it.
 var _bridged: Dictionary[Vector2i, bool] = {}
+## Water that has taken the place of a road under a bridge, and the beds of the fords, see river_sites.gd.
+var _cuts: Dictionary[Vector2i, bool] = {}
+var _shallows: Dictionary[Vector2i, bool] = {}
+## What river_works.gd says about the water right now: the decks of the bridges, the fords one can walk through and the dams.
+var _decks: Dictionary[Vector2i, bool] = {}
+var _fords: Dictionary[Vector2i, bool] = {}
+var _dams: Dictionary[Vector2i, bool] = {}
 var _survey: Survey
 ## Answers of is_puddle for the water seen so far.
 var _puddles: Dictionary[Vector2i, bool] = {}
@@ -199,17 +206,75 @@ func set_trenches(cells: Array[Vector2i]) -> Array[Vector2i]:
 		if not next.has(cell):
 			changed.append(cell)
 	_trenches = next
+	_soak(changed, next)
+	return changed
+
+
+## Replaces the channels under the bridges and the beds of the fords. Returns the cells whose land has to be shaped anew.
+func set_river(channels: Dictionary[Vector2i, bool], shallows: Dictionary[Vector2i, bool]) -> Array[Vector2i]:
+	var changed: Array[Vector2i] = []
+	for pair: Array in [[_cuts, channels], [_shallows, shallows]]:
+		for cell: Vector2i in pair[0]:
+			if not pair[1].has(cell):
+				changed.append(cell)
+		for cell: Vector2i in pair[1]:
+			if not pair[0].has(cell):
+				changed.append(cell)
+	if changed.is_empty():
+		return changed
+	_cuts = channels.duplicate()
+	_shallows = shallows.duplicate()
+	_puddles.clear()
+	_by_puddles.clear()
+	_soak(changed.filter(func(cell: Vector2i) -> bool: return not shallows.has(cell)), channels)
+	return changed
+
+
+## Gives this copy of the world the same water as another one. Returns whether anything changed.
+func follow(other: RefCounted) -> bool:
+	var dug := not set_trenches(trench_cells(other.trench_list())).is_empty()
+	return not set_river(other._cuts, other._shallows).is_empty() or dug
+
+
+func channels() -> Dictionary[Vector2i, bool]:
+	return _cuts
+
+
+func shallows() -> Dictionary[Vector2i, bool]:
+	return _shallows
+
+
+func _soak(changed: Array[Vector2i], wet: Dictionary[Vector2i, bool]) -> void:
 	for cell in changed:
 		var chunk := chunk_coord(cell)
 		if not _chunks.has(chunk):
 			continue
-		if next.has(cell):
+		if wet.has(cell):
 			_chunks[chunk] = _flooded(chunk, _chunks[chunk])
 		else:
 			# The land that lay here before has to be generated again.
 			_chunks.erase(chunk)
 			_last_access.erase(chunk)
-	return changed
+
+
+## Replaces everything that changes the ways over the water. Returns whether anything changed.
+func set_crossings(decks: Dictionary[Vector2i, bool], fords: Dictionary[Vector2i, bool], dams: Dictionary[Vector2i, bool]) -> bool:
+	if decks == _decks and fords == _fords and dams == _dams:
+		return false
+	_decks = decks
+	_fords = fords
+	_dams = dams
+	return true
+
+
+## A shallow place in a river. Everybody can walk through it, but slowly.
+func is_ford(cell: Vector2i) -> bool:
+	return _fords.has(cell)
+
+
+## The bed of a ford, also while a flood runs over it.
+func is_shallow(cell: Vector2i) -> bool:
+	return _shallows.has(cell)
 
 
 func is_trench(cell: Vector2i) -> bool:
@@ -225,7 +290,7 @@ func set_bridged(cells: Dictionary[Vector2i, bool]) -> bool:
 
 
 func is_bridged(cell: Vector2i) -> bool:
-	return _bridged.has(cell)
+	return _bridged.has(cell) or _decks.has(cell)
 
 
 func bridged_cells() -> Array[Vector2i]:
@@ -249,7 +314,8 @@ static func trench_cells(list: PackedInt32Array) -> Array[Vector2i]:
 
 
 func _flooded(chunk: Vector2i, record: Dictionary) -> Dictionary:
-	var dug := _trenches.keys().filter(func(cell: Vector2i) -> bool: return chunk_coord(cell) == chunk)
+	var in_chunk := func(cell: Vector2i) -> bool: return chunk_coord(cell) == chunk
+	var dug := _trenches.keys().filter(in_chunk) + _cuts.keys().filter(in_chunk)
 	if dug.is_empty():
 		return record
 	var tiles: PackedByteArray = record.terrain.duplicate()
@@ -268,9 +334,14 @@ func terrain(cell: Vector2i) -> String:
 
 func map_tile(cell: Vector2i) -> int:
 	# The overview needs terrain only. Avoid filling the chunk and resource caches for the whole map.
-	if _trenches.has(cell):
+	if _trenches.has(cell) or _cuts.has(cell):
 		return Tile.WATER
 	return _base_tile(cell) if layout_revision == LARGE_LAYOUT else _terrain_value(cell)
+
+
+## Land that a road makes in the middle of the water.
+func is_causeway(cell: Vector2i) -> bool:
+	return _is_road(cell) and _base_tile(cell) == Tile.PLAIN and _natural_tile(cell) in [Tile.WATER, Tile.RIVER]
 
 
 func map_bounds() -> Rect2i:
@@ -304,10 +375,10 @@ func resource_respawn_days(cell: Vector2i, kind: String, cycle: int = 0) -> int:
 
 
 func is_walkable(cell: Vector2i) -> bool:
-	return _walkable_tile(_terrain_value(cell)) or _bridged.has(cell)
+	return _walkable_tile(_terrain_value(cell)) or is_bridged(cell) or _fords.has(cell)
 
 func is_swimmable(cell: Vector2i) -> bool:
-	return is_water(cell) and not _bridged.has(cell)
+	return is_water(cell) and not is_bridged(cell) and not _fords.has(cell) and not _dams.has(cell)
 
 
 ## Water, whether a bridge lies over it or not.
@@ -334,13 +405,13 @@ func is_puddle(cell: Vector2i) -> bool:
 	return _puddles[cell]
 
 
-## Whether this cell or one beside it is a puddle. Everyone on the move asks in every frame, so the answers are kept.
+## Whether this cell or one beside it is a puddle or the bed of a ford. Everyone on the move asks in every frame, so the answers are kept.
 func is_by_puddle(cell: Vector2i) -> bool:
 	if not _by_puddles.has(cell):
 		var found := false
 		for y in range(-1, 2):
 			for x in range(-1, 2):
-				found = found or is_puddle(cell + Vector2i(x, y))
+				found = found or is_puddle(cell + Vector2i(x, y)) or is_shallow(cell + Vector2i(x, y))
 		_by_puddles[cell] = found
 	return _by_puddles[cell]
 
@@ -352,7 +423,7 @@ func _natural_water(cell: Vector2i) -> bool:
 
 ## Any land a player can stand on. Marshes look like the ground around them, so they are not an exception.
 func is_buildable(cell: Vector2i) -> bool:
-	return is_walkable(cell) and not _bridged.has(cell)
+	return is_walkable(cell) and not is_bridged(cell) and not _fords.has(cell)
 
 
 func team_start(team: int) -> Vector2i:

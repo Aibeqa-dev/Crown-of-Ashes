@@ -52,7 +52,7 @@ func survey_later(world: RefCounted, buildings: Dictionary) -> void:
 	if _scout == null:
 		_scout = world.get_script().new(world._world_seed, world.layout_revision)
 		_helper = get_script().new()
-	if not _scout.set_trenches(world.trench_cells(world.trench_list())).is_empty():
+	if _scout.follow(world):
 		_helper.forget()
 	var copies := {}
 	for id: String in buildings:

@@ -223,6 +223,9 @@ func arrive(wave: int) -> void:
 	village = found_village("")
 	sim = village.sim
 	sim.world = Field.new(1848)
+	# The flat field has no river, so there is no crossing to come over.
+	sim.river.plan.clear()
+	sim.data.first_raid.erase("way")
 	sim.data.first_raid.wave = wave
 	begin_raid(sim)
 	sim.clock += 1.0

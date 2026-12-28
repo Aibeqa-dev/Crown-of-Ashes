@@ -104,7 +104,7 @@ func _send_helper(buildings: Dictionary, landmarks: Dictionary) -> void:
 	if _helper == null:
 		_helper = get_script().new()
 		_helper.setup(_world.get_script().new(_world._world_seed, _world.layout_revision))
-	if not _helper._world.set_trenches(World.trench_cells(_world.trench_list())).is_empty():
+	if _helper._world.follow(_world):
 		_helper.resurvey()
 	var copies := {}
 	for id: String in buildings:

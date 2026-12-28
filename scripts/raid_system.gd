@@ -56,7 +56,7 @@ func summary() -> Dictionary:
 	var public := {"id": raid.id, "state": raid.state, "day": int(raid.day), "minute": int(raid.minute),
 		"due_minute": int(raid.due_minute), "due_at": float(raid.due_at), "size": _group_size(sim, raid) if raid.state in ["scheduled", "awaiting_settlement"] else int(raid.size), "remaining": 0,
 		"owner": raid.owner, "target": raid.target, "wave": int(raid.get("wave", 1))}
-	for field in ["spawned_at", "spawned_minute", "completed_at", "repelled"]:
+	for field in ["spawned_at", "spawned_minute", "completed_at", "repelled", "way"]:
 		if raid.has(field):
 			public[field] = raid[field]
 	if raid.state == "active":
@@ -84,6 +84,10 @@ func advance(delta: float) -> void:
 		return
 	if raid.state != "active":
 		var minute := Calendar.minutes(sim.calendar_time() + 0.000001)
+		if not raid.has("way") and sim.calendar_time() >= float(raid.due_at) - Rules.WARNING:
+			var altar := raid_altar(sim, int(raid.get("serial", 1)))
+			if not altar.is_empty():
+				raid.way = march.foresee(self, sim, raid.id, sim.data.buildings[altar], altar)
 		if minute >= int(raid.due_minute) and sim.clock >= _retry_spawn_at:
 			start_raid(sim, raid, minute)
 		# A time jump that triggers the raid leaves the attackers at their visible spawn.
@@ -154,7 +158,7 @@ func start_raid(sim: RefCounted, raid: Dictionary, minute: int) -> void:
 	var center: Dictionary = sim.data.buildings[altar]
 	var approach: Vector2i = sim.entrance_of(center)
 	raid.size = _group_size(sim, raid)
-	var cells: Array[Vector2i] = march.gather(self, sim, raid.id, center, approach, int(raid.size), siege_blockers(sim, center.owner, point(center), altar))
+	var cells: Array[Vector2i] = march.gather(self, sim, raid.id, center, approach, int(raid.size), siege_blockers(sim, center.owner, point(center), altar), raid.get("way", {}))
 	if cells.size() != int(raid.size):
 		raid.state = "awaiting_settlement"
 		_retry_spawn_at = sim.clock + Rules.SPAWN_RETRY

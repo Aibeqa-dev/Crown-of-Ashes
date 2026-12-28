@@ -129,7 +129,7 @@ func _pile(block: Vector2i) -> Dictionary:
 			var nearest := center.clamp(Vector2(cell) - Vector2.ONE * 0.5, Vector2(cell) + Vector2.ONE * 0.5)
 			if shape(drift, nearest - center) <= 0.0 and shape(drift, Vector2(cell) - center) <= 0.0:
 				continue
-			if not _world.contains_cell(cell) or not _world.is_walkable(cell) or _world.is_bridged(cell):
+			if not _world.contains_cell(cell) or not _world.is_walkable(cell) or _world.is_water(cell):
 				return {}
 			drift.cells.append(cell)
 	return drift

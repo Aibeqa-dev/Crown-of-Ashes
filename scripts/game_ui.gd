@@ -26,6 +26,7 @@ const Engines = preload("res://scripts/siege_engines.gd")
 const World = preload("res://scripts/world_system.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
+const RiverSites = preload("res://scripts/river_sites.gd")
 const MAP_FOG_SHADER = preload("res://art/map_fog.gdshader")
 const MAP_LAND_SHADER = preload("res://art/map_land.gdshader")
 const Chart = preload("res://scripts/map_chart.gd")
@@ -120,6 +121,8 @@ class TerrainMap extends Control:
 	var warnings: Dictionary = {}
 	var camps: Dictionary = {}
 	var engines: Array = []
+	var river := {}
+	var raid_way := {}
 	var sites: Dictionary = {}
 	var resident_positions: Dictionary = {}
 	var identity := ""
@@ -232,6 +235,11 @@ class TerrainMap extends Control:
 		var next_warnings: Dictionary = frame.get("map_marks", {})
 		var next_camps: Dictionary = frame.get("camps", {})
 		var next_sites: Dictionary = frame.get("sites", {})
+		# Only a change of the drawn state counts, not the rising water of a dam.
+		var next_river := {}
+		for id: String in frame.get("river", {}):
+			next_river[id] = frame.river[id].get("state", "broken" if frame.river[id].get("broken", false) else "whole")
+		var next_way: Dictionary = frame.get("raid", {}).get("way", {}) if frame.get("raid", {}).get("state", "") in ["scheduled", "active"] else {}
 		var next_engines: Array = frame.get("raid", {}).get("engines", [])
 		var next_resident_positions := {}
 		if show_world:
@@ -253,7 +261,7 @@ class TerrainMap extends Control:
 		var next_chart_revision := chart.revision if chart != null else -1
 		if world == source and center == next_center and known == next_known and warnings == next_warnings \
 				and camps == next_camps and sites == next_sites and engines == next_engines and resident_positions == next_resident_positions \
-				and identity == settlement_owner \
+				and identity == settlement_owner and river == next_river and raid_way == next_way \
 				and fog == visibility and fog_revision == next_fog_revision and chart_revision == next_chart_revision:
 			return
 		if world != source:
@@ -264,6 +272,8 @@ class TerrainMap extends Control:
 		warnings = next_warnings
 		camps = next_camps
 		engines = next_engines
+		river = next_river
+		raid_way = next_way
 		sites = next_sites
 		resident_positions = next_resident_positions
 		identity = settlement_owner
@@ -362,6 +372,7 @@ class TerrainMap extends Control:
 			draw_polyline(PackedVector2Array([outline[0], outline[1], outline[2], outline[3], outline[0]]), tint, 1.5, true)
 			draw_line(marker + Vector2(-1.5, -2.0), marker + Vector2(-1.5, 2.0), tint)
 			draw_line(marker + Vector2(1.5, -2.0), marker + Vector2(1.5, 2.0), tint)
+		_draw_river(map_zero, cell_size)
 		for engine: Dictionary in engines:
 			var marker := (map_zero + Placement.point(engine) * cell_size).round()
 			if not board_rect.has_point(marker):
@@ -376,10 +387,64 @@ class TerrainMap extends Control:
 		people.queue_redraw()
 		_draw_fog(area, sheet)
 
+	func _draw_river(map_zero: Vector2, cell_size: float) -> void:
+		var plan := RiverSites.plan(world)
+		for id: String in river:
+			if not plan.has(id):
+				continue
+			var site: Dictionary = plan[id]
+			var marker := (map_zero + Vector2(site.near + site.far) * 0.5 * cell_size).round()
+			var along := Vector2(site.along)
+			var aside := along.orthogonal()
+			if site.kind == RiverSites.DAM:
+				var ford: Dictionary = plan[site.ford]
+				var ripple := (map_zero + Vector2(ford.near + ford.far) * 0.5 * cell_size).round()
+				if board_rect.has_point(ripple):
+					var way := Vector2(ford.along)
+					for step: float in [-1.0, 0.0, 1.0]:
+						draw_circle(ripple + way * step * 5.0, 2.6, Color("16222c"))
+						draw_circle(ripple + way * step * 5.0, 1.6, Color("d9ecf2"))
+				if not board_rect.has_point(marker):
+					continue
+				var tint: Color = {"ruin": Color("a3a79d"), "filling": Color("79c7ff"), "ready": Color("ffdc91"), "flood": Color("ff8a70")}.get(river[id], Color("a3a79d"))
+				draw_line(marker - along * 7.0, marker + along * 7.0, Color("16222c"), 7.0)
+				draw_line(marker - along * 5.5, marker + along * 5.5, tint, 3.6)
+				continue
+			if not board_rect.has_point(marker):
+				continue
+			var whole: bool = river[id] == "whole"
+			for side: float in [-1.0, 1.0]:
+				var offset := aside * side * 2.6
+				draw_line(marker - along * 7.0 + offset, marker + along * 7.0 + offset, Color("16222c"), 4.0)
+				if whole:
+					draw_line(marker - along * 6.0 + offset, marker + along * 6.0 + offset, Color("e2c08c"), 2.0)
+				else:
+					for end: float in [-1.0, 1.0]:
+						draw_line(marker + along * 6.0 * end + offset, marker + along * 3.0 * end + offset, Color("ff8a70"), 2.0)
+
+	## An arrow at the place where the raiders come over the river. Everybody has heard of it, so no fog hides it.
+	func _draw_raid_way() -> void:
+		var site: Dictionary = RiverSites.plan(world).get(raid_way.get("id", ""), {})
+		if site.is_empty():
+			return
+		var outer := Vector2(raid_way.x, raid_way.y)
+		var ahead := (Vector2(site.near + site.far) - outer * 2.0).normalized()
+		var tip := _map_zero + (Vector2(site.near + site.far) * 0.5) * _tile_size - ahead * 9.0
+		var edge := _edge_point(tip - board_rect.get_center())
+		if edge.is_finite():
+			return
+		var side := ahead.orthogonal()
+		var arrow := PackedVector2Array([tip, tip - ahead * 9.0 + side * 8.0, tip - ahead * 9.0 + side * 3.0, tip - ahead * 20.0 + side * 3.0,
+			tip - ahead * 20.0 - side * 3.0, tip - ahead * 9.0 - side * 3.0, tip - ahead * 9.0 - side * 8.0])
+		people.draw_colored_polygon(arrow, Color("ff6a45"))
+		arrow.append(arrow[0])
+		people.draw_polyline(arrow, Color("2c100a"), 1.6, true)
+
 	## Friends and the hero are drawn above the fog.
 	func _draw_people() -> void:
 		if world == null or _tile_size <= 0.0:
 			return
+		_draw_raid_way()
 		var font := get_theme_default_font()
 		var middle := board_rect.get_center()
 		for id: String in friends:
@@ -1237,7 +1302,7 @@ func _build_panels() -> void:
 	_build_stock_selector(interaction_stock)
 	interaction_stock.hide()
 
-	var chart := _menu("map", _t("Карта региона", "Regional map"), Rect2(-380, 82, 760, 778), true)
+	var chart := _menu("map", _t("Карта региона", "Regional map"), Rect2(-450, 82, 900, 778), true)
 	var summary_row := _row(6)
 	chart.add_child(summary_row)
 	map_summary = _label("", 15, DIM)
@@ -1257,16 +1322,34 @@ func _build_panels() -> void:
 	lens.setup(main_map, false)
 	main_map.mouse_filter = Control.MOUSE_FILTER_STOP
 	lens.custom_minimum_size = Vector2(450, 100)
+	lens.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lens.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	chart.add_child(lens)
-	chart.add_child(_label(_t("R — руины · M — рудник · C — старый лагерь · Серый — тайник открыт",
-		"R — ruins · M — mine · C — old camp · Grey — cache opened"), 14, GOLD))
-	chart.add_child(_label(_t("Крест — лагерь варваров с сундуком · Серый крест — сундук открыт",
-		"Cross — barbarian camp with a chest · Grey cross — chest opened"), 14, GOLD))
-	chart.add_child(_label(_t("Круг — вы · Квадрат — житель · Ромб — пленные · Треугольник — опасность",
-		"Circle — you · Square — resident · Diamond — captives · Triangle — warning"), 14, DIM))
-	chart.add_child(_label(_t("Голубой круг с именем — друг, красный — друг упал · Рыжие камни — железо",
-		"Blue circle with a name — friend, red — fallen friend · Rusty rocks — iron"), 14, DIM))
+	var sheet := _row(14)
+	sheet.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	chart.add_child(sheet)
+	sheet.add_child(lens)
+	# The legend stands beside the map, because below it every line would take height from the map.
+	var legend := _column(2)
+	legend.custom_minimum_size.x = 330
+	sheet.add_child(legend)
+	for entry: Array in [
+		[_t("Круг — вы", "Circle — you"), DIM],
+		[_t("Голубой круг с именем — друг, красный — друг упал", "Blue circle with a name — friend, red — fallen friend"), DIM],
+		[_t("Квадрат — житель", "Square — resident"), DIM],
+		[_t("Ромб — пленные", "Diamond — captives"), DIM],
+		[_t("Треугольник — опасность", "Triangle — warning"), DIM],
+		[_t("Рыжие камни — железо", "Rusty rocks — iron"), DIM],
+		[_t("R — руины · M — рудник · C — старый лагерь", "R — ruins · M — mine · C — old camp"), GOLD],
+		[_t("Серая буква — тайник открыт", "Grey letter — cache opened"), GOLD],
+		[_t("Крест — лагерь варваров с сундуком, серый — сундук открыт", "Cross — barbarian camp with a chest, grey — chest opened"), GOLD],
+		[_t("Две черты — мост, рыжие — мост сломан", "Two lines — bridge, orange — broken bridge"), GOLD],
+		[_t("Три точки — брод", "Three dots — ford"), GOLD],
+		[_t("Толстая черта — плотина, жёлтая — она полна", "Thick line — dam, yellow — it is full"), GOLD],
+		[_t("Красная стрелка — путь варваров", "Red arrow — where barbarians come"), GOLD],
+	]:
+		var line := _label(entry[0], 14, entry[1])
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		legend.add_child(line)
 	chart.add_child(_label(_t("Щелчок или колесо — ближе · Правая кнопка — дальше · Зажмите и ведите — сдвинуть",
 		"Click or wheel — closer · Right click — farther · Hold and drag — move"), 14, DIM))
 

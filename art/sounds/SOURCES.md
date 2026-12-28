@@ -139,6 +139,10 @@
 | Kenney, «Impact Sounds» | https://kenney.nl/assets | `arrow-hit`, `body-fall`, `build`, `drop`, `hit`, `jaws-snap`, `pit-fall`, `ram-hit`, `shield-block`, `step-ice`, `stone-hit` |
 | Kenney, «RPG Audio» | https://kenney.nl/assets | `body-fall`, `construction-complete`, `craft`, `drop`, `gate-close`, `gate-open`, `hit`, `page`, `pickup`, `trap-set` |
 
+## Вода из плотины
+
+`flood` создан в ElevenLabs по описанию (модель Sound Effects v3), это не запись из набора.
+
 ## Голоса
 
 Папка `voice`, модель ElevenLabs v4. Имя файла это `<голос>-<что говорит>-<номер>.ogg`.

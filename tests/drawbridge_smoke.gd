@@ -133,6 +133,9 @@ func _check_raid(open: bool) -> void:
 func _moat(path: String, width: int) -> void:
 	sim = Sim.new()
 	_check(sim.open(1848, path).is_empty(), "open the world")
+	# The raiders shall find no other way over the water.
+	sim.river.plan.clear()
+	sim.river._lay(sim)
 	hero = sim.login(1, "bridge-hero-bridge-hero-bridge-hero", "Мирон")
 	player = sim.data.players[hero]
 	Village.settle(sim, hero, 200.0, {"log": 20})

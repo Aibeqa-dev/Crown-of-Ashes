@@ -7,6 +7,7 @@ extends RefCounted
 const World = preload("res://scripts/world_system.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
+const RiverSites = preload("res://scripts/river_sites.gd")
 ## The least distance from the center of the village and the size of the searched square.
 const NEAREST := 26.0
 const REACH := 56
@@ -18,16 +19,35 @@ const VARIETY := 14
 const RUN_END := 10.0
 const SPEED := 4.0
 const RETRY := 5.0
+## Raiders like to come over a river. Its bridge or ford lies this near to the village,
+## and behind it there is room for so many of them.
+const CROSSING_REACH := 34.0
+const BEHIND_ROOM := 50
+const CROSSING_CHANCE := 0.8
+## The group that comes over a river gathers so far behind it at most.
+const GATHER_REACH := 36.0
+const FAR_REACH := 74
+const LEAD := 1 << 20
 
 var _raid_id := ""
 var _steps := {}
 var _root := Vector2i.ZERO
 var _strides := {}
 var _search_at := 0.0
+# Half the side of the searched square. A group behind a river may gather farther out.
+var _reach := REACH
 
 ## Places for a group, side by side, or nothing. When the whole neighborhood is in view,
 ## the group appears as far from everybody as it can.
-func gather(raids: RefCounted, sim: RefCounted, raid_id: String, center: Dictionary, entrance: Vector2i, count: int, breaches: Dictionary) -> Array[Vector2i]:
+func gather(raids: RefCounted, sim: RefCounted, raid_id: String, center: Dictionary, entrance: Vector2i, count: int, breaches: Dictionary, way := {}) -> Array[Vector2i]:
+	_reach = REACH
+	if not way.is_empty():
+		var beyond := _gather_beyond(raids, sim, raid_id, center, entrance, count, breaches, way)
+		if not beyond.is_empty():
+			return beyond
+		# Nobody can hide there any more, so this raid has no crossing.
+		way.clear()
+		_reach = REACH
 	var anchor := Vector2i(raids.point(center).round())
 	var viewers := watchers(sim)
 	var taken := _occupied(raids, sim)
@@ -71,6 +91,133 @@ func gather(raids: RefCounted, sim: RefCounted, raid_id: String, center: Diction
 			room = nearest
 			best = cell
 	return _around(spare, best, count)
+
+## The bridge or the ford that the next raid takes, with the place on its far bank, or nothing.
+## The host tells it to everybody some time before the raid, so that the heroes can get ready there.
+func foresee(raids: RefCounted, sim: RefCounted, raid_id: String, center: Dictionary, altar: String) -> Dictionary:
+	var anchor: Vector2 = raids.point(center)
+	var near: Array[String] = []
+	for id: String in sim.river.plan:
+		var site: Dictionary = sim.river.plan[id]
+		if site.kind != RiverSites.DAM and Vector2(site.near + site.far).distance_to(anchor * 2.0) <= CROSSING_REACH * 2.0 and raids.dry_cell(sim, site.cells[0]):
+			near.append(id)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([sim.data.seed, raid_id, "way"])
+	if near.is_empty() or rng.randf() > CROSSING_CHANCE:
+		return {}
+	near.sort()
+	_reach = REACH
+	var missing := {}
+	for id in near:
+		missing[sim.river.plan[id].near] = true
+		missing[sim.river.plan[id].far] = true
+	var steps := _spread(raids, sim, Vector2i(anchor.round()), sim.entrance_of(center), raids.siege_blockers(sim, center.owner, anchor, altar), true, func(cell: Vector2i) -> bool:
+		missing.erase(cell)
+		return missing.is_empty())
+	while not near.is_empty():
+		var site: Dictionary = sim.river.plan[near.pop_at(rng.randi_range(0, near.size() - 1))]
+		var ways := Vector2i(int(steps.get(site.near, -1)), int(steps.get(site.far, -1)))
+		if ways.x < 0 and ways.y < 0:
+			continue
+		var outer: Vector2i = site.near if ways.y >= 0 and (ways.x < 0 or ways.x > ways.y) else site.far
+		var way := {"id": RiverSites.id_of(site.kind, Vector2i(site.x, site.y)), "kind": site.kind, "x": outer.x, "y": outer.y}
+		var room := 0
+		for cell: Vector2i in _land_behind(raids, sim, way):
+			room += int(Vector2(cell).distance_to(anchor) >= NEAREST)
+		if room >= BEHIND_ROOM:
+			return way
+	return {}
+
+## The land on the far side of a crossing: every cell with its steps to the bank.
+static func _land_behind(raids: RefCounted, sim: RefCounted, way: Dictionary) -> Dictionary:
+	var site: Dictionary = sim.river.plan[way.id]
+	var bank := Vector2i(int(way.x), int(way.y))
+	var out: Vector2i = bank - (site.near if bank == site.far else site.far)
+	var steps := {bank: 0}
+	var queue: Array[Vector2i] = [bank]
+	var head := 0
+	while head < queue.size():
+		var cell := queue[head]
+		head += 1
+		for side: Vector2i in World.DIRECTIONS:
+			var next := cell + side
+			var off := next - bank
+			if steps.has(next) or off.x * out.x + off.y * out.y < 0 or Vector2(off).length() > GATHER_REACH \
+					or not raids.dry_cell(sim, next) or sim.world.is_water(next) or sim.is_obstacle(next):
+				continue
+			steps[next] = steps[cell] + 1
+			queue.append(next)
+	return steps
+
+## Whoever is behind the crossing of this raid goes to it first, although there may be a shorter way to the village.
+## Such cells count their steps from LEAD on. Without the crossing everybody goes the common way.
+func _lead_over(raids: RefCounted, sim: RefCounted, way: Dictionary, steps: Dictionary) -> void:
+	var site: Dictionary = sim.river.plan.get(way.get("id", ""), {})
+	if site.is_empty() or not raids.dry_cell(sim, site.cells[0]):
+		return
+	var bank := Vector2i(int(way.x), int(way.y))
+	var inner: Vector2i = site.near if bank == site.far else site.far
+	if not steps.has(inner):
+		return
+	var land := _land_behind(raids, sim, way)
+	var across := Vector2i(absi(site.along.y), absi(site.along.x))
+	var queue: Array[Vector2i] = []
+	for lane: Vector2i in [inner, inner + across, inner - across]:
+		if steps.has(lane) and int(steps[lane]) < LEAD:
+			queue.append(lane)
+	var lead := {}
+	var head := 0
+	while head < queue.size():
+		var cell := queue[head]
+		head += 1
+		for side: Vector2i in World.DIRECTIONS:
+			var next := cell + side
+			if not lead.has(next) and (next in site.cells or land.has(next)) and raids.dry_cell(sim, next):
+				lead[next] = int(lead.get(cell, LEAD)) + 1
+				queue.append(next)
+	steps.merge(lead, true)
+
+## Places behind the crossing that the lookouts have named. The group keeps them even when somebody has broken the bridge
+## since then: it comes from the same side and has to go around.
+func _gather_beyond(raids: RefCounted, sim: RefCounted, raid_id: String, center: Dictionary, entrance: Vector2i, count: int, breaches: Dictionary, way: Dictionary) -> Array[Vector2i]:
+	var site: Dictionary = sim.river.plan.get(way.id, {})
+	if site.is_empty():
+		return []
+	var anchor := Vector2i(raids.point(center).round())
+	var viewers := watchers(sim)
+	var taken := _occupied(raids, sim)
+	var villages := _villages(sim, anchor)
+	var land := _land_behind(raids, sim, way)
+	var fits := func(cell: Vector2i) -> bool:
+		return not taken.has(cell) and Vector2(cell).distance_to(Vector2(anchor)) >= NEAREST and not Fog.is_in_sight(cell, viewers) \
+			and not Placement.within_territory(villages, Vector2(cell), sim.TERRITORY)
+	_reach = FAR_REACH
+	var bank := Vector2i(int(way.x), int(way.y))
+	var open: bool = raids.dry_cell(sim, site.cells[0])
+	var inner: Vector2i = site.near if bank == site.far else site.far
+	for attempt in _attempts(sim, breaches).slice(1):
+		if attempt[1].is_empty() and not raids.open_cell(sim, entrance):
+			continue
+		var hidden: Array[Vector2i] = []
+		var steps := _spread(raids, sim, anchor, entrance, attempt[1], attempt[0], func(cell: Vector2i) -> bool:
+			if open:
+				return cell == inner
+			if land.has(cell) and fits.call(cell):
+				hidden.append(cell)
+			return hidden.size() >= count * 2)
+		if open and steps.has(inner):
+			_lead_over(raids, sim, way, steps)
+			hidden.assign(land.keys().filter(fits))
+		if hidden.size() < count:
+			continue
+		_remember(raid_id, entrance, steps)
+		# As near to the crossing as nobody sees them.
+		var rally := hidden[0]
+		for cell in hidden:
+			if land[cell] < land[rally]:
+				rally = cell
+		return _around(hidden, rally, count)
+	return []
 
 ## Everything the players and the residents can see, with a margin.
 static func watchers(sim: RefCounted) -> Array[Vector3i]:
@@ -156,6 +303,7 @@ func _covers(raids: RefCounted, sim: RefCounted, raid: Dictionary, anchor: Vecto
 	if _raid_id == raid.id and sim.clock < _search_at:
 		return false
 	_search_at = sim.clock + RETRY
+	_reach = REACH if raid.get("way", {}).is_empty() else FAR_REACH
 	var target: Dictionary = sim.data.buildings.get(raid.target, {})
 	if target.is_empty():
 		return false
@@ -174,6 +322,7 @@ func _covers(raids: RefCounted, sim: RefCounted, raid: Dictionary, anchor: Vecto
 		var steps := _spread(raids, sim, Vector2i(anchor.round()), root, attempt[1], attempt[0], func(place: Vector2i) -> bool:
 			missing.erase(place)
 			return missing.is_empty())
+		_lead_over(raids, sim, raid.get("way", {}), steps)
 		if steps.has(cell):
 			_remember(raid.id, root, steps)
 			return true
@@ -198,7 +347,7 @@ static func _passable(raids: RefCounted, sim: RefCounted, cell: Vector2i, wades:
 func _spread(raids: RefCounted, sim: RefCounted, anchor: Vector2i, root: Vector2i, breaches: Dictionary, through_trees: bool, enough: Callable) -> Dictionary:
 	var steps := {root: 0}
 	var queue: Array[Vector2i] = [root]
-	var area := Rect2i(anchor - Vector2i.ONE * REACH, Vector2i.ONE * (REACH * 2 + 1))
+	var area := Rect2i(anchor - Vector2i.ONE * _reach, Vector2i.ONE * (_reach * 2 + 1))
 	var last := 1 << 30
 	var head := 0
 	while head < queue.size():
@@ -227,7 +376,9 @@ func _next(raids: RefCounted, sim: RefCounted, cell: Vector2i, wades := true) ->
 	for x in range(-1, 2):
 		for y in range(-1, 2):
 			var next := cell + Vector2i(x, y)
-			if next == cell or int(_steps.get(next, here)) >= here or not _passable(raids, sim, next, wades):
+			var there := int(_steps.get(next, here))
+			# The way over the crossing of this raid leaves it only at its near end.
+			if next == cell or there >= here or (here > LEAD + 1 and there < LEAD) or not _passable(raids, sim, next, wades):
 				continue
 			# Nobody cuts the corner of a tree, of the water or of a wall that has just risen.
 			if x != 0 and y != 0 and not [cell + Vector2i(x, 0), cell + Vector2i(0, y)].all(func(side: Vector2i) -> bool:

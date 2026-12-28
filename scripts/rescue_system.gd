@@ -453,7 +453,7 @@ static func far_score(cell: Vector2i, _depth: int, seed_value: int) -> int:
 	return hash([seed_value, cell, "far"])
 
 static func empty_ground(sim: RefCounted, cell: Vector2i) -> bool:
-	return open_cell(sim, cell) and sim.world.resource_at(cell).is_empty()
+	return open_cell(sim, cell) and not sim.world.is_water(cell) and sim.world.resource_at(cell).is_empty()
 
 static func open_cell(sim: RefCounted, cell: Vector2i) -> bool:
 	return not sim.navigation_blockers().has(cell) and sim.can_move(Vector2(cell))

@@ -37,6 +37,7 @@ const Homes = preload("res://scripts/homes.gd")
 const Growth = preload("res://scripts/village_growth.gd")
 const Trenches = preload("res://scripts/trench_system.gd")
 const Drawbridge = preload("res://scripts/drawbridge.gd")
+const RiverWorks = preload("res://scripts/river_works.gd")
 const Prologue = preload("res://scripts/prologue.gd")
 const BUILDINGS := Economy.BUILDINGS
 const REACH := 2.25
@@ -91,7 +92,7 @@ const COMMAND_INTERVALS := {
 	"rescue": 0.35, "open_chest": 0.35, "transfer": 0.16, "order": 0.22, "slot_move": 0.10,
 	"stock_move": 0.10, "resident_item_move": 0.10,
 	"slot_split": 0.16, "slot_drop": 0.20, "craft": 0.25, "equip": 0.08,
-	"pickup": 0.20, "dig": 0.35, "plant": 0.3, "harvest_crop": 0.3, "use_item": 0.3,
+	"pickup": 0.20, "dig": 0.35, "river": 0.35, "plant": 0.3, "harvest_crop": 0.3, "use_item": 0.3,
 	"work": 0.30, "job": 0.25, "use_building": 0.25, "fence_line": 0.40,
 	"upgrade_fence": 0.30, "upgrade_weapon": 0.30,
 	"convert_gate": 0.30, "set_gate": 0.30, "demolish": 0.15,
@@ -104,7 +105,7 @@ const COMMAND_INTERVALS := {
 }
 
 # A person lying in the snow needs both hands to get out.
-const HAND_ACTIONS := ["gather", "mine", "attack", "bow_draw", "bow_release", "found", "build", "fence_line", "demolish", "work", "dig", "plant", "harvest_crop", "use_skill"]
+const HAND_ACTIONS := ["gather", "mine", "attack", "bow_draw", "bow_release", "found", "build", "fence_line", "demolish", "work", "dig", "river", "plant", "harvest_crop", "use_skill"]
 
 var world: RefCounted
 var drifts := Drifts.new()
@@ -126,6 +127,8 @@ var sunk: Dictionary[String, Dictionary] = {}
 var fallen := Fallen.new()
 # Heroes who dig trenches.
 var trenches := Trenches.new()
+# The bridges over the rivers and the old dams.
+var river := RiverWorks.new()
 # New heroes who still lie where they came into the world.
 var prologue := Prologue.new()
 var combat_until := {}
@@ -173,6 +176,7 @@ func open(seed: int, path: String) -> String:
 	combat_until.clear()
 	fallen = Fallen.new()
 	trenches = Trenches.new()
+	river = RiverWorks.new()
 	prologue = Prologue.new()
 	world_sound_serial = 0
 	recovered = loaded.get("recovered", false)
@@ -241,6 +245,7 @@ func open(seed: int, path: String) -> String:
 	for id in data.buildings:
 		index_building(id)
 	_widen_saved_gates()
+	river.open(self)
 	_lay_bridges()
 	for id in data.buildings:
 		var building: Dictionary = data.buildings[id]
@@ -715,6 +720,7 @@ func logout(peer: int) -> void:
 		respawn(id, data.players[id])
 	fallen.forget(id)
 	trenches.stop(id)
+	river.stop(id)
 	prologue.forget(id)
 	intents.erase(id)
 	combat_until.erase(id)
@@ -841,6 +847,7 @@ func advance(delta: float) -> void:
 	_advance_sunk(delta)
 	fallen.advance(self, delta)
 	trenches.advance(self, delta)
+	river.advance(self, delta)
 	prologue.advance(clock)
 	if thawed:
 		raid.leave_stranded(self, raid.living_ids(self, data.first_raid.id))
@@ -944,6 +951,9 @@ func snow_speed(id: String, speed: float) -> float:
 	if gale:
 		speed *= Winter.WALKER_PACE
 	speed *= traps.pace(id)
+	var walker: Dictionary = data.bandits.get(id, data.npcs.get(id, {}))
+	if not walker.is_empty() and wades(position(walker)):
+		speed = minf(speed, RiverWorks.FORD_PACE)
 	var state: Dictionary = snowbound.get(id, {})
 	return speed if state.is_empty() else minf(speed, Drifts.speed(state.stage, state.depth))
 
@@ -995,7 +1005,12 @@ func _advance_ice(delta: float) -> void:
 		emit_world_sound("ice-crack", events.creak)
 	if not events.has("broken"):
 		return
-	var broken: Array[Vector2i] = events.broken
+	break_ice(events.broken)
+
+## Whoever stands on these cells falls into the water.
+func break_ice(broken: Array[Vector2i]) -> void:
+	if broken.is_empty():
+		return
 	emit_world_sound("ice-break", Vector2(broken[0]))
 	for id: String in intents.keys():
 		if Vector2i(position(data.players[id]).round()) in broken:
@@ -1085,6 +1100,8 @@ func command(peer: int, action: String, args: Array) -> String:
 		fallen.let_go(id)
 		if action != "dig":
 			trenches.stop(id)
+		if action != "river":
+			river.stop(id)
 	if action in ["bow_draw", "bow_cancel", "bow_release"]:
 		return _bow_action(id, player, intent, action, args)
 	if action == "attack" and equipped_item(player) == "bow":
@@ -1238,6 +1255,9 @@ func command(peer: int, action: String, args: Array) -> String:
 		"pickup":
 			if args.size() == 1 and args[0] is String and args[0].length() <= 24:
 				return pickup_item(player, args[0], 2147483647, id)
+		"river":
+			if args.size() == 1 and args[0] is String and args[0].length() <= 24:
+				return river.use(self, id, args[0])
 		"dig":
 			if args.size() == 1 and args[0] is Vector2i and safe_cell(args[0]):
 				return dig(id, player, args[0])
@@ -2222,9 +2242,19 @@ func _lay_bridges() -> void:
 	for cell in before:
 		if world.is_swimmable(cell):
 			gone[cell] = true
+	_send_ashore(gone)
+
+## The ways over the river have changed. `gone` holds the cells that nobody can walk on any more.
+func crossings_changed(gone: Dictionary) -> void:
+	_bridges_changed = true
+	if raid != null:
+		raid.march.renew()
+	_send_ashore(gone)
+
+## A bridge is gone. Heroes and raiders fall into the water, the others jump ashore.
+func _send_ashore(gone: Dictionary) -> void:
 	if gone.is_empty():
 		return
-	# The gate broke down or the land changed. Heroes and raiders fall into the water, the others jump ashore.
 	for group: String in ["npcs", "animals", "captives"]:
 		for actor: Dictionary in data[group].values():
 			var cell := Vector2i(position(actor).round())
@@ -3190,6 +3220,14 @@ func _hit_bandit(actor: Dictionary, bandit_id: String, damage: float, origin: Ve
 			return "engine_broken"
 	return "engine_hit" if result == "bandit_hit" and Raids.Engines.is_engine(variant) else result
 
+## The flood takes a raider. The hero who let the water loose gets the experience.
+func flood_hit(slayer: String, bandit_id: String, damage: float) -> void:
+	var where := position(data.bandits[bandit_id])
+	if data.players.has(slayer) and slayer in sessions.values():
+		_hit_bandit(data.players[slayer], bandit_id, damage, where, true)
+	else:
+		(rescue if data.bandits[bandit_id].has("camp_id") else raid).hit(bandit_id, damage, where, true)
+
 func respawn(id: String, player: Dictionary) -> void:
 	fallen.forget(id)
 	prologue.forget(id)
@@ -3286,6 +3324,9 @@ func refresh_moving() -> void:
 		var friend := fallen.helped_by(id)
 		if not friend.is_empty():
 			record.lifting = friend
+		var labor := river.labor(self, id)
+		if not labor.is_empty():
+			record.river_work = labor
 		var digging := trenches.public(self, id)
 		if not digging.is_empty():
 			record.digging = digging
@@ -3423,6 +3464,8 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 		result.ice = cracks
 	if world.has_trenches():
 		result.trenches = world.trench_list()
+	if not river.plan.is_empty():
+		result.river = river.public(self)
 	var strikes := storms.visible_strikes(point)
 	if not strikes.is_empty():
 		result.strikes = strikes

@@ -8,6 +8,8 @@ const Motion = preload("res://scripts/asset_motion_3d.gd")
 const SwimMotion = preload("res://scripts/swim_motion_3d.gd")
 const SnowMotion = preload("res://scripts/snow_motion_3d.gd")
 const TrenchWorks = preload("res://scripts/trench_works_3d.gd")
+const RiverWorks = preload("res://scripts/river_works.gd")
+const RiverWorks3D = preload("res://scripts/river_works_3d.gd")
 const Drifts = preload("res://scripts/snow_drifts.gd")
 const World = preload("res://scripts/world_system.gd")
 const Placement = preload("res://scripts/building_placement.gd")
@@ -234,6 +236,8 @@ var _calendar := 0.0
 var _village := VillageGround.new()
 var yard_things := YardThings.new()
 var trench_works := TrenchWorks.new()
+## The bridges, fords and dams of the rivers.
+var river := RiverWorks3D.new()
 var _hearths := Hearths.new()
 var _wildfire := Wildfire.new()
 var sounds := WorldSounds.new()
@@ -296,6 +300,8 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 		var animation: AnimationPlayer = _entities.get("players:" + id, {}).get("animation")
 		return animation.current_animation_position if is_instance_valid(animation) and animation.current_animation == SnowMotion.DIG else 0.0
 	add_child(trench_works)
+	river.setup(_terrain, _models, motion.ground_fx, fog.is_explored)
+	add_child(river)
 	_boss_marks.setup(_ground, motion.ground_fx)
 	_boss_marks.shaken = _shake
 	_boss_marks.preferences(_quality == "low", _reduced_motion)
@@ -637,7 +643,7 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 func _lay_bridges(buildings: Dictionary) -> void:
 	bridges = Drawbridge.all(_world, buildings, _occupied)
 	_world.set_bridged(Drawbridge.covered(_world, buildings, bridges))
-	_lowered.clear()
+	_lowered = river.decks()
 	for id in bridges:
 		if not Placement.gate_open(buildings[id]):
 			continue
@@ -685,9 +691,13 @@ func _renew_fade(entity: Dictionary) -> void:
 ## Brings the land in line with the trenches of the server. Returns whether anything changed.
 func _flood(snapshot: Dictionary, later: bool) -> bool:
 	var trenches: PackedInt32Array = snapshot.get("trenches", PackedInt32Array())
-	if trenches == _world.trench_list():
-		return false
-	var changed: Array[Vector2i] = _terrain.flood(World.trench_cells(trenches), later)
+	river.learn(_world, snapshot.get("river", {}))
+	var changed: Array[Vector2i] = []
+	var channels := RiverWorks.channels_of(river.sites)
+	var shallows := RiverWorks.shallows_of(river.sites)
+	if trenches != _world.trench_list() or channels != _world.channels() or shallows != _world.shallows():
+		changed = _terrain.flood(World.trench_cells(trenches), later, channels, shallows)
+	RiverWorks.lay(_world, river.sites, river.states)
 	if changed.is_empty():
 		return false
 	motion.drifts.drifts.setup(_world)
@@ -1135,6 +1145,8 @@ func _process(delta: float) -> void:
 	_building_damage.visible = not quiet
 	_building_damage.advance(delta, camera.size)
 	trench_works.advance()
+	river.survey(_camera_center, _surface_revision, _reduced_motion)
+	river.advance(delta)
 	motion.wind = weather.wind
 	motion.climate = Vector2(weather.wet, weather.snow)
 	sounds.voices.weather(weather.snow > 0.3, weather.kind == "storm")
@@ -2044,6 +2056,9 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	if data.has("digging"):
 		entity.labor = SnowMotion.DIG
 		motion.aim(entity, Vector2(data.digging.cell) - target)
+	elif data.has("river_work"):
+		entity.labor = &"Build"
+		motion.aim(entity, data.river_work.at - target)
 	elif entity.labor != &"" and distance <= 0.012:
 		_face_work(entity, target)
 	var hand := "hammer" if entity.labor == &"Build" else ("" if entity.lifting else held)

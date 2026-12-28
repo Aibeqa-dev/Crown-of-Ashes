@@ -36,6 +36,7 @@ const Warriors = preload("res://scripts/raid_warriors.gd")
 const RaidRules = preload("res://scripts/raid_rules.gd")
 # Seconds of calendar time before a raid when the lookouts speak up. Six hours of a game day.
 const RAID_WARNING := 120.0
+const RIVER_NEWS_DISTANCE := 16.0
 const Pack = preload("res://scripts/pack_inventory.gd")
 const Items = preload("res://scripts/inventory_system.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
@@ -46,6 +47,8 @@ const Profiles = preload("res://scripts/character_profiles.gd")
 const Resources = preload("res://scripts/resource_rules.gd")
 const Trenches = preload("res://scripts/trench_system.gd")
 const Drawbridge = preload("res://scripts/drawbridge.gd")
+const RiverSites = preload("res://scripts/river_sites.gd")
+const RiverWorks = preload("res://scripts/river_works.gd")
 const Obstacles = preload("res://scripts/obstacles.gd")
 const BOW_DRAW_SECONDS := preload("res://scripts/simulation.gd").BOW_DRAW_SECONDS
 const RANGE_SQUARED := 2.25 * 2.25
@@ -136,6 +139,15 @@ const RESULTS := {
 	"gate_widened": ["Ворота расширены до трёх секций.", "The gate now spans three fence sections."],
 	"gate_opened": ["Ворота открыты.", "Gate opened."],
 	"gate_closed": ["Ворота закрыты.", "Gate closed."],
+	"bridge_breaking": ["Ломаем мост. Стойте на берегу и не отходите.", "Breaking the bridge. Stay on the bank."],
+	"bridge_mending": ["Чиним мост. Не отходите от берега.", "Mending the bridge. Stay on the bank."],
+	"bridge_materials": ["Для моста нужно 6 древесины.", "The bridge takes 6 wood."],
+	"bridge_step_off": ["Сойдите с моста на берег.", "Step off the bridge first."],
+	"dam_mending": ["Чиним старую плотину. Не отходите от неё.", "Mending the old dam. Stay beside it."],
+	"dam_materials": ["Для плотины нужно 10 древесины и 6 камня.", "The dam takes 10 wood and 6 stone."],
+	"dam_filling": ["Плотина ещё набирает воду.", "The dam is still filling up."],
+	"dam_opened": ["Плотина открыта! Вода пошла вниз по реке.", "The dam is open! The water runs down the river."],
+	"dam_flooding": ["Вода ещё идёт. Плотину можно будет чинить, когда она спадёт.", "The water is still running. Mend the dam when it has fallen."],
 	"bridge_lowered": ["Ворота открыты, мост опущен.", "The gate is open and the bridge is down."],
 	"bridge_raised": ["Ворота закрыты, мост поднят.", "The gate is closed and the bridge is up."],
 	"gate_occupied": ["Дождитесь, пока в воротах и на мосту никого не будет.", "Wait until nobody is in the gate or on the bridge."],
@@ -1289,7 +1301,9 @@ func _snapshot(next: Dictionary) -> void:
 			_show_death(current)
 	var dug: Dictionary = previous.get("digging", {})
 	var was_trench: bool = not dug.is_empty() and world.is_trench(dug.cell)
+	var river: Dictionary = view.river.states
 	view.set_snapshot(frame, own_id)
+	_observe_river(river, frame.get("river", {}))
 	if not dug.is_empty() and world.is_trench(dug.cell) != was_trench:
 		hud.notify(loc("Ров засыпан.", "The trench is filled in.") if was_trench \
 			else loc("Клетка выкопана, вода пошла. Копайте следующую рядом.", "The tile is dug and water flows in. Dig the next one beside it."))
@@ -1453,6 +1467,9 @@ func _observe_raid(raid: Dictionary) -> void:
 		var omens := PackedStringArray([loc("Дозорные видят дым чужих костров: варвары близко.", "Smoke of strange campfires on the horizon: barbarians are near.")])
 		if RaidRules.is_army(int(raid.get("day", 1))):
 			omens.append(loc("Идёт целая армия.", "A whole army is coming."))
+		match raid.get("way", {}).get("kind", ""):
+			RiverSites.BRIDGE: omens.append(loc("Они пойдут через мост. Он отмечен на карте.", "They will come over a bridge. It is marked on the map."))
+			RiverSites.FORD: omens.append(loc("Они пойдут через брод. Он отмечен на карте.", "They will come through a ford. It is marked on the map."))
 		for boss in Bosses.leaders(int(raid.get("wave", 1))):
 			omens.append(str(Clans.text(Bosses.BOSSES[boss], "omen", language)))
 		for engine in _kinds_of(Engines.train(int(raid.get("wave", 1)))):
@@ -2295,12 +2312,17 @@ func gather() -> void:
 			var cell: Vector2i = target.cell
 			view.face_target(Vector2(cell))
 			session.send_action("mine" if target.source in MINE_SOURCES else "gather", [cell])
+		"river":
+			view.face_target(RiverWorks.work_point(view.river.sites[id], player_position()))
+			session.send_action("river", [id])
 		"feedback": hud.notify(message(target.code))
 
 func _interaction_target() -> Dictionary:
 	var friend := _fallen_friend()
 	if not friend.is_empty():
 		return {"action": "lift", "id": friend}
+	if player_record().has("river_work"):
+		return {"action": "river", "id": player_record().river_work.site}
 	var working: String = frame.get("manual_work", "")
 	if not working.is_empty() and _building_within_reach(working) and not str(frame.buildings[working].get("fence_line", "")).is_empty():
 		return {"action": "work", "id": working}
@@ -2341,6 +2363,9 @@ func _interaction_target() -> Dictionary:
 		return {"action": "storage", "id": hud.nearby_storage_id}
 	if not pointed.is_empty() and _building_within_reach(pointed):
 		return {"action": "building", "id": pointed}
+	var crossing := RiverWorks.nearby(view.river.sites, player_position())
+	if not crossing.is_empty() and not world.is_bridged(Vector2i(player_position().round())):
+		return {"action": "river", "id": crossing}
 	var aimed_resource := _pointed_resource(pointer)
 	if not aimed_resource.is_empty():
 		return aimed_resource
@@ -2436,6 +2461,7 @@ func _update_interaction_hint() -> void:
 					verb = loc("Остановить работу", "Stop work")
 				hint = "%s · %s · %s %d%%" % [key, verb, hud.building_name(site.type), floori(progress)]
 			"resource": hint = _resource_hint(target, key)
+			"river": hint = _river_hint(target.id, key)
 			"feedback": hint = _hover_hint()
 			# Pickups, captives and chests already display a prompt next to their sprites.
 			"storage": hint = "%s · %s" % [key, loc("Открыть склад", "Open warehouse")
@@ -2448,6 +2474,40 @@ func _update_interaction_hint() -> void:
 					caption = loc("Осмотреть и ремонтировать · %s", "Inspect and repair · %s") % caption
 				hint = "%s · %s" % [key, caption]
 	hud.set_interaction_hint(hint)
+
+func _river_hint(id: String, key: String) -> String:
+	var state: Dictionary = view.river.states.get(id, {})
+	var kind: String = view.river.sites[id].kind
+	var work: Dictionary = player_record().get("river_work", {})
+	if work.get("site") == id:
+		var verb := loc("Чиним плотину", "Mending the dam")
+		if kind == RiverSites.BRIDGE:
+			verb = loc("Чиним мост", "Mending the bridge") if state.broken else loc("Ломаем мост", "Breaking the bridge")
+		return "%s · %d%% · %s · %s" % [verb, floori(100.0 * float(work.share)), key, loc("Остановиться", "Stop")]
+	var price: String = hud.cost_text(RiverWorks.price(kind))
+	if kind == RiverSites.BRIDGE:
+		return "%s · %s" % [key, loc("Починить мост · ", "Mend the bridge · ") + price if state.broken else loc("Сломать мост", "Break the bridge")]
+	match str(state.state):
+		RiverWorks.FILLING: return loc("Плотина набирает воду · %d%%", "The dam is filling up · %d%%") % floori(100.0 * float(state.share))
+		RiverWorks.READY: return "%s · %s" % [key, loc("Открыть плотину", "Open the dam")]
+		RiverWorks.FLOOD: return loc("Вода идёт вниз по реке", "The water runs down the river")
+	return "%s · %s" % [key, loc("Починить старую плотину · ", "Mend the old dam · ") + price]
+
+## Whoever is near hears what has become of a bridge or a dam.
+func _observe_river(before: Dictionary, now: Dictionary) -> void:
+	for id: String in now:
+		if not before.has(id) or not view.river.sites.has(id):
+			continue
+		var near := player_position().distance_to(Vector2(view.river.sites[id].near)) <= RIVER_NEWS_DISTANCE
+		if now[id].has("broken"):
+			if near and now[id].broken != before[id].broken:
+				hud.notify(loc("Мост сломан. Варварам придётся идти в обход.", "The bridge is down. The barbarians have to go around.") if now[id].broken
+					else loc("Мост снова цел.", "The bridge is whole again."))
+		elif now[id].state != before[id].state:
+			if near and now[id].state == RiverWorks.FILLING:
+				hud.notify(loc("Плотина закрыта. Вода наберётся примерно за две минуты.", "The dam is shut. It fills up in about two minutes."))
+			elif now[id].state == RiverWorks.READY:
+				hud.notify(loc("Плотина полна. Откройте её, когда варвары пойдут вброд.", "The dam is full. Open it when the barbarians wade through the ford."))
 
 func _resource_hint(target: Dictionary, key: String) -> String:
 	var source: String = target.source

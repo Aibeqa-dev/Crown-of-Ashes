@@ -119,6 +119,9 @@ func _check_digging() -> void:
 
 func _check_moat() -> void:
 	_open(_path + "-moat")
+	# The raiders shall find no other way over the water.
+	sim.river.plan.clear()
+	sim.river._lay(sim)
 	Village.settle(sim, hero, 200.0, {"log": 20})
 	var low := Vector2i(100000, 100000)
 	var high := -low
