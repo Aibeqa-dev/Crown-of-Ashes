@@ -14,6 +14,7 @@ const CAMP_FIRE := 0.5
 const CAGE := 0.65
 const CHEST := 0.42
 const SITE := 0.8
+const CART := 0.7
 ## Moves are checked in steps no longer than this, so that a dash cannot leap over a trunk.
 const STEP := 0.25
 const NEAR := 4.0
@@ -37,7 +38,7 @@ static func building_radius(building: Dictionary) -> float:
 		return BURNING_TAR
 	return BUILDINGS.get(building.type, 0.0) if float(building.progress) > 0.0 else 0.0
 
-## Places, camp fires, chests and cages near a point as circles. The records look the same on the host and in a snapshot.
+## Places, camp fires, chests, carts and cages near a point as circles. The records look the same on the host and in a snapshot.
 static func loose(point: Vector2, sites: Dictionary, camps: Dictionary, captives: Dictionary) -> Array[Vector3]:
 	var found: Array[Vector3] = []
 	for site: Dictionary in sites.values():
@@ -49,12 +50,14 @@ static func loose(point: Vector2, sites: Dictionary, camps: Dictionary, captives
 			_add(found, point, Vector2(circle.x, circle.y), circle.z)
 		if camp.has("chest"):
 			_add(found, point, camp.chest, CHEST)
+		for cart: Vector2 in camp.get("carts", []):
+			_add(found, point, cart, CART)
 	for captive: Dictionary in captives.values():
 		if str(captive.get("owner", "")).is_empty():
 			_add(found, point, Placement.point(captive), CAGE)
 	return found
 
-## The cells of all places, camp fires, chests and cages.
+## The cells of all places, camp fires, chests, carts and cages.
 static func landmarks(sites: Dictionary, camps: Dictionary, captives: Dictionary) -> Dictionary:
 	var cells := {}
 	for site: Dictionary in sites.values():
@@ -66,6 +69,8 @@ static func landmarks(sites: Dictionary, camps: Dictionary, captives: Dictionary
 			cells[cell] = true
 		if camp.has("chest"):
 			cells[Vector2i(camp.chest.round())] = true
+		for cart: Vector2 in camp.get("carts", []):
+			cells[Vector2i(cart.round())] = true
 	for captive: Dictionary in captives.values():
 		if str(captive.get("owner", "")).is_empty():
 			cells[Vector2i(Placement.point(captive).round())] = true

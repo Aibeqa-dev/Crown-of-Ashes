@@ -28,6 +28,7 @@ const ANGER_SIGHT := 13.0
 const COURAGE := 0.3
 const REGION_OFFSETS := [Vector2i.ZERO, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP,
 	Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]
+const NEVER := 1.0e15
 const NO_CELL := Vector2i(1000000, 1000000)
 
 var _simulation: WeakRef
@@ -100,6 +101,23 @@ func nearby(point: Vector2, radius: float) -> Array[String]:
 	return candidates
 
 
+## An animal that comes for a while and never returns after death, see map_events.gd.
+func add_visitor(id: String, species: String, cell: Vector2i) -> void:
+	var sim: RefCounted = _simulation.get_ref()
+	sim.data.animals[id] = _new_animal(sim, species, cell, 0)
+	sim.data.animals[id].visitor = true
+	_index(id, cell)
+
+
+func remove(id: String) -> void:
+	var sim: RefCounted = _simulation.get_ref()
+	if sim.data.animals.has(id):
+		_region_members[_region(_home(sim.data.animals[id]))].erase(id)
+		sim.data.animals.erase(id)
+	_calm(id, {})
+	_routes.erase(id)
+
+
 func hit(id: String, damage: float, attacker_pos: Vector2) -> String:
 	var sim: RefCounted = _simulation.get_ref()
 	var animal: Dictionary = sim.data.animals.get(id, {})
@@ -126,6 +144,8 @@ func hit(id: String, damage: float, attacker_pos: Vector2) -> String:
 	var cycle := int(animal.get("cycle", 0))
 	var salt := id.hash() + cycle
 	animal.respawn_at = sim.clock + Catalog.DAY_SECONDS * _pick_range(_home(animal), salt, rule.respawn_days)
+	if animal.has("visitor"):
+		animal.respawn_at = NEVER
 	var loot := {}
 	for item in rule.loot:
 		var entry: Dictionary = rule.loot[item]

@@ -18,6 +18,24 @@ const Tutorial = preload("res://scripts/tutorial.gd")
 const DeathScreen = preload("res://scripts/death_screen.gd")
 const FallenUI = preload("res://scripts/fallen_ui.gd")
 const Fallen = preload("res://scripts/fallen_heroes.gd")
+const MapEvents = preload("res://scripts/map_events.gd")
+const EVENT_NEWS := {
+	"caravan": {
+		"start": ["Караван варваров с добычей встал на отдых %s от деревни. Через день он уйдёт. Метка на карте (%s).",
+			"A barbarian caravan full of plunder rests to the %s of the village. It leaves in a day. See the map (%s)."],
+		"won": ["Караван разграблен. Все герои получили опыт.", "The caravan is plundered. All heroes gain experience."],
+		"lost": ["Караван варваров ушёл вместе с добычей.", "The barbarian caravan has left with its plunder."]},
+	"trader": {
+		"start": ["Раненый торговец ждёт помощи %s от деревни. Возьмите бинт, у вас один день. Метка на карте (%s).",
+			"A wounded trader waits for help to the %s of the village. Bring a bandage within a day. See the map (%s)."],
+		"won": ["Торговец спасён. Все герои получили опыт.", "The trader is saved. All heroes gain experience."],
+		"lost": ["Торговец не дождался помощи.", "Nobody came in time to help the trader."]},
+	"wolves": {
+		"start": ["Стая волков устроила логово %s от деревни. Через два дня она уйдёт. Метка на карте (%s).",
+			"A wolf pack has settled to the %s of the village. It leaves in two days. See the map (%s)."],
+		"won": ["Стая волков перебита. Заберите добычу из логова. Все герои получили опыт.", "The wolf pack is slain. Take the spoils from the den. All heroes gain experience."],
+		"lost": ["Стая волков ушла от деревни.", "The wolf pack has left the village."]},
+}
 const Prologue = preload("res://scripts/prologue.gd")
 const Drifts = preload("res://scripts/snow_drifts.gd")
 const GameAudio = preload("res://scripts/game_audio.gd")
@@ -191,6 +209,9 @@ const RESULTS := {
 	"place_stands": ["Здесь стоит старая постройка. Её не снести.", "An old building stands here. It cannot be removed."],
 	"chest_empty": ["Этот сундук уже пуст.", "This chest is already empty."],
 	"chest_no_room": ["На земле слишком много вещей. Соберите что-нибудь и откройте сундук снова.", "Too many things lie on the ground. Pick some up and open the chest again."],
+	"trader_tended": ["Торговец спасён. Он отдал вам товары и украшение, подберите их с земли.", "The trader is saved. Pick up the goods and the trinket he gave you."],
+	"trader_needs_bandage": ["Торговцу нужен бинт или снадобье. Бинт делается в инвентаре: 2 волокна и 1 трава.", "The trader needs a bandage or a remedy. Craft a bandage in the inventory: 2 fiber and 1 herb."],
+	"trader_gone": ["Помощь здесь уже не нужна.", "Nobody needs help here any more."],
 	"rescue_found_first": ["Человек свободен. Он ждёт, когда вы достроите центр поселения.", "The person is free and will wait for your village center to be completed."],
 	"rescue_needs_home": ["Человек свободен. Достройте дом жителя, чтобы он смог поселиться.", "The person is free. Finish a resident's house to give them a home."],
 	"rescue_beds": ["Человек свободен и ждёт свободного места в поселении.", "The person is free and waiting for housing to become available."],
@@ -363,6 +384,8 @@ var known_captive_camps: Array[String] = []
 var known_places := {}
 var known_village := {}
 var known_boons := {}
+## Results of the map events that the player has heard of, empty while an event lasts.
+var known_events := {}
 var observed_season := ""
 # What the client last told about the ice: that it bears people or that it melts.
 var observed_ice := ""
@@ -691,6 +714,7 @@ func show_menu(reason := "") -> void:
 	known_places = {}
 	known_village = {}
 	known_boons = {}
+	known_events.clear()
 	observed_season = ""
 	observed_ice = ""
 	ice_warned_at = -INF
@@ -1366,6 +1390,7 @@ func _snapshot(next: Dictionary) -> void:
 	_observe_season()
 	_observe_ice(current)
 	_observe_captives(initial)
+	_observe_events(initial)
 	hud.set_map(world, frame, own_id, view.fog)
 	inventory_view.refresh(frame, own_id)
 	clan_view.refresh(frame)
@@ -1616,6 +1641,29 @@ func _observe_village(initial: bool) -> void:
 			hud.notify("%s. %s" % [Village.text(Village.TITLE, language), loc("Её держат варвары. Победите всех, и деревня станет вашим вторым постом.",
 				"Barbarians hold it. Defeat them all, and the village becomes your second post.")])
 	known_village = village
+
+## An event comes unexpectedly and does not wait long, so the hero hears of it at once and of its end as well.
+func _observe_events(initial: bool) -> void:
+	var events: Dictionary = frame.get("events", {})
+	for id: String in known_events.keys():
+		if not events.has(id):
+			known_events.erase(id)
+	for id: String in events:
+		var event: Dictionary = events[id]
+		var result: String = event.result
+		if known_events.get(id) == result:
+			continue
+		var heard := known_events.has(id)
+		known_events[id] = result
+		if initial and not result.is_empty() or not EVENT_NEWS.has(event.kind):
+			continue
+		var news: Array = EVENT_NEWS[event.kind].get("start" if result.is_empty() else result, [])
+		if news.is_empty() or (not heard and not result.is_empty()):
+			continue
+		var text := loc(news[0], news[1])
+		if result.is_empty():
+			text = text % [MapEvents.side(event.side_from, Vector2(event.x, event.y), language), OS.get_keycode_string(settings.key("map"))]
+		hud.notify(text)
 
 func _observe_ice(hero: Dictionary) -> void:
 	var elapsed := float(frame.get("calendar_time", 0.0))
@@ -2402,7 +2450,7 @@ func gather() -> void:
 func _act_on(target: Dictionary) -> void:
 	var id := str(target.get("id", ""))
 	match target.action:
-		"rescue", "open_chest", "pickup", "lift": session.send_action(target.action, [id])
+		"rescue", "open_chest", "tend", "pickup", "lift": session.send_action(target.action, [id])
 		"light_brazier":
 			view.face_target(target.at)
 			session.send_action("light_brazier", target.brazier)
@@ -2439,6 +2487,9 @@ func _interaction_target() -> Dictionary:
 	var chest_camp: Dictionary = frame.get("camps", {}).get(chest_id, {})
 	if not chest_camp.is_empty() and int(chest_camp.remaining) == 0:
 		return {"action": "open_chest", "id": chest_id}
+	var stranger: String = view.get_nearby_stranger_id()
+	if not stranger.is_empty():
+		return {"action": "tend", "id": stranger}
 	var target := _aimed_target()
 	if target.is_empty():
 		target = _target_by_pointer()

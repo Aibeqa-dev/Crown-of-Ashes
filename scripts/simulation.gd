@@ -20,6 +20,7 @@ const Profiles = preload("res://scripts/character_profiles.gd")
 const Appearance = preload("res://art/character_sprites.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
+const MapEvents = preload("res://scripts/map_events.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Drifts = preload("res://scripts/snow_drifts.gd")
 const RiverIce = preload("res://scripts/river_ice.gd")
@@ -92,7 +93,7 @@ const HIT_MORALE := 5.0
 const VICTORY_MORALE := 15.0
 const COMMAND_INTERVALS := {
 	"gather": 0.30, "mine": 0.50, "attack": 0.64, "found": 0.40, "build": 0.30,
-	"rescue": 0.35, "open_chest": 0.35, "light_brazier": 0.35, "transfer": 0.16, "order": 0.22, "slot_move": 0.10,
+	"rescue": 0.35, "open_chest": 0.35, "light_brazier": 0.35, "tend": 0.35, "transfer": 0.16, "order": 0.22, "slot_move": 0.10,
 	"stock_move": 0.10, "resident_item_move": 0.10,
 	"slot_split": 0.16, "slot_drop": 0.20, "craft": 0.25, "equip": 0.08,
 	"pickup": 0.20, "dig": 0.35, "river": 0.35, "plant": 0.3, "harvest_crop": 0.3, "use_item": 0.3,
@@ -118,6 +119,7 @@ var worker_system: RefCounted
 var wildlife: RefCounted
 var raid: RefCounted
 var rescue: RefCounted
+var map_events: MapEvents
 var save_path: String
 var data: Dictionary
 var sessions := {}
@@ -268,6 +270,7 @@ func open(seed: int, path: String) -> String:
 	raid = Raids.new(self)
 	rescue = Rescues.new(self)
 	Growth.grow(self)
+	map_events = MapEvents.new(self)
 	storms = Storms.new()
 	storms.setup(self)
 	tree_falls = TreeFalls.new()
@@ -861,6 +864,7 @@ func advance(delta: float) -> void:
 	raid.advance(delta)
 	ballistas.advance(self)
 	rescue.advance(delta)
+	map_events.advance()
 	worker_system.advance(delta)
 	_retry_siege_loot()
 	services_elapsed += delta
@@ -1214,6 +1218,9 @@ func command(peer: int, action: String, args: Array) -> String:
 		"light_brazier":
 			if args.size() == 2 and args[0] is String and args[0].length() <= 80 and args[1] is int:
 				return rescue.spirits.kindle(self, id, args[0], args[1])
+		"tend":
+			if args.size() == 1 and args[0] is String and args[0].length() <= 24:
+				return map_events.tend(player, args[0])
 		"transfer":
 			if args.size() == 2 and args[0] is String and args[1] is bool:
 				return warehouse_transfer(owner, player, args[0], args[1])
@@ -3537,6 +3544,9 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 	var shrines: Dictionary = rescue.spirits.overview(self, point, rescue.CAMP_MARK_RANGE)
 	if not shrines.is_empty():
 		result.shrines = shrines
+	var events := map_events.overview()
+	if not events.is_empty():
+		result.events = events
 	var draw := _active_bow_draw(player, intents[id])
 	if not draw.is_empty():
 		result.bow_draw = {"id": draw.id, "ready_at": draw.ready_at}

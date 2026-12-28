@@ -96,7 +96,7 @@ const NIGHT_EXPOSURE := 1.45
 ## How far an old building leans, in radians, and how dark it is.
 const LEAN := 0.13
 const MOSS := 0.5
-const GROUPS := ["players", "npcs", "bandits", "animals", "buildings", "drops", "settlements", "camps", "chests", "captives", "sites", "places"]
+const GROUPS := ["players", "npcs", "bandits", "animals", "buildings", "drops", "settlements", "camps", "chests", "captives", "sites", "places", "strangers"]
 const PLACE_MODELS := {"smithy": "old_smithy", "mine": "lost_mine", "shrine": "shrine", "den": "bear_den"}
 const PLACE_WIDTH := 3.0
 const PLACE_NAME_HEIGHT := 2.5
@@ -1233,6 +1233,8 @@ func _chests() -> Dictionary:
 	for id: String in camps:
 		if camps[id].has("chest"):
 			chests[id] = {"x": camps[id].chest.x, "y": camps[id].chest.y, "opened": camps[id].opened, "remaining": camps[id].remaining, "place": camps[id].get("place", "")}
+			if camps[id].has("carts"):
+				chests[id].carts = camps[id].carts
 	return chests
 
 ## The houses of the rare places. They come with the camps too.
@@ -1245,10 +1247,23 @@ func _places() -> Dictionary:
 			places[id] = {"x": where.x, "y": where.y, "kind": camps[id].place, "opened": camps[id].get("opened", false)}
 	return places
 
+func get_nearby_stranger_id() -> String:
+	return _nearby_id("strangers")
+
+## Wounded traders. They come with the events of the map in a snapshot.
+func _strangers() -> Dictionary:
+	var strangers := {}
+	var events: Dictionary = _frame.get("events", {})
+	for id: String in events:
+		if events[id].kind == "trader" and events[id].result != "lost":
+			strangers[id] = {"x": events[id].x, "y": events[id].y, "opened": events[id].result == "won"}
+	return strangers
+
 func _records(group: String) -> Dictionary:
 	match group:
 		"chests": return _chests()
 		"places": return _places()
+		"strangers": return _strangers()
 	return _frame.get(group, {})
 
 ## An unlit brazier of a haunted shrine within reach: its camp and number, or nothing.
@@ -1692,6 +1707,11 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {}), at_once :
 					_update_actor_record(entity, data, target, spawned)
 			elif group == "captives":
 				entity.node.position = _ground(target)
+			elif group == "strangers":
+				entity.node.position = _ground(target)
+				if data.opened and not entity.get("on_feet", false):
+					entity.on_feet = true
+					Motion.play(entity.animation, &"Idle", true, 0.0 if spawned else 0.6)
 			elif group == "chests":
 				entity.visual.set_open(data.opened, not spawned and not _reduced_motion)
 			elif group == "camps":
@@ -1838,6 +1858,7 @@ func _entity_spec(group: String, id: String, data: Dictionary) -> String:
 		"captives": return "worker" if not str(data.get("owner", "")).is_empty() else "captive_cage"
 		"sites": return str(data.kind)
 		"places": return PLACE_MODELS[data.kind]
+		"strangers": return "merchant"
 	return id
 
 func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, target: Vector2, just_built: bool) -> Dictionary:
@@ -1863,7 +1884,7 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 		visual = Ballista.new()
 		visual.setup(_models.instantiate_model(spec), _reduced_motion)
 	else:
-		visual = _models.instantiate_model(spec, humanoid or group == "captives" or ambient != &"" or construct)
+		visual = _models.instantiate_model(spec, humanoid or group in ["captives", "strangers"] or ambient != &"" or construct)
 	if visual == null:
 		return {}
 	var holder := Node3D.new()
@@ -1939,10 +1960,16 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 	elif group == "chests":
 		holder.rotation.y = _heading_for(Vector2i(target.round())) * 0.12
 		extent = Vector3(0.74, 0.56, 0.46)
+		_park_carts(holder, data.get("carts", []))
 	elif group == "captives" and spec != "captive_cage":
 		visual.scale = Avatar.visual_scale()
 		extent = Vector3(0.58, Avatar.HERO_HEIGHT + 0.06, 0.58)
 		Avatar.apply(visual, _resident_look(id), "", "captive")
+	elif group == "strangers":
+		visual.scale = Avatar.visual_scale()
+		extent = Vector3(0.58, Avatar.HERO_HEIGHT + 0.06, 0.58)
+		holder.rotation.y = _heading_for(Vector2i(target.round()))
+		Avatar.apply(visual, _resident_look(id), "", "merchant")
 	else:
 		_models.fit_model(visual, Vector2.ONE * (1.1 if spec == "captive_cage" else 0.88))
 		if spec == "captive_cage":
@@ -1973,7 +2000,11 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 		holder.add_child(fire)
 		if _look != null:
 			_look.kindle(fire, visual)
-	if humanoid or group in ["animals", "captives"]:
+	if group == "strangers":
+		# He lies on his back until somebody helps him.
+		if Motion.play(animation, &"Death", false, 0.0):
+			animation.seek(animation.current_animation_length, true)
+	elif humanoid or group in ["animals", "captives"]:
 		Motion.play(animation, &"Idle", true)
 	elif construct:
 		if Motion.play(animation, &"Construct", false, 0.0, 1.4):
@@ -2061,6 +2092,15 @@ func _weather_building(entity: Dictionary, data: Dictionary) -> void:
 	var turn := float(posmod(hash(entity.id), 7) - 3) / 3.0
 	if not Placement.is_fence(data.type):
 		entity.visual.rotation.z = LEAN * wear * (turn if turn != 0.0 else 0.6)
+
+## The carts of a caravan stand beside its chest, each on its own piece of the ground.
+func _park_carts(holder: Node3D, carts: Array) -> void:
+	for index in carts.size():
+		var cart := MeshInstance3D.new()
+		cart.name = "Cart%d" % index
+		cart.mesh = YardThings.mesh_of("cart")
+		holder.add_child(cart)
+		cart.transform = holder.transform.affine_inverse() * Transform3D(Basis(Vector3.UP, 0.5 + 2.3 * index), _ground(carts[index]))
 
 func _barbarian_name(variant: String) -> String:
 	if Bosses.is_boss(variant):
@@ -2759,7 +2799,7 @@ func _nearby_id(group: String, foreign_packs := false) -> String:
 	var origin := _point(player)
 	var selected := ""
 	var limit := PICKUP_REACH * PICKUP_REACH + 0.0001
-	var entries: Dictionary = _chests() if group == "chests" else _frame.get(group, {})
+	var entries := _records(group)
 	for id: String in entries:
 		var record: Dictionary = entries[id]
 		if record.get("opened", false):
@@ -2783,6 +2823,7 @@ func _update_hint() -> void:
 		return
 	var captive: Dictionary = _frame.get("captives", {}).get(get_nearby_captive_id(), {})
 	var chest: Dictionary = _chests().get(get_nearby_chest_id(), {})
+	var stranger: Dictionary = _strangers().get(get_nearby_stranger_id(), {})
 	var drop_id := get_nearby_drop_id()
 	if _target_known:
 		drop_id = _target[1] if _target[0] == "drops" else ""
@@ -2807,6 +2848,9 @@ func _update_hint() -> void:
 		if chest.place == "den":
 			message = "Забрать мех" if _language == "ru" else "Take the furs"
 		anchor = _ground(_point(chest)) + Vector3.UP * 0.9
+	elif not stranger.is_empty():
+		message = "Перевязать торговца" if _language == "ru" else "Dress the trader’s wounds"
+		anchor = _ground(_point(stranger)) + Vector3.UP * 0.9
 	elif not drop.is_empty():
 		var item := str(drop.get("item", ""))
 		if _is_foreign_pack(drop):

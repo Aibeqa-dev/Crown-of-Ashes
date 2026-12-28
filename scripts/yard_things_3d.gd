@@ -46,11 +46,11 @@ func _keep(id: String, building: Node3D, yard: Array, ground: Callable, land: in
 	for thing: Array in things:
 		var visual := MeshInstance3D.new()
 		visual.name = thing[0]
-		visual.mesh = _mesh(thing[0])
+		visual.mesh = mesh_of(thing[0])
 		holder.add_child(visual)
 		visual.global_transform = Transform3D(Basis(Vector3.UP, thing[2]), ground.call(thing[1]))
 
-static func _mesh(kind: String) -> Mesh:
+static func mesh_of(kind: String) -> Mesh:
 	var scene: Node = (load(MODEL % kind) as PackedScene).instantiate()
 	var found: MeshInstance3D = scene if scene is MeshInstance3D else scene.find_child("Body", true, false)
 	var mesh := found.mesh
