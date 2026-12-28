@@ -542,7 +542,7 @@ func _sync_preferences() -> void:
 		hero_view.set_bindings(key_labels)
 		_update_starter_hint()
 	if is_instance_valid(view):
-		view.set_display_preferences(prefs.effects, prefs.reduce_motion, key_labels.interact, prefs)
+		view.set_display_preferences(prefs.effects, prefs.reduce_motion, key_labels.interact, prefs.merged({"world_share": settings.world_share()}))
 
 func _settings_changed(prefs: Dictionary) -> void:
 	var next_language: String = prefs.language

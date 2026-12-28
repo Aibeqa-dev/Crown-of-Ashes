@@ -233,15 +233,31 @@ func _build_display() -> void:
 		["borderless", _t("Без рамки", "Borderless")],
 		["fullscreen", _t("Полноэкранный", "Fullscreen")],
 	])
+	if draft.get("window_mode") == "windowed":
+		_build_window_size()
+	else:
+		_build_world_resolution()
+	_toggle("vsync", _t("Вертикальная синхронизация", "Vertical sync"), _t("Убирает разрывы изображения.", "Prevents screen tearing."))
+	_toggle("show_fps", _t("Показывать FPS", "Show FPS"))
+
+func _build_window_size() -> void:
 	var modes := []
 	for mode in RESOLUTIONS:
 		modes.append([mode, str(mode).replace("x", " × ")])
 	var chosen := str(draft.get("resolution", ""))
 	if not chosen.is_empty() and chosen not in RESOLUTIONS:
 		modes.append([chosen, chosen.replace("x", " × ")])
-	_select("resolution", _t("Разрешение окна", "Window resolution"), modes, _t("В полноэкранных режимах используется разрешение дисплея.", "Fullscreen modes use the display's resolution."))
-	_toggle("vsync", _t("Вертикальная синхронизация", "Vertical sync"), _t("Убирает разрывы изображения.", "Prevents screen tearing."))
-	_toggle("show_fps", _t("Показывать FPS", "Show FPS"))
+	_select("resolution", _t("Разрешение окна", "Window resolution"), modes, _t("Меняет размер окна. Окно не бывает больше экрана.", "Changes the size of the window, up to the size of the screen."))
+
+func _build_world_resolution() -> void:
+	var screen := DisplayServer.screen_get_size(get_window().current_screen) if is_inside_tree() else Vector2i.ZERO
+	var native := _t("Как у монитора", "Native")
+	var modes := [["native", "%s (%d × %d)" % [native, screen.x, screen.y] if screen.x > 0 else native]]
+	var chosen := str(draft.get("world_resolution", "native"))
+	for mode: String in RESOLUTIONS:
+		if mode == chosen or SETTINGS.share_of(mode, screen) < 1.0:
+			modes.append([mode, mode.replace("x", " × ")])
+	_select("world_resolution", _t("Разрешение", "Resolution"), modes, _t("Чем меньше, тем быстрее игра и мягче картинка мира. Надписи и меню остаются чёткими.", "Lower is faster but makes the world softer. Text and menus stay sharp."))
 
 func _build_graphics() -> void:
 	level_chooser = _select("effects", _t("Визуальные эффекты", "Visual effects"), [
@@ -523,6 +539,9 @@ func _edit(key: String, value: Variant) -> void:
 	draft[key] = value
 	if key == "effects":
 		_choose_level(value)
+	elif key == "window_mode":
+		# A window has a size, a full screen has a resolution.
+		_refill.call_deferred()
 	elif GraphicsDetail.LEVELS.high.has(key):
 		_show_custom_level()
 	_update_footer()
