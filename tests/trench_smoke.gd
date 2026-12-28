@@ -1,5 +1,5 @@
 extends SceneTree
-## Trenches: a minute of work beside water, refusals, chains, interruptions, the save, filling in, and raiders at a full moat.
+## Trenches: half a minute of work beside water, two heroes at one cell, refusals, chains, interruptions, the save, filling in, and raiders at a full moat.
 ## godot --headless --path . --script res://tests/trench_smoke.gd
 
 const Sim = preload("res://scripts/simulation.gd")
@@ -22,11 +22,13 @@ func _initialize() -> void:
 func _run() -> void:
 	_check_digging()
 	if not _failed:
+		_check_pair()
+	if not _failed:
 		_check_moat()
-	for suffix in ["", ".bak", "-moat", "-moat.bak"]:
+	for suffix in ["", ".bak", "-pair", "-pair.bak", "-moat", "-moat.bak"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(_path + suffix))
 	if not _failed:
-		print("TRENCH_SMOKE_OK dig beside water, refusals, chain, interruption, save, filling in, moat raid")
+		print("TRENCH_SMOKE_OK dig beside water, two at one cell, refusals, chain, interruption, save, filling in, moat raid")
 	quit(int(_failed))
 
 func _open(path: String) -> void:
@@ -61,7 +63,7 @@ func _check_digging() -> void:
 	_check(_dig(first) == "dig_underfoot", "nor the cell underfoot")
 	_stand(second)
 	_check(_dig(first) == "trench_started", "start beside the water")
-	_wait(30.0)
+	_wait(15.0)
 	var seen: Dictionary = _look().players[hero]
 	_check(seen.get("digging", {}).get("cell") == first and absf(float(seen.digging.share) - 0.5) < 0.03, "everybody sees half of the work: %s" % [seen.get("digging")])
 	_check(sim.world.is_walkable(first), "the cell is still dry")
@@ -73,20 +75,20 @@ func _check_digging() -> void:
 	_wait(3.0)
 	_stand(second)
 	_dig(first)
-	_wait(28.0)
-	_check(not sim.world.is_trench(first), "a cell takes a full minute")
+	_wait(13.0)
+	_check(not sim.world.is_trench(first), "a cell takes the full 30 seconds")
 	_wait(3.0)
 	_check(sim.world.is_trench(first) and sim.world.is_swimmable(first), "then water comes in")
 	_check(_look().get("trenches") == PackedInt32Array([first.x, first.y]), "the snapshot carries the trench")
 	_stand(line + Vector2i.RIGHT * 2)
 	_check(_dig(second) == "trench_started", "the next cell starts at the trench")
-	_wait(61.0)
+	_wait(31.0)
 	_check(sim.world.is_trench(second), "the trench grows")
 	# Somebody in the cell holds the last spadeful.
 	var third := line + Vector2i.RIGHT * 2
 	_stand(line + Vector2i.RIGHT * 3)
 	_dig(third)
-	_wait(58.0)
+	_wait(28.0)
 	sim.data.npcs["n_test"] = {"owner": "", "name": "Лада", "x": third.x, "y": third.y, "health": 100.0, "role": "idle", "state": "idle", "bag": Pack.new_bag(), "tool": ""}
 	for step in 50:
 		sim.data.npcs["n_test"].x = third.x
@@ -108,7 +110,7 @@ func _check_digging() -> void:
 	# Filling in.
 	_stand(line + Vector2i.RIGHT * 3)
 	_check(_dig(third) == "trench_filling", "dig on a trench fills it in")
-	_wait(61.0)
+	_wait(31.0)
 	_check(not sim.world.is_trench(third) and sim.world.is_walkable(third) and sim.world.is_trench(second), "land is back")
 	_check(_look().trenches.size() == 4, "and the snapshot follows")
 	# The map of a guest goes the same way through set_trenches.
@@ -116,6 +118,33 @@ func _check_digging() -> void:
 	guest.get_chunk(guest.chunk_coord(first))
 	guest.set_trenches(World.trench_cells(_look().trenches))
 	_check(guest.is_swimmable(first) and guest.is_walkable(third), "a guest gets the same land")
+
+## Two heroes at one cell need half the time, for digging and for filling in.
+func _check_pair() -> void:
+	_open(_path + "-pair")
+	sim.clock = 100.0
+	for list: String in ["bandits", "captives", "rescue_camps", "animals"]:
+		sim.data[list].clear()
+	var first := _shore()
+	var friend := sim.login(2, "trench-mate-trench-mate-trench-mate", "Лада")
+	var mate: Dictionary = sim.data.players[friend]
+	for digger: Dictionary in [player, mate]:
+		Pack.add(digger.bag, "shovel", 1)
+		for slot in digger.bag.size():
+			if digger.bag[slot].get("item", "") == "shovel":
+				digger.equipped = slot
+	_stand(first + Vector2i.RIGHT)
+	mate.x = first.x + 1
+	mate.y = first.y + 1
+	for answer: String in ["trench_started", "trench_filling"]:
+		var before: bool = sim.world.is_trench(first)
+		_check(_dig(first) == answer, "the first hero starts: " + answer)
+		sim.intents[friend].erase("dig")
+		_check(sim.command(2, "dig", [first]) == answer, "the second joins in: " + answer)
+		_wait(14.5)
+		_check(sim.world.is_trench(first) == before, "two do not finish before 15 seconds: " + answer)
+		_wait(1.0)
+		_check(sim.world.is_trench(first) != before, "two finish in 15 seconds: " + answer)
 
 func _check_moat() -> void:
 	_open(_path + "-moat")

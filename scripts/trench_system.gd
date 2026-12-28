@@ -7,7 +7,8 @@ const World = preload("res://scripts/world_system.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const Resources = preload("res://scripts/resource_rules.gd")
 
-const DIG_SECONDS := 60.0
+# The work of one hero. Everybody who digs the same cell adds to it, so two need half the time.
+const DIG_SECONDS := 30.0
 # A cell beside the hero, also across a corner.
 const REACH := 1.65
 # The hero may still be sliding to a stop when the work starts.
