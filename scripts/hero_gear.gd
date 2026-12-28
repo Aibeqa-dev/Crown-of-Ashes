@@ -24,6 +24,7 @@ const ITEMS := {
 	"iron_greaves": {"slot": "legs", "armor": 8, "health": 5},
 	"iron_boots": {"slot": "feet", "armor": 4, "health": 5},
 	"wolf_mantle": {"slot": "shoulders", "armor": 2, "warmth": 0.30},
+	"bear_cloak": {"slot": "shoulders", "armor": 4, "warmth": 0.55},
 	"fang_amulet": {"slot": "amulet", "damage": 0.08},
 	"herb_amulet": {"slot": "amulet", "health": 20},
 	"might_ring": {"slot": "ring", "damage": 0.05},

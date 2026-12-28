@@ -190,6 +190,42 @@ def shrine():
     return k
 
 
+def bear_den():
+    """A low cave under a heap of boulders, with roots over the mouth, bones and a scratched trunk."""
+    k = Kit("bear_den")
+    stone, moss = (.175, .165, .148), (.105, .125, .055)
+    for x, y, z, sx, sy, sz in ((-1.00, .38, -.40, .95, 1.10, 1.45), (1.02, .36, -.46, .92, 1.02, 1.40), (0, 1.12, -.62, 1.85, .72, 1.40), (-.66, .92, -.62, 1.00, .95, 1.25),
+                                (.70, .90, -.68, .98, .92, 1.20), (0, .60, -1.12, 2.00, 1.35, .60), (-.30, 1.46, -.76, 1.05, .48, .95), (.55, 1.32, -.60, .70, .40, .80),
+                                (-1.30, .20, .32, .52, .52, .62), (1.32, .18, .26, .48, .46, .58), (-.86, .14, .72, .36, .30, .34)):
+        k.rock((x, y, z), (sx, sy, sz), stone, n=22)
+    # The mouth is a hollow with a dark back wall.
+    k.box("tar", (0, .38, -.52), (1.05, .86, .06), (.004, .004, .005))
+    for x, y, z, s in ((-.72, 1.30, -.12, .52), (.18, 1.50, -.34, .60), (.82, 1.14, -.18, .44), (-1.16, .90, .02, .42), (1.22, .82, .0, .40)):
+        k.rock((x, y - .07, z), (s, .24, s * .85), moss, n=20)
+    # Roots of a tree that once stood on top hang over the mouth.
+    for i, (x, x2, low) in enumerate(((-.46, -.52, .50), (-.24, -.20, .74), (.02, .06, .82), (.27, .22, .70), (.48, .55, .46))):
+        k.pole((x * .7, 1.14, -.02), (x, .98, .13), .042, .034, DARK, n=7), k.pole((x, .98, .13), (x2, low, .14 + .02 * (i % 2)), .034, .010, DARK, n=6)
+    k.pole((-.18, 1.36, -.40), (-.10, 1.82, -.48), .19, .15, OAK, n=11), k.pole((-.10, 1.82, -.48), (-.09, 1.83, -.48), .150, .145, PINE, n=11)
+    # A fallen trunk where the bear sharpens its claws: four pale lines side by side.
+    k.pole((1.30, .13, .62), (.92, .11, 1.30), .125, .105, OAK, n=11)
+    for i in range(4):
+        k.beam((1.20 - i * .055, .235 - .002 * i, .72 + i * .075), (1.10 - i * .055, .232 - .002 * i, .78 + i * .075), .020, .012, (.42, .30, .17))
+    # Bones of its meals
+    bone = (.58, .53, .42)
+    for x, z, a, l in ((-.62, .92, .4, .30), (-.44, 1.14, 1.9, .24), (-.92, 1.18, -.7, .26), (.50, 1.06, 2.6, .22)):
+        d = V(np.sin(a), 0, np.cos(a)) * l / 2
+        c = V(x, .028, z)
+        k.pole(c - d, c + d, .017, .017, bone, "plaster", 7)
+        for e in (c - d, c + d):
+            k.rock(e, (.060, .045, .055), bone, "plaster", 9)
+    k.rock((-.70, .075, 1.24), (.17, .14, .15), bone, "plaster", 14), k.rock((-.66, .055, 1.34), (.10, .08, .13), bone, "plaster", 12)      # a skull
+    for s in (-1, 1):
+        k.rock((-.665 + s * .038, .092, 1.312), (.030, .030, .022), (.03, .025, .02), "plaster", 8)
+    rubble(k, [(-.30, .62), (.44, .60), (1.02, .20), (-1.36, .88), (.12, 1.32), (-1.08, .52)], .05, .13, stone)
+    k.ivy(Side("f", 1.30, .10), -.95, .45, .90, .28, 170), k.ivy(Side("f", 1.30, .12), .98, .40, .80, .26, 150)
+    return k
+
+
 def brazier():
     """Iron bowl on three legs with cold coals."""
     k = Kit("brazier")
@@ -254,7 +290,7 @@ def ballista():
     write("ballista", [("Body", (0, 0, 0), k.finish()), ("Turret", (0, .84, 0), t.finish()), ("Bolt", (0, 1.00, 0), b.finish())])
 
 
-PLACES = {"old_smithy": old_smithy, "lost_mine": lost_mine, "shrine": shrine, "brazier": brazier}
+PLACES = {"old_smithy": old_smithy, "lost_mine": lost_mine, "shrine": shrine, "bear_den": bear_den, "brazier": brazier}
 
 if __name__ == "__main__":
     os.makedirs(B.OUT, exist_ok=True)

@@ -17,7 +17,7 @@ const ASH_LOOT_PATH := "res://art/ash/loot/%s.glb"
 const ASH_SIEGE_PATH := "res://art/ash/siege/%s.glb"
 const SIEGE := ["ram", "catapult"]
 const ASH_PLACES_PATH := "res://art/ash/places/%s.glb"
-const PLACES := ["old_smithy", "lost_mine", "shrine", "brazier", "ballista"]
+const PLACES := ["old_smithy", "lost_mine", "shrine", "brazier", "ballista", "bear_den", "fur_heap"]
 const FOUND_BLADE_PATH := "res://art/ash/tools/dawn_blade.glb"
 const NATURE_PROPS := ["pine", "spruce", "birch", "tree", "stump", "banner", "old_camp", "ruins"]
 # Extra shapes of the same thing. The cell picks one, so neighbors do not look copied.
@@ -107,11 +107,12 @@ const TEMPORARY_MODELS := [
 	"torch", "warning_sign", "captive_cage", "grass_tuft", "cotton_bush",
 	"ore_deposit", "fat", "eggs", "feather", "metal_fasteners", "parcel",
 ]
-const ANIMAL_SCALE := {"pig": 0.5, "chicken": 0.4, "wolf": 0.6, "deer": 0.5}
+const ANIMAL_SCALE := {"pig": 0.5, "chicken": 0.4, "wolf": 0.6, "deer": 0.5, "bear": 0.78}
 # Box for the cursor and the health bar. Antlers are left out.
 const ANIMAL_EXTENT := {
 	"pig": Vector3(0.68, 0.49, 0.68), "chicken": Vector3(0.34, 0.32, 0.34),
 	"wolf": Vector3(0.74, 0.62, 0.74), "deer": Vector3(0.80, 0.84, 0.80),
+	"bear": Vector3(1.20, 0.92, 1.20),
 }
 # Joints of the animals whose legs bend, in model space. Front legs come first, the right side before the left one.
 const LONG_LEGGED := {
@@ -126,6 +127,12 @@ const LONG_LEGGED := {
 		"hips": [Vector3(-0.135, 0.78, 0.285), Vector3(0.135, 0.78, 0.285), Vector3(-0.135, 0.80, -0.450), Vector3(0.135, 0.80, -0.450)],
 		"knees": [Vector3(-0.135, 0.455, 0.290), Vector3(0.135, 0.455, 0.290), Vector3(-0.135, 0.615, -0.400), Vector3(0.135, 0.615, -0.400)],
 		"walk": {"length": 0.84, "swing": 0.33, "bend": 0.70}, "run": {"length": 0.46, "swing": 0.60, "bend": 1.30},
+	},
+	"bear": {
+		"neck": Vector3(0.0, 0.90, 0.62),
+		"hips": [Vector3(-0.205, 0.58, 0.360), Vector3(0.205, 0.58, 0.360), Vector3(-0.205, 0.56, -0.520), Vector3(0.205, 0.56, -0.520)],
+		"knees": [Vector3(-0.205, 0.310, 0.355), Vector3(0.205, 0.310, 0.355), Vector3(-0.205, 0.325, -0.475), Vector3(0.205, 0.325, -0.475)],
+		"walk": {"length": 0.95, "swing": 0.36, "bend": 0.70}, "run": {"length": 0.50, "swing": 0.62, "bend": 1.15},
 	},
 }
 # When each leg steps, as a share of the cycle: a walk goes leg by leg, a gallop in pairs.
@@ -404,6 +411,8 @@ func _long_legged_model(kind: String) -> Node3D:
 		library.add_animation(&"Idle", _grazing_clip(rig) if kind == "deer" else _watching_clip(rig))
 		if kind == "wolf":
 			library.add_animation(&"Attack", _bite_clip(rig))
+		elif kind == "bear":
+			_add_bear_clips(library, rig)
 		_animal_clips[kind] = library
 	var animation := AnimationPlayer.new()
 	animation.root_node = NodePath("..")
@@ -502,6 +511,48 @@ func _bite_clip(rig: Dictionary) -> Animation:
 	return _standing_clip(rig, [
 		[0.0, 0.0, 0.0, 0.0, 0.0], [0.10, -0.07, 0.05, -0.22, 0.0], [0.22, 0.24, -0.08, -0.10, 0.0], [0.28, 0.26, -0.04, 0.28, 0.10],
 		[0.36, 0.20, 0.0, 0.18, -0.16], [0.52, 0.0, 0.0, 0.0, 0.0]], false)
+
+func _add_bear_clips(library: AnimationLibrary, rig: Dictionary) -> void:
+	# time, height, pitch, head pitch, head turn, right paw, left paw, forelegs' bend, hind legs, their bend
+	var standing := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+	var lying := [-0.33, 0.03, 0.30, 0.45, -1.35, -1.30, 0.10, -1.45, 1.75]
+	var inhaled := [-0.315, 0.02, 0.28, 0.45, -1.35, -1.30, 0.10, -1.45, 1.75]
+	library.add_animation(&"Sleep", _posed_clip(rig, [[0.0] + lying, [1.7] + inhaled, [3.6] + lying], true))
+	library.add_animation(&"Howl", _posed_clip(rig, [
+		[0.0] + standing, [0.20, -0.04, 0.06, 0.25, 0.0, 0.10, 0.10, 0.10, 0.0, 0.0],
+		[0.45, 0.02, -0.16, -0.40, 0.0, -0.12, -0.12, 0.0, 0.0, 0.0], [0.62, 0.02, -0.18, -0.46, 0.18, -0.12, -0.12, 0.0, 0.0, 0.0],
+		[0.80, 0.02, -0.18, -0.42, -0.18, -0.12, -0.12, 0.0, 0.0, 0.0], [1.0, 0.01, -0.10, -0.25, 0.05, -0.05, -0.05, 0.0, 0.0, 0.0],
+		[1.2] + standing], false))
+	# The view plays blows about twice as fast.
+	library.add_animation(&"Attack", _posed_clip(rig, [
+		[0.0] + standing, [0.34, 0.02, -0.34, 0.10, -0.25, -1.30, 0.25, 0.65, 0.05, 0.10], [0.52, 0.02, -0.40, 0.14, -0.30, -1.95, 0.25, 0.55, 0.05, 0.10],
+		[0.72, 0.0, -0.12, 0.10, 0.30, -0.70, 0.05, 0.05, 0.0, 0.0], [0.92, 0.0, 0.0, 0.10, 0.20, 0.35, 0.0, 0.20, 0.0, 0.0], [1.35] + standing], false))
+	library.add_animation(&"Slam", _posed_clip(rig, [
+		[0.0] + standing, [0.16, -0.06, 0.05, 0.10, 0.0, 0.15, 0.15, 0.30, 0.0, 0.15], [0.55, 0.04, -1.05, 0.45, 0.0, -0.95, -0.95, 0.75, 0.10, 0.10],
+		[0.80, 0.06, -1.15, 0.30, 0.10, -1.45, -1.45, 0.65, 0.10, 0.10], [0.98, 0.04, -0.85, 0.40, 0.0, -1.55, -1.55, 0.20, 0.05, 0.05],
+		[1.10, -0.06, 0.10, 0.10, 0.0, -0.20, -0.20, 0.10, 0.0, 0.15], [1.30, -0.05, 0.07, 0.20, 0.0, -0.10, -0.10, 0.10, 0.0, 0.12], [1.65] + standing], false))
+
+## A clip that turns the body around its hind legs, so that a bear can lie down and rear up.
+## Each pose is [time, height, pitch, head pitch, head turn, right paw, left paw, bend of the forelegs, turn of the hind legs, their bend].
+func _posed_clip(rig: Dictionary, poses: Array, loop: bool) -> Animation:
+	var animation := Animation.new()
+	animation.length = poses.back()[0]
+	animation.loop_mode = Animation.LOOP_LINEAR if loop else Animation.LOOP_NONE
+	var tracks := _long_legged_tracks(animation)
+	var pivot := Vector3(0.0, rig.hips[2].y, rig.hips[2].z)
+	for pose: Array in _eased(poses):
+		var time := float(pose[0])
+		var turn := Basis(Vector3.RIGHT, pose[2])
+		var place := pivot - turn * pivot + Vector3.UP * float(pose[1])
+		animation.position_track_insert_key(tracks.place, time, place)
+		animation.rotation_track_insert_key(tracks.pitch, time, turn.get_rotation_quaternion())
+		animation.rotation_track_insert_key(tracks.head, time, Quaternion(Vector3.UP, pose[4]) * Quaternion(Vector3.RIGHT, pose[3]))
+		for index in 4:
+			var hind := index > 1
+			animation.position_track_insert_key(tracks.hips[index], time, place + turn * rig.hips[index])
+			animation.rotation_track_insert_key(tracks.legs[index], time, Quaternion(Vector3.RIGHT, pose[8] if hind else pose[5 + index]))
+			animation.rotation_track_insert_key(tracks.shins[index], time, Quaternion(Vector3.RIGHT, pose[9] if hind else pose[7]))
+	return animation
 
 func _animal_part(parent: Node3D, part_name: String, mesh: ArrayMesh, pivot := Vector3.ZERO) -> Node3D:
 	var joint := Node3D.new()

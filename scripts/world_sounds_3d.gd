@@ -36,7 +36,7 @@ const HEAVY_WEAPONS := ["axe", "pickaxe", "iron_pickaxe", "hammer", "war_axe", "
 const FIRE_KINDS := ["campfire", "bonfire"]
 ## Seconds between the calls of a grazing animal.
 const CALLS := {"pig": Vector2(6.0, 19.0), "chicken": Vector2(4.0, 13.0)}
-const HURT_CALLS := {"pig": "pig-squeal", "chicken": "chicken-alarm", "wolf": "wolf-yelp"}
+const HURT_CALLS := {"pig": "pig-squeal", "chicken": "chicken-alarm", "wolf": "wolf-yelp", "bear": "bear-growl"}
 const STEP_DB := {"players": -5.0, "npcs": -9.0, "bandits": -8.0, "animals": -14.0}
 
 var voices := Voices.new()
@@ -207,6 +207,8 @@ func _observe_actor(entity: Dictionary, data: Dictionary, initial: bool) -> void
 		_wound(entity, place, float(before.health) - health)
 	if entity.group == "animals" and state == "flee" and before.state != "flee" and entity.spec == "chicken":
 		play_at("chicken-alarm", place, 0.0, NATURE)
+	if entity.spec == "bear" and state in ["rise", "cast"] and before.state != state:
+		play_at("bear-roar", place, 4.0, FIGHT)
 
 func _swish(entity: Dictionary, data: Dictionary, place: Vector2) -> void:
 	if entity.has("engine"):
@@ -214,6 +216,8 @@ func _swish(entity: Dictionary, data: Dictionary, place: Vector2) -> void:
 	if entity.group == "animals":
 		if entity.spec == "wolf":
 			play_at("wolf-growl", place, 1.0, FIGHT)
+		elif entity.spec == "bear":
+			play_at("bear-growl", place, 1.0, FIGHT)
 		return
 	var held := Items.base_item(str(data.get("held_item", data.get("tool", ""))))
 	if held == "bow":

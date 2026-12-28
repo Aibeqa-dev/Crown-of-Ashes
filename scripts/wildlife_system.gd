@@ -2,6 +2,7 @@ extends RefCounted
 
 const Catalog = preload("res://scripts/wildlife_catalog.gd")
 const ResidentJobs = preload("res://scripts/resident_jobs.gd")
+const DenBear = preload("res://scripts/den_bear.gd")
 const STEP := 0.10
 const REGION_SWEEP := 0.65
 const REGIONS_PER_SWEEP := 4
@@ -107,6 +108,10 @@ func hit(id: String, damage: float, attacker_pos: Vector2) -> String:
 	animal.hp = maxf(0.0, float(animal.hp) - damage)
 	_routes.erase(id)
 	if visible(animal):
+		if id == DenBear.ID:
+			DenBear.wake(sim, attacker_pos)
+			anger(id)
+			return "animal_hit"
 		if _provoke(sim, id, animal, damage):
 			return "animal_hit"
 		animal.state = "flee"
@@ -282,7 +287,8 @@ func _drop_loot(sim: RefCounted, id: String, animal: Dictionary) -> bool:
 
 
 func _recover(sim: RefCounted, id: String, animal: Dictionary, region: Vector2i) -> void:
-	if not _drop_loot(sim, id, animal) or sim.clock < float(animal.get("respawn_at", INF)):
+	# Another bear comes to the den only when nobody is around.
+	if not _drop_loot(sim, id, animal) or sim.clock < float(animal.get("respawn_at", INF)) or id == DenBear.ID:
 		return
 	var species: String = animal.species
 	var rule: Dictionary = Catalog.SPECIES[species]
@@ -311,11 +317,13 @@ func _move(sim: RefCounted, id: String, animal: Dictionary, interval: float) -> 
 				animal.y = point.y
 				break
 		return
+	if id == DenBear.ID and DenBear.advance(self, sim, animal, interval):
+		return
 	var rule: Dictionary = Catalog.SPECIES[animal.species]
 	if rule.has("wary"):
 		_startle(sim, id, animal, point, float(rule.wary))
 	var fleeing := float(sim.clock) < float(animal.get("flee_until", 0.0))
-	if rule.has("hunt") and not fleeing and _hunt(sim, id, animal, point, rule.hunt, interval):
+	if rule.has("hunt") and id != DenBear.ID and not fleeing and _hunt(sim, id, animal, point, rule.hunt, interval):
 		return
 	if _routes.has(id) and animal.state == "flee" and not fleeing:
 		_routes.erase(id)
@@ -529,6 +537,61 @@ func _plan(sim: RefCounted, id: String, animal: Dictionary, position: Vector2, r
 		_routes[id] = path
 		animal.state = "flee" if fleeing else "wander"
 		return
+
+
+## Puts a new animal at a place of its own, or a new one in place of the old.
+func keep(sim: RefCounted, id: String, species: String, cell: Vector2i) -> void:
+	var cycle := int(sim.data.animals.get(id, {}).get("cycle", -1)) + 1
+	if cycle == 0:
+		_index(id, cell)
+	_hunts.erase(id)
+	_routes.erase(id)
+	sim.data.animals[id] = _new_animal(sim, species, cell, cycle)
+
+
+## What den_bear.gd needs from the hunt of the wolves.
+func anger(id: String) -> void:
+	_angry[id] = _simulation.get_ref().clock + ANGER_TIME
+
+
+func hunt_of(id: String) -> Dictionary:
+	return _hunts.get(id, {})
+
+
+func start_hunt(id: String, hunt: Dictionary) -> void:
+	_routes.erase(id)
+	_hunts[id] = hunt
+
+
+func prey_for(sim: RefCounted, id: String, animal: Dictionary, rule: Dictionary) -> String:
+	var hunt: Dictionary = _hunts.get(id, {})
+	if sim.clock < float(hunt.get("rest_until", 0.0)):
+		return ""
+	var alert: bool = hunt.has("prey") or sim.clock < float(_angry.get(id, 0.0))
+	return _prey(sim, _position(animal), _home(animal), ANGER_SIGHT if alert else float(rule.sight), float(rule.leash), alert)
+
+
+func lose_prey(sim: RefCounted, id: String, animal: Dictionary) -> void:
+	_give_up(sim, id, animal)
+
+
+func chase(sim: RefCounted, id: String, animal: Dictionary, point: Vector2, hero: Vector2, hunt: Dictionary, step: float) -> bool:
+	return _chase(sim, id, animal, point, hero, hunt, step)
+
+
+func follow(id: String, path: Array[Vector2i]) -> void:
+	if path.is_empty():
+		_routes.erase(id)
+	else:
+		_routes[id] = path
+
+
+func forget_route(id: String) -> void:
+	_routes.erase(id)
+
+
+func route_end(id: String) -> Vector2i:
+	return _routes[id].back() if _routes.has(id) else NO_CELL
 
 
 func _index(id: String, home: Vector2i) -> void:

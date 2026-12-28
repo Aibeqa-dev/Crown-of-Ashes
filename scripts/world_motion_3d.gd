@@ -37,9 +37,9 @@ const CLIP_PACE := {&"Walk": 0.62, &"Carry": 0.59, &"Run": 1.75}
 # Above this pace a walk would have to skate, so the legs switch to a jog.
 const JOG_PACE := 1.7
 const ANIMAL_PACE := {&"Walk": 0.62, &"Run": 1.45}
-const LONG_LEGGED_PACE := {"wolf": {&"Walk": 0.68, &"Run": 2.6}, "deer": {&"Walk": 0.66, &"Run": 3.0}}
+const LONG_LEGGED_PACE := {"wolf": {&"Walk": 0.68, &"Run": 2.6}, "deer": {&"Walk": 0.66, &"Run": 3.0}, "bear": {&"Walk": 0.67, &"Run": 2.9}}
 # Height of a body that lies on its side.
-const CARCASS := {"pig": 0.13, "chicken": 0.07, "wolf": 0.09, "deer": 0.10}
+const CARCASS := {"pig": 0.13, "chicken": 0.07, "wolf": 0.09, "deer": 0.10, "bear": 0.18}
 const MAX_STRIDE := 1.35
 const MAX_CADENCE := 2.3
 const GREETING_RANGE := 3.0

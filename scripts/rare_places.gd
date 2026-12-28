@@ -1,9 +1,11 @@
 extends RefCounted
 ## Rare places far from the village. Each is guarded and holds one thing the village cannot make: an old smithy with the
-## drawing of a ballista, a lost mine with a sword better than any forged one and a shrine whose blessing makes walls tougher.
+## drawing of a ballista, a lost mine with a sword better than any forged one, a shrine whose blessing makes walls tougher
+## and the den of a bear with furs for the warmest cloak. The furs are no lasting boon: a year later there are new ones.
 ## A place is a record of `rescue_camps` with the field `place`, so guards and chests work as in a barbarian camp.
 
 const World = preload("res://scripts/world_system.gd")
+const DenBear = preload("res://scripts/den_bear.gd")
 const KINDS := {
 	"smithy": {"title": ["Старая кузница", "Old smithy"], "letter": ["К", "S"], "boon": "ballista",
 		"crew": ["enforcer", "sentry", "enforcer", "sentry"], "goods": {"iron_ingot": 6, "metal_parts": 4}},
@@ -11,6 +13,8 @@ const KINDS := {
 		"crew": ["enforcer", "enforcer", "enforcer", "sentry"], "goods": {"iron_ore": 12}},
 	"shrine": {"title": ["Заброшенное святилище", "Forsaken shrine"], "letter": ["Д", "H"], "boon": "walls",
 		"crew": [], "goods": {"remedy": 3, "bandage": 3}},
+	"den": {"title": ["Медвежье логово", "Bear den"], "letter": ["М", "B"], "boon": "",
+		"crew": [], "goods": {"animal_fat": 2}},
 }
 const BLADE := "dawn_blade"
 ## A blessed wall, gate, tower or ballista takes this many times less damage.
@@ -53,7 +57,9 @@ static func _find(rescue: RefCounted, sim: RefCounted, origin: Vector2i, depths:
 			var cell := Vector2i(int(spot[0]), int(spot[1])) - HOUSE
 			if _fits(rescue, sim, cell, kind, 0.0):
 				return _raise(rescue, sim, cell, kind)
-	var score := func(cell: Vector2i, _depth: int, seed_value: int) -> int: return hash([seed_value, cell, kind])
+	# A bear lives in the woods or on a hill, and in a field only when there is no other place.
+	var score := func(cell: Vector2i, _depth: int, seed_value: int) -> int:
+		return hash([seed_value, cell, kind]) + (1 << 32 if kind == "den" and sim.world.terrain(cell) not in ["forest", "hill"] else 0)
 	for range_of: Array in [[WALK, rescue.FAR_WALK, SPACING], [WALK, rescue.FAR_WALK, TIGHT_SPACING], [SHORT_WALK, WALK, TIGHT_SPACING]]:
 		for cell: Vector2i in rescue._sorted_sites(sim, origin, depths, range_of[0], range_of[1], score):
 			if _fits(rescue, sim, cell, kind, range_of[2]):
@@ -99,6 +105,8 @@ static func _raise(rescue: RefCounted, sim: RefCounted, cell: Vector2i, kind: St
 	for index in crew.size():
 		rescue._post_guard(sim, id, camp, crew[index], cell + POSTS[index])
 	sim.data.rescue_camps[id] = camp
+	if kind == "den":
+		DenBear.settle(sim, camp)
 	return id
 
 static func house(camp: Dictionary) -> Vector2:
@@ -140,11 +148,13 @@ static func has_boon(sim: RefCounted, boon: String) -> bool:
 static func grant(sim: RefCounted, boon: String) -> void:
 	sim.data.get_or_add("boons", {})[boon] = true
 
-## What lies in the chest of a place. Every hero in the world gets a sword of their own.
+## What lies in the chest of a place. Every hero in the world gets a sword of their own, or furs for a cloak.
 static func goods(sim: RefCounted, kind: String) -> Dictionary:
 	var things: Dictionary = KINDS[kind].goods.duplicate()
 	if kind == "mine":
 		things[BLADE] = maxi(1, sim.sessions.size())
+	elif kind == "den":
+		things["bear_hide"] = 2 * maxi(1, sim.sessions.size())
 	return things
 
 ## What everybody may know: where the places are from the start, and what they are once one of the heroes has seen them.
@@ -156,5 +166,5 @@ static func known(sim: RefCounted, seen: Callable) -> Dictionary:
 		if not camp.is_empty():
 			if not camp.get("seen", false) and (seen.call(Vector2i(int(camp.x), int(camp.y))) or seen.call(Vector2i(house(camp)))):
 				camp.seen = true
-			result[id] = {"x": camp.x, "y": camp.y, "kind": camp.place if camp.get("seen", false) else "", "taken": has_boon(sim, KINDS[camp.place].boon)}
+			result[id] = {"x": camp.x, "y": camp.y, "kind": camp.place if camp.get("seen", false) else "", "taken": camp.chest.opened if camp.place == "den" else has_boon(sim, KINDS[camp.place].boon)}
 	return result

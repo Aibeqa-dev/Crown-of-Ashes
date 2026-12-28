@@ -1456,7 +1456,7 @@ static func gather_source_matches(item: String, source: String, kind: String) ->
 
 static func hunt_exists(item: String, source: String) -> bool:
 	for kind: String in Wildlife.SPECIES:
-		if Wildlife.SPECIES[kind].loot.has(item) and (source.is_empty() or source == kind):
+		if not Wildlife.SPECIES[kind].has("lone") and Wildlife.SPECIES[kind].loot.has(item) and (source.is_empty() or source == kind):
 			return true
 	return false
 

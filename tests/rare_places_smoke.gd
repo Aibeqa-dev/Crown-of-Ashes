@@ -69,8 +69,8 @@ func check_worlds() -> void:
 				if other != kind and not camp(sim, other).is_empty():
 					check(Sim.position(camp(sim, other)).distance_to(Vector2(cell)) >= Places.TIGHT_SPACING, "places keep apart")
 		var frame: Dictionary = sim.snapshot(world.id)
-		check(frame.places.size() == 3 and frame.places.values().all(func(mark: Dictionary) -> bool: return mark.kind == "" and not mark.taken),
-			"the map shows three unknown places")
+		check(frame.places.size() == Places.KINDS.size() and frame.places.values().all(func(mark: Dictionary) -> bool: return mark.kind == "" and not mark.taken),
+			"the map shows every place as unknown")
 		check(not sim.data.expedition_sites.values().any(func(site: Dictionary) -> bool: return site.kind == "old_mine"), "no second mine")
 		var before: Dictionary = sim.data.rare_places.duplicate()
 		check(sim.save() == OK, "save")
@@ -101,7 +101,7 @@ func check_old_world() -> void:
 	var again := Sim.new()
 	check(again.open(0, world.path).is_empty(), "open the older world")
 	again.login(1, KEY, "Алёна")
-	check(again.data.rare_places.size() == 3 and Places.house(camp(again, "mine")) == Vector2(mine), "the old mine becomes the lost mine at its place")
+	check(again.data.rare_places.size() == Places.KINDS.size() and Places.house(camp(again, "mine")) == Vector2(mine), "the old mine becomes the lost mine at its place")
 	check(not again.data.expedition_sites.has("old_mine_site") and not again.data.has("mine_spots"), "the old record is gone")
 
 func check_smithy_and_mine() -> void:

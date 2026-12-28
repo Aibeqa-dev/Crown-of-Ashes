@@ -6,7 +6,7 @@
 | --- | --- |
 | `textures.py` | Общие карты ткани, кожи, металла, кольчуги, волос, дерева, камня, штукатурки и окон в `art/ash/fabric` |
 | `people.py` | Герои, жители, противники и тело без одежды в `art/ash/people` |
-| `animals.py` | Свинья, курица, волк и олень в `art/ash/animals` |
+| `animals.py` | Свинья, курица, волк, олень и медведь в `art/ash/animals`, куча меха `fur_heap` в `art/ash/places` |
 | `siege.py` | Таран и катапульта в `art/ash/siege` |
 | `village.py` | Все постройки, стены, ворота и ловушки в `art/ash/buildings`, кроме костров и грядки |
 | `masonry.py` | Набор для построек: стены, фахверк, крыши, окна, двери, бочки, фонари, плющ |
@@ -61,7 +61,7 @@ python3 village.py house gate   # только названные
 
 Значки ловушек: `relief.gd -- spike_pit_open --light=7`, `jaw_trap --light=14`, `tar_patch --light=34`, первый из них сохранён под именем `spike_pit.png`.
 
-Редкие места, жаровню и баллисту собирает `python3 places.py` в `art/ash/places/`. У баллисты отдельные узлы `Turret` и `Bolt`, их двигает `scripts/ballista_3d.gd`. Рассветный клинок собирает `tools.py`. Значки: `relief.gd -- ballista --light=6` и `dawn_blade`.
+Редкие места, логово медведя, жаровню и баллисту собирает `python3 places.py` в `art/ash/places/`. У баллисты отдельные узлы `Turret` и `Bolt`, их двигает `scripts/ballista_3d.gd`. Рассветный клинок собирает `tools.py`. Значки: `relief.gd -- ballista --light=6` и `dawn_blade`.
 
 Костры и грядка доработаны из прежних моделей. Чтобы пересобрать их, достаньте исходные из истории. Скрипт без имён перезапишет и новые постройки, поэтому имена указывайте всегда:
 

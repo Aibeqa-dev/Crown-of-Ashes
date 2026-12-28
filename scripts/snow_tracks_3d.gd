@@ -20,7 +20,7 @@ const BOOT := 0
 const HOOF := 1
 const CLAW := 2
 const PAW := 3
-const ANIMAL_PRINTS := {"pig": HOOF, "deer": HOOF, "chicken": CLAW, "wolf": PAW}
+const ANIMAL_PRINTS := {"pig": HOOF, "deer": HOOF, "chicken": CLAW, "wolf": PAW, "bear": PAW}
 # Half width and half length of each print, in world units.
 const SIZES: Array[Vector2] = [Vector2(0.078, 0.134), Vector2(0.060, 0.066), Vector2(0.062, 0.070), Vector2(0.058, 0.066)]
 const BOOT_AHEAD := 0.03

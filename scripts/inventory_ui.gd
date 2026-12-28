@@ -75,6 +75,7 @@ const ITEM_NAMES := {
 	"fried_eggs": ["Яичница", "Fried eggs"],
 	"raw_venison": ["Сырая оленина", "Raw venison"], "roast_venison": ["Жареная оленина", "Roast venison"],
 	"deer_hide": ["Оленья шкура", "Deer hide"], "wolf_hide": ["Волчья шкура", "Wolf pelt"],
+	"bear_hide": ["Медвежья шкура", "Bear pelt"], "bear_cloak": ["Медвежий плащ", "Bear cloak"],
 	"chicken_skin": ["Куриная кожа", "Chicken skin"], "feather": ["Перья", "Feathers"],
 	"roast_meat": ["Жареная свинина", "Roast pork"], "leather": ["Выделанная кожа", "Cured leather"],
 	"leather_clothing": ["Кожаная одежда", "Leather clothing"], "padded_clothing": ["Стёганая одежда", "Padded clothing"],
@@ -1041,9 +1042,10 @@ func _item_use(item: String) -> String:
 		"raw_venison": return _t("Добывается с оленей. Жарится на костре или на кухне.", "Hunted from deer. Roast over a campfire or at the kitchen.")
 		"eggs": return _t("Жарятся на костре или на кухне.", "Fry over a campfire or at the kitchen.")
 		"wolf_hide": return _t("Портной шьёт из шкур стёганую одежду, накидку и амулет.", "The tailor makes padded clothing, a mantle and an amulet from pelts.")
+		"bear_hide": return _t("Из двух шкур портной шьёт медвежий плащ, самый тёплый. Шкуры лежат в медвежьем логове.", "The tailor makes a bear cloak, the warmest one, from two pelts. They lie in the bear den.")
 		"pig_hide", "deer_hide": return _t("Портной выделывает шкуру с водой.", "The tailor cures the hide with water.")
 		"chicken_skin", "feather": return _t("Для стёганой одежды у портного.", "Used for padded clothing at the tailor.")
-		"animal_fat": return _t("Добывается со свиней и волков или меняется на верёвки у торговца.", "Obtain from pigs and wolves or barter for rope at the trader.")
+		"animal_fat": return _t("Добывается со свиней, волков и медведя или меняется на верёвки у торговца.", "Obtain from pigs, wolves and the bear or barter for rope at the trader.")
 		"remedy": return _t("Из лечебных трав", "Prepare from medicinal herbs")
 		"bandage": return _t("Восстанавливает здоровье", "Restores health")
 	return ""

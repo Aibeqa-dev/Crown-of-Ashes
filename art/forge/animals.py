@@ -1,4 +1,4 @@
-"""Builds pig, chicken, wolf and deer in art/ash/animals: smooth sculpted parts that match the joints
+"""Builds pig, chicken, wolf, deer and bear in art/ash/animals: smooth sculpted parts that match the joints
 of scripts/world_models_3d.gd (Body, Head and Leg0..n, all in model space)."""
 import os, sys
 import bpy
@@ -566,8 +566,143 @@ def deer():
     return [body, head, *legs, *shins]
 
 
-def write(name, parts, names):
-    os.makedirs(OUT, exist_ok=True)
+def bear():
+    """A heavy brown bear: a hump over the shoulders, a broad head, flat paws with long claws."""
+    brown, dark, tip, tan = rgb("493a2f"), rgb("2b221d"), rgb("6d5746"), rgb("8a745e")
+    black, claw = rgb("17110e"), rgb("c0ab8b")
+    def pelt(P, n):
+        x, y, z = P.T
+        wave = .030 * np.sin(z * 13 + 1) + .020 * np.sin(z * 27 + x * 16)
+        c = np.tile(brown, (len(P), 1))
+        c = blend(c, tip, smooth(.88, 1.10, y + wave) * .60)                               # sun-bleached back
+        c = blend(c, dark, smooth(.62, .40, y + wave) * .75)
+        return blend(c, tan, smooth(.13, .04, np.abs(z - .60 - .3 * (y - .8))) * smooth(.92, .70, y) * .35)   # pale collar
+    def trunk(P):
+        f = ell(P, (0, .735, .300), (.275, .335, .37))
+        f = join(f, ell(P, (0, .700, -.10), (.300, .320, .46)), .12)
+        f = join(f, ell(P, (0, .690, -.47), (.280, .310, .33)), .12)
+        f = join(f, ell(P, (0, 1.030, .270), (.175, .160, .28)), .12)                      # hump
+        f = join(f, cone(P, (0, .860, .42), (0, .900, .80), .245, .165), .10)
+        for s in (-1, 1):
+            f = join(f, ell(P, (s * .185, .700, .340), (.125, .260, .180)), .07)
+            f = join(f, ell(P, (s * .190, .650, -.520), (.140, .270, .220)), .07)
+            f = join(f, cone(P, (s * .200, .600, .360), (s * .205, .450, .360), .125, .100), .06)
+        return f
+    hull = sculpt(trunk, (-.48, .28, -.92), (.48, 1.26, 1.00), .024, 2200, pelt)
+    def back(P, n):
+        d = np.tile((0., -.42, -1.), (len(P), 1))
+        d[:, 1] -= 1.1 * smooth(.85, .55, P[:, 1])
+        throat = (smooth(.55, .72, P[:, 2]) * smooth(.0, .4, n[:, 2]))[:, None]
+        return d * (1 - throat) + np.array([0, -1.5, .2]) * throat
+    long = lambda P: .110 + .035 * smooth(.95, 1.10, P[:, 1]) + .045 * smooth(.62, .45, P[:, 1])
+    body = [hull, coat(hull, 2100, long, .0185, back, pelt, 31, .16, lambda P: smooth(.90, .80, P[:, 2]), .13, .60)]
+    stub = sculpt(lambda P: cone(P, (0, .82, -.76), (0, .74, -.87), .055, .035), (-.12, .64, -.98), (.12, .94, -.66), .014, 120, pelt)
+    body += [stub, coat(stub, 60, .075, .016, lambda P, n: np.tile((0., -1., -.4), (len(P), 1)), pelt, 32, .2)]
+
+    def skull(P):
+        f = ell(P, (0, .950, .930), (.190, .168, .175))
+        f = join(f, cone(P, (0, .895, .66), (0, .930, .88), .205, .160), .07)
+        f = join(f, cone(P, (0, .900, 1.000), (0, .872, 1.190), .122, .086), .050)
+        f = join(f, cone(P, (0, .832, .980), (0, .812, 1.160), .090, .060), .020)           # jaw
+        f = join(f, ell(P, (0, .895, 1.240), (.060, .048, .034)), .020)
+        for s in (-1, 1):
+            f = join(f, ell(P, (s * .125, .880, .930), (.095, .110, .120)), .06)            # cheeks
+            f = join(f, ell(P, (s * .072, 1.018, 1.040), (.046, .024, .048)), .030)          # brow
+            f = cut(f, ell(P, (s * .092, .976, 1.078), (.024, .019, .026)), .016)
+            f = cut(f, cone(P, (s * .014, .838, 1.262), (s * .085, .846, 1.045), .0045, .006), .008)
+        return f
+    def face(P, n):
+        x, y, z = np.abs(P[:, 0]), P[:, 1], P[:, 2]
+        c = blend(np.tile(brown, (len(P), 1)), dark, smooth(.88, .78, y) * smooth(1.02, .85, z) * .5)
+        c = blend(c, tan, smooth(1.03, 1.13, z) * .85)                                      # muzzle
+        c = blend(c, dark, smooth(.030, .012, x) * smooth(1.00, 1.08, z) * smooth(.90, .93, y) * .35)
+        d = np.linalg.norm(np.stack([x, y, z], 1) - (.088, .976, 1.076), axis=1)
+        c = blend(c, black, smooth(.040, .022, d) * .85)
+        lip = np.abs(y - (.838 + .035 * np.clip(1.26 - z, 0, .25)))
+        return blend(c, black, smooth(.010, .004, lip) * smooth(1.04, 1.08, z) * .85)
+    skin = sculpt(skull, (-.32, .64, .46), (.32, 1.16, 1.32), .0135, 2600, face)
+    head = [skin]
+    def ruff(P, n):
+        d = np.stack([np.sign(P[:, 0]) * .35, np.full(len(P), -.30), np.full(len(P), -1.)], 1)
+        d[:, 1] -= .8 * smooth(.92, .82, P[:, 1])
+        return d
+    head.append(coat(skin, 800, lambda P: .050 + .055 * smooth(.98, .78, P[:, 2]), lambda P: .0105 + .006 * smooth(.98, .80, P[:, 2]), ruff, face, 33, .15,
+        lambda P: smooth(1.020, .960, P[:, 2]), .11, .6))
+    def clear(P):
+        x, y, z = np.abs(P[:, 0]), P[:, 1], P[:, 2]
+        eye = np.linalg.norm(np.stack([x, y, z], 1) - (.090, .976, 1.076), axis=1)
+        return smooth(.95, 1.00, z) * smooth(1.195, 1.140, z) * smooth(.034, .046, eye) * smooth(.012, .022, np.abs(y - .842))
+    head.append(coat(skin, 420, .032, .0075, lambda P, n: np.stack([np.sign(P[:, 0]) * .25, np.full(len(P), -.12), np.full(len(P), -1.)], 1),
+        face, 34, .07, clear, .07, .4))
+    head.append(ball((0, .908, 1.268), (.042, .032, .022), W0, "eye", rgb("15110f"), 12, 8))
+    for s in (-1, 1):
+        eye = np.array([s * .0810, .9770, 1.0620])
+        head.append(ball(eye, (.0205,) * 3, W0, "eye", rgb("4a270f"), 14, 10))
+        head.append(ball(eye + (s * .0090, .0010, .0125), (.0090,) * 3, W0, "eye", rgb("0c0908"), 8, 6))
+        def height(P, eye=eye, s=s):
+            q = P - eye
+            return q[:, 1] + .40 * (q @ np.array([-s * .65, 0, .76]))
+        head.append(ball(eye, (.0232,) * 3, W0, "base", dark * .8, 18, 14).clip(lambda P: height(P) - .0100))
+        head += ear((s * .125, 1.060, .880), (s * .172, 1.150, .865), (s * .35, .05, 1), .070, brown * .85, tan * .75, .20, .016)
+        root = ball((s * .146, 1.092, .872), (.060, .060, .026), W0, "base", brown * .85, 12, 8)
+        root.tile = .5
+        head += [root, coat(root, 60, .040, .010, lambda P, n, s=s: np.tile((s * .4, 1., -.3), (len(P), 1)), lambda P, n: np.tile(brown * .95, (len(P), 1)), 35, .15)]
+    legs, shins = [], []
+    for x, z in ((-.205, .360), (.205, .360), (-.205, -.520), (.205, -.520)):
+        hind = z < 0
+        foot = z - .015 if hind else z + .015
+        def thigh(P, x=x, z=z, hind=hind):
+            return cone(P, (x, .56, z), (x, .325, z + .045), .150, .098) if hind else cone(P, (x, .58, z), (x, .310, z - .005), .125, .088)
+        def leg(P, x=x, z=z, hind=hind, foot=foot):
+            if hind:
+                f = cone(P, (x, .325, z + .045), (x, .100, foot - .045), .097, .070)
+            else:
+                f = cone(P, (x, .310, z - .005), (x, .090, foot - .010), .087, .072)
+            f = join(f, ell(P, (x, .050, foot + (.020 if hind else .030)), (.088, .055, .125 if hind else .105)), .035)
+            for u in (-2, -1, 0, 1, 2):
+                f = join(f, ell(P, (x + u * .034, .034, foot + .125 - .012 * abs(u)), (.021, .032, .034)), .010)
+            return cut(f, P[..., 1] - .001, .005)
+        def sock(P, n):
+            c = blend(np.tile(dark, (len(P), 1)), brown, smooth(.22, .50, P[:, 1]) * .8)
+            return c * (.93 + .07 * np.sin(P[:, 1:2] * 60))
+        upper = sculpt(thigh, (x - .20, .17, z - .22), (x + .20, .76, z + .22), .0150, 320, sock)
+        shank = sculpt(leg, (x - .20, -.02, z - .22), (x + .20, .47, z + .24), .0120, 900, sock)
+        claws = [tube([(x + u * .034, .040, foot + .145 - .012 * abs(u)), (x + u * .035, .034, foot + .175 - .012 * abs(u)), (x + u * .036, .010, foot + .200 - .012 * abs(u))],
+            [.0085, .0070, .0015], W0, "base", claw, 6) for u in (-2, -1, 0, 1, 2)]
+        down = lambda P, n: np.tile((0., -1., -.35), (len(P), 1))
+        legs.append([upper, coat(upper, 170, .085, .0170, down, sock, 41 + len(legs), .12, None, .10, .55)])
+        shins.append([shank, coat(shank, 150, .055, .0140, down, sock, 51 + len(shins), .10, lambda P: smooth(.10, .16, P[:, 1]), .08, .5), *claws])
+    return [body, head, *legs, *shins]
+
+
+def fur_heap():
+    """What the bear sleeps on: a nest of dry grass, and the pelts that lie on it as a node of their own."""
+    straw, r = rgb("a08a58"), RNG(61)
+    def bed(P):
+        f = ell(P, (0, .02, 0), (.46, .075, .40))
+        return cut(f, ell(P, (0, .13, 0), (.30, .08, .26)), .05)
+    nest = sculpt(bed, (-.54, -.03, -.48), (.54, .14, .48), .022, 420, lambda P, n: np.tile(straw * .6, (len(P), 1)))
+    def around(P, n):
+        return np.stack([-P[:, 2], np.full(len(P), .10), P[:, 0]], 1) * r.choice([-1, 1], (len(P), 1))
+    grass = coat(nest, 620, .17, .0075, around, lambda P, n: np.tile(straw, (len(P), 1)) * r.uniform(.6, 1.2, (len(P), 1)), 62, .25, lambda P: smooth(-.01, .02, P[:, 1]), .2, .6)
+    furs = []
+    for i, (at, size, turn, col) in enumerate((((-.04, .085, .02), (.34, .062, .25), .35, "6b472c"), ((.07, .165, -.02), (.29, .055, .22), -.5, "8a6038"),
+            ((-.05, .235, .03), (.24, .052, .19), .9, "4d3320"))):
+        R, c = rot((0, 1, 0), turn), rgb(col)
+        def fold(P, at=at, size=size, R=R):
+            q = (P - at) @ R
+            f = ell(q, (0, 0, 0), size)
+            f = join(f, ell(q, (0, .018, size[2] * .55), (size[0] * .96, size[1] * .62, size[2] * .40)), .03)      # rolled edge
+            return f + .008 * np.sin(q[..., 0] * 23 + i) * np.sin(q[..., 2] * 17)
+        paint = lambda P, n, c=c: np.tile(c, (len(P), 1)) * (1 + .18 * np.sin(P[:, :1] * 19 + i))
+        skin = sculpt(fold, (-.50, -.05, -.42), (.50, .36, .42), .017, 520, paint)
+        along = R @ np.array([1., 0, 0])
+        furs += [skin, coat(skin, 460, .085, .0140, lambda P, n, along=along: np.tile(along, (len(P), 1)) + n * (0, .1, 0) + (0, -.35, 0), paint, 63 + i, .16, None, .12, .6)]
+    return [[nest, grass], furs]
+
+
+def write(name, parts, names, out=OUT):
+    os.makedirs(out, exist_ok=True)
     j = {"asset": {"version": "2.0", "generator": "Crown of Ashes | forge"}, "scene": 0, "scenes": [{"nodes": list(range(len(parts)))}], "nodes": [], "meshes": []}
     w = glb.Writer(j)
     allp = [p for q in parts for p in q]
@@ -582,12 +717,15 @@ def write(name, parts, names):
         n += sum(len(x["idx"]) for x in s)
         j["meshes"].append({"name": nm, "primitives": [glb.primitive(w, x, False) for x in s]})
         j["nodes"].append({"name": nm, "mesh": len(j["meshes"]) - 1})
-    w.save(f"{OUT}/{name}.glb")
+    w.save(f"{out}/{name}.glb")
     print(name, n)
 
 
 if __name__ == "__main__":
-    for name in sys.argv[1:] or ("pig", "chicken", "wolf", "deer"):
-        parts = {"pig": pig, "chicken": chicken, "wolf": wolf, "deer": deer}[name]()
+    for name in sys.argv[1:] or ("pig", "chicken", "wolf", "deer", "bear", "fur_heap"):
+        if name == "fur_heap":
+            write(name, fur_heap(), ["Nest", "Furs"], os.path.join(HERE, "../ash/places"))
+            continue
+        parts = {"pig": pig, "chicken": chicken, "wolf": wolf, "deer": deer, "bear": bear}[name]()
         names = [f"Leg{i}" for i in range(len(parts) - 2)] if name in ("pig", "chicken") else [f"{part}{i}" for part in ("Leg", "Shin") for i in range(4)]
         write(name, parts, ["Body", "Head"] + names)
