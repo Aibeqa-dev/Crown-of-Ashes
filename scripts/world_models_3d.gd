@@ -213,6 +213,18 @@ func undergrowth(id: String) -> Array:
 	model.free()
 	return found
 
+## One mesh of a tree or a rock with its materials inside, for land that is drawn many at a time.
+func scenery_mesh(id: String) -> Mesh:
+	var model := instantiate_model(id)
+	var visual := model as MeshInstance3D
+	if visual == null:
+		visual = model.find_children("*", "MeshInstance3D", true, false)[0]
+	var mesh: Mesh = visual.mesh.duplicate()
+	for surface in mesh.get_surface_count():
+		mesh.surface_set_material(surface, visual.get_active_material(surface))
+	model.free()
+	return mesh
+
 func _apply_nature(model: Node3D, id: String) -> void:
 	for part in model.find_children("*", "MeshInstance3D", true, false) + [model]:
 		var visual := part as MeshInstance3D

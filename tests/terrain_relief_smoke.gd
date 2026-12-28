@@ -74,13 +74,15 @@ func _verify_shaping_ahead() -> void:
 	view.setup(world)
 	view.set_process(false)
 	view._zoom = 8.0
-	view.snap_focus(Vector2(4, -5))
+	# Far enough from the border, because nobody builds on the hills behind it.
+	view.snap_focus(Vector2(4, 24))
 	var terrain: Land = view._terrain
 	var ring: Rect2i = terrain._visible_chunks.grow(1)
 	# A foundation laid while the worker runs must not leave a stale chunk behind.
 	terrain._process(0.0)
 	var busy: Vector2i = terrain._job.at
 	var plot := busy * World.CHUNK_SIZE + Vector2i.ONE * (World.CHUNK_SIZE >> 1)
+	_check(world.contains_cell(plot), "The busy chunk lies on the map")
 	terrain.set_footprints({plot: "test"})
 	for attempt in 2000:
 		if terrain._chunks.size() == ring.get_area():

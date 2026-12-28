@@ -1238,7 +1238,7 @@ func _recenter(refresh_entities := true) -> void:
 	var terrain_slack := slope.abs() * (Terrain.MAX_RELIEF_HEIGHT - World.WATER_SURFACE_Y + 0.45)
 	var terrain_extent := (horizontal * aspect + vertical) * (0.5 * maxf(camera.size, _zoom)) + terrain_slack
 	terrain_extent = terrain_extent.max(Vector2.ONE * float(radius + 2))
-	if _terrain.recenter(_camera_center - terrain_extent, _camera_center + terrain_extent):
+	if _terrain.recenter(_camera_center - terrain_extent, _camera_center + terrain_extent, slope):
 		_surface_revision += 1
 	var region := Vector2i(floori(_camera_center.x / 4.0), floori(_camera_center.y / 4.0))
 	if region == _region and radius == _radius:
