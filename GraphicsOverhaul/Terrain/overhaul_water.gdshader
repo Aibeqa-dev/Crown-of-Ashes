@@ -303,4 +303,11 @@ void fragment() {
 		SPECULAR = mix(SPECULAR, 0.5 * light_level, sheet);
 		ALPHA = mix(ALPHA, mix(1.0, smoothstep(0.0, 0.006, depth), fog.r), sheet);
 	}
+	// A river flows on behind the border until the mist hides it.
+	float mist = mist_at(p, fog.r);
+	ALBEDO = mix(ALBEDO, mix(EDGE_MIST, EDGE_MIST_SNOW, snow), mist);
+	EMISSION *= 1.0 - mist;
+	SPECULAR *= 1.0 - mist;
+	NORMAL = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz, mist));
+	ALPHA = mix(ALPHA, step(0.0, depth), mist);
 }

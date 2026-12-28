@@ -33,6 +33,7 @@ varying float upness;
 varying vec3 place;
 varying vec3 grown;
 varying float known;
+varying float mist;
 
 void vertex() {
 	vec3 root = MODEL_MATRIX[3].xyz;
@@ -48,6 +49,9 @@ void vertex() {
 	upness = normalize(MODEL_NORMAL_MATRIX * NORMAL).y;
 	vec2 fog = fog_at(root.xz);
 	known = fog.r;
+	mist = mist_at(root.xz, fog.r);
+	// What the mist has swallowed throws no shadow on it either.
+	VERTEX *= 1.0 - smoothstep(0.90, 0.98, mist);
 	if (ground_plant) {
 		VERTEX *= 1.0 - smoothstep(0.25, 0.50, trodden_at(root.xz));
 		tint.z = max(fog.r * 0.48, fog.g) * cloud_light(root.xz, TIME);
@@ -121,15 +125,17 @@ void fragment() {
 	tone = mix(tone, vec3(0.62, 0.69, 0.76), frost * 0.90);
 	tone = mix(tone, vec3(0.014, 0.011, 0.009), smoothstep(0.0, 0.45, charred));
 	ALBEDO = pigment(tone) * tint.z;
-	EMISSION = UNKNOWN_LAND * (1.0 - known);
+	ALBEDO = mix(ALBEDO, mix(EDGE_MIST, EDGE_MIST_SNOW, snow), mist);
+	EMISSION = UNKNOWN_LAND * (1.0 - known) * (1.0 - mist);
 	// The bent normal must not flip on the far side of a leaf.
 	if (!FRONT_FACING) {
 		NORMAL = -NORMAL;
 	}
+	NORMAL = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz, mist));
 #if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 	// Sunlight passes through the leaves.
-	BACKLIGHT = ALBEDO * vec3(0.85, 0.80, 0.30) * (1.0 - 0.8 * frost);
+	BACKLIGHT = ALBEDO * vec3(0.85, 0.80, 0.30) * (1.0 - 0.8 * frost) * (1.0 - mist);
 #endif
 	ROUGHNESS = 0.82 - 0.25 * rain;
-	SPECULAR = 0.18 * known;
+	SPECULAR = 0.18 * known * (1.0 - mist);
 }

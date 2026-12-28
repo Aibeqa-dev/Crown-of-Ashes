@@ -78,13 +78,16 @@ void fragment() {
 	float explored = fog.r;
 	float visible = fog.g;
 	float light_level = max(explored * 0.48, visible);
-	vec3 tone;
+	float mist = mist_at(world_tile, explored);
+	// Haze lies in the chasms.
+	mist = max(mist, 0.85 * smoothstep(-1.2, -4.6, ground_position.y));
+	vec3 tone = vec3(0.0);
 	float roughness = surface_roughness;
 	float highlights = 0.18;
 	if (ground_cover) {
 		tone = mix(0.62 * pow(COLOR.rgb, vec3(1.35)) * (1.0 - 0.22 * rain), vec3(0.59, 0.64, 0.69), snow * 0.89);
 		highlights = 0.04;
-	} else {
+	} else if (mist < 0.995) {
 		vec2 p = world_tile;
 		vec4 broad = texture(fields, p * 0.044);
 		vec4 medium = texture(fields, MEDIUM_TURN * p * 0.143);
@@ -245,7 +248,12 @@ void fragment() {
 	}
 #endif
 	ALBEDO = max(tone, vec3(0.0)) * light_level * cloud_light(world_tile, TIME);
-	EMISSION = UNKNOWN_LAND * (1.0 - explored);
-	SPECULAR = highlights * light_level;
+	EMISSION = UNKNOWN_LAND * (1.0 - explored) * (1.0 - mist);
+	SPECULAR = highlights * light_level * (1.0 - mist);
 	ROUGHNESS = clamp(roughness, 0.0, 1.0);
+	if (mist > 0.0) {
+		float drift = textureLod(fields, world_tile * 0.021, 2.0).r;
+		ALBEDO = mix(ALBEDO, mix(EDGE_MIST, EDGE_MIST_SNOW, snow) * (0.86 + 0.28 * drift), mist);
+		NORMAL = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz, mist));
+	}
 }

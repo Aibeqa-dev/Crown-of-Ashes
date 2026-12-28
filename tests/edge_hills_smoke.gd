@@ -30,20 +30,32 @@ func _verify_shape() -> void:
 		var world := World.new(world_seed)
 		var bounds := world.map_bounds()
 		var edge := EdgeHills.new()
-		edge.setup(world_seed, bounds)
+		edge.setup(world)
 		_check(edge.beyond(Vector2(bounds.position)) == 0.0 and edge.beyond(Vector2(bounds.end - Vector2i.ONE)) == 0.0, "Corner cells lie inside")
-		var lowest := INF
 		var highest := 0.0
+		var foot := 0
+		var steps := 0
+		var kinds := {}
 		for step in range(0, 2 * (bounds.size.x + bounds.size.y), 3):
 			for away: float in [0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 30.0]:
 				var point := _outside(bounds, step, away)
 				var height := edge.lift(point, away)
 				_check(is_equal_approx(edge.beyond(point), away), "Distance to the border at %s" % point)
-				_check(height > 0.0 and height < SIGHT_LINE * away, "The slope at %s hides what stands before it" % point)
-				if away == 4.0:
-					lowest = minf(lowest, height)
+				_check(height < SIGHT_LINE * away, "The slope at %s hides what stands before it" % point)
 				highest = maxf(highest, height)
-		_check(lowest > 1.3 and highest > 5.0 and highest + 0.6 < EdgeHills.CEILING, "Hills from %.1f to %.1f" % [lowest, highest])
+				if away == 4.0:
+					# A slope, a chasm or a river: the way out looks closed.
+					steps += 1
+					foot += int(height > 1.2 or height < -1.0 or edge.is_river(Vector2i(point.round())))
+					var land := edge.kind(point)
+					var found := {"wood": land.x > 0.6, "cliff": land.z > 0.6, "chasm": height < -3.0,
+						"mountain": land.length() < 0.3, "river": edge.is_river(Vector2i(point.round()))}
+					for id: String in found:
+						kinds[id] = int(kinds.get(id, 0)) + int(found[id])
+			_check(edge.lift(_outside(bounds, step, 31.5), 31.5) == EdgeHills.PLATEAU, "The land under the mist is flat")
+		print("seed %d: closed %d of %d, %s" % [world_seed, foot, steps, kinds])
+		_check(foot > steps * 0.9 and highest > 5.0 and highest + 0.6 < EdgeHills.CEILING, "Land up to %.1f" % highest)
+		_check(kinds.values().min() > 0, "Every kind of land lies somewhere behind the border: %s" % kinds)
 
 static func _outside(bounds: Rect2i, step: int, away: float) -> Vector2:
 	var low := Vector2(bounds.position) - Vector2(0.5, 0.5)
@@ -99,7 +111,7 @@ func _verify_view() -> void:
 				for x in Land.CHUNK_SIZE:
 					var cell := origin + Vector2i(x, z)
 					var wet := terrain.height_at(Vector2(cell)) <= World.WATER_SURFACE_Y + 0.0001
-					_check(wet == (world.contains_cell(cell) and world.is_swimmable(cell)), "Water at %s" % cell)
+					_check(wet == (world.is_swimmable(cell) if world.contains_cell(cell) else terrain.bed_at(Vector2(cell)) <= World.WATER_SURFACE_Y), "Water at %s" % cell)
 		_check(peak < EdgeHills.CEILING and peak > 2.5, "The highest point at %s is %.1f" % [focus, peak])
 		# The cursor finds ground everywhere in the picture, so no hole shows at its edge.
 		var size: Vector2 = root.get_visible_rect().size

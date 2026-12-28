@@ -55,7 +55,9 @@ void vertex() {
 	}
 	vec2 fog = fog_at(p);
 	blade *= max(fog.r * 0.48, fog.g) * cloud_light(p, TIME);
-	unexplored = 1.0 - fog.r;
+	float mist = mist_at(p, fog.r);
+	blade = mix(blade, mix(EDGE_MIST, EDGE_MIST_SNOW, snow), mist);
+	unexplored = (1.0 - fog.r) * (1.0 - mist);
 }
 
 void fragment() {
