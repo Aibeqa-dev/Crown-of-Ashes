@@ -36,7 +36,10 @@ func _run() -> void:
 			if Yards.SOLID.has(thing[0]):
 				kinds[thing[0]] = true
 	_check(kinds.size() == Yards.SOLID.size(), "The village has every kind of solid thing: %s" % [kinds.keys()])
-	_check(Yards.solid_of(frame.buildings.values()) == sim.yards.solid, "The guest hears of the same %d things" % sim.yards.solid.size())
+	# The abandoned village is out of sight.
+	var own: Array = sim.data.buildings.keys().filter(func(id: String) -> bool: return not sim.data.buildings[id].owner.is_empty())
+	var near := Yards.solid_of(own.map(func(id: String) -> Dictionary: return {"yard": sim.yards.plan.get(id, [])}))
+	_check(not near.is_empty() and Yards.solid_of(frame.buildings.values()) == near, "The guest hears of the same %d things" % near.size())
 	_check_ways()
 	_check_hero()
 	_check_walkers()

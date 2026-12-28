@@ -46,6 +46,7 @@ const Trail = preload("res://scripts/actor_trail_3d.gd")
 const ForwardLook = preload("res://scripts/forward_look_3d.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
 const Places = preload("res://scripts/rare_places.gd")
+const Village = preload("res://scripts/lost_village.gd")
 const ShrineView = preload("res://scripts/shrine_view_3d.gd")
 const Ballista = preload("res://scripts/ballista_3d.gd")
 const VillageGround = preload("res://scripts/village_ground.gd")
@@ -92,6 +93,9 @@ const PICTURE_LOD := {"high": 1.0, "medium": 2.0, "low": 2.0}
 const MENU_LOD := 1.0
 const DAY_EXPOSURE := 1.16
 const NIGHT_EXPOSURE := 1.45
+## How far an old building leans, in radians, and how dark it is.
+const LEAN := 0.13
+const MOSS := 0.5
 const GROUPS := ["players", "npcs", "bandits", "animals", "buildings", "drops", "settlements", "camps", "chests", "captives", "sites", "places"]
 const PLACE_MODELS := {"smithy": "old_smithy", "mine": "lost_mine", "shrine": "shrine", "den": "bear_den"}
 const PLACE_WIDTH := 3.0
@@ -265,6 +269,7 @@ var _wildfire := Wildfire.new()
 var sounds := WorldSounds.new()
 var _trap_fires := TrapFires.new()
 var _building_damage := BuildingDamage.new()
+var _moss: StandardMaterial3D
 var _leaves := FlyingLeaves.new()
 var _leaves_in := 0.0
 var _strike_seen := 0
@@ -379,6 +384,8 @@ func set_language(language: String) -> void:
 			entity.site_label.text = _site_title(entity.spec)
 		elif entity.group == "places":
 			entity.site_label.text = Places.text(PLACE_MODELS.find_key(entity.spec), "title", language)
+		elif entity.group == "camps" and is_instance_valid(entity.site_label):
+			entity.site_label.text = Village.text(Village.TITLE, language)
 	_update_hint()
 
 ## detail holds the values that differ from the ones of the quality level.
@@ -1696,6 +1703,7 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {}), at_once :
 				if group != "buildings":
 					continue
 				_sync_building_state(entity, data)
+				_weather_building(entity, data)
 				var cell := Vector2i(target.round())
 				if spec == "gate":
 					var axis: String = data.gate_axis
@@ -1914,6 +1922,12 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 		site_label.name = "PlaceTitle"
 		site_label.position.y = PLACE_NAME_HEIGHT
 		holder.add_child(site_label)
+	elif group == "camps" and data.has("village"):
+		_models.fit_model(visual, Vector2.ONE * 0.88)
+		site_label = _label(Village.text(Village.TITLE, _language), Color("f0cf91"), 32)
+		site_label.name = "VillageTitle"
+		site_label.position.y = PLACE_NAME_HEIGHT
+		holder.add_child(site_label)
 	elif group == "drops":
 		_models.fit_model(visual, Vector2.ONE * (BACKPACK_WIDTH if spec == "loot_death_backpack" else 0.78 if str(data.get("item", "")) == "log" else 0.54))
 		holder.rotation.y = _heading_for(Vector2i(target.round()))
@@ -2006,8 +2020,9 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 		"stand_name_height": nameplate.position.y if nameplate != null else PLAYER_NAME_HEIGHT}
 	if trap:
 		entity.trap = true
-	if group == "camps" or (group == "buildings" and spec != "site" and not fence and not trap):
+	if group == "camps" or (group == "buildings" and spec != "site" and not fence and not trap and not _is_deserted(data)):
 		_hearths.furnish(entity)
+		entity.lived_in = true
 	if spec == "shieldman":
 		entity.guard = true
 	if siege:
@@ -2019,6 +2034,33 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 			entity.trail = Trail.new()
 			entity.trail.reset(target)
 	return entity
+
+## Nobody lights a hearth in a house of the abandoned village.
+static func _is_deserted(data: Dictionary) -> bool:
+	return data.has("old") and str(data.get("owner", "")).is_empty()
+
+## An old building leans and is dark with moss and soot until somebody repairs it.
+func _weather_building(entity: Dictionary, data: Dictionary) -> void:
+	if not data.has("old") or entity.spec == "site":
+		return
+	if not entity.has("lived_in") and not _is_deserted(data) and not Placement.is_fence(str(data.get("type", ""))):
+		_hearths.furnish(entity)
+		entity.lived_in = true
+	var whole := float(Sim.BUILDINGS[data.type].hit_points)
+	var wear := snappedf(clampf(1.0 - float(data.get("hp", whole)) / whole, 0.0, 1.0), 0.1)
+	if entity.get("wear", -1.0) == wear:
+		return
+	entity.wear = wear
+	if _moss == null:
+		_moss = StandardMaterial3D.new()
+		_moss.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_moss.roughness = 1.0
+		_moss.albedo_color = Color(0.09, 0.11, 0.05, MOSS)
+	for mesh in _meshes(entity.visual):
+		mesh.material_overlay = _moss if wear > 0.0 else null
+	var turn := float(posmod(hash(entity.id), 7) - 3) / 3.0
+	if not Placement.is_fence(data.type):
+		entity.visual.rotation.z = LEAN * wear * (turn if turn != 0.0 else 0.6)
 
 func _barbarian_name(variant: String) -> String:
 	if Bosses.is_boss(variant):

@@ -155,6 +155,8 @@ func _check_moat() -> void:
 	var low := Vector2i(100000, 100000)
 	var high := -low
 	for building: Dictionary in sim.data.buildings.values():
+		if building.owner.is_empty():
+			continue
 		for cell: Vector2i in sim.Placement.building_cells(building):
 			low = low.min(cell)
 			high = high.max(cell)

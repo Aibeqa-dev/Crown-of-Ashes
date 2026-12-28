@@ -12,6 +12,7 @@ const Warriors = preload("res://scripts/raid_warriors.gd")
 const March = preload("res://scripts/raid_march.gd")
 const ResidentJobs = preload("res://scripts/resident_jobs.gd")
 const Trenches = preload("res://scripts/trench_system.gd")
+const Village = preload("res://scripts/lost_village.gd")
 const STRUCTURE_DAMAGE := 4.0
 ## Raiders tear down what stands so near to the town hall. Larger buildings make a village wider than its TERRITORY.
 const VILLAGE_REACH := 12.0
@@ -55,7 +56,8 @@ func summary() -> Dictionary:
 	var raid: Dictionary = sim.data.first_raid
 	var public := {"id": raid.id, "state": raid.state, "day": int(raid.day), "minute": int(raid.minute),
 		"due_minute": int(raid.due_minute), "due_at": float(raid.due_at), "size": _group_size(sim, raid) if raid.state in ["scheduled", "awaiting_settlement"] else int(raid.size), "remaining": 0,
-		"owner": raid.owner, "target": raid.target, "wave": int(raid.get("wave", 1))}
+		"owner": raid.owner, "target": raid.target, "wave": int(raid.get("wave", 1)),
+		"post": bool(raid.get("post", false)) if raid.state in ["active", "completed"] else not Village.raid_target(sim, int(raid.get("serial", 1))).is_empty()}
 	for field in ["spawned_at", "spawned_minute", "completed_at", "repelled", "way"]:
 		if raid.has(field):
 			public[field] = raid[field]
@@ -173,6 +175,7 @@ func start_raid(sim: RefCounted, raid: Dictionary, minute: int) -> void:
 			"facing_x": facing.x, "facing_y": facing.y})
 	raid.owner = center.owner
 	raid.target = altar
+	raid.post = altar == Village.hall(sim)
 	raid.siege_origin = [center.x, center.y]
 	raid.spawned_at = sim.clock
 	raid.spawned_minute = minute
@@ -184,7 +187,11 @@ static func _group_size(sim: RefCounted, raid: Dictionary) -> int:
 	return Rules.group_size(int(raid.get("wave", 1)), int(raid.day), sim.sessions.size())
 
 ## The oldest settlement meets the first raid, then the raids go round every settlement in turn.
+## Now and then a raid goes to the second post instead.
 func raid_altar(sim: RefCounted, serial: int) -> String:
+	var post := Village.raid_target(sim, serial)
+	if not post.is_empty():
+		return post
 	var altars: Array[Array] = []
 	for owner: String in sim.data.settlements:
 		var altar: String = sim.altar_id(owner)

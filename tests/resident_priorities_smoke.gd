@@ -188,13 +188,16 @@ func check_raid() -> bool:
 		and check(int(Pack.summary(worker.bag).get("bandage", 0)) == 0 and int(stock().remedy) < 2,
 			"the worker used the carried bandage and fell back to the stocked remedy")
 
-func check_bandages() -> bool:
-	var npc: Dictionary = sim.data.npcs[workers[0]]
-	# Test one patient's supplies after the raid without competing injured residents.
+func heal_others() -> void:
 	for id: String in sim.data.npcs:
 		if id != workers[0]:
 			var other: Dictionary = sim.data.npcs[id]
 			other.health = other.get("max_health", 100.0)
+
+func check_bandages() -> bool:
+	var npc: Dictionary = sim.data.npcs[workers[0]]
+	# Test one patient's supplies after the raid without competing injured residents.
+	heal_others()
 	npc.health = 55.0
 	Pack.add(npc.bag, "fiber", 2)
 	Pack.add(npc.bag, "herbs", 1)
@@ -219,6 +222,8 @@ func check_bandages() -> bool:
 			and int(bag.get("herbs", 0)) == 0 and int(bag.get("bandage", 0)) == 0,
 			"crafting charged the bag and both local chests exactly once"):
 		return false
+	# A felled tree may have hit somebody meanwhile.
+	heal_others()
 	stock().bandage = 1
 	npc.health = 55.0
 	if not until(func() -> bool: return float(npc.health) == 70.0, 25, "fetch and use a ready bandage from storage"):
