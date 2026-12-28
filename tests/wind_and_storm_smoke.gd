@@ -6,6 +6,7 @@ const Wind = preload("res://scripts/wind.gd")
 const Storms = preload("res://scripts/storm_system.gd")
 const TreeFalls = preload("res://scripts/tree_falls.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
+const Weather = preload("res://scripts/world_weather.gd")
 const Prediction = preload("res://scripts/player_prediction.gd")
 const SEED := 1848
 const STEP := 0.05
@@ -17,6 +18,7 @@ var _passed := true
 
 func _initialize() -> void:
 	_check_wind()
+	_check_rustle()
 	sim = Sim.new()
 	_check(sim.open(SEED, "user://wind-smoke-%d.json" % Time.get_ticks_usec()).is_empty(), "A fresh world opens")
 	id = sim.login(1, "wind-check", "Путник")
@@ -47,6 +49,27 @@ func _check_wind() -> void:
 	_check(is_equal_approx(Wind.pace(Vector2.RIGHT, Vector2(0.3, 0.0)), 1.0), "A light wind slows nobody")
 	_check(Wind.pace(Vector2.LEFT, Vector2.RIGHT) < 0.6 and Wind.pace(Vector2.RIGHT, Vector2.RIGHT) > 1.0, "The direction matters")
 	_check(is_equal_approx(Wind.pace(Vector2.UP, Vector2.RIGHT), 1.0), "A side wind does not slow")
+
+## The grass keeps an even pace for hours. A pace multiplied by TIME made it shake after some minutes.
+func _check_rustle() -> void:
+	var weather := Weather.new()
+	weather.setup(SEED)
+	var delta := 1.0 / 60.0
+	var slowest := INF
+	var fastest := 0.0
+	for start: float in [60.0, 3400.0, _storm_second(0) - 10.0]:
+		weather.blow(start, delta)
+		for frame in range(1, 1200):
+			var before: float = weather._rustle
+			weather.blow(start + frame * delta, delta)
+			var pace := fposmod(weather._rustle - before, TAU) / delta
+			slowest = minf(slowest, pace)
+			fastest = maxf(fastest, pace)
+	weather.free()
+	_check(slowest >= Weather.RUSTLE_PACE - 0.01 and fastest <= Weather.RUSTLE_PACE + Weather.RUSTLE_GALE + 0.01,
+		"The grass rustles evenly: %.2f to %.2f rad/s" % [slowest, fastest])
+	var shader := FileAccess.get_file_as_string("res://GraphicsOverhaul/Vegetation/overhaul_grass.gdshader")
+	_check(shader.contains("wind_rustle") and not shader.contains("sin(TIME"), "The blades follow the added up rustle")
 
 func _check_walking() -> void:
 	var start := _open_ground()
