@@ -9,6 +9,9 @@ const NOON_PITCH := -0.925025
 const DUSK_PITCH := -0.50
 const SUN_YAW := -0.628319
 const SUN_SWING := 0.42
+## Side of the shadow map of the sun, in pixels.
+const FINE_SHADOW_MAP := 4096
+const SHADOW_MAP := 2048
 ## The time of day, from 0 at night to 1 at noon, when the shadows of fires fade, and when they are gone.
 const FIRE_SHADOWS := Vector2(0.6, 0.8)
 
@@ -80,10 +83,11 @@ func apply(viewport: Viewport, quality: String, calm: bool, detail: Dictionary) 
 	_environment.adjustment_enabled = true
 	_environment.volumetric_fog_enabled = detail.haze
 	_mist.visible = detail.haze
+	# Every lit pixel pays for the filter of the sun. More samples than this look the same from the height of the camera.
 	RenderingServer.directional_soft_shadow_filter_set_quality(
-		RenderingServer.SHADOW_QUALITY_SOFT_HIGH if fine_shadows else RenderingServer.SHADOW_QUALITY_SOFT_LOW)
-	RenderingServer.positional_soft_shadow_filter_set_quality(
 		RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM if fine_shadows else RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+	RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+	RenderingServer.directional_shadow_atlas_set_size(FINE_SHADOW_MAP if fine_shadows else SHADOW_MAP, true)
 	RenderingServer.environment_set_volumetric_fog_volume_size(128 if high else 64, 96 if high else 64)
 	RenderingServer.environment_set_volumetric_fog_filter_active(true)
 
