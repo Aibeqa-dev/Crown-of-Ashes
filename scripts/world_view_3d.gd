@@ -161,6 +161,7 @@ var _interact_key := "E"
 var _quality := "high"
 # The parts of the picture that the player may have turned down, see graphics_detail.gd.
 var _detail := GraphicsDetail.level("high")
+var _world_share := 1.0
 var _reduced_motion := false
 var _focus := Vector2.ZERO
 var _camera_center := Vector2.ZERO
@@ -332,6 +333,7 @@ func set_language(language: String) -> void:
 func set_display_preferences(quality: String, reduce_motion: bool, interact_key: String, detail := {}) -> void:
 	_quality = quality
 	_detail = GraphicsDetail.of(detail, quality)
+	_world_share = detail.get("world_share", 1.0)
 	_terrain.set_quality(_detail.grass, _detail.water_reflections)
 	_models.set_low_detail(quality == "low")
 	if reduce_motion and not _reduced_motion:
@@ -375,7 +377,7 @@ func _apply_picture_quality() -> void:
 	_environment.glow_enabled = _detail.glow and _quality == "high"
 	_environment.adjustment_enabled = _quality != "low"
 	if _look != null:
-		_look.apply(get_viewport(), _quality, _reduced_motion, _detail)
+		_look.apply(get_viewport(), _quality, _reduced_motion, _detail, _world_share)
 
 func book_at_screen_point(screen_point: Vector2) -> bool:
 	if not _book.is_visible_in_tree():

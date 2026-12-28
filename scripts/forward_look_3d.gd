@@ -58,20 +58,21 @@ func setup(parent: Node3D, environment: Environment, light: DirectionalLight3D, 
 	fill.light_volumetric_fog_energy = 0.0
 	fill.light_specular = 0.0
 
-## detail: see graphics_detail.gd.
-func apply(viewport: Viewport, quality: String, calm: bool, detail: Dictionary) -> void:
+## detail: see graphics_detail.gd. share: the resolution that the player wants against the one of the display.
+func apply(viewport: Viewport, quality: String, calm: bool, detail: Dictionary, share := 1.0) -> void:
 	_shadows = detail.shadows
 	_calm = calm
 	var high := quality == "high"
 	var rich := quality != "low"
-	var full: bool = detail.render_scale >= 100
+	var scale: float = maxf(0.25, detail.render_scale / 100.0 * share)
+	var full := scale >= 1.0
 	var fine_shadows: bool = detail.shadows == "high"
 	# The water reads scene depth, which multisampling does not deliver reliably. SMAA and FSR smooth the edges.
 	viewport.msaa_3d = Viewport.MSAA_DISABLED
 	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if detail.smooth_edges else Viewport.SCREEN_SPACE_AA_DISABLED
 	viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR if full \
 		else (Viewport.SCALING_3D_MODE_FSR2 if rich else Viewport.SCALING_3D_MODE_FSR)
-	viewport.scaling_3d_scale = detail.render_scale / 100.0
+	viewport.scaling_3d_scale = scale
 	_environment.ssao_enabled = detail.corner_shading != "off"
 	_environment.ssil_enabled = detail.corner_shading == "high"
 	_environment.glow_enabled = detail.glow

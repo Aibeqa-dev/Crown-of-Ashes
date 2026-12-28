@@ -43,7 +43,7 @@ func _ready() -> void:
 
 func defaults() -> Dictionary:
 	var result := {
-		"window_mode": "windowed", "resolution": "1280x800", "vsync": true,
+		"window_mode": "windowed", "resolution": "1280x800", "world_resolution": "native", "vsync": true,
 		"fps_limit": 0, "show_fps": false, "effects": "high", "reduce_motion": false,
 		"master": 100, "music": 100, "sfx": 100, "language": "ru",
 		"camera_speed": 100, "keys": DEFAULT_KEYS.duplicate(),
@@ -188,6 +188,19 @@ func _apply_window() -> void:
 			if area.size.x > 0 and area.size.y > 0:
 				window.position = area.position + (area.size - window.size) / 2
 
+## A full screen keeps the resolution of the display, which leaves text sharp and other windows alone.
+## A lower resolution there means that the world is drawn with fewer pixels. Returns the share per side.
+func world_share() -> float:
+	if not _has_display() or values.window_mode == "windowed":
+		return 1.0
+	return share_of(values.world_resolution, DisplayServer.screen_get_size(get_tree().root.current_screen))
+
+static func share_of(resolution: String, screen: Vector2i) -> float:
+	var parts := resolution.split("x")
+	if parts.size() != 2 or screen.x <= 0 or screen.y <= 0:
+		return 1.0
+	return clampf(minf(parts[0].to_float() / screen.x, parts[1].to_float() / screen.y), 0.25, 1.0)
+
 func _has_display() -> bool:
 	return is_inside_tree() and DisplayServer.get_name() != "headless"
 
@@ -212,6 +225,10 @@ func _normalize(candidate: Dictionary) -> Dictionary:
 	var resolution := _resolution(candidate.get("resolution"))
 	if not resolution.is_empty():
 		result.resolution = resolution
+	# Apart from the size of the window, so that the small default window does not blur a full screen.
+	var world_resolution := _resolution(candidate.get("world_resolution"))
+	if not world_resolution.is_empty():
+		result.world_resolution = world_resolution
 	for option in ["vsync", "show_fps", "reduce_motion"]:
 		if candidate.get(option) is bool:
 			result[option] = candidate[option]

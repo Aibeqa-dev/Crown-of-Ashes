@@ -24,6 +24,7 @@ func _run() -> void:
 	_check_levels()
 	await _check_page()
 	_check_frame_limit()
+	await _check_resolution()
 	var seen := Look.active()
 	if seen:
 		await _check_world()
@@ -32,7 +33,7 @@ func _run() -> void:
 	else:
 		FileAccess.open(Settings.CONFIG_PATH, FileAccess.WRITE).store_buffer(kept)
 	if not failed:
-		print("GRAPHICS_DETAIL_OK old files, levels, page, frame limit%s" % (", world" if seen else " (no Forward+, the world is not checked)"))
+		print("GRAPHICS_DETAIL_OK old files, levels, page, frame limit, resolution%s" % (", world" if seen else " (no Forward+, the world is not checked)"))
 	quit(1 if failed else 0)
 
 func _check_old_files() -> void:
@@ -116,6 +117,34 @@ func _check_frame_limit() -> void:
 	page.free()
 	settings.apply({"fps_limit": 0}, false)
 
+func _check_resolution() -> void:
+	var screen := Vector2i(2560, 1440)
+	_check(Settings.share_of("native", screen) == 1.0 and Settings.share_of("3840x2160", screen) == 1.0, "a full screen loses pixels")
+	_check(is_equal_approx(Settings.share_of("1280x720", screen), 0.5), "1280x720 is not half of the display")
+	_check(settings._normalize({"world_resolution": "junk"}).world_resolution == "native", "a broken resolution gets through")
+	_check(settings._normalize({"window_mode": "borderless", "resolution": "1280x800"}).world_resolution == "native", "an old file blurs a full screen")
+	var page := Page.new()
+	root.add_child(page)
+	page.setup(settings)
+	page.open()
+	page._switch_tab("screen")
+	_check("resolution" in _rows(page) and "world_resolution" not in _rows(page), "a window has no size")
+	page._edit("window_mode", "borderless")
+	await process_frame
+	await process_frame
+	_check("world_resolution" in _rows(page) and "resolution" not in _rows(page), "a full screen has no resolution")
+	page.free()
+
+## Which of the two resolutions the page offers.
+func _rows(page: Control) -> Array:
+	var found := []
+	for chooser: OptionButton in page.form.find_children("*", "OptionButton", true, false):
+		if chooser.item_count > 4:
+			found.append("resolution" if chooser.get_item_metadata(0) != "native" else "world_resolution")
+		elif chooser.item_count > 0 and chooser.get_item_metadata(0) == "native":
+			found.append("world_resolution")
+	return found
+
 func _level(page: Control) -> String:
 	return page.level_chooser.get_item_metadata(page.level_chooser.selected)
 
@@ -137,6 +166,14 @@ func _check_world() -> void:
 		view.set_display_preferences("high", false, "E", detail)
 		_expect(view, air, detail, option)
 		await process_frame
+	# Half the resolution of the display and the sharpness of the world multiply.
+	var halved := Detail.level("high")
+	halved.world_share = 0.5
+	view.set_display_preferences("high", false, "E", halved)
+	_check(is_equal_approx(root.scaling_3d_scale, 0.5) and root.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2, "a lower resolution changes nothing")
+	halved.render_scale = 50
+	view.set_display_preferences("high", false, "E", halved)
+	_check(is_equal_approx(root.scaling_3d_scale, 0.25), "resolution and sharpness do not multiply")
 	view.free()
 
 func _expect(view: Node3D, air: Environment, detail: Dictionary, name: String) -> void:
