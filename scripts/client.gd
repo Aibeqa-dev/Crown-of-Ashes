@@ -52,6 +52,8 @@ const RiverWorks = preload("res://scripts/river_works.gd")
 const Obstacles = preload("res://scripts/obstacles.gd")
 const BOW_DRAW_SECONDS := preload("res://scripts/simulation.gd").BOW_DRAW_SECONDS
 const RANGE_SQUARED := 2.25 * 2.25
+const FOE_NEAR := 6.0
+const FAR_HINT := 10.0
 const DEMOLISH_ASK_MSEC := 4000
 # A nervous double click is not an answer.
 const DEMOLISH_PAUSE_MSEC := 350
@@ -367,6 +369,7 @@ var observed_raid_state := ""
 var observed_bosses: Array[String] = []
 var observed_engines := {}
 var pointer_position := Vector2.INF
+var interaction_mark: Array[String] = ["", ""]
 var preview_cell := Vector2i(1000000, 1000000)
 var preview_kind := ""
 var preview_turns := -1
@@ -2224,6 +2227,14 @@ func primary() -> void:
 		else:
 			_attack_target(target.id, target.point)
 		return
+	if equipped_item() != "bow" and not _foe_near():
+		var aimed := _aimed_target()
+		if aimed.get("action") == "work" and frame.get("manual_work", "") == aimed.id:
+			_open_building_use(aimed.id)
+			return
+		if aimed.get("action", "resource") != "resource":
+			_act_on(aimed)
+			return
 	var fence_id: String = view.fence_at_point(pointer, settlement_owner())
 	if not fence_id.is_empty():
 		_open_building_use(fence_id)
@@ -2311,7 +2322,9 @@ func _attack_target(id: String, target: Vector2, bow_release := false) -> void:
 		session.send_action("attack", [direction.normalized(), id])
 
 func gather() -> void:
-	var target := _interaction_target()
+	_act_on(_interaction_target())
+
+func _act_on(target: Dictionary) -> void:
 	var id := str(target.get("id", ""))
 	match target.action:
 		"rescue", "open_chest", "pickup", "lift": session.send_action(target.action, [id])
@@ -2345,47 +2358,18 @@ func _interaction_target() -> Dictionary:
 	var chest_camp: Dictionary = frame.get("camps", {}).get(chest_id, {})
 	if not chest_camp.is_empty() and int(chest_camp.remaining) == 0:
 		return {"action": "open_chest", "id": chest_id}
-	var pointer := pointer_on_map()
-	var book_available := _book_available()
-	if book_available and view.book_at_screen_point(pointer_on_screen()):
-		return {"action": "book"}
-	var pointed: String = view.building_at_point(pointer)
-	if not pointed.is_empty() and _building_within_reach(pointed):
-		var target: Dictionary = frame.buildings[pointed]
-		if target.has("sprung"):
-			return {"action": "work", "id": pointed}
-		if _building_needs_repair(target):
-			return {"action": "building", "id": pointed}
-		if _building_needs_work(target):
-			return {"action": "work", "id": pointed}
-		if _direct_storage(target):
-			return {"action": "storage", "id": pointed}
-		if Placement.is_fence(str(target.get("type", ""))):
-			return {"action": "building", "id": pointed}
-	var building := _near_building(true)
-	if not building.is_empty() and _interaction_distance_squared(frame.buildings[building]) <= 1.0:
-		return {"action": "work", "id": building}
-	var nearby: String = view.get_nearby_drop_id()
-	if not nearby.is_empty():
-		return {"action": "pickup", "id": nearby}
-	if not building.is_empty():
-		return {"action": "work", "id": building}
-	if not hud.nearby_storage_id.is_empty():
-		return {"action": "storage", "id": hud.nearby_storage_id}
-	if not pointed.is_empty() and _building_within_reach(pointed):
-		return {"action": "building", "id": pointed}
-	var crossing := RiverWorks.nearby(view.river.sites, player_position())
-	if not crossing.is_empty() and not world.is_bridged(Vector2i(player_position().round())):
-		return {"action": "river", "id": crossing}
-	var aimed_resource := _pointed_resource(pointer)
-	if not aimed_resource.is_empty():
-		return aimed_resource
-	if book_available:
-		return {"action": "book"}
-	var resource := _near_resource()
-	if not resource.is_empty():
-		return resource
-	building = _near_building()
+	var target := _aimed_target()
+	if target.is_empty():
+		target = _target_by_pointer()
+	# Whoever stands at a bridge or a dam came for it, not for the grass on the bank.
+	if target.get("action", "resource") == "resource":
+		var crossing := RiverWorks.nearby(view.river.sites, player_position())
+		if not crossing.is_empty() and not world.is_bridged(Vector2i(player_position().round())):
+			return {"action": "river", "id": crossing}
+	if not target.is_empty():
+		return target
+	# A fence or a trap in good order answers only when nothing else is at hand.
+	var building := _near_building()
 	if not building.is_empty():
 		return {"action": "building", "id": building}
 	if not captive.is_empty() or not chest_camp.is_empty():
@@ -2396,6 +2380,72 @@ func _interaction_target() -> Dictionary:
 	if held == "axe":
 		return {"action": "feedback", "code": "no_tree_nearby"}
 	return {"action": "feedback", "code": "nothing_to_pick_up"}
+
+## What the pointer rests on, if the hero can reach it.
+func _aimed_target() -> Dictionary:
+	var screen := pointer_on_screen()
+	if _book_available() and view.book_at_screen_point(screen):
+		return {"action": "book"}
+	var drop: String = view.drop_under_cursor(screen)
+	if not drop.is_empty():
+		return {"action": "pickup", "id": drop}
+	var drawn := str(view.building_attack_target(screen).get("id", ""))
+	if _building_within_reach(drawn):
+		return _building_target(drawn, true)
+	var pointer := pointer_on_map()
+	var covered: String = view.building_at_point(pointer)
+	var resource := _pointed_resource(pointer)
+	# Grass and stones in front of a building do not hide it. A tree does.
+	if resource.get("source", "") != "wood" and _building_within_reach(covered):
+		return _building_target(covered, true)
+	return resource
+
+## With the pointer on nothing, everything within reach competes, and the closest to the pointer wins.
+func _target_by_pointer() -> Dictionary:
+	var pointer := pointer_on_map()
+	var best := {}
+	var closest := INF
+	for id: String in view.drops_in_reach():
+		var distance := pointer.distance_to(point(frame.drops[id]))
+		if distance < closest:
+			closest = distance
+			best = {"action": "pickup", "id": id}
+	var buildings: Dictionary = frame.get("buildings", {})
+	for id: String in buildings:
+		var building: Dictionary = buildings[id]
+		if not _building_within_reach(id) or (Placement.is_open_sided(str(building.type)) and not Placement.is_gate(building)
+				and not building.has("sprung") and not _building_needs_work(building)):
+			continue
+		for cell in Placement.building_cells(building):
+			var distance := pointer.distance_to(Vector2(cell))
+			if distance < closest:
+				closest = distance
+				best = _building_target(id, false)
+	if _book_available() and pointer.distance_to(view.book_position()) < closest:
+		best = {"action": "book"}
+	# Plants grow everywhere, so they do not compete with a door or a thing on the ground.
+	return best if not best.is_empty() else _near_resource()
+
+func _building_target(id: String, aimed: bool) -> Dictionary:
+	var building: Dictionary = frame.buildings[id]
+	if building.has("sprung"):
+		return {"action": "work", "id": id}
+	# Pointing at a damaged warehouse or house offers the repair. Otherwise its door opens.
+	if aimed and _building_needs_repair(building):
+		return {"action": "building", "id": id}
+	if _building_needs_work(building):
+		return {"action": "work", "id": id}
+	if _direct_storage(building) and (aimed or _storage_in_reach(id)):
+		return {"action": "storage", "id": id}
+	return {"action": "building", "id": id}
+
+## In a fight a click has to strike, whatever lies under the pointer.
+func _foe_near() -> bool:
+	var origin := player_position()
+	for foe: Dictionary in frame.get("bandits", {}).values():
+		if float(foe.get("health", 100.0)) > 0.0 and origin.distance_to(point(foe)) <= FOE_NEAR:
+			return true
+	return false
 
 func _pointed_resource(pointer: Vector2) -> Dictionary:
 	var pointed: Dictionary = view.resource_at_point(pointer)
@@ -2443,6 +2493,11 @@ func _tree_to_fell() -> Vector2i:
 	return target.cell if target.get("source") == "wood" else Vector2i.MAX
 
 func _update_interaction_hint() -> void:
+	interaction_mark = ["", ""]
+	_refresh_interaction_hint()
+	view.set_interaction_target(interaction_mark[0], interaction_mark[1], hud.interaction_hint.replace(" · ", "  ") if interaction_mark[0] == "buildings" else "")
+
+func _refresh_interaction_hint() -> void:
 	var hint := ""
 	if not frame.is_empty() and panel.is_empty() and not _pointer_builds() and not _modal_open():
 		if _is_down():
@@ -2462,6 +2517,10 @@ func _update_interaction_hint() -> void:
 			return
 		var target := _interaction_target()
 		var key := OS.get_keycode_string(settings.key("interact"))
+		if target.action in ["work", "storage", "building"]:
+			interaction_mark = ["buildings", target.id]
+		elif target.action == "pickup":
+			interaction_mark = ["drops", target.id]
 		match target.action:
 			"lift":
 				var verb := loc("Отпустить", "Let go") if player_record().has("lifting") else loc("Поднять друга", "Help up")
@@ -2552,6 +2611,9 @@ func _hover_hint() -> String:
 	var site: Dictionary = frame.buildings.get(view.building_at_point(pointer), {})
 	if site.get("owner") == settlement_owner() and _building_needs_work(site):
 		return loc("Подойдите ко входу на стройплощадку", "Approach the construction site entrance")
+	if site.get("owner") == settlement_owner() and not Placement.is_open_sided(str(site.type)) \
+			and player_position().distance_to(point(site)) <= FAR_HINT:
+		return loc("Подойдите ко входу · %s", "Approach the entrance · %s") % hud.building_name(site.type)
 	var resource: Dictionary = view.resource_at_point(pointer)
 	if resource.is_empty():
 		var trench := _trench_hint()
