@@ -77,6 +77,8 @@ func _check_walking() -> void:
 func _check_falling_tree() -> void:
 	_set_calendar(20.0)
 	var tree := _tree_near(sim.position(player))
+	# The hero of the last check would walk on, up to the stump, where a trunk hurts nobody.
+	sim.input_for(1, Vector2.ZERO, false, false)
 	player.x = tree.x + 1.2
 	player.y = tree.y
 	player.health = 100.0

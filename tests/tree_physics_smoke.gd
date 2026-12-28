@@ -29,7 +29,9 @@ func _initialize() -> void:
 	player = sim.data.players[id]
 	mate = sim.data.players[friend]
 	_check_people()
+	_check_stump()
 	_check_house()
+	_check_pieces()
 	_check_careful()
 	print("TREE_PHYSICS_OK" if _passed else "TREE_PHYSICS_FAILED")
 	quit(0 if _passed else 1)
@@ -109,6 +111,28 @@ func _check_people() -> void:
 	_check(int(sim.intents[friend].combat_hits) == 1, "The blow is seen and heard")
 	_check(sim._input_summary(friend, mate).pace.walk > 0.0, "Then he walks again")
 
+## The woodcutter leans on the trunk, and beside a wall the trunk slides down whole.
+func _check_stump() -> void:
+	for wall: int in [0, 1, 2]:
+		for aside: float in [-0.35, 0.0, 0.35]:
+			var cell := _lonely_tree()
+			if wall > 0:
+				_place_house(cell + Vector2i(wall, -1))
+			var stands := Vector2(cell) + Vector2.LEFT.rotated(aside) * 0.45
+			player.merge({"x": stands.x, "y": stands.y, "stamina": 100.0, "health": 100.0}, true)
+			mate.merge({"x": cell.x - 9.0, "y": float(cell.y)}, true)
+			_chop(cell)
+			_let_fall(6.0)
+			_check(player.health > 99.0 and Sim.position(player).distance_to(stands) < 0.01,
+				"The foot of the trunk spares the woodcutter, house at %d, aside %.2f: %.1f" % [wall, aside, player.health])
+			_remove_house()
+	# A tree that comes down on the same spot still hurts.
+	var tree := _lonely_tree()
+	player.merge({"x": tree.x - 0.45, "y": float(tree.y), "health": 100.0}, true)
+	sim.storms.topple_tree(sim, tree, PI)
+	_let_fall(1.5)
+	_check(player.health < 80.0, "A tree that falls on somebody at the stump hurts: %.1f" % player.health)
+
 func _check_house() -> void:
 	var cell := _lonely_tree()
 	player.merge({"x": cell.x - 1.0, "y": float(cell.y), "stamina": 100.0, "health": 100.0}, true)
@@ -125,10 +149,26 @@ func _check_house() -> void:
 	_advance(5.0)
 	print("  %.2f ms per server step while the pieces move, %.2f ms after" % [busy, (Time.get_ticks_usec() - began) / 100000.0])
 	_check(absf(120.0 * (1.0 - TreeFalls.WRECK) - float(house.hp)) < 0.1, "The house is damaged: %.1f" % house.hp)
-	_check(mate.health < 100.0 and mate.health > 70.0, "Whoever stands under the pieces is hit once: %.1f" % mate.health)
 	_check(sim.save() == OK, "The world is saved with a broken tree")
 	_advance(8.0)
 	_check(not entry.has("walls") and sim.tree_falls._falling.is_empty(), "The finished fall costs nothing more")
+
+## Pieces fly differently every time, so several trees break on the house over the same place.
+func _check_pieces() -> void:
+	var hits := 0
+	_remove_house()
+	for turn in 6:
+		var cell := _lonely_tree()
+		_place_house(cell + Vector2i(2, -1))
+		player.merge({"x": cell.x - 9.0, "y": float(cell.y)}, true)
+		mate.merge({"x": cell.x + 1.0, "y": float(cell.y), "health": 100.0}, true)
+		sim.storms.topple_tree(sim, cell, -0.25 + turn * 0.1)
+		_let_fall(6.0)
+		hits += int(mate.health < 100.0)
+		_check(mate.health >= 100.0 - TreeFalls.PIECE_DAMAGE.y, "One tree hits only once: %.1f" % mate.health)
+		if turn < 5:
+			_remove_house()
+	_check(hits > 0, "Whoever stands under the pieces is hit: %d of 6" % hits)
 
 func _check_careful() -> void:
 	var house: Dictionary = sim.data.buildings.target
@@ -148,6 +188,18 @@ func _chop(cell: Vector2i) -> void:
 		if sim.strike_deposit(player, cell, "wood", Rules.RULES.wood, true).begins_with("tree_felled:"):
 			return
 	_check(false, "The tree falls")
+
+func _remove_house() -> void:
+	for spot: Vector2i in sim.footprint.keys():
+		if sim.footprint[spot] == "target":
+			sim.footprint.erase(spot)
+	sim.data.buildings.erase("target")
+
+## Only the trees move, so no raider or wolf can disturb the count.
+func _let_fall(seconds: float) -> void:
+	for _step in roundi(seconds / STEP):
+		sim.clock += STEP
+		sim.tree_falls.advance(sim)
 
 func _advance(seconds: float) -> void:
 	for _step in roundi(seconds / STEP):
