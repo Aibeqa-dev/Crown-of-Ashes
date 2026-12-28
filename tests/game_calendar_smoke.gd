@@ -204,7 +204,8 @@ func _check_deadlines(sim: RefCounted) -> bool:
 		return false
 	var buildings := {}
 	for building: Dictionary in sim.data.buildings.values():
-		buildings[building.type] = building
+		if not building.owner.is_empty():
+			buildings[building.type] = building
 	if not _check(buildings.garden.crop.ready_at == 720.0 and buildings.pen.fed_until == 600.0 and buildings.church.service_ready_at == 440.0,
 			"double the remaining crop, pen, and prayer deadlines"):
 		return false

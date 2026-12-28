@@ -64,6 +64,10 @@ func _start_world() -> bool:
 	host.confirm_host_start()
 	if not await _wait_for(func() -> bool: return ids.size() == 3, "log in the host and both clients"):
 		return false
+	# The fights here stand on an open plain without the abandoned village.
+	for id: String in sim.data.buildings.keys():
+		sim._destroy_building(id, sim.data.buildings[id])
+	sim.data.lost_village = {}
 	sim.world = SiegeWorld.new(1848)
 	sim.last_save = INF
 	defending_owner = sim.settlement_owner(ids.Host)

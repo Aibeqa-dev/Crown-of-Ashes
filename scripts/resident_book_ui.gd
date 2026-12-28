@@ -98,6 +98,7 @@ var count_row: VBoxContainer
 var zone_row: VBoxContainer
 var guard_hint: Label
 var gear_toggle: CheckButton
+var post_button: Button
 var details: Label
 var progress: ProgressBar
 var feedback: Label
@@ -160,6 +161,10 @@ func setup(selected_language: String) -> void:
 		if not _selected(resident_picker).is_empty():
 			action_requested.emit("resident_gear", [_selected(resident_picker), enabled]))
 	roster.add_child(gear_toggle)
+	post_button = _button(roster, "", func() -> void:
+		var id := _selected(resident_picker)
+		if not id.is_empty():
+			action_requested.emit("resident_post", [id, not _residents().get(id, {}).get("post", false)]))
 	columns.add_child(VSeparator.new())
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -212,7 +217,7 @@ func refresh(snapshot: Dictionary, visible_drops: Dictionary) -> void:
 	drops = visible_drops
 	var entries := {}
 	for id: String in _residents():
-		entries[id] = str(_residents()[id].get("name", id))
+		entries[id] = str(_residents()[id].get("name", id)) + (_t(" · второй пост", " · second post") if _residents()[id].get("post", false) else "")
 	_options(resident_picker, entries)
 	if _selected(resident_picker) != last_resident:
 		_resident_changed()
@@ -369,6 +374,8 @@ func _render_resident() -> void:
 	var npc: Dictionary = _residents().get(_selected(resident_picker), {})
 	controls.visible = not npc.is_empty()
 	gear_toggle.visible = not npc.is_empty()
+	post_button.visible = not npc.is_empty() and data.get("post", false)
+	post_button.text = _t("Вернуть в деревню", "Bring back to the village") if npc.get("post", false) else _t("Отправить на второй пост", "Send to the second post")
 	submit.disabled = npc.is_empty()
 	var task: Dictionary = npc.get("task", {})
 	var pending: Dictionary = npc.get("pending_task", {})

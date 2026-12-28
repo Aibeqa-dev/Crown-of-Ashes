@@ -47,6 +47,7 @@ const Resources = preload("res://scripts/resource_rules.gd")
 const Trenches = preload("res://scripts/trench_system.gd")
 const Obstacles = preload("res://scripts/obstacles.gd")
 const Places = preload("res://scripts/rare_places.gd")
+const Village = preload("res://scripts/lost_village.gd")
 const PLACE_HINTS := {
 	"smithy": ["Варвары стерегут сундук с чертежом баллисты.", "Barbarians guard a chest with the drawing of a ballista."],
 	"mine": ["Варвары стерегут клинок, который не выковать в деревне.", "Barbarians guard a blade that no village smith can forge."],
@@ -150,6 +151,13 @@ const RESULTS := {
 	"gate_straight_required": ["Для ворот нужны три готовые секции вашего забора в прямом ряду без ответвлений.", "A gate needs three finished sections of your fence in a straight row without branches."],
 	"build_in_progress": ["Улучшение уже начато. Продолжите работу у забора.", "The upgrade has started. Continue working beside the fence."],
 	"needs_home": ["Сначала достройте дом жителя.", "Finish a resident’s house first."],
+	"post_missing": ["Второго поста пока нет. Отбейте заброшенную деревню у варваров.", "There is no second post yet. Take the abandoned village from the barbarians."],
+	"post_same": ["Житель уже там.", "The resident is already there."],
+	"post_raid": ["Во время набега никто не выйдет в дорогу.", "Nobody sets out during a raid."],
+	"post_beds": ["На втором посту нет свободного дома. Постройте там ещё один дом жителя.", "The second post has no free house. Build another resident house there."],
+	"post_no_way": ["До второго поста не дойти.", "There is no way between the village and the post."],
+	"post_sent": ["Житель отправился на второй пост. Он будет жить и работать там.", "The resident is on the way to the second post, to live and work there."],
+	"post_left": ["Житель возвращается в деревню.", "The resident is coming back to the village."],
 	"beds": ["Нет свободных мест для жителей.", "There are no free beds."],
 	"rescued": ["Человек спасён и идёт в поселение. После прибытия он появится в книге у алтаря.", "The rescued person is on the way. They will appear in the altar ledger on arrival."],
 	"captive_guarded": ["Сначала победите охрану лагеря.", "Defeat the camp guards first."],
@@ -329,6 +337,7 @@ var clan_offered := false
 var raid_warned := ""
 var known_captive_camps: Array[String] = []
 var known_places := {}
+var known_village := {}
 var known_boons := {}
 var observed_season := ""
 # What the client last told about the ice: that it bears people or that it melts.
@@ -655,6 +664,7 @@ func show_menu(reason := "") -> void:
 	raid_warned = ""
 	known_captive_camps.clear()
 	known_places = {}
+	known_village = {}
 	known_boons = {}
 	observed_season = ""
 	observed_ice = ""
@@ -1324,7 +1334,7 @@ func _snapshot(next: Dictionary) -> void:
 	# A host of an older version does not tell when the fight begins.
 	var fighting: bool = raid_on_our_settlement and raid.get("engaged", true)
 	audio.observe_danger(_raid_nears(raid) or (raid_on_our_settlement and not fighting), fighting, took_hit, float(frame.get("game_time", 0.0)))
-	hud.warn_of_raid(_raid_countdown(raid) if _raid_nears(raid) else -1.0)
+	hud.warn_of_raid(_raid_countdown(raid) if _raid_nears(raid) else -1.0, raid.get("post", false))
 	_observe_raid(raid)
 	_observe_season()
 	_observe_ice(current)
@@ -1338,6 +1348,7 @@ func _snapshot(next: Dictionary) -> void:
 			"Level %d! Health and stamina are restored. A new skill point is waiting (%s).") % [Heroes.level(current), OS.get_keycode_string(settings.key("hero"))])
 	# A treasure is rarer than a new level, so its notice comes last and stays.
 	_observe_places(initial)
+	_observe_village(initial)
 	if frame.has("clan") and not clan_offered and not prologue_view.active and not tutorial.active:
 		clan_offered = true
 		if frame.clan.is_empty() and panel.is_empty():
@@ -1470,6 +1481,8 @@ func _observe_raid(raid: Dictionary) -> void:
 		raid_warned = id
 		audio.play_cue("war-horn")
 		var omens := PackedStringArray([loc("Дозорные видят дым чужих костров: варвары близко.", "Smoke of strange campfires on the horizon: barbarians are near.")])
+		if raid.get("post", false):
+			omens.append(loc("Они идут на второй пост.", "They march on the second post."))
 		if RaidRules.is_army(int(raid.get("day", 1))):
 			omens.append(loc("Идёт целая армия.", "A whole army is coming."))
 		for boss in Bosses.leaders(int(raid.get("wave", 1))):
@@ -1498,7 +1511,8 @@ func _observe_raid(raid: Dictionary) -> void:
 	if id.is_empty() or (id == observed_raid_id and state == observed_raid_state):
 		return
 	if state == "active":
-		var calls := PackedStringArray([loc("Варвары нападают на поселение!", "Barbarians are attacking the settlement!")])
+		var calls := PackedStringArray([loc("Варвары нападают на второй пост!", "Barbarians are attacking the second post!") if raid.get("post", false)
+			else loc("Варвары нападают на поселение!", "Barbarians are attacking the settlement!")])
 		for boss in bosses:
 			calls.append("%s. %s." % [Bosses.title(boss, language), Clans.text(Bosses.BOSSES[boss], "tip", language)])
 		for engine in _kinds_of(engines.values()):
@@ -1551,6 +1565,24 @@ func _observe_places(initial: bool) -> void:
 				audio.play_cue("level-up")
 	known_places = places
 	known_boons = boons
+
+## The abandoned village: found, taken from the barbarians, or lost again.
+func _observe_village(initial: bool) -> void:
+	var village: Dictionary = frame.get("village", {})
+	if not initial and not village.is_empty() and not known_village.is_empty():
+		if village.held and not known_village.held:
+			var news := loc("Деревня ваша! Это второй пост: там дома, склад и башня. Почините их и отправьте туда жителей через книгу.",
+				"The village is yours! It is a second post with houses, a warehouse and a tower. Repair them and send residents there with the ledger.")
+			if int(village.settlers) > 0 and int(known_village.settlers) == 0:
+				news += " " + loc("Прежние жители вернулись: %d.", "Its people are back: %d.") % int(village.settlers)
+			hud.notify(news)
+			audio.play_cue("level-up")
+		elif known_village.held and not village.held:
+			hud.notify(loc("Варвары снова заняли второй пост.", "Barbarians hold the second post again."))
+		elif village.seen and not known_village.seen:
+			hud.notify("%s. %s" % [Village.text(Village.TITLE, language), loc("Её держат варвары. Победите всех, и деревня станет вашим вторым постом.",
+				"Barbarians hold it. Defeat them all, and the village becomes your second post.")])
+	known_village = village
 
 func _observe_ice(hero: Dictionary) -> void:
 	var elapsed := float(frame.get("calendar_time", 0.0))

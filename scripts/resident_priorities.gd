@@ -5,6 +5,7 @@ const Services = preload("res://scripts/settlement_services.gd")
 const Station = preload("res://scripts/station_work.gd")
 const World = preload("res://scripts/world_system.gd")
 const Jobs = preload("res://scripts/resident_jobs.gd")
+const Village = preload("res://scripts/lost_village.gd")
 
 const COVER_TYPES := ["shelter", "house", "player_house"]
 const STATUSES := ["seeking_shelter", "sheltered", "shelter_unreachable",
@@ -32,7 +33,7 @@ func tick(sim: RefCounted, id: String, npc: Dictionary, interval: float) -> bool
 		npc.needs_care = true
 	var raid: Dictionary = sim.data.first_raid
 	var guard: bool = npc.get("role") == "guard" or npc.get("task", {}).get("kind") == "guard"
-	if raid.state == "active" and raid.owner == npc.owner:
+	if raid.state == "active" and raid.owner == npc.owner and (guard or Village.concerns(raid, npc)):
 		if guard:
 			clear(id, npc)
 			return false
@@ -217,7 +218,7 @@ func target_usable(sim: RefCounted, npc: Dictionary, id: String, medicine: bool)
 	return building.type in COVER_TYPES
 
 func fallback_route(sim: RefCounted, npc: Dictionary) -> Dictionary:
-	var settlement: Dictionary = sim.data.settlements.get(npc.owner, {})
+	var settlement := Village.center_for(sim, npc)
 	if settlement.is_empty():
 		return {}
 	var center := Vector2i(point(settlement).round())

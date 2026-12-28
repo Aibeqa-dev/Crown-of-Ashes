@@ -27,6 +27,7 @@ const World = preload("res://scripts/world_system.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
 const Places = preload("res://scripts/rare_places.gd")
+const Village = preload("res://scripts/lost_village.gd")
 const MAP_FOG_SHADER = preload("res://art/map_fog.gdshader")
 const MAP_LAND_SHADER = preload("res://art/map_land.gdshader")
 const Chart = preload("res://scripts/map_chart.gd")
@@ -134,6 +135,7 @@ class TerrainMap extends Control:
 	var chart_revision := -1
 	var friends: Dictionary = {}
 	var places: Dictionary = {}
+	var village: Dictionary = {}
 	var language := "ru"
 	var fallen: Array = []
 	var ground: ColorRect
@@ -250,8 +252,10 @@ class TerrainMap extends Control:
 		var next_friends: Dictionary = frame.get("friends", {})
 		var next_fallen: Array = frame.get("fallen", {}).keys()
 		var next_places: Dictionary = frame.get("places", {})
-		if friends != next_friends or fallen != next_fallen or places != next_places:
+		var next_village: Dictionary = frame.get("village", {})
+		if friends != next_friends or fallen != next_fallen or places != next_places or village != next_village:
 			places = next_places
+			village = next_village
 			friends = next_friends
 			fallen = next_fallen
 			people.queue_redraw()
@@ -352,7 +356,7 @@ class TerrainMap extends Control:
 			draw_string(ThemeDB.fallback_font, marker + Vector2(-5, 3.7), letter, HORIZONTAL_ALIGNMENT_CENTER, 10, 10, tint)
 		for camp: Dictionary in camps.values():
 			# Rare places have marks of their own above the fog.
-			if camp.has("place"):
+			if camp.has("place") or camp.has("village"):
 				continue
 			var marker := (map_zero + Placement.point(camp) * cell_size).round()
 			if not board_rect.has_point(marker):
@@ -386,11 +390,18 @@ class TerrainMap extends Control:
 
 	## A rare place is a question mark until somebody has seen it, then a letter, and grey when its treasure is taken.
 	func _draw_place(place: Dictionary, font: Font) -> void:
+		_draw_seal(place, "?" if str(place.kind).is_empty() else Places.text(place.kind, "letter", language),
+			Color("a3a79d") if place.taken else Color("ffd35c"), font)
+
+	## The abandoned village is red while barbarians hold it and green when it is a post of the heroes.
+	func _draw_village(font: Font) -> void:
+		var tint := Color("ffd35c") if not village.seen else Color("a5e08a") if village.held else Color("f08a70")
+		_draw_seal(village, Village.text(Village.LETTER, language) if village.seen else "?", tint, font)
+
+	func _draw_seal(place: Dictionary, letter: String, tint: Color, font: Font) -> void:
 		var marker := (_map_zero + Placement.point(place) * _tile_size).round()
 		if not board_rect.has_point(marker):
 			return
-		var tint := Color("a3a79d") if place.taken else Color("ffd35c")
-		var letter := "?" if str(place.kind).is_empty() else Places.text(place.kind, "letter", language)
 		var rim := PackedVector2Array()
 		for corner in 7:
 			rim.append(marker + Vector2.UP.rotated(TAU * corner / 6.0) * 10.0)
@@ -407,6 +418,8 @@ class TerrainMap extends Control:
 		var middle := board_rect.get_center()
 		for place: Dictionary in places.values():
 			_draw_place(place, font)
+		if not village.is_empty():
+			_draw_village(font)
 		for id: String in friends:
 			var friend: Dictionary = friends[id]
 			var marker := _map_zero + Placement.point(friend) * _tile_size
@@ -1290,6 +1303,8 @@ func _build_panels() -> void:
 	chart.add_child(lens)
 	chart.add_child(_label(_t("? — неизвестное редкое место · К — старая кузница · Ш — шахта · Д — святилище с духами · Серое — награда взята",
 		"? — unknown rare place · S — old smithy · M — mine · H — haunted shrine · Grey — treasure taken"), 14, GOLD))
+	chart.add_child(_label(_t("В красная — заброшенная деревня у варваров · В зелёная — ваш второй пост",
+		"Red V — abandoned village held by barbarians · Green V — your second post"), 14, GOLD))
 	chart.add_child(_label(_t("R — руины · C — старый лагерь · Серый — тайник открыт",
 		"R — ruins · C — old camp · Grey — cache opened"), 14, GOLD))
 	chart.add_child(_label(_t("Крест — лагерь варваров с сундуком · Серый крест — сундук открыт",
@@ -1471,16 +1486,19 @@ func _refresh_raid(raid: Dictionary) -> void:
 	if not raid_badge.visible:
 		return
 	raid_count.text = _t("Варваров осталось %d из %d", "Barbarians remaining %d of %d") % [int(raid.get("remaining", 0)), int(raid.get("size", 0))]
+	if raid.get("post", false):
+		raid_count.text = _t("Второй пост", "Second post") + "  ·  " + raid_count.text
 	for engine: Dictionary in raid.get("engines", []):
 		raid_count.text += "  ·  %s %d%%" % [Engines.text(str(engine.variant), "", language), ceili(100.0 * float(engine.health) / float(engine.max_health))]
 
 ## Shows how long the village has to get ready. Below zero there is nothing to warn of.
-func warn_of_raid(seconds: float) -> void:
+func warn_of_raid(seconds: float, on_post := false) -> void:
 	raid_alarm.visible = seconds >= 0.0
 	if raid_alarm.visible:
 		var left := ceili(seconds)
 		@warning_ignore("integer_division")
-		raid_alarm_time.text = _t("До нападения %d:%02d", "They attack in %d:%02d") % [left / 60, left % 60]
+		raid_alarm_time.text = (_t("Нападут на второй пост через %d:%02d", "They attack the second post in %d:%02d") if on_post \
+			else _t("До нападения %d:%02d", "They attack in %d:%02d")) % [left / 60, left % 60]
 
 ## Health of the leaders who came with the raid.
 func _refresh_bosses(raid: Dictionary) -> void:

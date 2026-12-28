@@ -9,6 +9,7 @@ const Sites = preload("res://scripts/expedition_sites.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const Places = preload("res://scripts/rare_places.gd")
 const Spirits = preload("res://scripts/shrine_spirits.gd")
+const Village = preload("res://scripts/lost_village.gd")
 ## The first captive waits from the first day, then one more may appear every so many days.
 const CAPTIVE_DAYS := 10
 const CAPTIVE_WALK := 60
@@ -53,6 +54,8 @@ var _simulation: WeakRef
 var _elapsed := 0.0
 var _followup_at := 0.0
 var _search_at := 0.0
+# One look at the land serves everything that is placed at one time.
+var _surveys := {}
 var spirits := Spirits.new()
 
 func _init(sim: RefCounted) -> void:
@@ -109,6 +112,8 @@ func ensure_near(origin: Vector2i) -> void:
 	_ensure_camps(sim, origin)
 	# After the camps, so that these keep the places they had in older versions.
 	Places.settle(self, sim, origin)
+	Village.settle(self, sim, origin)
+	_surveys.clear()
 
 func _ensure_camps(sim: RefCounted, origin: Vector2i) -> void:
 	var origin_key := "%d:%d" % [origin.x, origin.y]
@@ -138,6 +143,9 @@ func _ensure_camps(sim: RefCounted, origin: Vector2i) -> void:
 
 ## Every cell that can be reached on foot from the origin, with the length of the way.
 func _survey(sim: RefCounted, origin: Vector2i, longest: int) -> Dictionary:
+	var key := [origin, longest]
+	if _surveys.has(key):
+		return _surveys[key]
 	var depths := {origin: 0}
 	var queue: Array[Vector2i] = [origin]
 	var head := 0
@@ -152,6 +160,7 @@ func _survey(sim: RefCounted, origin: Vector2i, longest: int) -> Dictionary:
 			if not depths.has(next) and open_cell(sim, next):
 				depths[next] = depth + 1
 				queue.append(next)
+	_surveys[key] = depths
 	return depths
 
 ## Cells farther than `after` steps and no farther than `until`, the best places first.
@@ -201,6 +210,7 @@ func _advance_captives(sim: RefCounted) -> void:
 		sim.data.captive_round = due
 		return
 	var home := _home(sim)
+	_surveys.clear()
 	if not _place_captive(sim, home, _survey(sim, home, CAPTIVE_WALK)):
 		_search_at = sim.clock + CAPTIVE_RETRY
 
@@ -359,6 +369,7 @@ func advance(delta: float) -> void:
 					pending.erase(id)
 		_clear_looted(sim)
 		_advance_captives(sim)
+		Village.advance(self, sim)
 	_elapsed += minf(maxf(delta, 0.0), Rules.SIM_STEP)
 	if _elapsed + 0.000001 < Rules.SIM_STEP:
 		return
@@ -375,9 +386,9 @@ func advance(delta: float) -> void:
 		var nearby := players.filter(func(player: Dictionary) -> bool:
 			return center.distance_squared_to(player.point) <= CAMP_ACTIVE_RANGE * CAMP_ACTIVE_RANGE)
 		for id: String in camp.guards:
-			advance_enemy(sim, id, sim.data.bandits[id], center, nearby)
+			advance_enemy(sim, id, sim.data.bandits[id], center, nearby, Village.LEASH if camp.has("village") else CAMP_LEASH)
 
-func advance_enemy(sim: RefCounted, id: String, enemy: Dictionary, center: Vector2, players: Array) -> void:
+func advance_enemy(sim: RefCounted, id: String, enemy: Dictionary, center: Vector2, players: Array, leash := CAMP_LEASH) -> void:
 	if sim.is_pinned(id):
 		return
 	var origin := point(enemy)
@@ -386,7 +397,7 @@ func advance_enemy(sim: RefCounted, id: String, enemy: Dictionary, center: Vecto
 	var alert: bool = enemy.state in ["chase", "attack"]
 	var targets := players.filter(func(player: Dictionary) -> bool:
 		return sim.clock >= float(sim.intents[player.id].get("grace_until", 0.0)) \
-			and center.distance_squared_to(player.point) <= CAMP_LEASH * CAMP_LEASH \
+			and center.distance_squared_to(player.point) <= leash * leash \
 			and origin.distance_squared_to(player.point) <= ALERT_RANGE * ALERT_RANGE \
 			and (alert or sim.notices(player.id, origin.distance_to(player.point), ALERT_RANGE)))
 	targets.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -419,8 +430,10 @@ func public_captive(captive: Dictionary) -> Dictionary:
 	return {"x": captive.x, "y": captive.y, "camp_id": captive.camp_id, "name": captive.name,
 		"owner": captive.owner, "remaining": camp.guards.size()}
 
-## Whether anything is left to see: a captive or a chest.
+## Whether anything is left to see: a captive, a chest or the barbarians of a village.
 static func stands(camp: Dictionary) -> bool:
+	if camp.has("village"):
+		return not camp.guards.is_empty()
 	return not camp.captives.is_empty() or camp.has("chest")
 
 func overview(origin: Vector2, mark_range := CAMP_MARK_RANGE) -> Dictionary:
@@ -433,6 +446,8 @@ func overview(origin: Vector2, mark_range := CAMP_MARK_RANGE) -> Dictionary:
 		camps[id] = {"x": camp.x, "y": camp.y, "remaining": camp.guards.size(), "captives": camp.captives.size()}
 		if camp.has("place"):
 			camps[id].place = camp.place
+		if camp.has("village"):
+			camps[id].village = true
 		if has_fire(camp):
 			camps[id].fire_position = _fire_position(sim, camp)
 		if camp.has("chest"):
@@ -456,6 +471,8 @@ func has_nearby_fire(position: Vector2, radius: float) -> bool:
 
 static func _fire_position(sim: RefCounted, camp: Dictionary) -> Vector2:
 	var center := point(camp)
+	if camp.has("village"):
+		return center
 	if camp.has("place"):
 		return center + Vector2.UP
 	for offset: Vector2i in FIRE_OFFSETS:

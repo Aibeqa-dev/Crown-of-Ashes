@@ -248,7 +248,7 @@ func _migrate_old_villages() -> bool:
 			and restored.altar_id(owner, Vector2(45, 2)) == solo_center,
 			"the oldest village leads and the other two become its outposts"):
 		return false
-	if not _check(restored.data.buildings.values().all(func(building: Dictionary) -> bool: return building.owner == owner)
+	if not _check(restored.data.buildings.values().all(func(building: Dictionary) -> bool: return building.owner in [owner, ""])
 			and restored.data.buildings[stock].stock.stone == 17 and restored.data.npcs.n_solo.owner == owner
 			and int(restored.data.raids_repelled[owner]) == 3 and restored.data.raids_repelled.size() == 1
 			and not restored.data.has("match_winner_team"),

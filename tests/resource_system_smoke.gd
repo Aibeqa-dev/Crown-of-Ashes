@@ -94,10 +94,11 @@ func starter_progression(stump: Vector2i) -> bool:
 	var budget := Economy.starter_requirements()
 	if not check(Pack.material_count(player.bag) == 0, "empty initial inventory"):
 		return false
+	var before: int = sim.data.buildings.size()
 	var empty_site := find_site("campfire", "cost")
 	if not check(empty_site != NONE, "find a suitable but unaffordable campfire site") or not expect("build", ["campfire", empty_site], "cost"):
 		return false
-	if not check(sim.data.buildings.is_empty() and Pack.material_count(player.bag) == 0, "refused placement spends nothing"):
+	if not check(sim.data.buildings.size() == before and Pack.material_count(player.bag) == 0, "refused placement spends nothing"):
 		return false
 	if not collect("branch", budget.branch) or not collect("loose_stone", budget.loose_stone):
 		return false
@@ -226,7 +227,8 @@ func ranged_recipes_and_wear(file: String) -> bool:
 func save_and_regrow(file: String, stump: Vector2i) -> bool:
 	var open_cell := NONE
 	for record in sim.data.deposits.values():
-		if record.kind == "stone" and int(record.left) == 0:
+		if record.kind == "stone" and int(record.left) == 0 \
+				and float(record.regrow_at) > sim.clock and float(record.regrow_at) < Sim.Places.NEVER:
 			open_cell = Vector2i(Sim.position(record))
 			break
 	if not check(open_cell != NONE, "an exhausted stone deposit"):

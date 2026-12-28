@@ -8,7 +8,10 @@ const Clans = preload("res://scripts/clans.gd")
 const Winter = preload("res://scripts/winter.gd")
 const ResidentJobs = preload("res://scripts/resident_jobs.gd")
 const ResidentPriorities = preload("res://scripts/resident_priorities.gd")
+const Village = preload("res://scripts/lost_village.gd")
 const UPDATE_STEP := 0.25
+## Whoever is on the way from one village to the other looks for a new way no more often than this.
+const TREK_RETRY := 4.0
 const DECISION_PHASES := 8
 const MIN_DECISIONS_PER_FRAME := 2
 const MAX_RESIDENT_STEP := 0.5
@@ -30,6 +33,7 @@ var manual_elapsed := 0.0
 var resident_cursor := 0
 var resident_updates := {}
 var overrides := {}
+var trek_retry_at := {}
 var jobs := ResidentJobs.new()
 var priorities := ResidentPriorities.new()
 var construction_sites: Dictionary[String, bool] = {}
@@ -267,7 +271,7 @@ func set_auto_gear(owner: String, id: String, enabled: bool) -> String:
 func send_to(id: String, goal: Vector2i, state := "arriving") -> bool:
 	var sim: RefCounted = simulation.get_ref()
 	var npc: Dictionary = sim.data.npcs.get(id, {})
-	if npc.is_empty() or not set_route(sim, id, npc, Vector2i(point(npc).round()), goal, state, goal, 0.0):
+	if npc.is_empty() or not set_route(sim, id, npc, Vector2i(point(npc).round()), goal, state, goal, 0.0, Village.LONG_WAY):
 		return false
 	jobs.prepare(npc)
 	npc.arrived = false
@@ -285,9 +289,11 @@ func arrive(sim: RefCounted, id: String, npc: Dictionary, interval: float) -> vo
 		npc.erase("arrival_x")
 		npc.erase("arrival_y")
 		routes.erase(id)
+		trek_retry_at.erase(id)
 		return
-	if not routes.has(id):
-		set_route(sim, id, npc, Vector2i(point(npc).round()), goal, "arriving", goal, 0.0)
+	if not routes.has(id) and sim.clock >= float(trek_retry_at.get(id, 0.0)):
+		trek_retry_at[id] = sim.clock + TREK_RETRY
+		set_route(sim, id, npc, Vector2i(point(npc).round()), goal, "arriving", goal, 0.0, Village.LONG_WAY)
 	if routes.has(id):
 		tick_worker(sim, id, npc, interval)
 
@@ -387,7 +393,7 @@ func choose_work(sim: RefCounted, id: String, npc: Dictionary) -> void:
 	if sim.storage_for(npc.owner, point(npc), true).is_empty():
 		idle(id, npc, "waiting")
 		return
-	var center := Vector2i(point(sim.data.settlements[npc.owner]))
+	var center := Vector2i(point(Village.center_for(sim, npc)))
 	var trees: Array[Vector2i] = []
 	for y in range(-10, 11):
 		for x in range(-10, 11):
@@ -435,7 +441,7 @@ func choose_guard_post(sim: RefCounted, id: String, npc: Dictionary, from: Vecto
 	idle(id, npc, "waiting")
 
 func choose_idle_activity(sim: RefCounted, id: String, npc: Dictionary, from: Vector2i) -> void:
-	var settlement: Dictionary = sim.data.settlements.get(npc.owner, {})
+	var settlement := Village.center_for(sim, npc)
 	if settlement.is_empty():
 		idle(id, npc, "idle")
 		return
@@ -472,12 +478,13 @@ func choose_building_task(sim: RefCounted, id: String, npc: Dictionary, from: Ve
 	var buildings: Array = sim.by_owner.get(npc.owner, [])
 	for bid in buildings:
 		var building: Dictionary = sim.data.buildings[bid]
-		if float(building.progress) < 100.0 and sim.construction_allowed(building) and route_to_building(sim, id, npc, from, "build", bid, 0.0):
+		if float(building.progress) < 100.0 and sim.construction_allowed(building) and Village.is_own_side(sim, npc, building) \
+				and route_to_building(sim, id, npc, from, "build", bid, 0.0):
 			return true
 	for bid in buildings:
 		var building: Dictionary = sim.data.buildings[bid]
 		if sim.building_needs_repair(building) and (not building.has("upgrade_to") or not sim.construction_allowed(building)) \
-				and sim.can_pay_repair(building):
+				and Village.is_own_side(sim, npc, building) and sim.can_pay_repair(building):
 			if route_to_building(sim, id, npc, from, "repair", bid, 0.0):
 				return true
 	return false
@@ -520,10 +527,10 @@ func route_to_any(sim: RefCounted, id: String, npc: Dictionary, from: Vector2i, 
 	return true
 
 func set_route(sim: RefCounted, id: String, npc: Dictionary, from: Vector2i, goal: Vector2i,
-		task: String, target: Variant, duration: float) -> bool:
+		task: String, target: Variant, duration: float, max_nodes := 400) -> bool:
 	if not sim.can_move(Vector2(goal)) or sim.navigation_blockers().has(goal):
 		return false
-	var path: Array[Vector2i] = sim.find_way(from, goal, sim.navigation_blockers())
+	var path: Array[Vector2i] = sim.find_way(from, goal, sim.navigation_blockers(), max_nodes)
 	if from != goal and path.is_empty():
 		return false
 	npc.state = task

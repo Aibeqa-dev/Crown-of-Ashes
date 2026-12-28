@@ -37,6 +37,7 @@ const Homes = preload("res://scripts/homes.gd")
 const Trenches = preload("res://scripts/trench_system.gd")
 const Prologue = preload("res://scripts/prologue.gd")
 const Places = preload("res://scripts/rare_places.gd")
+const Village = preload("res://scripts/lost_village.gd")
 const Ballistas = preload("res://scripts/ballista_system.gd")
 const BUILDINGS := Economy.BUILDINGS
 const REACH := 2.25
@@ -100,7 +101,7 @@ const COMMAND_INTERVALS := {
 	"learn_skill": 0.2, "forget_skills": 0.5, "use_skill": 0.1,
 	"lift": 0.25, "give_up": 0.5,
 	"begin_prologue": 0.5, "wake_up": 0.2,
-	"work_stop": 0.15, "resident_task": 0.25, "resident_cancel": 0.25, "resident_gear": 0.25,
+	"work_stop": 0.15, "resident_task": 0.25, "resident_cancel": 0.25, "resident_gear": 0.25, "resident_post": 0.25,
 }
 
 # A person lying in the snow needs both hands to get out.
@@ -557,6 +558,8 @@ func hire_fighter(owner: String, player: Dictionary) -> String:
 		"fighter": clan, "x": place.x, "y": place.y, "health": health, "max_health": health, "role": "guard",
 		"state": "idle", "carried": 0, "worked": 0, "delivered": 0, "bag": Pack.new_bag(),
 	}
+	if altar == Village.hall(self):
+		data.npcs[id].post = true
 	return "fighter_hired"
 
 ## Older worlds kept a village per team or per lone player. They become one: the
@@ -1157,7 +1160,7 @@ func command(peer: int, action: String, args: Array) -> String:
 			if args.is_empty():
 				intent.erase("work_on")
 				return "work_stopped"
-		"resident_task", "resident_cancel", "resident_gear":
+		"resident_task", "resident_cancel", "resident_gear", "resident_post":
 			return resident_command(owner, player, action, args)
 		"resident_item_move":
 			if (args.size() == 5 and args[0] is String and args[0].length() <= 24 and args[1] is bool
@@ -1272,6 +1275,9 @@ func resident_command(owner: String, player: Dictionary, action: String, args: A
 		"resident_gear":
 			if args.size() == 2 and args[1] is bool:
 				return worker_system.set_auto_gear(owner, args[0], args[1])
+		"resident_post":
+			if args.size() == 2 and args[1] is bool:
+				return Village.move(self, owner, args[0], args[1])
 	return "denied"
 
 func resident_item_move(owner: String, player: Dictionary, resident_id: String, give: bool,
@@ -1955,7 +1961,8 @@ func place_building(owner: String, kind: String, cell: Vector2i, paid: Dictionar
 	return building_id
 
 func building_finished(building: Dictionary) -> void:
-	if building.type != "settlement_center":
+	# The hall of an abandoned village belongs to nobody.
+	if building.type != "settlement_center" or building.owner.is_empty():
 		return
 	var owner: String = building.owner
 	var settlement: Dictionary = data.settlements.get(owner, {})
@@ -1972,6 +1979,24 @@ func building_finished(building: Dictionary) -> void:
 	var founder: String = building.get("founder", owner)
 	data.settlements[owner] = {"owner": owner, "name": data.players.get(founder, {}).get("name", "Village"),
 		"x": building.x, "y": building.y, "founded_at": clock}
+
+## Gives a standing building to the village, or to nobody.
+func hand_over(id: String, owner: String) -> void:
+	var building: Dictionary = data.buildings[id]
+	var previous: String = building.owner
+	if previous == owner:
+		return
+	if by_owner.has(previous):
+		by_owner[previous].erase(id)
+		if by_owner[previous].is_empty():
+			by_owner.erase(previous)
+	building.owner = owner
+	if not by_owner.has(owner):
+		by_owner[owner] = []
+	by_owner[owner].append(id)
+	if not previous.is_empty():
+		_clear_building_assignments(id, previous, building.get("fence_line", ""))
+	yards.touch()
 
 func _add_outpost(settlement: Dictionary, center: Dictionary) -> void:
 	if position(settlement) == position(center):
@@ -2448,6 +2473,8 @@ func send_rescued_resident(owner: String, captive: Dictionary, home: String, sta
 		"x": start.x, "y": start.y, "health": 100.0, "role": "idle", "home": home,
 		"state": "idle", "carried": 0, "worked": 0, "delivered": 0, "bag": Pack.new_bag(),
 	}
+	if Village.is_near(self, Vector2(destination)):
+		data.npcs[npc_id].post = true
 	if start != destination and not worker_system.send_to(npc_id, destination):
 		data.npcs.erase(npc_id)
 		return "no_path"
@@ -3355,6 +3382,7 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 		var entrance := entrance_of(data.buildings[center])
 		book.altar = entrance
 		book.available = near_ledger(player, entrance)
+		book.post = not Village.hall(self).is_empty()
 	var result := {
 		"game_time": clock, "calendar_time": calendar_time(), "players": {}, "npcs": {}, "buildings": {}, "deposits": {}, "drops": {}, "animals": {},
 		"bandits": {}, "raid": raid.summary(), "clans": data.clans, "clan": _clan_summary(owner), "winter": Winter.summary(self, owner),
@@ -3397,6 +3425,9 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 		result.sites = sites
 	result.places = Places.known(self, func(cell: Vector2i) -> bool: return Fog.is_in_sight(cell, sight))
 	result.boons = data.get("boons", {})
+	var village := Village.known(self, func(cell: Vector2i) -> bool: return Fog.is_in_sight(cell, sight))
+	if not village.is_empty():
+		result.village = village
 	var shrines: Dictionary = rescue.spirits.overview(self, point, rescue.CAMP_MARK_RANGE)
 	if not shrines.is_empty():
 		result.shrines = shrines
