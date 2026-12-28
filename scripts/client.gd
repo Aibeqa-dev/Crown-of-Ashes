@@ -254,6 +254,8 @@ const RESULTS := {
 	"out_of_bounds": ["Площадка выходит за границу мира.", "The footprint extends beyond the world."],
 	"overlap_building": ["Площадка пересекает постройку или стройплощадку.", "The footprint overlaps a building or construction site."],
 	"blocked_entrance": ["Оставьте свободный проход ко входу.", "Leave a walkable route to the entrance."],
+	"fence_in_doorway": ["Здесь дверь постройки. Поставьте забор на клетку дальше.", "This is the doorway of a building. Put the fence one tile further."],
+	"fence_no_side": ["К этой секции не подойти ни с одной стороны.", "This section has no free side to work from."],
 	"resource_occupied": ["Сначала соберите ресурс на площадке.", "Harvest the resource in the footprint first."],
 	"working": ["Работаете над постройкой. Оставайтесь у входа.", "Working on the building. Stay by the entrance."],
 	"work_stopped": ["Работа остановлена.", "Work stopped."],
