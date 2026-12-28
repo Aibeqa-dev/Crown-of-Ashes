@@ -55,7 +55,9 @@ void vertex() {
 	}
 	vec2 fog = fog_at(p);
 	blade *= max(fog.r * 0.48, fog.g) * cloud_light(p, TIME);
-	unexplored = 1.0 - fog.r;
+	float mist = mist_at(p, fog.r);
+	blade = mix(blade, mix(EDGE_MIST, EDGE_MIST_SNOW, snow), mist);
+	unexplored = (1.0 - fog.r) * (1.0 - mist);
 }
 
 void fragment() {
@@ -65,7 +67,7 @@ void fragment() {
 #if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 	BACKLIGHT = ALBEDO * vec3(0.42, 0.46, 0.20);
 #endif
-	EMISSION = vec3(0.018, 0.023, 0.034) * unexplored;
+	EMISSION = UNKNOWN_LAND * unexplored;
 	SPECULAR = 0.10 + 0.12 * shine;
 	ROUGHNESS = mix(0.88, 0.62, rain);
 }

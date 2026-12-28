@@ -39,11 +39,16 @@ float splashes(vec2 at, vec2 right, vec2 ahead, float rise, float flat_ground, f
 			light += 0.38 * flat_ground * (1.0 - age) * (1.0 - age) * (1.0 - smoothstep(0.0, edge, front));
 			// Droplets jump up and out. What is higher covers ground that is farther from the camera.
 			vec2 seen = vec2(dot(q, right), dot(q, ahead));
+			float bead = max(0.015, pixel * 1.25);
+			float spread = size * 0.10 * age + bead;
+			if (abs(seen.x) > spread || seen.y < -spread || seen.y > spread + rise * size * 0.60 * age * (1.0 - age)) {
+				continue;
+			}
 			for (int i = 0; i < 4; i++) {
 				float turn = 6.2832 * (dice.x + float(i) * 0.25 + 0.09 * sin(float(i) * 5.0 + dice.y * 9.0));
 				vec2 out_way = vec2(cos(turn), sin(turn)) * size * 0.10 * age;
 				out_way.y += rise * size * (0.10 + 0.05 * sin(float(i) * 3.0 + dice.w * 8.0)) * 4.0 * age * (1.0 - age);
-				light += 1.9 * (1.0 - age * age) * (1.0 - smoothstep(0.0, max(0.015, pixel * 1.25), length(seen - out_way)));
+				light += 1.9 * (1.0 - age * age) * (1.0 - smoothstep(0.0, bead, length(seen - out_way)));
 			}
 		}
 	}

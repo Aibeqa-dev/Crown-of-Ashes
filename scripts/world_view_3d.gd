@@ -1081,6 +1081,7 @@ func _process(delta: float) -> void:
 	_models.climate(weather.wet, weather.snow, _reduced_motion or _quality == "low", weather.autumn, weather.bare)
 	_models.reveal(player.node.position if not player.is_empty() else Vector3.ZERO, not player.is_empty())
 	_terrain.set_climate(weather.wet, weather.snow, _reduced_motion, _quality == "low", weather.autumn)
+	_terrain.set_zoom(camera.size)
 	_update_daylight(delta)
 	_village.take_survey()
 	if _village.follow(_camera_center):
@@ -1238,7 +1239,7 @@ func _recenter(refresh_entities := true) -> void:
 	var terrain_slack := slope.abs() * (Terrain.MAX_RELIEF_HEIGHT - World.WATER_SURFACE_Y + 0.45)
 	var terrain_extent := (horizontal * aspect + vertical) * (0.5 * maxf(camera.size, _zoom)) + terrain_slack
 	terrain_extent = terrain_extent.max(Vector2.ONE * float(radius + 2))
-	if _terrain.recenter(_camera_center - terrain_extent, _camera_center + terrain_extent):
+	if _terrain.recenter(_camera_center - terrain_extent, _camera_center + terrain_extent, slope):
 		_surface_revision += 1
 	var region := Vector2i(floori(_camera_center.x / 4.0), floori(_camera_center.y / 4.0))
 	if region == _region and radius == _radius:

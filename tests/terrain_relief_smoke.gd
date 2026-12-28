@@ -74,13 +74,15 @@ func _verify_shaping_ahead() -> void:
 	view.setup(world)
 	view.set_process(false)
 	view._zoom = 8.0
-	view.snap_focus(Vector2(4, -5))
+	# Far enough from the border, because nobody builds on the hills behind it.
+	view.snap_focus(Vector2(4, 24))
 	var terrain: Land = view._terrain
 	var ring: Rect2i = terrain._visible_chunks.grow(1)
 	# A foundation laid while the worker runs must not leave a stale chunk behind.
 	terrain._process(0.0)
 	var busy: Vector2i = terrain._job.at
 	var plot := busy * World.CHUNK_SIZE + Vector2i.ONE * (World.CHUNK_SIZE >> 1)
+	_check(world.contains_cell(plot), "The busy chunk lies on the map")
 	terrain.set_footprints({plot: "test"})
 	for attempt in 2000:
 		if terrain._chunks.size() == ring.get_area():
@@ -194,29 +196,30 @@ func _verify_grass(world: RefCounted, view: Node3D, terrain: Land) -> void:
 		terrain._process(0.0)
 	var tufts := 0
 	for key: Vector2i in terrain._chunks:
-		var field := terrain._chunks[key].get_node_or_null(^"Grass") as MultiMeshInstance3D
-		if field == null:
-			continue
-		var buffer := field.multimesh.buffer
-		tufts += field.multimesh.instance_count
-		for index in range(0, buffer.size(), 16):
-			var local := Vector2(buffer[index + 3], buffer[index + 11])
-			var point := local + Vector2(key * Land.CHUNK_SIZE)
-			var source: String = world.resource_at(Vector2i(point.round()))
-			if world.is_swimmable(Vector2i(point.round())) or source not in ["", "wood"] \
-					or absf(terrain.height_at(point) - buffer[index + 7]) > 0.02:
-				_check(false, "Misplaced grass at %s" % point)
-				return
+		for field in Land._meadow(terrain._chunks[key]):
+			var buffer := field.multimesh.buffer
+			tufts += field.multimesh.instance_count
+			for index in range(0, buffer.size(), 16):
+				var local := Vector2(buffer[index + 3], buffer[index + 11])
+				var point := local + Vector2(key * Land.CHUNK_SIZE)
+				var source: String = world.resource_at(Vector2i(point.round()))
+				if world.is_swimmable(Vector2i(point.round())) or source not in ["", "wood"] \
+						or absf(terrain.height_at(point) - buffer[index + 7]) > 0.02:
+					_check(false, "Misplaced grass at %s" % point)
+					return
 	_check(tufts > 500, "Meadows have grass")
 	_verify_undergrowth(world, terrain)
 	for quality: String in ["medium", "low"]:
 		view.set_display_preferences(quality, false, "E")
 		var share: float = Land.GRASS_SHARE[Detail.LEVELS[quality].grass]
-		for chunk: MeshInstance3D in terrain._chunks.values():
-			var field := chunk.get_node_or_null(^"Grass") as MultiMeshInstance3D
-			if field != null:
-				_check(field.visible == (share > 0.0) and field.multimesh.visible_instance_count
-					== ceili(field.multimesh.instance_count * share), "Grass amount follows quality: " + quality)
+		for zoom: float in [30.0, 10.0]:
+			terrain.set_zoom(zoom)
+			var left := share * (Land.THINNED_SHARE if zoom > Land.THINNING.y else 1.0)
+			for chunk: MeshInstance3D in terrain._chunks.values():
+				for field in Land._meadow(chunk):
+					_check(field.visible == (share > 0.0) and absf(field.multimesh.visible_instance_count
+						- field.multimesh.instance_count * left) <= 1.0 + share * field.multimesh.instance_count / Land.GRASS_PER_CELL,
+						"Grass amount follows quality and zoom: " + quality)
 	view.set_display_preferences("high", false, "E")
 
 # A lone road cell is not drawn as a track, so plants may grow there.

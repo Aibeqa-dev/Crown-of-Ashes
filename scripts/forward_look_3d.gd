@@ -9,6 +9,11 @@ const NOON_PITCH := -0.925025
 const DUSK_PITCH := -0.50
 const SUN_YAW := -0.628319
 const SUN_SWING := 0.42
+## Side of the shadow map of the sun, in pixels.
+const FINE_SHADOW_MAP := 4096
+const SHADOW_MAP := 2048
+## The time of day, from 0 at night to 1 at noon, when the shadows of fires fade, and when they are gone.
+const FIRE_SHADOWS := Vector2(0.6, 0.8)
 
 var _environment: Environment
 var _light: DirectionalLight3D
@@ -78,10 +83,11 @@ func apply(viewport: Viewport, quality: String, calm: bool, detail: Dictionary) 
 	_environment.adjustment_enabled = true
 	_environment.volumetric_fog_enabled = detail.haze
 	_mist.visible = detail.haze
+	# Every lit pixel pays for the filter of the sun. More samples than this look the same from the height of the camera.
 	RenderingServer.directional_soft_shadow_filter_set_quality(
-		RenderingServer.SHADOW_QUALITY_SOFT_HIGH if fine_shadows else RenderingServer.SHADOW_QUALITY_SOFT_LOW)
-	RenderingServer.positional_soft_shadow_filter_set_quality(
 		RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM if fine_shadows else RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+	RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+	RenderingServer.directional_shadow_atlas_set_size(FINE_SHADOW_MAP if fine_shadows else SHADOW_MAP, true)
 	RenderingServer.environment_set_volumetric_fog_volume_size(128 if high else 64, 96 if high else 64)
 	RenderingServer.environment_set_volumetric_fog_filter_active(true)
 
@@ -139,4 +145,6 @@ func flicker(fire: OmniLight3D, day: float) -> void:
 	fire.omni_range = float(fire.get_meta(&"range")) * lerpf(1.85, 1.2, day)
 	fire.light_energy = lerpf(3.2, 0.9, day) * (1.0 + wave)
 	fire.light_volumetric_fog_energy = lerpf(1.8, 0.3, day)
-	fire.shadow_enabled = _shadows == "high" or (_shadows == "medium" and day < 0.6)
+	# In the sun nobody sees the shadows of a fire, but the card draws the people around it six times for them.
+	fire.shadow_opacity = 1.0 - smoothstep(FIRE_SHADOWS.x, FIRE_SHADOWS.y, day) if _shadows == "high" else 1.0
+	fire.shadow_enabled = _shadows == "high" and day < FIRE_SHADOWS.y or _shadows == "medium" and day < FIRE_SHADOWS.x

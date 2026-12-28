@@ -64,7 +64,7 @@ void fragment() {
 	vec3 tone = SNOW_TONE * (0.86 + 0.20 * fine.g);
 	tone = mix(min(tone * 1.18, vec3(0.92)), tone * vec3(0.20, 0.25, 0.36), pit);
 	ALBEDO = pigment(tone) * max(fog.r * 0.48, fog.g) * cloud_light(world_tile, TIME);
-	EMISSION = vec3(0.018, 0.023, 0.034) * (1.0 - fog.r);
+	EMISSION = UNKNOWN_LAND * (1.0 - fog.r);
 	ALPHA = clamp(pit * 0.94 + rim * 0.75, 0.0, 1.0) * left;
 	SPECULAR = 0.10;
 	ROUGHNESS = 0.94;

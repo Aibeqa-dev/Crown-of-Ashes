@@ -149,7 +149,7 @@ func _verify_fog_and_map() -> bool:
 	Fog.survey(history, sight, limits)
 	var fog := Fog.new()
 	fog.apply_snapshot({"bounds": area, "explored": Fog.chunks_in(history, area), "sight": sight})
-	if not _check(area == LARGE_MAP and limits == LARGE_MAP and fog.texture.get_size() == Vector2(LARGE_MAP.size)
+	if not _check(area == LARGE_MAP and limits == LARGE_MAP and fog.texture.get_size() == Vector2(LARGE_MAP.size) * 0.5
 			and fog.is_visible(edge) and fog.is_explored(edge) and not fog.is_explored(edge + Vector2i.RIGHT)
 			and not fog.is_visible(LARGE_MAP.position), "fog uses the full rectangle and clips sight at its border"):
 		return false

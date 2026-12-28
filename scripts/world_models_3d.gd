@@ -146,6 +146,7 @@ var _autumn := 0.0
 var _bare := 0.0
 var _calm := false
 var _low := false
+var _fog := {}
 var _cube := BoxMesh.new()
 var _orb := SphereMesh.new()
 var _paint := StandardMaterial3D.new()
@@ -181,6 +182,13 @@ func climate(wet: float, snow: float, calm: bool, autumn := 0.0, bare := 0.0) ->
 func snow_cap() -> Material:
 	return _snow_cap if _snow > 0.01 else null
 
+## Shader values of the fog of war, so trees and rocks darken with the ground around them.
+func set_fog(values: Dictionary) -> void:
+	_fog.merge(values, true)
+	for material: ShaderMaterial in _nature_materials.values():
+		for key: StringName in values:
+			material.set_shader_parameter(key, values[key])
+
 func _update_nature(material: ShaderMaterial) -> void:
 	material.set_shader_parameter(&"rain", _wet)
 	material.set_shader_parameter(&"snow", _snow)
@@ -204,6 +212,18 @@ func undergrowth(id: String) -> Array:
 	var found := [visual.mesh, visual.get_surface_override_material(0)]
 	model.free()
 	return found
+
+## One mesh of a tree or a rock with its materials inside, for land that is drawn many at a time.
+func scenery_mesh(id: String) -> Mesh:
+	var model := instantiate_model(id)
+	var visual := model as MeshInstance3D
+	if visual == null:
+		visual = model.find_children("*", "MeshInstance3D", true, false)[0]
+	var mesh: Mesh = visual.mesh.duplicate()
+	for surface in mesh.get_surface_count():
+		mesh.surface_set_material(surface, visual.get_active_material(surface))
+	model.free()
+	return mesh
 
 func _apply_nature(model: Node3D, id: String) -> void:
 	for part in model.find_children("*", "MeshInstance3D", true, false) + [model]:
@@ -229,6 +249,8 @@ func _apply_nature(model: Node3D, id: String) -> void:
 					continue
 				material.set_shader_parameter(&"grain_tex" if material.shader != Foliage else &"leaf_tex", source.albedo_texture)
 				_update_nature(material)
+				for name: StringName in _fog:
+					material.set_shader_parameter(name, _fog[name])
 				_nature_materials[key] = material
 			visual.set_surface_override_material(surface, _nature_materials[key])
 

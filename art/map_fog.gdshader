@@ -10,7 +10,8 @@ uniform bool regional = false;
 void fragment() {
 	vec2 mask_uv = (board_origin + UV * board_size - fog_origin) / fog_size;
 	vec2 inside = step(vec2(0.0), mask_uv) * (vec2(1.0) - step(vec2(1.0), mask_uv));
-	vec2 fog = texture(TEXTURE, mask_uv).rg * inside.x * inside.y;
+	// The same soft edge as in the world, see nature/fog.gdshaderinc.
+	vec2 fog = smoothstep(vec2(0.35), vec2(0.85), texture(TEXTURE, mask_uv).rg) * inside.x * inside.y;
 	float alpha = (1.0 - fog.g) * mix(1.0, 0.50, fog.r);
 	// Unknown areas contain only procedural paper and fixed survey marks.
 	vec2 position = UV * board_size;

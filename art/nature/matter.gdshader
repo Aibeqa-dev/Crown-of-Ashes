@@ -2,6 +2,7 @@ shader_type spatial;
 
 // Trunks, rocks and ground finds: keeps the model paint and adds weather and moss.
 #include "res://art/nature/wind.gdshaderinc"
+#include "res://art/nature/fog.gdshaderinc"
 
 uniform sampler2D grain_tex : source_color, filter_linear_mipmap;
 uniform sampler2D fields : filter_linear_mipmap, repeat_enable;
@@ -31,6 +32,8 @@ const float CUT_HEIGHT = 0.17;
 varying float upness;
 varying float rise;
 varying vec3 world_position;
+varying float known;
+varying float mist;
 
 void vertex() {
 	if (felled > 0.5 && VERTEX.y < CUT_HEIGHT) {
@@ -40,6 +43,10 @@ void vertex() {
 	rise = VERTEX.y;
 	upness = normalize(MODEL_NORMAL_MATRIX * NORMAL).y;
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	known = known_at(MODEL_MATRIX[3].xz);
+	// Pale stone and bark shine through the mist longer than leaves, so it thickens sooner for them.
+	mist = 1.0 - pow(1.0 - mist_at(MODEL_MATRIX[3].xz, known), 2.5);
+	VERTEX *= 1.0 - smoothstep(0.90, 0.98, mist);
 	if (trunk && wind > 0.0) {
 		VERTEX += into_model(MODEL_MATRIX, tree_bend(world_position, MODEL_MATRIX[3].xyz, TIME));
 	}
@@ -73,8 +80,12 @@ void fragment() {
 #endif
 	}
 	float frost = snow * smoothstep(0.12, 0.88, upness + (patches.b - 0.5) * 0.7);
-	ALBEDO = mix(tone, vec3(0.68, 0.74, 0.79), snow_cover * frost);
-	SPECULAR = 0.28 + 0.2 * gloss;
+	ALBEDO = mix(tone, vec3(0.68, 0.74, 0.79), snow_cover * frost) * known;
+	ALBEDO = mix(ALBEDO, mix(EDGE_MIST, EDGE_MIST_SNOW, snow), mist);
+	NORMAL = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz, mist));
+	NORMAL_MAP_DEPTH *= 1.0 - mist;
+	EMISSION = UNKNOWN_LAND * (1.0 - known) * (1.0 - mist);
+	SPECULAR = (0.28 + 0.2 * gloss) * known * (1.0 - mist);
 	METALLIC = 0.55 * vein * (1.0 - frost);
 	ROUGHNESS = mix(0.88 - 0.40 * gloss - 0.35 * vein, 0.52, 0.8 * rain);
 }

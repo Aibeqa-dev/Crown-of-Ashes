@@ -5,6 +5,7 @@ signal renewed
 
 const World = preload("res://scripts/world_system.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
+const EdgeHills = preload("res://scripts/edge_hills.gd")
 const TERRAIN_SHADER = preload("res://GraphicsOverhaul/Terrain/overhaul_ground.gdshader")
 const WATER_SHADER = preload("res://GraphicsOverhaul/Terrain/overhaul_water.gdshader")
 const GRASS_SHADER = preload("res://GraphicsOverhaul/Vegetation/overhaul_grass.gdshader")
@@ -12,6 +13,8 @@ const MATTER_SHADER = preload("res://art/nature/matter.gdshader")
 const GROUND_COLOR = preload("res://art/nature/ground_color.jpg")
 const GROUND_NORMAL = preload("res://art/nature/ground_normal.jpg")
 const WAVES = preload("res://art/nature/water_waves.png")
+## About the time a running hero needs for one cell.
+const FOG_SECONDS := 0.2
 const CHUNK_SIZE := World.CHUNK_SIZE
 const WATER_LEVEL := World.WATER_SURFACE_Y
 const SUB := 4
@@ -36,6 +39,11 @@ const PIT_DEPTH := 0.80
 const PIT_FLOOR := 0.50
 const PIT_WALL := Vector2(0.30, 0.46)
 const GRASS_SHARE := {"high": 1.0, "medium": 0.5, "off": 0.0}
+## The meadow of a chunk is cut into squares of this many cells, so the processor drops the squares outside the picture.
+const GRASS_PATCH := 8
+## Height of the picture in cells where the grass starts to thin out, where it stops, and the share that is left.
+const THINNING := Vector2(14.0, 26.0)
+const THINNED_SHARE := 0.6
 
 var _beds: Dictionary[Vector2i, PackedFloat32Array] = {}
 var _pads: Dictionary = {}
@@ -45,6 +53,8 @@ var _relief := FastNoiseLite.new()
 var _warp := FastNoiseLite.new()
 var _crag := FastNoiseLite.new()
 var _indices := PackedInt32Array()
+# The same square with fewer triangles, by the ring of chunks behind the border.
+var _coarse: Dictionary[int, PackedInt32Array] = {}
 
 var _world: RefCounted
 var _noise := FastNoiseLite.new()
@@ -58,6 +68,8 @@ var _surfaces: Array[ShaderMaterial] = []
 # Mesh and material of every decorative plant.
 var _plants: Dictionary[String, Array] = {}
 var _grass_share := 1.0
+# Share of the tufts that a wide view still draws. The camera has no perspective, so zoom counts here and not distance.
+var _zoom_share := 1.0
 var _grass_queue: Array[Vector2i] = []
 var _weather_amount := Vector3.ZERO
 var _reduced_motion := false
@@ -77,6 +89,17 @@ var _scout: RefCounted
 var _job_id := -1
 # Extra relief from GraphicsOverhaul/Terrain/hills.gd. Null keeps the land as it is.
 var _hills: RefCounted
+# Hills behind the border. Null for the old worlds without one.
+var _edge: EdgeHills
+# Mesh of every tree and boulder that stands on them.
+var _edge_meshes: Dictionary[String, Mesh] = {}
+## No ground in the view is higher than this.
+var _ceiling := MAX_RELIEF_HEIGHT
+var _models: RefCounted
+var _fog_mask: Texture2D
+var _fog_next: Texture2D
+var _fog_area := Rect2()
+var _fog_turn := 1.0
 
 
 func setup(world: RefCounted) -> void:
@@ -98,6 +121,7 @@ func setup(world: RefCounted) -> void:
 			for x in N - 1:
 				var i := z * N + x
 				_indices.append_array(PackedInt32Array([i, i + 1, i + N, i + N, i + 1, i + N + 1]))
+		_coarse = {1: _thinned(2), 2: _thinned(4)}
 	_visible_chunks = Rect2i()
 	_noise.seed = int(world.get("_world_seed"))
 	_noise.frequency = 0.31
@@ -112,6 +136,11 @@ func setup(world: RefCounted) -> void:
 	_crag.frequency = 0.19
 	_crag.fractal_type = FastNoiseLite.FRACTAL_RIDGED
 	_crag.fractal_octaves = 3
+	_edge = null
+	var bounds: Rect2i = world.map_bounds()
+	if bounds.has_area():
+		_edge = EdgeHills.new()
+		_edge.setup(world)
 	_ground_material = _material(0.94)
 	_water_material = _landscape(WATER_SHADER)
 	_water_material.set_shader_parameter("waves", WAVES)
@@ -121,6 +150,9 @@ func setup(world: RefCounted) -> void:
 	_grass_mesh = null
 	_cover_material = _material(0.9)
 	_cover_material.set_shader_parameter("ground_cover", true)
+	_fog_mask = null
+	_fog_next = null
+	_fog_turn = 1.0
 	_weather_amount = Vector3.ZERO
 	_ice_amount = 0.0
 	_ice_damage = {}
@@ -140,25 +172,47 @@ func add_surface(material: ShaderMaterial) -> void:
 	_surfaces.append(material)
 
 func set_undergrowth(models: RefCounted) -> void:
+	_models = models
 	for id: String in UNDERGROWTH:
 		_plants[id] = models.undergrowth(id)
+	for id: String in EdgeHills.TREES + EdgeHills.BOULDERS:
+		_edge_meshes[id] = models.scenery_mesh(id)
 
 func set_quality(grass: String, reflections: bool) -> void:
 	_water_material.set_shader_parameter(&"reflections", reflections)
 	_grass_share = GRASS_SHARE.get(grass, 1.0)
 	for coordinate: Vector2i in _chunks:
-		var field := _chunks[coordinate].get_node_or_null(^"Grass") as MultiMeshInstance3D
-		if field != null:
-			_show_grass(field)
+		var fields := _meadow(_chunks[coordinate])
+		if not fields.is_empty():
+			for field in fields:
+				_show_grass(field, _zoom_share)
 			for plants in _chunks[coordinate].find_children("Plants_*", "MultiMeshInstance3D", false, false):
 				_show_grass(plants)
 		elif _grass_share > 0.0 and coordinate not in _grass_queue:
 			_grass_queue.append(coordinate)
 
+## Tufts become smaller than a few pixels in a wide view, and fewer of them cover the ground as well.
+func set_zoom(extent: float) -> void:
+	# Whole passes over the meadow, so the grass does not change with every frame of a zoom.
+	var share := lerpf(1.0, THINNED_SHARE, clampf(inverse_lerp(THINNING.x, THINNING.y, extent), 0.0, 1.0))
+	share = ceilf(share * GRASS_PER_CELL) / GRASS_PER_CELL
+	if share == _zoom_share:
+		return
+	_zoom_share = share
+	for chunk: MeshInstance3D in _chunks.values():
+		for field in _meadow(chunk):
+			_show_grass(field, _zoom_share)
+
+static func _meadow(chunk: MeshInstance3D) -> Array[MultiMeshInstance3D]:
+	var fields: Array[MultiMeshInstance3D] = []
+	fields.assign(chunk.find_children("Grass*", "MultiMeshInstance3D", false, false))
+	return fields
+
 func _exit_tree() -> void:
 	_finish_job(false)
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_fade_fog(delta)
 	_shape_ahead()
 	# One chunk per frame keeps scrolling smooth.
 	while not _grass_queue.is_empty():
@@ -182,7 +236,12 @@ func set_climate(wet: float, snow: float, reduced: bool, low: bool, autumn := 0.
 		material.set_shader_parameter("detail", not low)
 
 func set_wake(rings: PackedVector4Array) -> void:
+	var live := 0
+	for index in rings.size():
+		if rings[index].w > 0.0:
+			live = index + 1
 	_water_material.set_shader_parameter("wake", rings)
+	_water_material.set_shader_parameter("wake_count", live)
 
 ## Shows where people have trodden the grass down. The mask covers a square with its corner in the given cell.
 func set_trodden(mask: Texture2D, origin: Vector2, size: float) -> void:
@@ -212,17 +271,58 @@ func set_ice(amount: float, damage: Dictionary, center: Vector2) -> void:
 	_water_material.set_shader_parameter("ice_marks", _ice_marks)
 	_water_material.set_shader_parameter("ice_origin", Vector2(origin))
 
+## The land brightens and darkens over a moment, so the edge glides along with the hero and does not jump by cells.
 func set_visibility(fog: Fog) -> void:
-	for material: ShaderMaterial in _materials():
-		material.set_shader_parameter("fog_enabled", fog.texture != null)
-		if fog.texture != null:
-			material.set_shader_parameter("visibility_mask", fog.texture)
-			material.set_shader_parameter("fog_origin", Vector2(fog.bounds.position))
-			material.set_shader_parameter("fog_size", Vector2(fog.bounds.size))
+	var area := Rect2(fog.bounds)
+	if fog.texture == null or _fog_mask == null or area != _fog_area:
+		_fog_next = null
+		_fog_mask = fog.texture
+		_fog_area = area
+		_fog_turn = 1.0
+		_show_fog({&"fog_enabled": fog.texture != null, &"visibility_mask": fog.texture, &"visibility_before": fog.texture,
+			&"fog_turn": 1.0, &"fog_origin": area.position, &"fog_size": area.size if area.has_area() else Vector2.ONE})
+	elif _fog_turn < 1.0:
+		# The running change ends first. The newest mask replaces any that is still waiting.
+		_fog_next = fog.texture
+	else:
+		_turn_fog(fog.texture)
 
-func recenter(minimum: Vector2, maximum: Vector2) -> bool:
+func _turn_fog(mask: Texture2D) -> void:
+	_show_fog({&"visibility_before": _fog_mask, &"visibility_mask": mask, &"fog_turn": 0.0})
+	_fog_mask = mask
+	_fog_next = null
+	_fog_turn = 0.0
+
+func _fade_fog(delta: float) -> void:
+	if _fog_turn >= 1.0:
+		return
+	_fog_turn = minf(1.0, _fog_turn + delta / FOG_SECONDS)
+	if _fog_turn >= 1.0 and _fog_next != null:
+		_turn_fog(_fog_next)
+	else:
+		_show_fog({&"fog_turn": _fog_turn})
+
+func _show_fog(values: Dictionary) -> void:
+	for material: ShaderMaterial in _materials():
+		for key: StringName in values:
+			material.set_shader_parameter(key, values[key])
+	if _models != null:
+		_models.set_fog(values)
+
+## lean: how far the picture of the ground moves for every meter of its height.
+func recenter(minimum: Vector2, maximum: Vector2, lean := Vector2.ZERO) -> bool:
 	if _world == null or not minimum.is_finite() or not maximum.is_finite():
 		return false
+	_ceiling = MAX_RELIEF_HEIGHT
+	if _edge != null:
+		# High ground shows from farther away, but only on the side of the camera.
+		var extra := lean * (EdgeHills.CEILING - MAX_RELIEF_HEIGHT)
+		var farthest := maximum + extra.max(Vector2.ZERO)
+		var nearest := minimum + extra.min(Vector2.ZERO)
+		if _edge.beyond(nearest) > 0.0 or _edge.beyond(farthest) > 0.0:
+			_ceiling = EdgeHills.CEILING
+			minimum = nearest
+			maximum = farthest
 	var first := _chunk_at(minimum)
 	var last := _chunk_at(maximum)
 	var visible := Rect2i(first, last - first + Vector2i.ONE)
@@ -333,6 +433,10 @@ func _fields(origin: Vector2i, world: RefCounted, records: Dictionary) -> Array[
 			var horizontal: bool = road and world._is_road(cell + Vector2i.RIGHT) and world._is_road(cell + Vector2i.LEFT)
 			var vertical: bool = road and world._is_road(cell + Vector2i.UP) and world._is_road(cell + Vector2i.DOWN)
 			var sample := z * SIDE + x
+			if _edge != null and not world.contains_cell(cell):
+				# The rules call all of this the sea. People see other land there.
+				fields[sample] = Color(float(_edge.is_river(cell)), 0.0, 1.0, 0.8 * _edge.wood(Vector2(cell)))
+				continue
 			fields[sample] = Color(float(tile in [World.Tile.WATER, World.Tile.RIVER]),
 				float(tile == World.Tile.MOUNTAIN), float(tile == World.Tile.HILL),
 				float(tile == World.Tile.FOREST) + 0.58 * float(tile == World.Tile.SWAMP))
@@ -533,7 +637,7 @@ func bed_at(point: Vector2) -> float:
 func intersect_ray(origin: Vector3, direction: Vector3) -> Variant:
 	if not origin.is_finite() or not direction.is_finite() or direction.y >= -0.0001:
 		return null
-	var first := maxf(0.0, (MAX_RELIEF_HEIGHT - origin.y) / direction.y)
+	var first := maxf(0.0, (_ceiling - origin.y) / direction.y)
 	var last := (WATER_LEVEL - origin.y) / direction.y
 	if last < first:
 		return null
@@ -617,6 +721,10 @@ func _chunk_job(coordinate: Vector2i, world: RefCounted) -> Dictionary:
 
 # Runs on a worker thread. It must not touch the scene, the materials or the caches of the shown world.
 func _shape_chunk(job: Dictionary, with_grass: bool) -> void:
+	var ring := _edge.ring(job.at, CHUNK_SIZE) if _edge != null else 0
+	if ring >= EdgeHills.FLAT_RING:
+		_flatten(job)
+		return
 	var origin: Vector2i = job.at * CHUNK_SIZE
 	var fields := _fields(origin, job.world, job.records)
 	var nearby := _pads_near(origin, job.pads)
@@ -665,8 +773,12 @@ func _shape_chunk(job: Dictionary, with_grass: bool) -> void:
 				var weight := float(weights.get(Vector2i(point * SUB), 1.0))
 				height *= weight
 				wet *= weight
-			if hills != null:
-				height += hills.lift(point, index_point)
+			var away := _edge.beyond(point) if _edge != null else 0.0
+			var rise: float = hills.lift(point, index_point) if hills != null else 0.0
+			if away > 0.0:
+				height *= 1.0 - smoothstep(EdgeHills.FLAT.x, EdgeHills.FLAT.y, away)
+				rise = rise * (1.0 - smoothstep(0.0, EdgeHills.FOOT, away)) + _edge.lift(point, away)
+			height += rise
 			if height < WATER_LEVEL and puddles.has(Vector2i(point.round())):
 				height = lerpf(WATER_LEVEL, height, PUDDLE_BED)
 			bed[z * PAD + x] = height
@@ -676,8 +788,10 @@ func _shape_chunk(job: Dictionary, with_grass: bool) -> void:
 			vertices[i] = Vector3(local.x, height, local.y)
 			uv[i] = Vector2(detail.r, detail.g)
 			uv2[i] = Vector2(wet, detail.b * 0.67 + detail.a * 0.33)
-			colors[i] = Color(biome.a, biome.b, biome.g, clampf(broad * 0.7 + 0.5, 0.0, 1.0))
-			has_water = has_water or height < WATER_LEVEL
+			var cliff := maxf(biome.g, _edge.rock(point, away)) if away > 0.0 else biome.g
+			colors[i] = Color(biome.a, biome.b, cliff, clampf(broad * 0.7 + 0.5, 0.0, 1.0))
+			# A chasm goes below the water too, but stays dry.
+			has_water = has_water or (height < WATER_LEVEL and (ring == 0 or wet > 0.1))
 	for z in N:
 		for x in N:
 			var i := (z + 1) * PAD + x + 1
@@ -689,14 +803,58 @@ func _shape_chunk(job: Dictionary, with_grass: bool) -> void:
 	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_TEX_UV] = uv
 	arrays[Mesh.ARRAY_TEX_UV2] = uv2
-	arrays[Mesh.ARRAY_INDEX] = _indices
+	arrays[Mesh.ARRAY_INDEX] = _coarse.get(ring, _indices)
 	job.bed = bed
 	job.land = arrays
-	job.water = _water_arrays(arrays) if has_water else []
+	job.water = _water_arrays(arrays, ring > 0) if has_water else []
 	job.cover = _scatter(origin, bed, fields, job.pads)
+	job.scenery = _scenery(origin, bed)
 	if with_grass:
 		job.grass = _grass_buffer(origin, bed, fields, job.pads)
 		job.plants = _plant_buffers(origin, bed, fields, job.pads)
+
+## The square of a chunk in larger steps. Its sides keep every point, so no gap opens beside a finer neighbor.
+static func _thinned(step: int) -> PackedInt32Array:
+	var indices := PackedInt32Array()
+	for z in range(0, N - 1, step):
+		for x in range(0, N - 1, step):
+			var i := z * N + x
+			if x > 0 and z > 0 and x + step < N - 1 and z + step < N - 1:
+				indices.append_array(PackedInt32Array([i, i + step, i + step * N, i + step * N, i + step, i + step * N + step]))
+				continue
+			var ring := PackedInt32Array()
+			for side: Array in [[i, 1, z == 0], [i + step, N, x + step == N - 1],
+					[i + step * N + step, -1, z + step == N - 1], [i + step * N, -N, x == 0]]:
+				for part in range(0, step, 1 if side[2] else step):
+					ring.append(side[0] + side[1] * part)
+			var middle := i + (step >> 1) * (N + 1)
+			for index in ring.size():
+				indices.append_array(PackedInt32Array([middle, ring[index], ring[(index + 1) % ring.size()]]))
+	return indices
+
+# Deep in the mist two triangles are enough.
+static func _flatten(job: Dictionary) -> void:
+	var bed := PackedFloat32Array()
+	bed.resize(PAD * PAD)
+	bed.fill(EdgeHills.PLATEAU)
+	job.bed = bed
+	var low := -HALF.x
+	var high := low + CHUNK_SIZE
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3(low, bed[0], low), Vector3(high, bed[0], low),
+		Vector3(low, bed[0], high), Vector3(high, bed[0], high)])
+	arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array([Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP])
+	arrays[Mesh.ARRAY_COLOR] = PackedColorArray([Color.BLACK, Color.BLACK, Color.BLACK, Color.BLACK])
+	arrays[Mesh.ARRAY_TEX_UV] = PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
+	arrays[Mesh.ARRAY_TEX_UV2] = PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
+	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 2, 1, 3])
+	job.land = arrays
+	job.water = []
+	job.cover = []
+	job.scenery = {}
+	job.grass = []
+	job.plants = {}
 
 ## Cells of the puddles that reach this chunk, with their banks, where the water ends.
 static func _puddles_near(origin: Vector2i, world: RefCounted) -> Dictionary[Vector2i, bool]:
@@ -755,6 +913,7 @@ func _place_chunk(job: Dictionary) -> MeshInstance3D:
 	for cell in _dug:
 		if _chunk_at(Vector2(cell)) == coordinate:
 			_lower(mesh, coordinate, cell, PIT_DEPTH)
+	_add_scenery(instance, job.scenery, _edge != null and _edge.ring(coordinate, CHUNK_SIZE) > 1)
 	if job.has("grass"):
 		_add_grass(instance, job.grass)
 		_add_plants(instance, job.plants)
@@ -764,7 +923,7 @@ func _place_chunk(job: Dictionary) -> MeshInstance3D:
 
 func _plant_grass(coordinate: Vector2i) -> void:
 	var chunk := _chunks[coordinate]
-	if chunk.has_node(^"Grass"):
+	if not _meadow(chunk).is_empty():
 		return
 	var origin := coordinate * CHUNK_SIZE
 	var fields := _fields(origin, _world, {})
@@ -785,7 +944,8 @@ func _plant_buffers(origin: Vector2i, bed: PackedFloat32Array, fields: Array[Pac
 			var details := fields[1][i]
 			var tree := details.b > 0.0
 			var find := details.a > 0.0 and not tree
-			if layer.r > 0.20 or maxf(details.r, details.g) > 0.0 or find or pads.has(origin + Vector2i(x, z)):
+			if layer.r > 0.20 or maxf(details.r, details.g) > 0.0 or find or pads.has(origin + Vector2i(x, z)) \
+					or not _has_turf(origin + Vector2i(x, z)):
 				continue
 			var cell := Vector2(x, z)
 			var patch := _noise.get_noise_2dv((Vector2(origin) + cell) * 0.42)
@@ -839,7 +999,8 @@ func _add_plants(chunk: MeshInstance3D, buffers: Dictionary) -> void:
 		_show_grass(field)
 		chunk.add_child(field)
 
-func _grass_buffer(origin: Vector2i, bed: PackedFloat32Array, fields: Array[PackedColorArray], pads: Dictionary) -> PackedFloat32Array:
+# One buffer for every square of GRASS_PATCH cells.
+func _grass_buffer(origin: Vector2i, bed: PackedFloat32Array, fields: Array[PackedColorArray], pads: Dictionary) -> Array[PackedFloat32Array]:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([_noise.seed, origin / CHUNK_SIZE, "meadow"])
 	var meadow: Array[Vector2i] = []
@@ -850,10 +1011,14 @@ func _grass_buffer(origin: Vector2i, bed: PackedFloat32Array, fields: Array[Pack
 			var details := fields[1][i]
 			# Finds lying on the ground stay in the open. Trees may stand in grass.
 			if layer.r > 0.30 or layer.g > 0.16 or maxf(details.r, details.g) > 0.0 \
-					or (details.a > 0.0 and details.b == 0.0) or pads.has(origin + Vector2i(x, z)):
+					or (details.a > 0.0 and details.b == 0.0) or pads.has(origin + Vector2i(x, z)) \
+					or not _has_turf(origin + Vector2i(x, z)):
 				continue
 			meadow.append(Vector2i(x, z))
-	var buffer := PackedFloat32Array()
+	var across := CHUNK_SIZE / GRASS_PATCH
+	var buffers: Array[PackedFloat32Array] = []
+	for patch in across * across:
+		buffers.append(PackedFloat32Array())
 	# Each pass covers the whole chunk, so a lower quality can draw only the first passes.
 	for layer_index in GRASS_PER_CELL:
 		for cell in meadow:
@@ -867,32 +1032,75 @@ func _grass_buffer(origin: Vector2i, bed: PackedFloat32Array, fields: Array[Pack
 			var shade := fields[0][(cell.y + MARGIN) * SIDE + cell.x + MARGIN]
 			var size := rng.randf_range(0.11, 0.21) * (0.75 + 0.5 * density)
 			var turn := Vector2.from_angle(rng.randf() * TAU) * size
-			buffer.append_array(PackedFloat32Array([
+			buffers[cell.y / GRASS_PATCH * across + cell.x / GRASS_PATCH].append_array(PackedFloat32Array([
 				turn.x, 0.0, turn.y, at.x,
 				0.0, size, 0.0, height - 0.008,
 				-turn.y, 0.0, turn.x, at.y,
 				shade.a, shade.b, rng.randf(), 1.0]))
-	return buffer
+	return buffers
 
-func _add_grass(chunk: MeshInstance3D, buffer: PackedFloat32Array) -> void:
-	if buffer.is_empty():
-		return
-	var tufts := MultiMesh.new()
-	tufts.transform_format = MultiMesh.TRANSFORM_3D
-	tufts.use_colors = true
-	tufts.mesh = _tuft()
-	tufts.instance_count = buffer.size() >> 4
-	tufts.buffer = buffer
-	var field := MultiMeshInstance3D.new()
-	field.name = "Grass"
-	field.multimesh = tufts
-	field.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_show_grass(field)
-	chunk.add_child(field)
+func _has_turf(cell: Vector2i) -> bool:
+	return _edge == null or _edge.has_turf(Vector2(cell))
 
-func _show_grass(field: MultiMeshInstance3D) -> void:
+# Trees and boulders behind the border. One draw for each kind, because nobody can fell or pick them.
+func _scenery(origin: Vector2i, bed: PackedFloat32Array) -> Dictionary:
+	var buffers := {}
+	if _edge == null:
+		return buffers
+	var stand := _edge.stand(origin, CHUNK_SIZE)
+	for id: String in stand:
+		var buffer := PackedFloat32Array()
+		for entry: Array in stand[id]:
+			var at: Vector2 = entry[0]
+			var turn := Vector2.from_angle(entry[2]) * float(entry[1])
+			# Boulders sink into the slope.
+			var sunk := 0.22 * float(entry[1]) if id in EdgeHills.BOULDERS else 0.08
+			buffer.append_array(PackedFloat32Array([
+				turn.x, 0.0, turn.y, at.x,
+				0.0, entry[1], 0.0, maxf(_sample(bed, at), WATER_LEVEL) - sunk,
+				-turn.y, 0.0, turn.x, at.y]))
+		buffers[id] = buffer
+	return buffers
+
+func _add_scenery(chunk: MeshInstance3D, buffers: Dictionary, far: bool) -> void:
+	for id: String in buffers:
+		if not _edge_meshes.has(id):
+			continue
+		var things := MultiMesh.new()
+		things.transform_format = MultiMesh.TRANSFORM_3D
+		things.mesh = _edge_meshes[id]
+		things.instance_count = buffers[id].size() / 12
+		things.buffer = buffers[id]
+		var field := MultiMeshInstance3D.new()
+		field.name = "Edge_" + id
+		field.multimesh = things
+		# Nobody comes close, so simpler shapes will do, and the mist swallows the far shadows.
+		field.lod_bias = 0.6
+		if far:
+			field.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		chunk.add_child(field)
+
+func _add_grass(chunk: MeshInstance3D, buffers: Array) -> void:
+	for index in buffers.size():
+		var buffer: PackedFloat32Array = buffers[index]
+		if buffer.is_empty():
+			continue
+		var tufts := MultiMesh.new()
+		tufts.transform_format = MultiMesh.TRANSFORM_3D
+		tufts.use_colors = true
+		tufts.mesh = _tuft()
+		tufts.instance_count = buffer.size() >> 4
+		tufts.buffer = buffer
+		var field := MultiMeshInstance3D.new()
+		field.name = "Grass_%d" % index
+		field.multimesh = tufts
+		field.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_show_grass(field, _zoom_share)
+		chunk.add_child(field)
+
+func _show_grass(field: MultiMeshInstance3D, thinned := 1.0) -> void:
 	field.visible = _grass_share > 0.0
-	field.multimesh.visible_instance_count = ceili(field.multimesh.instance_count * _grass_share)
+	field.multimesh.visible_instance_count = ceili(field.multimesh.instance_count * _grass_share * thinned)
 
 ## UV.x runs from the root to the tip, UV.y differs from blade to blade.
 func _tuft() -> ArrayMesh:
@@ -948,7 +1156,7 @@ func _water_influence(point: Vector2, coord: Vector2, wet: float, shape: PackedC
 	var anchored := maxf(0.655, wet) if shape[index].r > 0.5 else minf(0.225, wet)
 	return lerpf(wet, anchored, hold)
 
-func _water_arrays(land: Array) -> Array:
+func _water_arrays(land: Array, only_wet: bool) -> Array:
 	# Packed arrays are shared by reference, and the land surface keeps its own.
 	var arrays := land.duplicate(true)
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
@@ -960,7 +1168,8 @@ func _water_arrays(land: Array) -> Array:
 		var a := _indices[i]
 		var b := _indices[i + 1]
 		var c := _indices[i + 2]
-		if minf(vertices[a].y, minf(vertices[b].y, vertices[c].y)) < WATER_LEVEL:
+		if minf(vertices[a].y, minf(vertices[b].y, vertices[c].y)) < WATER_LEVEL \
+				and (not only_wet or maxf(depth[a].x, maxf(depth[b].x, depth[c].x)) > 0.1):
 			indices.append(a)
 			indices.append(b)
 			indices.append(c)
@@ -985,7 +1194,7 @@ func _scatter(origin: Vector2i, bed: PackedFloat32Array, fields: Array[PackedCol
 			var i := (z + MARGIN) * SIDE + x + MARGIN
 			var layer := fields[0][i]
 			var details := fields[1][i]
-			if pads.has(cell) or layer.r > 0.5 or layer.g > 0.22 or details.a > 0.0:
+			if pads.has(cell) or layer.r > 0.5 or layer.g > 0.22 or details.a > 0.0 or not _has_turf(cell):
 				continue
 			var track := maxf(details.r, details.g)
 			var shore := layer.r > 0.025
