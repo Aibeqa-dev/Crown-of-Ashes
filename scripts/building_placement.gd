@@ -77,7 +77,7 @@ static func preview(world: RefCounted, frame: Dictionary, owner: String, kind: S
 		if blocked.has(cell) or trapped.has(cell):
 			return "overlap_building"
 		if doors.has(cell):
-			return "blocked_entrance"
+			return "fence_in_doorway" if fence else "blocked_entrance"
 		var source: String = world.resource_at(cell)
 		if not source.is_empty():
 			var left := int(live_resource.call(cell, source)) if live_resource.is_valid() else int(deposits.get(cell_key(cell), {}).get("left", 1))
@@ -93,13 +93,16 @@ static func preview(world: RefCounted, frame: Dictionary, owner: String, kind: S
 		if not trap:
 			blocked[cell] = true
 	var origin := Vector2i(player_position.round())
-	for door: Vector2i in doors:
-		if door.distance_squared_to(anchor) <= 36 and open_neighbor(world, door, before_construction):
-			if not open_neighbor(world, door, blocked):
+	# Whether to leave a passage is up to the player, who can always pull a fence down again.
+	if not fence:
+		for door: Vector2i in doors:
+			if door.distance_squared_to(anchor) <= 36 and open_neighbor(world, door, before_construction) \
+					and not open_neighbor(world, door, blocked):
 				return "blocked_entrance"
-			if fence and path_to(world, origin, door, before_construction) and not path_to(world, origin, door, blocked):
-				return "blocked_entrance"
-	if fence or trap:
+	if fence:
+		if fence_neighbors(world, anchor, blocked).is_empty():
+			return "fence_no_side"
+	elif trap:
 		var reachable := fence_neighbors(world, anchor, blocked).any(func(side: Vector2i) -> bool:
 			return open_neighbor(world, side, blocked) and path_to(world, origin, side, blocked))
 		if not reachable:
