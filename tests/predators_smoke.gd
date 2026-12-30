@@ -149,7 +149,9 @@ func check_leash() -> void:
 	player.x = home.x - 20.0
 	run(sim, 0.5)
 	check(wolf.state != "hunt", "nobody is followed past the leash")
+	# Away from the camps, or the hero is slain there and wakes up beside the den.
 	player.x = home.x - 40.0
+	player.y = home.y - 60.0
 	run(sim, 40.0)
 	check(Sim.position(wolf).distance_to(home) <= 14.0 and wolf.state != "hunt", "the wolf wanders near its den again")
 
