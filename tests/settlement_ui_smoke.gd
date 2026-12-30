@@ -3,6 +3,7 @@ extends SceneTree
 const Main = preload("res://Game3D.tscn")
 const Sim = preload("res://scripts/simulation.gd")
 const World = preload("res://scripts/world_system.gd")
+const Village = preload("res://scripts/lost_village.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
@@ -43,7 +44,8 @@ func _run() -> void:
 	owner = client.own_id
 	player = sim.data.players[owner]
 	spawn = Vector2i(player.spawn_x, player.spawn_y)
-	if not check(Pack.material_count(player.bag) == 0 and sim.data.buildings.is_empty(), "start with an empty save"):
+	if not check(Pack.material_count(player.bag) == 0 and sim.data.settlements.is_empty() and only_old_village(),
+			"start without materials or a settlement of our own"):
 		return
 	if not await check_3d_camera():
 		return
@@ -51,10 +53,21 @@ func _run() -> void:
 		return
 	if not await advance_village():
 		return
-	print("SETTLEMENT_UI_OK world controls, GUI payment and overlap, site materials, hand work, carpenter, smith, builder route and repair")
+	print("SETTLEMENT_UI_OK world controls, GUI payment and overlap, hand work, carpenter, smith, builder route and repair")
 	player = {}
 	sim = null
 	client._quit_client()
+
+## A new world can already contain the unclaimed buildings of the lost village.
+func only_old_village() -> bool:
+	var old: Dictionary = Village.record(sim).get("buildings", {})
+	if old.size() != sim.data.buildings.size():
+		return false
+	for id: String in old.values():
+		var building: Dictionary = sim.data.buildings.get(id, {})
+		if not building.get("old", false) or building.owner != "":
+			return false
+	return true
 
 func check_3d_camera() -> bool:
 	var camera: Camera3D = client.view.camera
@@ -123,7 +136,7 @@ func place_first_center() -> bool:
 			"placement displays missing material as have / need"):
 		return false
 	await click(world_pixel(middle(kind, center)))
-	if not check(sim.data.buildings.is_empty(), "unaffordable world click does not place a site"):
+	if not check(only_old_village() and not sim.footprint.has(center), "unaffordable world click does not place a site"):
 		return false
 	key(KEY_ESCAPE)
 	if not collect("branch", 3) or not collect("loose_stone", 7) or action("craft", ["axe"]) != "crafted:axe" or not equip("axe"):
@@ -254,8 +267,23 @@ func advance_village() -> bool:
 	print("SMITH_UI_OK crafted all four recipes and gathered clay with an iron shovel")
 	var house := owned_building("house")
 	var durability := float(Economy.BUILDINGS.house.hit_points)
+	# The builder pays from the common storehouse, never the hero's backpack.
+	var cost: Dictionary = Economy.BUILDINGS.warehouse.cost()
+	for item in cost:
+		Pack.add(player.bag, item, maxi(0, int(cost[item]) - amount(item)))
+	var site := find_site("warehouse")
+	if not check(site != NONE, "room for the repair supplies"):
+		return false
+	var warehouse_id: String = sim.place_building(house.owner, "warehouse", site, cost)
+	var warehouse: Dictionary = sim.data.buildings[warehouse_id]
+	warehouse.progress = 100.0
 	house.hp = durability - 18.0
-	return await wait_for(func() -> bool: return float(house.hp) >= durability, "builder repairs the house", 20.0)
+	warehouse.stock = Sim.RepairCost.full_price(house)
+	if not check(not warehouse.stock.is_empty(), "a damaged house needs repair materials"):
+		return false
+	if not await wait_for(func() -> bool: return float(house.hp) >= durability, "builder repairs the house", 20.0):
+		return false
+	return check(warehouse.stock.values().all(func(n: int) -> bool: return n == 0), "builder used the exact repair price")
 
 func fund(kind: String) -> bool:
 	var price: Dictionary = Economy.BUILDINGS[kind].cost()
@@ -303,9 +331,26 @@ func collect(kind: String, target: int, radius := 15) -> bool:
 						return false
 	return check(amount(rule.item) >= target, "enough accessible " + kind)
 
+## Long building runs can exhaust either starter tool. Keep the stone budgeted for construction.
+func replace_tool(item: String) -> bool:
+	if not check(player.bag[player.equipped].is_empty(), "the worn %s breaks after its last strike" % item):
+		return false
+	var here := Vector2i(Sim.position(player))
+	if item == "axe" and not collect("branch", Pack.RECIPES.axe.branch, 35):
+		return false
+	if not collect("loose_stone", amount("stone") + Pack.RECIPES[item].stone, 35):
+		return false
+	if not check(action("craft", [item]) == "crafted:" + item, "craft a replacement " + item) or not equip(item):
+		return false
+	move_to(here)
+	return true
+
 func cut(cell: Vector2i) -> bool:
 	for _hit in range(5):
+		var last_use := Pack.remaining_durability(player.bag[player.equipped]) == 1
 		var result := action("gather", [cell])
+		if last_use and not replace_tool("axe"):
+			return false
 		if result.begins_with("tree_felled:"):
 			for id in sim.data.drops:
 				var drop: Dictionary = sim.data.drops[id]
@@ -317,7 +362,10 @@ func cut(cell: Vector2i) -> bool:
 
 func mine(cell: Vector2i, item: String) -> bool:
 	for hit in range(5):
+		var last_use := Pack.remaining_durability(player.bag[player.equipped]) == 1
 		var result := action("mine", [cell])
+		if last_use and not replace_tool("pickaxe"):
+			return false
 		if result.begins_with("rock_broken:"):
 			for id: String in sim.data.drops:
 				var drop: Dictionary = sim.data.drops[id]
@@ -348,6 +396,7 @@ func mine_with_interact() -> bool:
 			var target: Dictionary = client._interaction_target()
 			if target.get("cell") != cell:
 				continue
+			rest_if_needed()
 			last_feedback = ""
 			key(KEY_E)
 			if not await wait_for(func() -> bool: return last_feedback.begins_with("rock_hit:"), "E strikes the pointed stone deposit"):
@@ -357,9 +406,12 @@ func mine_with_interact() -> bool:
 			if not check(client.hud.interaction_hint.contains(str(hits)), "the resource prompt updates the remaining hits"):
 				return false
 			for _hit in hits:
+				rest_if_needed()
 				sim.clock += 0.55
 				key(KEY_E)
 				await frame_sync()
+			if not check(last_feedback.begins_with("rock_broken:stone:"), "the last strike breaks the stone (%s)" % last_feedback):
+				return false
 			var before := amount("stone")
 			sim.clock += 0.21
 			key(KEY_E)
@@ -504,7 +556,14 @@ func confirm_site(kind: String, anchor: Vector2i) -> bool:
 	var id: String = sim.footprint[anchor]
 	return await wait_for(func() -> bool: return client.frame.buildings.has(id), "new site replicated to the UI")
 
+## Consecutive test strikes skip real frames. Give the hero a normal rest when needed.
+func rest_if_needed() -> void:
+	if float(player.stamina) < Sim.HARVEST_STRIKE_STAMINA:
+		sim.advance(1.2)
+
 func action(name: String, args: Array) -> String:
+	if name in ["gather", "mine"]:
+		rest_if_needed()
 	sim.clock += 0.7
 	return sim.command(1, name, args)
 
@@ -533,6 +592,9 @@ func stand(position: Vector2i) -> void:
 	await process_frame
 
 func frame_sync() -> void:
+	# The host queues its snapshot for the next physics tick. Deliver it before the newer test frame.
+	if not client.session._host_frame.is_empty():
+		client.session._show_host_frame()
 	sim.refresh_spatial()
 	client.session.snapshot_received.emit(sim.snapshot(owner).duplicate(true))
 	await process_frame
