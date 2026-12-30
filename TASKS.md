@@ -1,5 +1,10 @@
 # Crown of Ashes — задачи и статус
 
+## ELSH-032 · Громче голос Елшибека
+
+- На проверке. Ветка claude/elshibek-voice от claude/build-0.1.30 (fba99cb). Затронуты пять записей elshibek-*, elshibek.gd, game_audio и CHANGELOG.
+- Критерии: фразы громче остальных голосов и не искажаются. В игровом звуке в 2,5 клетки стало −14…−16 LUFS вместо −22…−25, в 9 клетках −18…−21 вместо −30…−34, пик не выше −4 dBFS. Протокол и сохранения прежние.
+
 ## CORNER-031 · Угловая секция забора у воды
 
 - На проверке. Ветка claude/shore-corner от claude/reward-vote (d0fda7d). Затронуты building_placement, simulation, worker_system, shore_build_smoke, CHANGELOG и BUGS.

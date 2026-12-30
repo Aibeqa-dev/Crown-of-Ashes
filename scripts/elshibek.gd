@@ -28,6 +28,8 @@ const SHOUT_EVERY := Vector2(6.0, 9.0)
 const RISING := 1.8
 const TALK_REACH := 2.6
 const TALK_GAP := 1.6
+## His lines stand out from the noise of a fight.
+const VOICE_DB := 8.0
 ## Once a day he has something to lose, and his chest is full again.
 const LOOT := {"iron_ingot": 2, "leather": 2, "camp_meal": 2}
 
