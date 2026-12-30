@@ -15,6 +15,8 @@ const DEFAULT_PORT := 24680
 const CHANNEL_COUNT := 3
 const RATE := 42.0
 const BURST := 60.0
+# Longer than any command of the simulation. raid_rewards_smoke checks that they all fit.
+const MAX_ACTION_LENGTH := 32
 const SNAPSHOT_SECONDS := 0.16
 # Guests get their snapshots one after another within this many physics steps. All of them in one step made the host stutter.
 const TURN_STEPS := 8
@@ -613,7 +615,7 @@ func receive_action(action: String, args: Array) -> void:
 		receive_feedback.rpc_id(peer, result)
 
 func _apply_action(peer: int, action: String, args: Array) -> String:
-	var valid_size := args.size() == 5 if action == "resident_item_move" else action.length() <= 16 and args.size() <= 3
+	var valid_size := args.size() == 5 if action == "resident_item_move" else action.length() <= MAX_ACTION_LENGTH and args.size() <= 3
 	if _pending_host_entry or not simulation.sessions.has(peer) or not allow(peer, 3.0) or not valid_size:
 		return ""
 	return simulation.command(peer, action, args)
