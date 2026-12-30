@@ -157,6 +157,7 @@
 | `artyom`, `elizaveta` | Жители | Artyom, Elizaveta |
 | `dmitry`, `eugene`, `gogi` | Герои, мужские голоса | Dmitry, Юджин Б, Gogi Kavkaz |
 | `ann`, `lumi`, `elen` | Герои, женские голоса | Ann Stille, Lumi, Elen Kuragina |
+| `elshibek` | Елшибек | нет, это собственные записи автора игры |
 
 ## Тревожная музыка
 

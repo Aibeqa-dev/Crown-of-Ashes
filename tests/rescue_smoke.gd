@@ -186,8 +186,8 @@ func check_chests(path: String) -> bool:
 	var hauls := {}
 	for id: String in sim.data.rescue_camps:
 		var camp: Dictionary = sim.data.rescue_camps[id]
-		# Rare places give other things, see rare_places_smoke.gd.
-		if not camp.has("chest") or camp.has("place"):
+		# Rare places give other things, see rare_places_smoke.gd, and Elshibek comes back, see elshibek_smoke.gd.
+		if not camp.has("chest") or camp.has("place") or camp.has("loner"):
 			continue
 		var goods: Dictionary = sim.rescue.chest_goods(sim, id, camp.chest.wealth)
 		hauls[str(goods)] = true
@@ -226,7 +226,7 @@ func check_chests(path: String) -> bool:
 	sim.clock += Calendar.DAY_SECONDS
 	sim.data.first_raid.due_at = 1e9
 	sim.advance(1.5)
-	return check(sim.data.rescue_camps.values().all(func(camp: Dictionary) -> bool: return not camp.has("chest") or camp.has("place")), "looted camps are gone after a day")
+	return check(sim.data.rescue_camps.values().all(func(camp: Dictionary) -> bool: return not camp.has("chest") or camp.has("place") or camp.has("loner")), "looted camps are gone after a day")
 
 ## Worlds of these versions had no rare places.
 func drop_places(sim: RefCounted) -> void:

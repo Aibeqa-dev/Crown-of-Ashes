@@ -4,6 +4,7 @@ extends RefCounted
 const Sites = preload("res://scripts/expedition_sites.gd")
 const Places = preload("res://scripts/rare_places.gd")
 const Village = preload("res://scripts/lost_village.gd")
+const Elshibek = preload("res://scripts/elshibek.gd")
 const MapEvents = preload("res://scripts/map_events.gd")
 const InventoryUI = preload("res://scripts/inventory_ui.gd")
 const TAKEN := Color("a3a79d")
@@ -83,6 +84,10 @@ static func village(canvas: CanvasItem, at: Vector2, seen: bool, held: bool, lan
 	var tint := Color("ffd35c") if not seen else Color("a5e08a") if held else Color("f08a70")
 	_seal(canvas, at, Village.text(Village.LETTER, language) if seen else "?", tint, font)
 
+## The camp of Elshibek is red like his coat, and grey while he sits and rests.
+static func loner(canvas: CanvasItem, at: Vector2, on_feet: bool, language: String, font: Font) -> void:
+	_seal(canvas, at, Elshibek.text(Elshibek.LETTER, language), Color("ff5a4a") if on_feet else TAKEN, font)
+
 static func _seal(canvas: CanvasItem, at: Vector2, letter: String, tint: Color, font: Font) -> void:
 	var rim := PackedVector2Array()
 	for corner in 7:
@@ -159,6 +164,7 @@ static func legend(language: String, font: Font) -> Array[Array]:
 		[[resident], "Житель" if ru else "Resident"],
 		[[captives.bind(true)], "Пленный" if ru else "Captive"],
 		[[camp.bind(true, false)], "Лагерь Серых Плащей с сундуком" if ru else "Greycloak camp with a chest"],
+		[[func(canvas: CanvasItem, at: Vector2) -> void: loner(canvas, at, true, language, font)], Elshibek.text(Elshibek.CAMP_TITLE, language)],
 		[[func(canvas: CanvasItem, at: Vector2) -> void: raid_way(canvas, at + across * 10.0, across)], "Путь Серых Плащей" if ru else "Greycloak raid route"],
 		[[warning], "Опасность" if ru else "Danger"],
 		[[event.bind("caravan")], MapEvents.title("caravan", language)],

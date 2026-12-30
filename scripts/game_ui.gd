@@ -395,7 +395,9 @@ class TerrainMap extends Control:
 			if not board_rect.has_point(marker):
 				continue
 			var guarded := int(camp.get("remaining", 0)) > 0
-			if int(camp.get("captives", 0)) > 0:
+			if camp.has("loner"):
+				Marks.loner(self, marker, guarded, language, get_theme_default_font())
+			elif int(camp.get("captives", 0)) > 0:
 				Marks.captives(self, marker, guarded)
 			else:
 				Marks.camp(self, marker, guarded, camp.get("opened", false))

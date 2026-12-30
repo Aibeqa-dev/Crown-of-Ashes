@@ -294,6 +294,9 @@ const RESULTS := {
 	"animal_killed": ["Животное добыто. Подберите припасы с земли.", "Animal hunted. Pick up its drops."],
 	"bandit_hit": ["Серый Плащ ранен.", "The Greycloak is wounded."],
 	"bandit_blocked": ["Щит принял удар. Зайдите ему за спину.", "The shield took the blow. Get behind him."],
+	"elshibek_beaten": ["Елшибек сел отдохнуть. Через час он снова встанет.", "Elshibek sits down to rest. In an hour he will be up again."],
+	"elshibek_up": ["Елшибек уже на ногах.", "Elshibek is already on his feet."],
+	"elshibek_talks": ["", ""],
 	"bandit_defeated": ["Серый Плащ повержен.", "The Greycloak has fallen."],
 	"engine_hit": ["Щепки летят от осадной машины.", "Splinters fly from the siege engine."],
 	"engine_broken": ["Осадная машина разбита.", "The siege engine is broken."],
@@ -2477,6 +2480,10 @@ func primary() -> void:
 		_open_resident_inventory(resident)
 		return
 	var pointer := pointer_on_map()
+	var sitter := _sitter_at_pointer()
+	if not sitter.is_empty():
+		_act_on({"action": "talk", "id": sitter})
+		return
 	var target := _combat_target()
 	if not target.is_empty():
 		if equipped_item() == "bow":
@@ -2649,7 +2656,7 @@ func gather() -> void:
 func _act_on(target: Dictionary) -> void:
 	var id := str(target.get("id", ""))
 	match target.action:
-		"rescue", "open_chest", "tend", "pickup", "lift": session.send_action(target.action, [id])
+		"rescue", "open_chest", "tend", "pickup", "lift", "talk": session.send_action(target.action, [id])
 		"light_brazier":
 			view.face_target(target.at)
 			session.send_action("light_brazier", target.brazier)
@@ -2689,6 +2696,9 @@ func _interaction_target() -> Dictionary:
 	var stranger: String = view.get_nearby_stranger_id()
 	if not stranger.is_empty():
 		return {"action": "tend", "id": stranger}
+	var sitter := _sitter_at_pointer()
+	if not sitter.is_empty():
+		return {"action": "talk", "id": sitter}
 	var target := _aimed_target()
 	if target.is_empty():
 		target = _target_by_pointer()
@@ -2711,6 +2721,11 @@ func _interaction_target() -> Dictionary:
 	if held == "axe":
 		return {"action": "feedback", "code": "no_tree_nearby"}
 	return {"action": "feedback", "code": "nothing_to_pick_up"}
+
+## Elshibek under the pointer, while he sits and does not fight.
+func _sitter_at_pointer() -> String:
+	var id: String = view.bandit_at_point(pointer_on_map())
+	return id if frame.get("bandits", {}).get(id, {}).get("state", "") == "sit" else ""
 
 ## What the pointer rests on, if the hero can reach it.
 func _aimed_target() -> Dictionary:
@@ -2872,6 +2887,7 @@ func _refresh_interaction_hint() -> void:
 					verb = loc("Остановить работу", "Stop work")
 				hint = "%s · %s · %s %d%%" % [key, verb, hud.building_name(site.type), floori(progress)]
 			"resource": hint = _resource_hint(target, key)
+			"talk": hint = loc("ЛКМ · Поговорить с Елшибеком", "LMB · Talk to Elshibek")
 			"river": hint = _river_hint(target.id, key)
 			"feedback": hint = _hover_hint()
 			# Pickups, captives and chests already display a prompt next to their sprites.

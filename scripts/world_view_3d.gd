@@ -52,6 +52,7 @@ const ForwardLook = preload("res://scripts/forward_look_3d.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
 const Places = preload("res://scripts/rare_places.gd")
 const Village = preload("res://scripts/lost_village.gd")
+const Elshibek = preload("res://scripts/elshibek.gd")
 const ShrineView = preload("res://scripts/shrine_view_3d.gd")
 const Ballista = preload("res://scripts/ballista_3d.gd")
 const VillageGround = preload("res://scripts/village_ground.gd")
@@ -593,7 +594,7 @@ func face_target(target: Vector2) -> void:
 func prepare_battle() -> void:
 	var tools: Array = ["stone_knife"] + Avatar.ROLE_TOOLS.values() + Avatar.OFFHAND.values()
 	var bodies := ["rival", "commander", "enforcer", "sentry", "guard"]
-	bodies.append_array(Bosses.BOSSES.keys())
+	bodies.append_array(Bosses.BOSSES.keys() + [Elshibek.VARIANT])
 	bodies.append_array(Warriors.KINDS.keys())
 	for fighter: Dictionary in Clans.FIGHTERS.values():
 		bodies.append(fighter.body)
@@ -2002,7 +2003,7 @@ func _gate_lanes(center: Vector2i, axis: String, span: int) -> Array[int]:
 func _entity_visible(group: String, id: String, data: Dictionary, target: Vector2) -> bool:
 	if group == "players" and id == _own_id:
 		return true
-	if float(data.get("health", data.get("hp", 100.0))) <= 0.0 and not data.has("fallen"):
+	if float(data.get("health", data.get("hp", 100.0))) <= 0.0 and not data.has("fallen") and data.get("state", "") != "sit":
 		return false
 	var tile := Vector2i(target.round())
 	if group == "sites" and (_occupied.has(tile) or not Sites.TITLES.has(str(data.get("kind", "")))):
@@ -2021,7 +2022,7 @@ func _entity_spec(group: String, id: String, data: Dictionary) -> String:
 				return str(Clans.FIGHTERS[data.fighter].body)
 			return _models.resident_model(str(data.get("role", "")))
 		"bandits":
-			if Bosses.is_boss(data.get("variant", "")) or Engines.is_engine(data.get("variant", "")) or Warriors.is_special(data.get("variant", "")):
+			if _is_named(data.get("variant", "")) or Engines.is_engine(data.get("variant", "")) or Warriors.is_special(data.get("variant", "")):
 				return str(data.variant)
 			return "commander" if data.get("variant", "") in ["leader", "enforcer", "chief"] else "rival"
 		"animals": return str(data.get("species", "pig"))
@@ -2046,7 +2047,7 @@ func _entity_spec(group: String, id: String, data: Dictionary) -> String:
 func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, target: Vector2, just_built: bool) -> Dictionary:
 	var siege := group == "bandits" and Engines.is_engine(spec)
 	var humanoid := group in ["players", "npcs", "bandits"] and not siege
-	var boss := group == "bandits" and Bosses.is_boss(spec)
+	var boss := group == "bandits" and _is_named(spec)
 	var ambient: StringName = &"Ambient" if spec in ["campfire", "bonfire", "torch"] else &""
 	var fence := group == "buildings" and Placement.is_fence(str(data.get("type", ""))) and spec in ["palisade", "stone_wall", "gate"]
 	var trap := group == "buildings" and spec != "site" and Placement.is_trap(str(data.get("type", "")))
@@ -2108,8 +2109,9 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 		visual.scale = Avatar.visual_scale(data.get("appearance", {}) if group == "players" else {})
 		extent = Vector3(0.58, Avatar.HERO_HEIGHT + 0.06, 0.58)
 		if boss:
-			visual.scale *= float(Bosses.BOSSES[spec].size)
-			extent *= float(Bosses.BOSSES[spec].size)
+			var size := Elshibek.SIZE if spec == Elshibek.VARIANT else float(Bosses.BOSSES[spec].size)
+			visual.scale *= size
+			extent *= size
 	elif group == "animals":
 		visual.scale = Vector3.ONE * Models.ANIMAL_SCALE[spec]
 		extent = Models.ANIMAL_EXTENT[spec]
@@ -2288,7 +2290,13 @@ func _park_carts(holder: Node3D, carts: Array) -> void:
 		holder.add_child(cart)
 		cart.transform = holder.transform.affine_inverse() * Transform3D(Basis(Vector3.UP, 0.5 + 2.3 * index), _ground(carts[index]))
 
+## The leaders of the raids and Elshibek have their own look, and a name in large letters.
+static func _is_named(variant: Variant) -> bool:
+	return Bosses.is_boss(variant) or variant == Elshibek.VARIANT
+
 func _barbarian_name(variant: String) -> String:
+	if variant == Elshibek.VARIANT:
+		return Elshibek.text(Elshibek.TITLE, _language)
 	if Bosses.is_boss(variant):
 		return Bosses.title(variant, _language)
 	if Engines.is_engine(variant):
@@ -2434,7 +2442,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	var held := Sim.Items.base_item(str(data.get("held_item", data.get("tool", ""))))
 	var player: bool = entity.group == "players"
 	var native_props := not player and clothing.is_empty()
-	var boss: bool = entity.group == "bandits" and Bosses.is_boss(entity.spec)
+	var boss: bool = entity.group == "bandits" and _is_named(entity.spec)
 	if not entity.has("engine") and (player or entity.group in ["npcs", "bandits"]):
 		var role := "" if player else str(entity.spec)
 		if entity.group == "npcs" and data.get("role") == "lumberjack":
@@ -2590,7 +2598,9 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		motion.aim(entity, data.river_work.at - target)
 	elif entity.labor != &"" and distance <= 0.012:
 		_face_work(entity, target)
-	var hand := "hammer" if entity.labor == &"Build" else ("" if entity.lifting else held)
+	if entity.group == "bandits" and data.get("state", "") == "sit":
+		entity.labor = SnowMotion.SIT
+	var hand := "hammer" if entity.labor == &"Build" else ("" if entity.lifting or entity.labor == SnowMotion.SIT else held)
 	entity.held_item = hand
 	if player:
 		Avatar.set_held_item(entity.visual, "" if not climb.is_empty() or entity.get("swim_pose", false) or entity.prone else hand)
@@ -2731,7 +2741,7 @@ func _observe_casts(snapshot: Dictionary) -> void:
 			motion.ground_fx.puff(&"leaf", entity.node.position + Vector3.UP * 0.5, 1, Color("ff5a2c"), 0.2)
 		if angry != entity.get("angry", false) and is_instance_valid(entity.nameplate):
 			entity.angry = angry
-			entity.nameplate.modulate = Color("ff4b35") if angry else (BOSS_NAME if Bosses.is_boss(entity.spec) else Color("f69c83"))
+			entity.nameplate.modulate = Color("ff4b35") if angry else (BOSS_NAME if _is_named(entity.spec) else Color("f69c83"))
 	raid_mist = bool(snapshot.get("raid", {}).get("mist", false))
 	_observe_ladders(snapshot.get("raid", {}).get("ladders", {}))
 	# Stones are known to everybody, even when their catapult is too far away to be seen.
@@ -2972,6 +2982,9 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 	animation.speed_scale = motion.gait(entity, clip, float(entity.motion_speed)) if moving else (float(entity.tempo) if clip == &"Idle" else 1.0)
 	if backwards:
 		animation.speed_scale *= -1.0
+	if not snap_pose and SnowMotion.SIT in [clip, animation.current_animation] and clip != animation.current_animation:
+		# He lets himself down and gets up without haste.
+		blend = 0.55
 	if not Motion.play(animation, clip, true, blend):
 		Motion.play(animation, &"Walk" if moving else &"Idle", true, blend)
 
