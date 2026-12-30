@@ -244,16 +244,20 @@ func _check_line() -> void:
 	for slot in player.bag.size():
 		if player.bag[slot].get("item", "") == "shovel":
 			player.equipped = slot
+	var shovel_slot := int(player.equipped)
+	var uses := Pack.remaining_durability(player.bag[shovel_slot])
 	_check(_mark(first + Vector2i.RIGHT, last) == "dig_dry", "a line has to begin at water")
 	_check(_mark(first, first + Vector2i.RIGHT * 16) == "trench_line_too_long", "nor may it be endless")
 	_check(_mark(first, first + Vector2i.RIGHT) == "trench_marked:2" and _mark(first + Vector2i.RIGHT * 2, last) == "trench_marked:2",
 		"mark a line and draw it on")
+	_check(Pack.remaining_durability(player.bag[shovel_slot]) == uses, "marking a trench line costs no durability")
 	_check(_look().get("trench_plan", PackedInt32Array()).size() == 12, "everybody sees the marks")
 	_check(sim.trenches.sites(sim) == ([first] as Array[Vector2i]), "work begins at the water")
 	# The hero stands beside the line and does nothing.
 	for id: String in sim.data.npcs.keys():
 		sim.data.npcs.erase(id)
 	_wait(32.0)
+	_check(Pack.remaining_durability(player.bag[shovel_slot]) == uses - 1, "the first completed cell costs one use")
 	_check(sim.world.is_trench(first) and not sim.world.is_trench(first + Vector2i.RIGHT), "the hero digs the first cell alone")
 	_check(_look().players[hero].get("digging", {}).get("cell") == first + Vector2i.RIGHT, "and goes on with the next one")
 	_check(sim.save() == OK, "save the line")
@@ -269,6 +273,7 @@ func _check_line() -> void:
 			"state": "idle", "carried": 0, "worked": 0, "delivered": 0, "bag": Pack.new_bag(), "tool": ""}
 	_wait(75.0)
 	_check(sim.world.trench_list().size() == 8 and sim.trenches.plan_list().is_empty(), "residents finish the line on their own: %s" % [sim.world.trench_list()])
+	_check(Pack.remaining_durability(player.bag[shovel_slot]) == uses - 1, "residents do not wear the hero's shovel")
 	_check(_helpers().is_empty(), "and are free again")
 	# A line over a trench fills it in. The marks can be taken back.
 	for slot in player.bag.size():

@@ -1123,7 +1123,7 @@ func _build_header() -> void:
 	alarm_lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	alarm_lines.add_theme_constant_override("separation", 0)
 	raid_alarm.add_child(alarm_lines)
-	var alarm_title := _label(_t("ВАРВАРЫ НА ПОДХОДЕ", "BARBARIANS ARE COMING"), 25, Color("ffd7a8"), true)
+	var alarm_title := _label(_t("СЕРЫЕ ПЛАЩИ БЛИЗКО", "GREYCLOAKS APPROACH"), 25, Color("ffd7a8"), true)
 	alarm_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	alarm_lines.add_child(alarm_title)
 	raid_alarm_time = _label("", 16, Color("ffd0b5"))
@@ -1436,9 +1436,14 @@ func _build_panels() -> void:
 	chart.add_child(sheet)
 	sheet.add_child(lens)
 	# The legend stands beside the map, because below it every line would take height from the map.
+	# At 720p the longer captions can wrap. Keep the hotbar clear and scroll just the legend.
+	var legend_scroll := ScrollContainer.new()
+	legend_scroll.custom_minimum_size.x = 370
+	legend_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sheet.add_child(legend_scroll)
 	var legend := _row(10)
-	legend.custom_minimum_size.x = 370
-	sheet.add_child(legend)
+	legend.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	legend_scroll.add_child(legend)
 	for part: Array in Marks.legend(language, get_theme_default_font()):
 		var column := _column(4)
 		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL

@@ -4,6 +4,8 @@ extends RefCounted
 const Sites = preload("res://scripts/expedition_sites.gd")
 const Places = preload("res://scripts/rare_places.gd")
 const Village = preload("res://scripts/lost_village.gd")
+const MapEvents = preload("res://scripts/map_events.gd")
+const InventoryUI = preload("res://scripts/inventory_ui.gd")
 const TAKEN := Color("a3a79d")
 const GUARDED := Color("e18d74")
 const FREE := Color("f6d291")
@@ -156,23 +158,23 @@ static func legend(language: String, font: Font) -> Array[Array]:
 		[[friend.bind(true)], "Друг упал" if ru else "Fallen friend"],
 		[[resident], "Житель" if ru else "Resident"],
 		[[captives.bind(true)], "Пленный" if ru else "Captive"],
-		[[camp.bind(true, false)], "Лагерь варваров с сундуком" if ru else "Barbarian camp with a chest"],
-		[[func(canvas: CanvasItem, at: Vector2) -> void: raid_way(canvas, at + across * 10.0, across)], "Путь варваров" if ru else "Where barbarians come"],
+		[[camp.bind(true, false)], "Лагерь Серых Плащей с сундуком" if ru else "Greycloak camp with a chest"],
+		[[func(canvas: CanvasItem, at: Vector2) -> void: raid_way(canvas, at + across * 10.0, across)], "Путь Серых Плащей" if ru else "Greycloak raid route"],
 		[[warning], "Опасность" if ru else "Danger"],
-		[[event.bind("caravan")], "Караван с добычей" if ru else "Plunder caravan"],
-		[[event.bind("trader")], "Раненый торговец" if ru else "Wounded trader"],
-		[[event.bind("wolves")], "Волки" if ru else "Wolves"],
-		[[iron], "Железо" if ru else "Iron"],
-		[[site.bind("ruins", false)], "Руины" if ru else "Ruins"],
-		[[site.bind("old_camp", false)], "Старый лагерь" if ru else "Old camp"],
+		[[event.bind("caravan")], MapEvents.title("caravan", language)],
+		[[event.bind("trader")], MapEvents.title("trader", language)],
+		[[event.bind("wolves")], MapEvents.title("wolves", language)],
+		[[iron], InventoryUI.item_name("iron_ore", language)],
+		[[site.bind("ruins", false)], Sites.TITLES.ruins[0 if ru else 1]],
+		[[site.bind("old_camp", false)], Sites.TITLES.old_camp[0 if ru else 1]],
 	]
 	var land: Array = [
-		[[place_mark.call("smithy")], "Старая кузница" if ru else "Old smithy"],
-		[[place_mark.call("mine")], "Шахта" if ru else "Mine"],
-		[[place_mark.call("shrine")], "Святилище с духами" if ru else "Haunted shrine"],
-		[[place_mark.call("den")], "Медвежье логово" if ru else "Bear den"],
-		[[village_mark.call(false)], "Деревня у варваров" if ru else "Village held by barbarians"],
-		[[village_mark.call(true)], "Ваш второй пост" if ru else "Your second post"],
+		[[place_mark.call("smithy")], Places.text("smithy", "title", language)],
+		[[place_mark.call("mine")], Places.text("mine", "title", language)],
+		[[place_mark.call("shrine")], Places.text("shrine", "title", language)],
+		[[place_mark.call("den")], Places.text("den", "title", language)],
+		[[village_mark.call(false)], Village.text(Village.TITLE, language)],
+		[[village_mark.call(true)], Village.text(Village.POST_TITLE, language)],
 		[[place_mark.call("")], "Ещё не найдено" if ru else "Not found yet"],
 		[[place_mark.call("smithy", true), camp.bind(false, true)], "Добыча взята" if ru else "Treasure taken"],
 		[[bridge.bind(across, true)], "Мост" if ru else "Bridge"],

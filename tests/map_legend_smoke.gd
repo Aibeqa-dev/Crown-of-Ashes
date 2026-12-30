@@ -42,7 +42,6 @@ func _check_legend(language: String, world: World, chart: Chart) -> void:
 	var hud := Hud.new()
 	root.add_child(hud)
 	hud.setup(language)
-	hud.size = Vector2(1440, 900)
 	hud.main_map.chart = chart
 	hud.show_panel("map")
 	hud.set_map(world, _frame(world), "p")
@@ -57,13 +56,16 @@ func _check_legend(language: String, world: World, chart: Chart) -> void:
 		rows[sample.get_parent()] = true
 	check(rows.size() == entries and entries > 20, "every entry of the legend is shown " + language)
 	var pane: Control = hud.panel_views.map
+	var titles := PackedStringArray()
 	for row: Control in rows:
 		var title: Label = row.get_child(-1)
+		titles.append(title.text)
 		check(row.get_child(0) is Marks.Sample and not title.text.is_empty(), "the mark stands before the name: " + title.text)
 		check(title.get_global_rect().position.x >= row.get_child(-2).get_global_rect().end.x, "the name does not cover the mark: " + title.text)
 		check(pane.get_global_rect().encloses(row.get_global_rect()), "the row is inside the window: " + title.text)
 		for word in SHAPES:
 			check(not title.text.to_lower().contains(word), "a mark is described in words: " + title.text)
+	_check_titles(titles, language)
 	check(Rect2(Vector2.ZERO, hud.size).encloses(pane.get_global_rect()), "the window fits the screen " + language)
 	check(hud.main_map.board_rect.size.x >= 470.0, "the legend does not squeeze the map " + language)
 	if not out.is_empty():
@@ -72,6 +74,25 @@ func _check_legend(language: String, world: World, chart: Chart) -> void:
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png(out.path_join("map-%s.png" % language))
 	hud.free()
+
+## The legend uses the same names as the event notices, locations and inventory.
+func _check_titles(titles: PackedStringArray, language: String) -> void:
+	var ru := language == "ru"
+	var expected := PackedStringArray([
+		"Лагерь Серых Плащей с сундуком" if ru else "Greycloak camp with a chest",
+		"Путь Серых Плащей" if ru else "Greycloak raid route",
+		Hud.InventoryUI.item_name("iron_ore", language),
+		Hud.Village.text(Hud.Village.TITLE, language),
+		Hud.Village.text(Hud.Village.POST_TITLE, language),
+	])
+	for kind: String in Hud.MapEvents.TITLES:
+		expected.append(Hud.MapEvents.title(kind, language))
+	for kind: String in Hud.Sites.TITLES:
+		expected.append(Hud.Sites.TITLES[kind][0 if ru else 1])
+	for kind: String in Hud.Places.KINDS:
+		expected.append(Hud.Places.text(kind, "title", language))
+	for title in expected:
+		check(titles.count(title) == 1, "the map names this entry once: " + title)
 
 ## One of everything that the map can mark.
 func _frame(world: World) -> Dictionary:
