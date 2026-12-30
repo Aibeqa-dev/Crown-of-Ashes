@@ -6,7 +6,8 @@ const Session = preload("res://scripts/network_system.gd")
 const World = preload("res://scripts/world_system.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
-const BUILD_SITES := {"settlement_center": Vector2i(0, 3), "house": Vector2i(0, -3), "warehouse": Vector2i(5, 1)}
+# Leave a passage between the council yard and the warehouse by the river.
+const BUILD_SITES := {"settlement_center": Vector2i(0, 2), "house": Vector2i(0, -3), "warehouse": Vector2i(5, 1)}
 const START := Vector2i.ZERO
 const MEETING_PLACE := Vector2i(4, 2)
 const FAR_CLEARING := Vector2i(22, 0)
@@ -170,7 +171,7 @@ func _populate(first: Client, second: Client) -> void:
 		return
 	if not _check(_has_amount(clients, "stone", 0), "bare hands cannot mine stone"):
 		return
-	var entrance: Vector2i = START + BUILD_SITES.settlement_center + Economy.BUILDINGS.settlement_center.entrance
+	var entrance := _building_approach("settlement_center")
 	if not await _walk_route(first, _route_to(first, entrance)):
 		return
 	if not await _action(first, "build", ["settlement_center", START + BUILD_SITES.settlement_center], "cost"):
@@ -357,9 +358,15 @@ func _fell_nearby_tree(client: Client) -> bool:
 	return _check(false, "find a tree for the second player")
 
 
+## Stand on the east side of the council yard door, out of sight of the guard at (-4, 10).
+func _building_approach(kind: String) -> Vector2i:
+	var door: Vector2i = START + BUILD_SITES[kind] + Economy.BUILDINGS[kind].entrance
+	return door + Vector2i.RIGHT if kind == "settlement_center" else door
+
+
 func _build_together(payer: Client, helper: Client, kind: String, check_retry := false) -> bool:
 	var cell: Vector2i = START + BUILD_SITES[kind]
-	var entrance: Vector2i = cell + Economy.BUILDINGS[kind].entrance
+	var entrance := _building_approach(kind)
 	for client: Client in [payer, helper]:
 		if not await _walk_route(client, _route_to(client, entrance)):
 			return false
@@ -600,7 +607,7 @@ func _equip(client: Client, item: String) -> bool:
 func _rescue_resident(client: Client) -> bool:
 	if not await _equip(client, "stone_sword"):
 		return false
-	var home := MEETING_PLACE + Vector2i.LEFT
+	var home := MEETING_PLACE + Vector2i.UP
 	var camp_id := ""
 	var best: Array[Vector2i] = []
 	var camps: Dictionary = client.frame.get("camps", {})
