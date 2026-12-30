@@ -92,7 +92,8 @@ func _dryness(world: RefCounted, cell: Vector2i) -> float:
 	var least := 9
 	for dz in range(-2, 3):
 		for dx in range(-2, 3):
-			if world.is_swimmable(cell + Vector2i(dx, dz)):
+			# Water below a bridge counts too, or the level would change with every bridge that is raised or broken.
+			if world.is_water(cell + Vector2i(dx, dz)):
 				least = mini(least, dx * dx + dz * dz)
 	var dry: float = DRY.get(least, 1.0)
 	return dry * dry * (3.0 - 2.0 * dry)

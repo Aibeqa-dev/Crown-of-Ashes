@@ -254,6 +254,8 @@ var bridges: Dictionary[String, Array] = {}
 var _lowered: Dictionary[Vector2i, Dictionary] = {}
 var _river_layout: Dictionary
 var _river_decks: Dictionary[Vector2i, Dictionary] = {}
+## The level land at the ends of the river bridges, by cell.
+var _river_banks: Dictionary[Vector2i, String] = {}
 var _river_ready := false
 var _surface_revision := 0
 var _placed_revision := -1
@@ -754,7 +756,7 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 			motion.lit_tar[_point(building)] = float(building.alight)
 	var flooded := _flood(snapshot, not initial)
 	_lay_bridges(buildings)
-	var surface_changed := _terrain.set_footprints(_occupied, not initial, leaning) or flooded
+	var surface_changed := _terrain.set_footprints(_level_ground(), not initial, leaning) or flooded
 	if surface_changed:
 		_surface_revision += 1
 		motion.tracks.resurface()
@@ -813,6 +815,17 @@ func _lay_bridges(buildings: Dictionary) -> void:
 			for cell: Vector2i in deck.cells + deck.landing:
 				_lowered[cell] = line
 
+## The cells that share one level: the buildings and the ends of the bridges.
+func _level_ground() -> Dictionary:
+	var plots := _occupied.duplicate()
+	plots.merge(_river_banks)
+	for id in bridges:
+		for deck: Dictionary in bridges[id]:
+			for cell: Vector2i in deck.landing:
+				if not _world.is_water(cell) and not plots.has(cell):
+					plots[cell] = "%s:%d" % [id, deck.side]
+	return plots
+
 ## The height of the lowered bridge at this place, or -INF beside it.
 func _bridge_height(point: Vector2) -> float:
 	var cell := Vector2i(point.round())
@@ -869,6 +882,7 @@ func _flood(snapshot: Dictionary, later: bool) -> bool:
 	var shallows := RiverWorks.shallows_of(river.sites)
 	if trenches != _world.trench_list() or channels != _world.channels() or shallows != _world.shallows():
 		changed = _terrain.flood(World.trench_cells(trenches), later, channels, shallows)
+	_river_banks = river.banks(_world)
 	if RiverWorks.lay(_world, river.sites, river.states) or not changed.is_empty():
 		_gate_navigation.invalidate_ground()
 	if changed.is_empty():

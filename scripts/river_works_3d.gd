@@ -14,6 +14,9 @@ const SIGHT := 64.0
 const PLANK := 0.26
 const DECK_WIDTH := 3.0
 const RAIL := 0.52
+## The logs that each end rests on.
+const SILL := 0.2
+const SILL_LOGS := 3
 const BED := -1.0
 const LOG := 0.25
 const CREST := 0.42
@@ -85,6 +88,22 @@ func decks() -> Dictionary[Vector2i, Dictionary]:
 		for lane: int in Sites.LANES:
 			for step in range(0, site.length + 2):
 				cells[site.near + across * lane + site.along * step] = line
+	return cells
+
+## The land that carries the ends of the bridges or lies below their planks. All of it gets one level for each bridge,
+## so that the deck is not askew and no hump sticks out of it.
+func banks(world: World) -> Dictionary[Vector2i, String]:
+	var cells: Dictionary[Vector2i, String] = {}
+	for id in sites:
+		var site := sites[id]
+		if site.kind != Sites.BRIDGE:
+			continue
+		var across := Vector2i(site.along.y, site.along.x)
+		for lane: int in Sites.LANES:
+			for step in range(0, site.length + 2):
+				var cell: Vector2i = site.near + across * lane + site.along * step
+				if not world.is_water(cell):
+					cells[cell] = id
 	return cells
 
 ## Builds what is near the camera and has changed. `revision` grows whenever the ground gets another shape.
@@ -183,13 +202,18 @@ func _build_bridge(holder: Node3D, site: Dictionary, broken: bool, banks: Vector
 		if broken and (from_edge > stump or (from_edge > stump * 0.45 and rng.randf() < 0.35)):
 			continue
 		var sag := 0.0
-		var turn := rng.randf_range(-0.012, 0.012)
+		var turn := 0.0
 		if broken and from_edge > stump * 0.5:
 			sag = rng.randf_range(0.03, 0.10)
 			turn = rng.randf_range(-0.16, 0.16)
 		var basis := Basis(Vector3.UP, turn) * Basis(Vector3.RIGHT, -slope)
-		_slab(tool, Transform3D(basis, Vector3(rng.randf_range(-0.03, 0.03), level.call(z) - 0.04 - sag, z)),
-			Vector3(DECK_WIDTH - rng.randf_range(0.0, 0.16), 0.075, step * 0.93), TIMBER * rng.randf_range(0.78, 1.15), rng)
+		_slab(tool, Transform3D(basis, Vector3(0.0, level.call(z) - 0.04 - sag, z)),
+			Vector3(DECK_WIDTH - rng.randf_range(0.0, 0.03), 0.075, step * 0.93), TIMBER * rng.randf_range(0.78, 1.15), rng)
+	# Both ends rest on logs that reach into the bank, also where the shore leaves a corner over the water.
+	for end: float in [begin + SILL * 0.5, begin + reach - SILL * 0.5]:
+		for index in SILL_LOGS:
+			var y: float = level.call(end) - 0.08 - SILL * (index + 0.5)
+			_beam(tool, Vector3(-DECK_WIDTH * 0.5, y, end), Vector3(DECK_WIDTH * 0.5, y, end), SILL, DARK * rng.randf_range(1.0, 1.4), rng)
 	# Piles in the water carry the beams, and the rails stand on top of them.
 	var spans := maxi(1, roundi(reach / 2.0))
 	for side: float in [-1.0, 1.0]:
@@ -202,12 +226,12 @@ func _build_bridge(holder: Node3D, site: Dictionary, broken: bool, banks: Vector
 			var top := deck + RAIL
 			if broken and not near_bank:
 				top = World.WATER_SURFACE_Y + rng.randf_range(-0.05, 0.26)
-			var head := Vector3(x + rng.randf_range(-0.02, 0.02), top, z)
+			var head := Vector3(x, top, z)
 			_beam(tool, Vector3(x, BED, z), head, 0.17, DARK * rng.randf_range(1.0, 1.5), rng)
 			if previous.is_finite() and not broken:
 				_beam(tool, previous + Vector3.DOWN * 0.07, head + Vector3.DOWN * 0.07, 0.085, TIMBER * 0.9, rng)
 				_beam(tool, previous + Vector3.DOWN * (RAIL + 0.14), head + Vector3.DOWN * (RAIL + 0.14), 0.15, DARK * 1.2, rng)
-				_beam(tool, previous + Vector3.DOWN * RAIL, head + Vector3.DOWN * 0.1, 0.06, TIMBER * 0.8, rng)
+				_beam(tool, previous + Vector3.DOWN * RAIL * 0.5, head + Vector3.DOWN * RAIL * 0.5, 0.06, TIMBER * 0.8, rng)
 			previous = head
 		if broken:
 			for end: float in [0.0, 1.0]:

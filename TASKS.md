@@ -1,5 +1,11 @@
 # Crown of Ashes — задачи и статус
 
+## BRIDGE-033 · Ровные мосты
+
+- На проверке. Ветка claude/straight-bridges от claude/build-0.1.31 (9459fee). Затронуты river_works_3d, world_view_3d, hills, новый bridge_shape_view и CHANGELOG. Меняется только картинка: клетки, пути, протокол 85 и сохранения прежние.
+- Критерии: оба берега у моста на одной высоте, земля не выше настила, перила прямые; на мост заходят только с берега, под ним можно проплыть.
+- bridge_shape_view проверяет каждый мост мира (47 мостов в мирах 1848, 742190 и 5), на прежнем коде падает. Проходят bridge_water, river_works, drawbridge, gate, fence_slope, terrain_relief, shore_build и trench; river_works_view и drawbridge_view проверены на хосте и госте.
+
 ## ELSH-032 · Громче голос Елшибека
 
 - На проверке. Ветка claude/elshibek-voice от claude/build-0.1.30 (fba99cb). Затронуты пять записей elshibek-*, elshibek.gd, game_audio и CHANGELOG.
