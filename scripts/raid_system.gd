@@ -253,8 +253,10 @@ func advance_bandit(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: Stri
 func engage(sim: RefCounted, group: Formation, id: String, actor: Dictionary, target: String, aim: Vector2, speed: float) -> String:
 	var origin := point(actor)
 	var cell := Vector2i(origin.round())
-	var path: Array = _routes.get(id, {}).get("path", [])
-	var in_place: bool = path.is_empty() or path.back() == cell or Vector2(path.back()).distance_to(aim) > sim.MELEE_REACH
+	var route: Dictionary = _routes.get(id, {})
+	var path: Array = route.get("path", [])
+	var too_far: bool = not path.is_empty() and Vector2(path.back()).distance_to(aim) > sim.MELEE_REACH
+	var in_place: bool = path.is_empty() or path.back() == cell or too_far
 	if in_place and not group.occupied(cell, id) and sim.in_melee_range(origin, aim, aim - origin):
 		forget_actor_route(id)
 		group.reserve(cell, id)
@@ -263,15 +265,32 @@ func engage(sim: RefCounted, group: Formation, id: String, actor: Dictionary, ta
 	# A second defender must not reset the retry delay for a blocked first one.
 	if sim.clock < float(_unreachable.get(id, {}).get(target, 0.0)):
 		return ""
+	# Reuse the route already checked for a swing. A chase chooses a free
+	# flank, unlike the direct routes used by guards and siege crews.
 	var before := _searches
-	if move_actor(sim, id, actor, Vector2i(aim.round()), speed, Rules.SIM_STEP, true, group, aim):
-		_siege_plans.erase(id)
-		group.engage(target)
-		actor.state = "chase"
-		return "chase"
-	if _searches > before:
-		_unreachable.get_or_add(id, {})[target] = sim.clock + SIEGE_RETRY
-	return ""
+	if path.is_empty() or too_far or group.occupied(path.back(), id):
+		var goal := Vector2i(aim.round())
+		if route.get("goal") == goal and sim.clock < float(route.get("retry_at", 0.0)):
+			return ""
+		var places := group.flanks(sim, id, cell, aim)
+		path = _route_choices(sim, cell, places, sim.ice, true) if not places.is_empty() else places
+		if path.is_empty():
+			_routes[id] = {"goal": goal, "retry_at": sim.clock + 0.3}
+			if _searches > before:
+				_unreachable.get_or_add(id, {})[target] = sim.clock + SIEGE_RETRY
+			return ""
+		group.take_flank(sim, id, cell, path)
+		_routes[id] = {"goal": goal, "path": path}
+	group.reserve(path.back(), id)
+	if not follow_path(sim, actor, path, speed, Rules.SIM_STEP):
+		_routes.erase(id)
+		if _searches > before:
+			_unreachable.get_or_add(id, {})[target] = sim.clock + SIEGE_RETRY
+		return ""
+	_siege_plans.erase(id)
+	group.engage(target)
+	actor.state = "chase"
+	return "chase"
 
 ## From afar everybody runs, leaders and ordinary raiders alike. Returns false near the village and in the middle of a special move.
 func run_in(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: String, bandit: Dictionary) -> bool:
@@ -506,24 +525,29 @@ func start_bandit_swing(sim: RefCounted, id: String, bandit: Dictionary, target:
 
 func combat_targets(sim: RefCounted, origin: Vector2, altar: Vector2) -> Array[Dictionary]:
 	var targets: Array[Dictionary] = []
+	# The leash is the same for every defender this raider considers.
+	var leash := maxf(Rules.PURSUIT_FROM_ALTAR, altar.distance_to(origin) + 1.0)
+	var reach_squared := Rules.PURSUIT_RADIUS * Rules.PURSUIT_RADIUS
 	for id: String in sim.sessions.values():
 		if sim.clock < float(sim.intents.get(id, {}).get("grace_until", 0.0)) or sim.fallen.has(id):
 			continue
 		var where := point(sim.data.players[id])
-		if nearby_target(origin, altar, where):
-			targets.append({"id": id, "position": where, "guard": false, "distance": where.distance_squared_to(origin)})
+		var distance := where.distance_squared_to(origin)
+		if distance <= reach_squared and altar.distance_squared_to(where) <= leash * leash:
+			targets.append({"id": id, "position": where, "guard": false, "distance": distance, "priority": formation.priority(id, distance)})
 	for id: String in sim.data.npcs:
 		var npc: Dictionary = sim.data.npcs[id]
 		if not npc.get("arrived", true) or not is_guard(npc) or npc.has("raid_recover_at") or float(npc.get("health", 100.0)) <= 0.0:
 			continue
 		var where := point(npc)
-		if nearby_target(origin, altar, where):
-			var draw := 0.2 if Clans.FIGHTERS.get(npc.get("fighter", ""), {}).has("taunt") else 1.0
-			targets.append({"id": id, "position": where, "guard": true, "distance": where.distance_squared_to(origin) * draw})
-	targets.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		var first := formation.priority(a.id, a.distance)
-		var second := formation.priority(b.id, b.distance)
-		return first < second if first != second else a.id < b.id)
+		var distance := where.distance_squared_to(origin)
+		if distance <= reach_squared and altar.distance_squared_to(where) <= leash * leash:
+			if Clans.FIGHTERS.get(npc.get("fighter", ""), {}).has("taunt"):
+				distance *= 0.2
+			targets.append({"id": id, "position": where, "guard": true, "distance": distance, "priority": formation.priority(id, distance)})
+	if targets.size() > 1:
+		targets.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return a.priority < b.priority if a.priority != b.priority else a.id < b.id)
 	return targets
 
 func tick_guard(id: String, npc: Dictionary, interval: float) -> bool:
@@ -713,31 +737,20 @@ func forget_actor_route(id: String) -> void:
 	_siege_plans.erase(id)
 	march.forget(id)
 
-func move_actor(sim: RefCounted, id: String, actor: Dictionary, goal: Vector2i, speed: float, interval: float, alternate := false,
-		group: Formation = null, aim := Vector2.INF) -> bool:
+func move_actor(sim: RefCounted, id: String, actor: Dictionary, goal: Vector2i, speed: float, interval: float, alternate := false) -> bool:
 	var origin := Vector2i(point(actor).round())
 	var route: Dictionary = _routes.get(id, {})
 	var previous: Vector2i = route.get("goal", goal)
 	var path: Array = route.get("path", [])
-	var replan := previous.distance_squared_to(goal) > 2
-	if group != null and not path.is_empty():
-		replan = group.occupied(path.back(), id) or Vector2(path.back()).distance_to(aim) > sim.MELEE_REACH
-	if route.is_empty() or replan or path.is_empty():
+	if path.is_empty() or previous.distance_squared_to(goal) > 2:
 		if previous == goal and sim.clock < float(route.get("retry_at", 0.0)):
 			return false
 		# Defenders stay on their bank, so that the thaw does not part them from the village.
-		if group != null:
-			var places := group.flanks(sim, id, origin, aim)
-			path = _route_choices(sim, origin, places, sim.ice, true)
-			group.take_flank(sim, id, origin, path)
-		else:
-			path = route_to(sim, origin, goal, alternate, null if actor.has("owner") else sim.ice)
+		path = route_to(sim, origin, goal, alternate, null if actor.has("owner") else sim.ice)
 		if path.is_empty():
 			_routes[id] = {"goal": goal, "retry_at": sim.clock + 0.3}
 			return false
 		_routes[id] = {"goal": goal, "path": path}
-	if group != null:
-		group.reserve(path.back(), id)
 	if follow_path(sim, actor, path, speed, interval):
 		return true
 	_routes.erase(id)
@@ -803,11 +816,6 @@ static func living_ids(sim: RefCounted, raid_id: String) -> Array[String]:
 		if bandit.get("raid_id") == raid_id and float(bandit.get("health", 0.0)) > 0.0:
 			live.append(id)
 	return live
-
-## Far from the village raiders fight whoever stands in their way, but do not let anybody lure them farther out.
-static func nearby_target(origin: Vector2, altar: Vector2, target: Vector2) -> bool:
-	var leash := maxf(Rules.PURSUIT_FROM_ALTAR, altar.distance_to(origin) + 1.0)
-	return origin.distance_squared_to(target) <= Rules.PURSUIT_RADIUS * Rules.PURSUIT_RADIUS and altar.distance_squared_to(target) <= leash * leash
 
 static func is_guard(npc: Dictionary) -> bool:
 	return npc.get("role") == "guard" or npc.get("task", {}).get("kind") == "guard"

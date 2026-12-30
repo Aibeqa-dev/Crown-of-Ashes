@@ -255,6 +255,9 @@ var drop_button: Button
 var all_button: Button
 var recipe_buttons: Dictionary = {}
 var recipe_cards: Dictionary = {}
+var _slots_ready := false
+var _recipe_station := ""
+var _recipe_materials := {}
 var recipe_scroll: ScrollContainer
 var equipment_page: VBoxContainer
 var recipe_page: VBoxContainer
@@ -373,11 +376,40 @@ func _update_use_hint() -> void:
 	use_hint.text = _t("У готовой мастерской нажмите %s и выберите «Открыть рецепты».", "Press %s at a completed workstation, then choose Open recipes.") % str(bindings.get("interact", "E"))
 
 func refresh(frame: Dictionary, own_id := "") -> void:
-	bag = frame.get("bag", [])
+	# Keep our own copy so an in-place change to a stack or tool wear is visible.
+	var next_bag: Array = frame.get("bag", [])
+	var bag_changed := not _slots_ready or bag != next_bag
+	if bag_changed:
+		bag = next_bag.duplicate(true)
 	clan = str(frame.get("clan", {}).get("id", ""))
 	upgrade_stone = int(frame.get("inventory", {}).get("stone", 0))
-	equipped = clampi(int(frame.get("equipped", 0)), 0, QUICK_COUNT - 1)
+	var next_slot := clampi(int(frame.get("equipped", 0)), 0, QUICK_COUNT - 1)
+	if bag_changed or equipped != next_slot:
+		equipped = next_slot
+		_refresh_slots()
+		_slots_ready = true
 	worn_clothing = str(frame.get("clothing", ""))
+	var player: Dictionary = frame.get("players", {}).get(own_id, {})
+	hero = player
+	worn_gear = player.get("gear", {})
+	if not worn_gear.has(selected_gear):
+		selected_gear = ""
+	_refresh_equipment(player)
+	var station: Dictionary = frame.get("craft_stations", {}).get(station_id, {})
+	if not station_id.is_empty() and station.is_empty():
+		station_id = ""
+		_show_recipes(false)
+	var station_kind := str(station.get("type", ""))
+	var materials: Dictionary = frame.get("available_materials", frame.get("inventory", {}))
+	if bag_changed or _recipe_station != station_kind or _recipe_materials != materials:
+		_recipe_station = station_kind
+		_recipe_materials = materials.duplicate(true)
+		_refresh_recipes(station_kind, materials)
+	var elapsed := float(frame.get("calendar_time", 0.0))
+	_refresh_garden(station, float(frame.get("game_time", 0.0)), Calendar.is_winter(elapsed) and not frame.get("winter", {}).get("mild", false))
+	_refresh_selected()
+
+func _refresh_slots() -> void:
 	var filled := 0
 	for index in range(SLOT_COUNT):
 		var entry := _entry(index)
@@ -397,20 +429,10 @@ func refresh(frame: Dictionary, own_id := "") -> void:
 		slot.tooltip_text = label
 	capacity_label.text = _t("Занято  %d / %d", "Used  %d / %d") % [filled, BAG_SLOT_COUNT]
 	_refresh_quick_hint()
-	var player: Dictionary = frame.get("players", {}).get(own_id, {})
-	hero = player
-	worn_gear = player.get("gear", {})
-	if not worn_gear.has(selected_gear):
-		selected_gear = ""
-	_refresh_equipment(player)
-	var station: Dictionary = frame.get("craft_stations", {}).get(station_id, {})
-	if not station_id.is_empty() and station.is_empty():
-		station_id = ""
-		_show_recipes(false)
-	var station_kind := str(station.get("type", ""))
+
+func _refresh_recipes(station_kind: String, materials: Dictionary) -> void:
 	var definition: Resource = Economy.BUILDINGS.get(station_kind)
 	recipe_title.text = _t("Создать вручную", "Craft by hand") if definition == null else _t(definition.name_ru, definition.name_en)
-	var materials: Dictionary = frame.get("available_materials", frame.get("inventory", {}))
 	for item in PACK.RECIPES:
 		var button: Button = recipe_buttons[item]
 		var choices := PACK.recipe_stations(item)
@@ -433,9 +455,6 @@ func refresh(frame: Dictionary, own_id := "") -> void:
 				unavailable = _t("После списания материалов не хватит места в ячейках для результата.", "There won't be enough room in the slots after the ingredients are spent.")
 		button.disabled = not unavailable.is_empty()
 		button.tooltip_text = unavailable
-	var elapsed := float(frame.get("calendar_time", 0.0))
-	_refresh_garden(station, float(frame.get("game_time", 0.0)), Calendar.is_winter(elapsed) and not frame.get("winter", {}).get("mild", false))
-	_refresh_selected()
 
 func _slot_description(entry: Dictionary) -> String:
 	var item := str(entry.get("item", ""))

@@ -1458,8 +1458,12 @@ func _observe_prologue(hero: Dictionary, initial: bool) -> void:
 		view.close_up(prologue_view.zoom())
 		prologue_view.begin(known.is_empty())
 	else:
-		prologue_view.cancel()
 		_resume_training()
+		# Keep the existing loading cover until the first occlusion pass is complete.
+		var arriving := view
+		await arriving.prepare_occlusion()
+		if is_instance_valid(arriving) and view == arriving and not prologue_view.active:
+			prologue_view.cancel()
 
 func _training_answered(wanted: bool) -> void:
 	Tutorial.remember(own_id, Tutorial.STEPS[0] if wanted else Tutorial.DECLINED)

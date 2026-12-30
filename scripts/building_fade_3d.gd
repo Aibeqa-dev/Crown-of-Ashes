@@ -8,8 +8,12 @@ var _meshes: Array[MeshInstance3D]
 var _materials: Array[Dictionary] = []
 var _opacity := 1.0
 
-func _init(meshes: Array[MeshInstance3D]) -> void:
+func _init(meshes: Array[MeshInstance3D], prepare := false) -> void:
 	_meshes = meshes
+	# Prepare the alpha variants while the building loads. Long walls can have
+	# hundreds of segments, so they keep the lazy path.
+	if prepare:
+		_prepare_materials()
 
 func obscures(player_position: Vector3, toward_camera: Vector3) -> bool:
 	for mesh in _meshes:
@@ -51,16 +55,19 @@ func update(fade: bool, delta: float, immediate: bool) -> void:
 		color.a *= _opacity
 		material.albedo_color = color
 
+func _prepare_materials() -> void:
+	for mesh in _meshes:
+		if mesh.mesh == null:
+			continue
+		if mesh.material_override != null:
+			_prepare_material(mesh, -1, mesh.material_override, mesh.material_override)
+		else:
+			for surface in mesh.mesh.get_surface_count():
+				_prepare_material(mesh, surface, mesh.get_active_material(surface), mesh.get_surface_override_material(surface))
+
 func _install_fade_materials() -> void:
 	if _materials.is_empty():
-		for mesh in _meshes:
-			if mesh.mesh == null:
-				continue
-			if mesh.material_override != null:
-				_prepare_material(mesh, -1, mesh.material_override, mesh.material_override)
-			else:
-				for surface in mesh.mesh.get_surface_count():
-					_prepare_material(mesh, surface, mesh.get_active_material(surface), mesh.get_surface_override_material(surface))
+		_prepare_materials()
 	for entry in _materials:
 		_set_material(entry.mesh, entry.surface, entry.fading)
 

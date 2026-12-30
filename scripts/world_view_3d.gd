@@ -223,12 +223,18 @@ var _late_at_once := 0
 var _frame_count := 0
 var _rehearsal: Node3D
 var _rehearsal_frames := 0
+# Keep the alpha shader alive when the rehearsal mesh leaves the tree.
+var _fade_materials: Array[Material] = []
+var _warming_fades := false
+var _warm_fades: Array[BuildingFade] = []
 # Somebody has already appeared with the snapshot of this frame.
 var _admitted := false
 var _entities: Dictionary = {}
 var _health_textures: Dictionary = {}
 var _sources: Dictionary = {}
 var _resources: Dictionary = {}
+var _resource_footprints: Dictionary = {}
+var _tracked_deposits: Dictionary = {}
 var _occupied: Dictionary = {}
 ## The drawbridges of all gates, see drawbridge.gd, and the cells of the lowered ones.
 var bridges: Dictionary[String, Array] = {}
@@ -519,7 +525,7 @@ func nearest_source(kinds: Array, from: Vector2) -> Dictionary:
 		var distance := from.distance_squared_to(Vector2(cell))
 		if distance >= nearest or _occupied.has(cell) or not fog.is_explored(cell):
 			continue
-		var deposit: Variant = deposits.get("%d,%d" % [cell.x, cell.y], 1)
+		var deposit: Variant = deposits.get(_sources[cell][2], 1)
 		if int(deposit.get("left", 1) if deposit is Dictionary else deposit) <= 0:
 			continue
 		nearest = distance
@@ -608,6 +614,7 @@ func _rehearse(bodies: Array) -> void:
 		_rehearsal.add_child(hero)
 		Avatar.apply(hero, {}, "", "", false, undressed)
 	_rehearsal.add_child(_models.instantiate_model("loot_death_backpack"))
+	_rehearse_occlusion()
 	for animal: String in Models.ANIMAL_SCALE:
 		_rehearsal.add_child(_models.animal_model(animal))
 	for cue: String in ["stone-break", "tree-fall"]:
@@ -620,6 +627,36 @@ func _rehearse(bodies: Array) -> void:
 	arrow.kindle(null)
 	for engine: String in Engines.KINDS:
 		_rehearsal.add_child(_models.instantiate_model(engine, true))
+
+func _rehearse_occlusion() -> void:
+	# Use the same meshes, surfaces and pass as a building obscuring the hero.
+	_fade_materials.clear()
+	for kind in ["house", "town_hall"]:
+		var building := _models.instantiate_model(kind)
+		_rehearsal.add_child(building)
+		var surfaces := _meshes(building)
+		BuildingFade.new(surfaces, true).update(true, 0.0, true)
+		for mesh in surfaces:
+			# Force only the rehearsal instances to submit even if the camera
+			# jumps to a distant saved position before the first draw.
+			RenderingServer.instance_set_ignore_culling(mesh.get_instance(), true)
+			for surface in mesh.mesh.get_surface_count():
+				_fade_materials.append(mesh.get_active_material(surface))
+
+## Once the initial terrain and lighting have been drawn, exercise the real
+## building surfaces for one covered frame. Their alpha pass can have different
+## specializations from the unloaded scene, even with the same materials.
+func prepare_occlusion() -> void:
+	if DisplayServer.get_name() == "headless" or not RenderingServer.render_loop_enabled:
+		return
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	_warming_fades = true
+	await RenderingServer.frame_post_draw
+	_warming_fades = false
+	for fade in _warm_fades:
+		fade.update(false, 0.0, true)
+	_warm_fades.clear()
 
 func _end_rehearsal() -> void:
 	if _rehearsal == null:
@@ -635,7 +672,8 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 	_frame = snapshot
 	_own_id = own_id
 	_calendar = float(snapshot.get("calendar_time", 0.0))
-	if fog.apply_snapshot(snapshot.get("fog", {})):
+	var visibility_changed := fog.apply_snapshot(snapshot.get("fog", {}))
+	if visibility_changed:
 		_terrain.set_visibility(fog)
 	var broken := motion.ice.adopt(_calendar, snapshot.get("ice", {}))
 	if not initial:
@@ -678,7 +716,7 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 		_camera_center = _focus
 		_follow_offset = Vector2.ZERO
 		_recenter(false)
-	_sync_resources(surface_changed or camera_warp)
+	_sync_resources(surface_changed or camera_warp, initial or visibility_changed)
 	motion.observe(previous, snapshot, _entities, _occupied, own_id)
 	trench_works.observe(snapshot, fog.is_visible)
 	trench_works.show_plan(snapshot.get("trench_plan", PackedInt32Array()), _surface_revision)
@@ -767,7 +805,7 @@ func _flood(snapshot: Dictionary, later: bool) -> bool:
 		_sources.erase(cell)
 		var source: String = _world.resource_at(cell)
 		if not source.is_empty() and _region != Vector2i.MAX and cell.distance_squared_to(_region * 4 + Vector2i(2, 2)) <= _radius * _radius:
-			_sources[cell] = [source, _models.resource_model(source, _world.terrain(cell), cell)]
+			_record_source(cell, source)
 	return true
 
 func surface_revision() -> int:
@@ -1059,8 +1097,10 @@ func resource_at_point(cursor: Vector2) -> Dictionary:
 	var best := INF
 	var result := {}
 	for cell: Vector2i in _resources:
+		if Vector2(cell).distance_squared_to(cursor) > 49.0:
+			continue
 		record = _resources[cell]
-		if not record.available or Vector2(cell).distance_squared_to(cursor) > 49.0:
+		if not record.available:
 			continue
 		var distance := _resource_hit_distance(ray, cell, record.source)
 		if distance < best:
@@ -1431,6 +1471,10 @@ func _update_building_fades(player: Dictionary, delta: float) -> void:
 					break
 		elif has_player and position.distance_squared_to(entity.node.position) < BUILDING_FADE_RANGE * BUILDING_FADE_RANGE:
 			fade_out = fade.obscures(position, toward_camera)
+		if _warming_fades and not fade_out and fade.is_solid() and entity.spec in ["house", "town_hall"]:
+			fade.update(true, 0.0, true)
+			_warm_fades.append(fade)
+			continue
 		entity.showing_occluded_actor = fade_out
 		fade.update(fade_out, delta, _reduced_motion)
 
@@ -1526,26 +1570,45 @@ func _recenter(refresh_entities := true) -> void:
 				continue
 			var source: String = _world.resource_at(cell)
 			if not source.is_empty():
-				_sources[cell] = [source, _models.resource_model(source, _world.terrain(cell), cell)]
+				_record_source(cell, source)
 	if refresh_entities:
 		_sync_resources(_placed_revision != _surface_revision)
 		_sync_entities()
 		_update_gate_navigation()
 
-func _sync_resources(surface_changed: bool) -> void:
+func _record_source(cell: Vector2i, source: String) -> void:
+	_sources[cell] = [source, _models.resource_model(source, _world.terrain(cell), cell), Placement.cell_key(cell)]
+
+func _sync_resources(surface_changed: bool, area_changed := true) -> void:
 	if surface_changed:
 		_placed_revision = _surface_revision
 	var deposits: Dictionary = _frame.get("deposits", {})
 	var game_time := float(_frame.get("game_time", 0.0))
-	for cell: Vector2i in _resources.keys():
-		if not _sources.has(cell) or _occupied.has(cell) or not fog.is_explored(cell):
-			_remove_resource(cell)
-	for cell: Vector2i in _sources:
+	# Only deposits present in this snapshot or the previous one can change on
+	# unchanged ground. Keep watching fallen trunks until they fade or regrow.
+	var tracked := {}
+	for key: String in deposits:
+		var place := Vector2i(key.get_slice(",", 0).to_int(), key.get_slice(",", 1).to_int())
+		if _sources.has(place):
+			tracked[place] = true
+	var cells := _sources
+	if surface_changed or area_changed or _resource_footprints != _occupied:
+		_resource_footprints = _occupied.duplicate()
+		for cell: Vector2i in _resources.keys():
+			if not _sources.has(cell):
+				_remove_resource(cell)
+	else:
+		cells = _tracked_deposits
+		cells.merge(tracked)
+	_tracked_deposits = tracked
+	for cell: Vector2i in cells:
 		if _occupied.has(cell) or not fog.is_explored(cell):
+			if _resources.has(cell):
+				_remove_resource(cell)
 			continue
 		var entry: Array = _sources[cell]
 		var source: String = entry[0]
-		var deposit: Variant = deposits.get("%d,%d" % [cell.x, cell.y], 1)
+		var deposit: Variant = deposits.get(entry[2], 1)
 		var available := int(deposit.get("left", 1) if deposit is Dictionary else deposit) > 0
 		var age := INF
 		if source == "wood" and not available and deposit is Dictionary and deposit.has("felled_at"):
@@ -2050,7 +2113,7 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 		visual.setup(_models, WIDE_GATE_HEIGHT if span > 1 else FENCE_HEIGHT, span)
 	var fade: BuildingFade
 	if group == "buildings" and spec != "site" and (fence or BUILDING_HEIGHTS.has(data.get("type"))):
-		fade = BuildingFade.new(_meshes(visual))
+		fade = BuildingFade.new(_meshes(visual), not fence)
 	var entity := {"node": holder, "visual": visual, "rest_y": rest_y, "spec": spec, "id": id, "group": group, "look": "", "gate_span": Placement.gate_span(data),
 		"target": target, "extent": extent, "animation": animation, "swing": false, "block": false, "crouch": false,
 		"labor": &"", "carry": false, "health": float(data.get("health", data.get("hp", 100.0))), "fire": fire, "fade": fade,
@@ -2129,8 +2192,16 @@ func _paint_clan(entity: Dictionary, owner: String) -> void:
 	if entity.get("clan", "") == clan or entity.spec not in ["town_hall", "watchtower", "banner"]:
 		return
 	entity.clan = clan
-	for visual in _meshes(entity.visual):
+	var parts := _meshes(entity.visual)
+	var fade: BuildingFade = entity.get("fade")
+	if fade != null:
+		fade.update(false, 0.0, true)
+	for visual in parts:
 		Avatar.wear_livery(visual, clan, "base" if entity.spec == "banner" else "cloth")
+	if fade != null:
+		# Capture the dyed cloth so clearing an occlusion keeps the clan colours.
+		entity.fade = BuildingFade.new(parts, true)
+		entity.fade.update(entity.get("showing_occluded_actor", false), 0.0, true)
 
 func _sync_building_state(entity: Dictionary, data: Dictionary) -> void:
 	var progress := float(data.get("progress", 100.0))
@@ -3020,9 +3091,10 @@ func _resource_hit_distance(ray: Array[Vector3], cell: Vector2i, source: String)
 
 func _resource_blocks_ray(ray: Array[Vector3], cursor: Vector2, distance: float) -> bool:
 	for cell: Vector2i in _resources:
+		if Vector2(cell).distance_squared_to(cursor) > 49.0:
+			continue
 		var record: Dictionary = _resources[cell]
-		if record.available and Vector2(cell).distance_squared_to(cursor) <= 49.0 \
-				and _resource_hit_distance(ray, cell, record.source) < distance:
+		if record.available and _resource_hit_distance(ray, cell, record.source) < distance:
 			return true
 	return false
 

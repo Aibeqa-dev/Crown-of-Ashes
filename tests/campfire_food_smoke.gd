@@ -143,12 +143,24 @@ func check_window(id: String, language: String) -> void:
 	var window := Inventory.new()
 	root.add_child(window)
 	window.setup(language)
-	window.open_station(stations.campfire, sim.snapshot(id), id)
+	var frame := sim.snapshot(id).duplicate(true)
+	window.open_station(stations.campfire, frame, id)
 	for item: String in Pack.RECIPES:
 		check(window.recipe_cards[item].visible == (item == "camp_meal" or DISHES.has(item)), "%s in the campfire window" % item)
 	check(not window.recipe_buttons.fried_eggs.disabled and not window.recipe_buttons.roast_chicken.disabled
 			and not window.recipe_buttons.roast_venison.disabled, "ready dishes can be cooked")
 	check(window.recipe_buttons.roast_meat.disabled, "pork is missing")
+	# Supplies in storage may change even when the bag and selected slot do not.
+	frame.available_materials = frame.inventory.duplicate()
+	frame.available_materials.eggs = 0
+	window.refresh(frame, id)
+	check(window.recipe_buttons.fried_eggs.disabled, "stored ingredients were spent")
+	frame.available_materials.eggs = 2
+	window.refresh(frame, id)
+	check(not window.recipe_buttons.fried_eggs.disabled, "restocked without a bag change")
+	frame.craft_stations.clear()
+	window.refresh(frame, id)
+	check(window.station_id.is_empty() and not window.recipe_cards.fried_eggs.visible, "left the station")
 	window.free()
 
 func craft(dish: String, kind: String) -> String:
