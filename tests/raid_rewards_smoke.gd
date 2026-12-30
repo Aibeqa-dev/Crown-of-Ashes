@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Network = preload("res://scripts/network_system.gd")
 const Sim = preload("res://scripts/simulation.gd")
 const Rewards = preload("res://scripts/raid_rewards.gd")
 const RewardPanel = preload("res://scripts/raid_reward_ui.gd")
@@ -55,12 +56,24 @@ func _run() -> void:
 	_check(Rewards.offer(resumed, owner).choices == pending.choices, "Reload preserves offered cards")
 	_check(Rewards.vote(resumed, owner, other, next.id, coop_perk) == "td_reward_chosen", "Saved first vote combines with second vote")
 	_check(Rewards.offer(resumed, owner).is_empty(), "Offer consumed for all players")
+	# The buttons send votes through the network layer, which drops malformed commands without an answer.
+	Rewards.award(resumed, {"serial": 3, "id": "third-raid", "wave": 3, "owner": owner})
+	var shown := Rewards.offer(resumed, owner)
+	var network := Network.new()
+	network.simulation = resumed
+	var ballot := [shown.raid, shown.choices[1].id]
+	_check(network._apply_action(1, "choose_raid_reward", ballot) == "td_vote_waiting", "The host's vote reaches the simulation")
+	_check(network._apply_action(2, "choose_raid_reward", ballot) == "td_reward_chosen", "A guest's vote reaches the simulation")
+	_check(Rewards.offer(resumed, owner).is_empty(), "Votes sent by players settle the reward")
+	for action: String in Sim.COMMAND_INTERVALS:
+		_check(action.length() <= Network.MAX_ACTION_LENGTH, "Command %s passes the network limit" % action)
+	network.free()
 	for _index in range(8):
 		Rewards._apply(resumed, owner, "build_price", 10)
 	_check(Rewards.rank(resumed.data, owner, "build_price") == Rewards.MAX_PERCENT, "Bonus capped")
 	_check(Sim.Placement.discounted({"stone": 10, "wood": 1}, 0.6) == {"stone": 4, "wood": 1}, "Construction prices remain positive")
 	if failed == 0:
-		print("RAID_REWARDS_SMOKE_OK three cards, real buffs, one-time claim, coop vote and reload")
+		print("RAID_REWARDS_SMOKE_OK three cards, real buffs, one-time claim, coop vote over the network and reload")
 	quit(mini(failed, 1))
 
 func _check(condition: bool, message: String) -> void:

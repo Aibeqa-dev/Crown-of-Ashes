@@ -1,5 +1,11 @@
 # Crown of Ashes — задачи и статус
 
+## REWARD-030 · Выбор награды за волну
+
+- На проверке. Ветка claude/reward-vote от claude/hero-before-world (3719ae3). Затронуты network_system, raid_rewards_smoke, CHANGELOG и BUGS.
+- Критерии: голос хозяина и гостя проходит через сетевой слой, награда применяется при большинстве; ни одна команда из COMMAND_INTERVALS не длиннее предела. Протокол 82 и сохранения прежние.
+- raid_rewards_smoke проходит, с прежним пределом 16 падает.
+
 ## MENU-029 · Сначала персонаж, потом мир
 
 - На проверке. Ветка claude/hero-before-world от claude/game-over (95a20bc). Затронуты launch_menu, client, character_ui_smoke и README.
