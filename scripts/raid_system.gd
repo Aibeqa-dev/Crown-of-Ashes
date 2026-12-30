@@ -9,6 +9,7 @@ const Clans = preload("res://scripts/clans.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const Engines = preload("res://scripts/siege_engines.gd")
 const Warriors = preload("res://scripts/raid_warriors.gd")
+const Tactics = preload("res://scripts/raid_tactics.gd")
 const March = preload("res://scripts/raid_march.gd")
 const Formation = preload("res://scripts/raid_formation.gd")
 const ResidentJobs = preload("res://scripts/resident_jobs.gd")
@@ -83,6 +84,7 @@ func summary() -> Dictionary:
 		public.engines = Engines.summary(self, sim, living)
 		public.stones = raid.get("stones", [])
 		public.missiles = raid.get("missiles", [])
+		public.ladders = raid.get("ladders", {})
 		public.active_count = living.size() - public.engines.size()
 		public.reinforcements = pending(raid)
 		public.remaining = int(public.active_count) + int(public.reinforcements)
@@ -161,6 +163,11 @@ func _begin_step(sim: RefCounted, raid: Dictionary) -> bool:
 	if not ensure_siege_target(sim, raid, anchor, attackers):
 		return false
 	formation.begin(sim, attackers)
+	Tactics.update_auras(self, sim, attackers)
+	var ladders: Dictionary = raid.get("ladders", {})
+	for wall: String in ladders.keys():
+		if not sim.data.buildings.has(wall):
+			ladders.erase(wall)
 	_turns_in_step = attackers.size()
 	# Whoever is late comes first and has another turn of the new step after that. Nobody is late by more than a step.
 	_turns = _turns.slice(-attackers.size()) + attackers
@@ -350,13 +357,15 @@ func advance_bandit(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: Stri
 	var targets := combat_targets(sim, position, anchor)
 	if Engines.serve(self, sim, id, bandit, targets):
 		return
+	if (bandit.has("climb_wall") or targets.is_empty()) and Tactics.handle_ladders(self, sim, raid, id, bandit):
+		return
 	if (targets.is_empty() or bandit.get("variant", "") == "arsonist") and run_in(sim, raid, anchor, id, bandit):
 		return
 	if Bosses.is_boss(bandit.get("variant", "")) and Bosses.act(self, sim, raid, anchor, id, bandit, targets):
 		return
 	if Warriors.is_special(bandit.get("variant", "")) and Warriors.act(self, sim, raid, anchor, id, bandit, targets):
 		return
-	var speed: float = sim.snow_speed(id, Rules.BANDIT_SPEED * Bosses.pace(sim, bandit) * Warriors.pace(bandit))
+	var speed: float = sim.snow_speed(id, Rules.BANDIT_SPEED * Bosses.pace(sim, bandit) * Warriors.pace(bandit) * Tactics.pace(sim, bandit))
 	for target in targets:
 		var action := engage(sim, formation, id, bandit, target.id, target.position, speed)
 		if action.is_empty():
@@ -401,7 +410,7 @@ func engage(sim: RefCounted, group: Formation, id: String, actor: Dictionary, ta
 func run_in(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: String, bandit: Dictionary) -> bool:
 	if bandit.has("cast") or bandit.has("leap") or bandit.has("aim") or not march.is_running(self, anchor, id, bandit):
 		return false
-	if not march.advance(self, sim, raid, anchor, id, bandit, sim.snow_speed(id, March.SPEED)):
+	if not march.advance(self, sim, raid, anchor, id, bandit, sim.snow_speed(id, March.SPEED * Tactics.pace(sim, bandit))):
 		return false
 	bandit.state = "advance"
 	return true
@@ -519,7 +528,7 @@ func advance_siege(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: Strin
 			save_siege_plan(sim, id, objective, {})
 			bandit.state = "waiting"
 			return
-	if plan.has("path") and follow_path(sim, bandit, plan.path, sim.snow_speed(id, Rules.BANDIT_SPEED * Bosses.pace(sim, bandit) * Warriors.pace(bandit)), Rules.SIM_STEP):
+	if plan.has("path") and follow_path(sim, bandit, plan.path, sim.snow_speed(id, Rules.BANDIT_SPEED * Bosses.pace(sim, bandit) * Warriors.pace(bandit) * Tactics.pace(sim, bandit)), Rules.SIM_STEP):
 		bandit.state = "advance"
 		return
 	if plan.has("target"):
@@ -653,7 +662,7 @@ func start_bandit_swing(sim: RefCounted, id: String, bandit: Dictionary, target:
 		return false
 	_next_strike[target] = sim.clock + STRIKE_GAP
 	var recovery := Rules.BANDIT_SWING_INTERVAL + (id.hash() % 3) * Rules.SIM_STEP
-	bandit.attack_at = sim.clock + Bosses.swing_interval(bandit, recovery)
+	bandit.attack_at = sim.clock + Tactics.attack_interval(bandit, Bosses.swing_interval(bandit, recovery))
 	bandit.swing_until = sim.clock + 0.38
 	return true
 
@@ -788,7 +797,7 @@ func damage_guard(sim: RefCounted, npc: Dictionary, damage: float) -> void:
 		npc.working = false
 		npc.swing = false
 
-func hit(id: String, damage: float, attacker_position: Vector2, ranged := false) -> String:
+func hit(id: String, damage: float, attacker_position: Vector2, ranged := false, weapon := "") -> String:
 	var sim: RefCounted = _simulation.get_ref()
 	var raid: Dictionary = sim.data.first_raid
 	var bandit: Dictionary = sim.data.bandits.get(id, {})
@@ -805,6 +814,7 @@ func hit(id: String, damage: float, attacker_position: Vector2, ranged := false)
 		damage *= Warriors.SHIELD_SHARE
 		bandit.blocked_at = sim.clock
 		sim.emit_world_sound("shield-block", where)
+	damage = Tactics.incoming_damage(sim, bandit, damage, weapon)
 	bandit.health = maxf(0.0, float(bandit.health) - damage)
 	if bandit.health > 0.0:
 		Warriors.hurt(sim, bandit)
@@ -843,6 +853,7 @@ func finish_raid(sim: RefCounted, raid: Dictionary, repelled: bool) -> void:
 	raid.completed_at = sim.clock
 	raid.erase("stones")
 	raid.erase("missiles")
+	raid.erase("ladders")
 
 ## After the thaw raiders who can no longer reach the village go home.
 func leave_stranded(sim: RefCounted, ids: Array) -> void:

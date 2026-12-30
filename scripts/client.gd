@@ -91,6 +91,8 @@ const DEMOLISH_PAUSE_MSEC := 350
 const SELECTION_DRAG_THRESHOLD := 6.0
 const MINE_SOURCES := ["stone", "iron_ore"]
 const RESULTS := {
+	"ladder_hit": ["Лестница повреждена.", "Ladder damaged."],
+	"ladder_broken": ["Лестница сломана.", "Ladder broken."],
 	"porthole_unavailable": ["Установите Porthole для подключения через интернет.", "Install Porthole to connect over the internet."],
 	"porthole_unsupported": ["Porthole доступен в сборке Windows x64. Можно подключиться по IP.", "Porthole is available on Windows x64. You can connect by IP."],
 	"porthole_invalid_invite": ["Проверьте приглашение. Скопируйте его целиком из лобби хоста.", "Copy the entire invitation from the host's lobby."],
@@ -3074,6 +3076,10 @@ func _refresh_building_use() -> void:
 	if kind == "player_house" and not str(building.get("keeper_name", "")).is_empty():
 		title = loc("Дом хранителя · %s", "Keeper’s house · %s") % building.keeper_name
 	if fence:
+		var ladder: Dictionary = frame.get("raid", {}).get("ladders", {}).get(active_building, {})
+		if not ladder.is_empty():
+			detail += "\n" + loc("Осадная лестница · прочность %d", "Siege ladder · durability %d") % int(ladder.hp)
+			actions.push_front([loc("Ударить по лестнице", "Strike ladder"), "break_ladder"])
 		var level := 1 if kind == "wood_fence" else 2
 		detail = loc("Уровень %d", "Level %d") % level + "\n" + detail
 		if Placement.is_gate(building):

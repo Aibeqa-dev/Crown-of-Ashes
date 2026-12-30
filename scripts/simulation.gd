@@ -2360,6 +2360,8 @@ func use_building(actor: String, player: Dictionary, id: String, verb: String) -
 	var building: Dictionary = data.buildings.get(id, {})
 	if building.is_empty() or building.owner != owner:
 		return "denied"
+	if verb == "break_ladder":
+		return Raids.Tactics.hit_ladder(self, data.first_raid, player, id)
 	if not near_entrance(player, building):
 		return "near_entrance"
 	if float(building.progress) < 100.0:
@@ -3131,7 +3133,7 @@ func _bow_hit(player: Dictionary, direction: Vector2, target_id: String) -> Stri
 	if data.bandits.has(target_id):
 		var power := Items.BOW_DAMAGE * Raids.Engines.factor(target.get("variant", ""), "bow", true)
 		traps.light_with_arrow(origin, position(target))
-		return _hit_bandit(player, target_id, strike_damage(player, power), origin, true)
+		return _hit_bandit(player, target_id, strike_damage(player, power), origin, true, "bow")
 	return _hit_animal(player, target_id, strike_damage(player, Items.BOW_DAMAGE), origin)
 
 ## An arrow shot at tar burns, so that one good shot sets the whole patch on fire.
@@ -3258,12 +3260,12 @@ func attack_bandit(actor: Dictionary, bandit_id: String, direction: Vector2, too
 	if bandit.is_empty() or float(bandit.health) <= 0.0 or not in_melee_range(origin, position(bandit), direction):
 		return "miss"
 	var power := Items.melee_damage(tool) * Raids.Engines.factor(bandit.get("variant", ""), Items.base_item(tool))
-	return _hit_bandit(actor, bandit_id, strike_damage(actor, power), origin)
+	return _hit_bandit(actor, bandit_id, strike_damage(actor, power), origin, false, Items.base_item(tool))
 
-func _hit_bandit(actor: Dictionary, bandit_id: String, damage: float, origin: Vector2, ranged := false) -> String:
+func _hit_bandit(actor: Dictionary, bandit_id: String, damage: float, origin: Vector2, ranged := false, weapon := "") -> String:
 	var variant := str(data.bandits[bandit_id].get("variant", ""))
-	var system: RefCounted = rescue if data.bandits[bandit_id].has("camp_id") else raid
-	var result: String = system.hit(bandit_id, damage, origin, true) if ranged else system.hit(bandit_id, damage, origin)
+	var result: String = rescue.hit(bandit_id, damage, origin, ranged) if data.bandits[bandit_id].has("camp_id") \
+		else raid.hit(bandit_id, damage, origin, ranged, weapon)
 	if result in ["bandit_hit", "bandit_blocked"]:
 		combat_until[bandit_id] = clock + COMBAT_DISPLAY_TIME
 	elif result == "bandit_defeated":
@@ -3420,8 +3422,11 @@ func refresh_moving() -> void:
 			public_bandit.aim = float(bandit.aim.wind)
 		if clock - float(bandit.get("blocked_at", -INF)) < Raids.Warriors.BLOCK_SHOWN:
 			public_bandit.blocked = true
-		if clock < float(bandit.get("frenzy_until", 0.0)):
+		if clock < float(bandit.get("frenzy_until", 0.0)) or Raids.Tactics.enraged(bandit):
 			public_bandit.frenzy = true
+		if bandit.has("climb_wall"):
+			public_bandit.climb_wall = bandit.climb_wall
+			public_bandit.climb_until = bandit.climb_until
 		if bandit.has("held_by"):
 			public_bandit.held = bandit.held_by
 		if bandit.has("ablaze_until"):

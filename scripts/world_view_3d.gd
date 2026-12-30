@@ -37,6 +37,7 @@ const SiegeEngine = preload("res://scripts/siege_engine_3d.gd")
 const SiegeStones = preload("res://scripts/siege_stones_3d.gd")
 const Warriors = preload("res://scripts/raid_warriors.gd")
 const RaidMissiles = preload("res://scripts/raid_missiles_3d.gd")
+const RaidEquipment = preload("res://scripts/raid_equipment_3d.gd")
 const Heroes = preload("res://scripts/heroes.gd")
 const Sim = preload("res://scripts/simulation.gd")
 const Weather = preload("res://scripts/world_weather.gd")
@@ -177,6 +178,7 @@ var _boss_marks := BossMarks.new()
 var _siege_stones := SiegeStones.new()
 var _shrines := ShrineView.new()
 var _missiles := RaidMissiles.new()
+var _raid_ladders := {}
 var _tremor := 0.0
 # Set only when the game runs on the Forward+ renderer.
 var _look: ForwardLook
@@ -1895,6 +1897,8 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 	var extent := Vector3(0.70, 1.48, 0.70)
 	var site_label: Label3D
 	holder.add_child(visual)
+	if group == "bandits":
+		RaidEquipment.dress(visual, spec)
 	if group == "buildings":
 		var footprint := Placement.size_of(data)
 		var kind := str(data.get("type", ""))
@@ -2447,12 +2451,21 @@ func _observe_casts(snapshot: Dictionary) -> void:
 		var entity: Dictionary = _entities.get("bandits:" + id, {})
 		if entity.is_empty():
 			continue
+		var ladder: Dictionary = snapshot.get("raid", {}).get("ladders", {}).get(bandit.get("climb_wall", ""), {})
+		if ladder.is_empty():
+			entity.erase("raid_climb")
+		else:
+			entity.raid_climb = {
+				"from": Vector2(float(ladder.x), float(ladder.y)), "to": Vector2(float(ladder.in_x), float(ladder.in_y)),
+				"phase": clampf(1.0 - (float(bandit.climb_until) - float(snapshot.get("game_time", 0.0))) / 1.6, 0.0, 1.0),
+			}
 		var angry := bool(bandit.get("frenzy", false))
 		if angry and _quality != "low" and not _reduced_motion:
 			motion.ground_fx.puff(&"leaf", entity.node.position + Vector3.UP * 0.5, 1, Color("ff5a2c"), 0.2)
 		if angry != entity.get("angry", false) and is_instance_valid(entity.nameplate):
 			entity.angry = angry
 			entity.nameplate.modulate = Color("ff4b35") if angry else (BOSS_NAME if Bosses.is_boss(entity.spec) else Color("f69c83"))
+	_observe_ladders(snapshot.get("raid", {}).get("ladders", {}))
 	# Stones are known to everybody, even when their catapult is too far away to be seen.
 	var stones: Array = snapshot.get("raid", {}).get("stones", [])
 	for stone: Dictionary in stones:
@@ -2467,6 +2480,30 @@ func _observe_casts(snapshot: Dictionary) -> void:
 				ballista.visual.shoot(str(missile.id), Vector2(missile.to[0] - missile.from[0], missile.to[1] - missile.from[1]))
 	_shrines.observe(snapshot.get("shrines", {}), snapshot.get("camps", {}), fog.is_explored, fog.is_visible)
 	_boss_marks.observe(casts, float(snapshot.get("game_time", 0.0)))
+
+func _observe_ladders(ladders: Dictionary) -> void:
+	var visible_ladders := {}
+	for wall: String in ladders:
+		var ladder: Dictionary = ladders[wall]
+		var at := Vector2(float(ladder.x), float(ladder.y))
+		if not fog.is_visible(Vector2i(at.round())) or at.distance_squared_to(_camera_center) > float((_radius + 4) * (_radius + 4)):
+			continue
+		visible_ladders[wall] = true
+		if _raid_ladders.has(wall):
+			continue
+		var stand := Node3D.new()
+		var rungs := RaidEquipment.ladder(FENCE_HEIGHT + 0.24)
+		stand.add_child(rungs)
+		rungs.rotation.x = -0.38
+		add_child(stand)
+		stand.position = _ground(at)
+		var end := Vector2(float(ladder.in_x), float(ladder.in_y))
+		stand.look_at(stand.position + Vector3(end.x - at.x, 0.0, end.y - at.y))
+		_raid_ladders[wall] = stand
+	for wall: String in _raid_ladders.keys():
+		if not visible_ladders.has(wall):
+			_raid_ladders[wall].queue_free()
+			_raid_ladders.erase(wall)
 
 func _shake(strength: float, at: Vector2) -> void:
 	if not _reduced_motion:
@@ -2590,6 +2627,16 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 		var origin: Vector3 = entity.travel_from
 		point = Vector2(origin.x, origin.z).lerp(entity.target, float(entity.travel_elapsed) / float(entity.travel_length))
 	node.position = _ground(point)
+	var climb: Dictionary = entity.get("raid_climb", {})
+	if not climb.is_empty():
+		climb.phase = minf(1.0, float(climb.phase) + delta / 1.6)
+		var crossing: Vector2 = climb.from.lerp(climb.to, float(climb.phase))
+		node.position = _ground(crossing) + Vector3.UP * (sin(float(climb.phase) * PI) * FENCE_HEIGHT)
+		motion.aim(entity, climb.to - climb.from)
+		if is_instance_valid(entity.animation):
+			if not Motion.play(entity.animation, &"Climb", true, 0.10):
+				Motion.play(entity.animation, &"Walk", true, 0.10)
+		return
 	var moving := trail.moving() if trail != null else float(entity.move_hold) > 0.0
 	var animation: AnimationPlayer = entity.animation
 	var swim_pose := false

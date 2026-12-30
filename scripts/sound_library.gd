@@ -20,6 +20,9 @@ static var _shelf: Dictionary[String, AudioStream] = {}
 static func cue(name: String) -> AudioStream:
 	if _shelf.has(name):
 		return _shelf[name]
+	if name == "raid-drum":
+		_shelf[name] = _drum_strike()
+		return _shelf[name]
 	var takes := AudioStreamRandomizer.new()
 	takes.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
 	var voice := name.begins_with(VOICES)
@@ -38,7 +41,23 @@ static func prepare() -> void:
 				cue(folder + file.trim_suffix("-1.ogg"))
 
 static func has_cue(name: String) -> bool:
-	return ResourceLoader.exists(_take(name, 1))
+	return name == "raid-drum" or ResourceLoader.exists(_take(name, 1))
+
+## One short, original percussion sound for the enemy drummer.
+static func _drum_strike() -> AudioStreamWAV:
+	var drum := AudioStreamWAV.new()
+	drum.format = AudioStreamWAV.FORMAT_16_BITS
+	drum.mix_rate = 22050
+	var samples := PackedByteArray()
+	samples.resize(12000)
+	for index in 6000:
+		var t := float(index) / drum.mix_rate
+		var air := sin(TAU * (63.0 * t + 1.6 * (1.0 - exp(-50.0 * t)))) * exp(-20.0 * t)
+		var skin := sin(TAU * 156.0 * t) * exp(-48.0 * t)
+		var attack := minf(1.0, t * 800.0)
+		samples.encode_s16(index * 2, roundi(28000.0 * attack * (0.68 * air + 0.18 * skin)))
+	drum.data = samples
+	return drum
 
 ## A recording that goes on without a seam.
 static func loop(name: String) -> AudioStream:
