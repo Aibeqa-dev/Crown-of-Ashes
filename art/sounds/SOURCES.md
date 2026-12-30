@@ -158,6 +158,8 @@
 | `dmitry`, `eugene`, `gogi` | Герои, мужские голоса | Dmitry, Юджин Б, Gogi Kavkaz |
 | `ann`, `lumi`, `elen` | Герои, женские голоса | Ann Stille, Lumi, Elen Kuragina |
 
+Фразы героев о состоянии: `tired` «Я устал», `hungry` «Я хочу есть», `wounded` «Я ранен», `cold` «Мне холодно», `dirty` «Помыться бы».
+
 ## Тревожная музыка
 
 `art/audio/alarm-theme.ogg` сочинена для этой игры скриптом `art/forge/alarm_music.py`, чужих мелодий и записей музыки в ней нет. Инструменты взяты из набора FluidR3 GM (Frank Wen, 2000–2002, 2008; Toby Smithe, 2008) с лицензией MIT: она разрешает продажу.

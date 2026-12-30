@@ -1,5 +1,11 @@
 # Crown of Ashes — задачи и статус
 
+## VOICE-031 · Фразы героя о состоянии
+
+- На проверке. Ветка claude/hero-phrases от claude/reward-vote (d0fda7d). Затронуты hero_lines, world_voices, world_view_3d, character_editor, art/sounds/voice, тесты, CHANGELOG и SOURCES.
+- Критерии: герой голосом и надписью сообщает о ране, усталости, холоде, голоде и грязи, не чаще заданных пауз; это слышат и видят друзья; в набег только рана и усталость. Протокол 82 и сохранения прежние.
+- hero_lines_smoke проверяет пороги, порядок, паузы, набег, друга и английский язык, hero_lines_view — хоста и гостя по ENet, world_sounds_view_smoke — запись каждой фразы для всех шести голосов.
+
 ## REWARD-030 · Выбор награды за волну
 
 - На проверке. Ветка claude/reward-vote от claude/hero-before-world (3719ae3). Затронуты network_system, raid_rewards_smoke, CHANGELOG и BUGS.
