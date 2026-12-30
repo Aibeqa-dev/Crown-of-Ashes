@@ -206,7 +206,8 @@ func _settlement_loss() -> bool:
 			and sim.next_fence_segment(defending_owner, unfinished) == remaining_section,
 			"remove a damaged construction site without deleting its fence line or leaving work assigned to it"):
 		return false
-	if not _check(sim.npc_attack_building(Vector2(16.75, 4), center, 200.0) == "building_destroyed"
+	# The mark goes at once: a world that lost its center before game over existed still plays on and rebuilds.
+	if not _check(sim.npc_attack_building(Vector2(16.75, 4), center, 200.0) == "building_destroyed" and sim.data.erase("game_over")
 			and sim.altar_id(defending_owner) == outpost and Sim.position(sim.data.settlements[defending_owner]) == Vector2(12, 4)
 			and sim.center_rebuild_required(defending_owner) and not sim.center_rebuild_placed(defending_owner),
 			"hit the near edge of a large center and preserve the outpost without promoting it"):
