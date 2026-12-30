@@ -513,11 +513,18 @@ func route_to_resource(sim: RefCounted, id: String, npc: Dictionary, from: Vecto
 func route_to_building(sim: RefCounted, id: String, npc: Dictionary, from: Vector2i, task: String, target: String, duration: float) -> bool:
 	var building: Dictionary = sim.data.buildings[target]
 	if Placement.is_open_sided(building.type):
-		var approaches := Placement.fence_approaches(sim.world, building, sim.navigation_blockers())
-		approaches.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		var nearest_first := func(a: Vector2i, b: Vector2i) -> bool:
 			var crowded: bool = sim.is_obstacle(a)
-			return a.distance_squared_to(from) < b.distance_squared_to(from) if crowded == sim.is_obstacle(b) else not crowded)
-		return route_to_any(sim, id, npc, from, approaches, task, target, duration)
+			return a.distance_squared_to(from) < b.distance_squared_to(from) if crowded == sim.is_obstacle(b) else not crowded
+		var approaches := Placement.fence_approaches(sim.world, building, sim.navigation_blockers())
+		approaches.sort_custom(nearest_first)
+		if route_to_any(sim, id, npc, from, approaches, task, target, duration):
+			return true
+		if Placement.is_gate(building):
+			return false
+		var corners := Placement.fence_corners(sim.world, Vector2i(point(building)), sim.navigation_blockers())
+		corners.sort_custom(nearest_first)
+		return route_to_any(sim, id, npc, from, corners, task, target, duration)
 	var goal: Vector2i = sim.entrance_of(building)
 	return set_route(sim, id, npc, from, goal, task, target, duration)
 

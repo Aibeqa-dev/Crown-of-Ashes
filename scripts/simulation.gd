@@ -2199,10 +2199,15 @@ func near_entrance(player: Dictionary, building: Dictionary) -> bool:
 		return false
 	if Placement.is_open_sided(building.type):
 		var anchor := Vector2i(position(building))
-		if not can_reach_resource(player, anchor):
+		if position(player).distance_to(Vector2(anchor)) > REACH:
 			return false
-		for side in Placement.fence_neighbors(world, anchor, footprint):
-			if can_reach_resource(player, side):
+		if can_reach_resource(player, anchor):
+			for side in Placement.fence_neighbors(world, anchor, footprint):
+				if can_reach_resource(player, side):
+					return true
+		# The way to a corner section passes close to the walls beside it, so only the spot itself has to be in reach.
+		for spot in Placement.fence_corners(world, anchor, footprint):
+			if can_reach_resource(player, spot):
 				return true
 		return false
 	var entrance := entrance_of(building)
