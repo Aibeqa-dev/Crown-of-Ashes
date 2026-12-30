@@ -32,6 +32,7 @@ const Winter = preload("res://scripts/winter.gd")
 const Wind = preload("res://scripts/wind.gd")
 const Storms = preload("res://scripts/storm_system.gd")
 const TreeFalls = preload("res://scripts/tree_falls.gd")
+const GameOver = preload("res://scripts/game_over.gd")
 const Fallen = preload("res://scripts/fallen_heroes.gd")
 const Traps = preload("res://scripts/trap_system.gd")
 const Homes = preload("res://scripts/homes.gd")
@@ -781,7 +782,7 @@ func logout(peer: int) -> void:
 
 func input_for(peer: int, direction: Vector2, sprint: bool, block: bool, serial := 0, crouch := false) -> void:
 	var id: String = sessions.get(peer, "")
-	if id.is_empty():
+	if id.is_empty() or GameOver.is_over(self):
 		return
 	intents[id].merge({
 		"direction": direction.limit_length(), "sprint": sprint, "block": block, "crouch": crouch,
@@ -813,6 +814,9 @@ func _pace_share(player: Dictionary) -> float:
 	return (1.0 + Heroes.gain(player, "stride") + Gear.total(player, "speed")) * (Winter.HERO_PACE if gale else 1.0)
 
 func advance(delta: float) -> void:
+	if GameOver.is_over(self):
+		_watch_writing()
+		return
 	var last_day := floori(calendar_time() / GAME_DAY_SECONDS)
 	clock += delta
 	gale = Calendar.weather(calendar_time(), weather_seed()) == "blizzard"
@@ -1155,6 +1159,8 @@ func _paddle(bandit: Dictionary, state: Dictionary, delta: float) -> void:
 func command(peer: int, action: String, args: Array) -> String:
 	if not sessions.has(peer):
 		return "denied"
+	if GameOver.is_over(self):
+		return "game_over"
 	var id: String = sessions[peer]
 	var player: Dictionary = data.players[id]
 	var owner := settlement_owner(id)
@@ -1984,6 +1990,9 @@ func demolish(id: String, player: Dictionary, building_id: String) -> String:
 	var problem := Demolition.problem(building, settlement_owner(id), id, position(player))
 	if not problem.is_empty():
 		return problem
+	# Otherwise a doomed yard could be taken down a moment before the raiders break it.
+	if _is_main_center(building) and GameOver.raid_runs(self, building.owner):
+		return "demolish_under_raid"
 	var returned := Demolition.refund(building)
 	for item: String in returned:
 		var left := int(returned[item]) - Pack.add(player.bag, item, int(returned[item]))
@@ -3113,6 +3122,10 @@ func _destroy_building(id: String, building: Dictionary, count_loss := true) -> 
 	if Fortifications.is_wall_deck(building) or Fortifications.has_gallery(building):
 		_rescue_cut_off_heroes()
 	if building.type == "settlement_center":
+		if count_loss and _is_main_center(building):
+			GameOver.declare(self, owner)
+			# The end of this step writes the finished world down.
+			last_save = -INF
 		_update_settlement_after_destruction(owner, id, building)
 	forget_building(id, owner, building.get("fence_line", ""))
 	leave_goods(id, position(building), building.stock)
@@ -3143,6 +3156,12 @@ func forget_building(id: String, owner: String, fence_line := "") -> void:
 		data.first_raid.target = altar_id(owner)
 	_clear_building_assignments(id, owner, fence_line)
 
+## The finished council yard that the settlement was founded on, neither an outpost hall nor a building site.
+func _is_main_center(building: Dictionary) -> bool:
+	var settlement: Dictionary = data.settlements.get(building.owner, {})
+	return building.type == "settlement_center" and not settlement.is_empty() and float(building.progress) >= 100.0 \
+		and not center_rebuild_required(building.owner) and position(settlement) == position(building)
+
 func _update_settlement_after_destruction(owner: String, id: String, building: Dictionary) -> void:
 	var settlement: Dictionary = data.settlements.get(owner, {})
 	if settlement.is_empty():
@@ -3151,7 +3170,7 @@ func _update_settlement_after_destruction(owner: String, id: String, building: D
 		settlement.center_rebuild_site = ""
 		return
 	var lost := position(building)
-	if not center_rebuild_required(owner) and position(settlement) == lost and float(building.progress) >= 100.0:
+	if _is_main_center(building):
 		settlement.center_rebuild_site = ""
 		worker_system.pause_construction(self, owner)
 	var outposts: Array = settlement.get("outposts", [])
@@ -3726,7 +3745,7 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 		book.available = near_ledger(player, entrance)
 		book.post = not Village.hall(self).is_empty()
 	var result := {
-		"game_time": clock, "calendar_time": calendar_time(), "players": {}, "npcs": {}, "buildings": {}, "deposits": {}, "drops": {}, "animals": {},
+		"game_over": GameOver.record(self), "game_time": clock, "calendar_time": calendar_time(), "players": {}, "npcs": {}, "buildings": {}, "deposits": {}, "drops": {}, "animals": {},
 		"bandits": {}, "raid": raid.summary(), "clans": data.clans, "clan": _clan_summary(owner), "winter": Winter.summary(self, owner),
 		"raid_reward": RaidRewards.offer(self, owner), "raid_report": data.get("td_reports", {}).get(owner, {}),
 		"construction_discount": RaidRewards.rank(data, owner, "build_price") / 100.0,

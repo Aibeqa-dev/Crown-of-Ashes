@@ -349,7 +349,7 @@ func _rebuild_destroyed_center() -> bool:
 			and float(restored.data.buildings[replacement].progress) == 0.0,
 			"loading a completed outpost and a foundation preserves the lock"):
 		return false
-	if not _strike_center(restored, replacement):
+	if not _strike_center(restored, replacement, false):
 		return false
 	if not _check(_rebuild_flags(restored, ally_id, true, false) and not restored.footprint.has(Vector2i.ZERO),
 			"destroying the unfinished replacement keeps the lock and releases its site"):
@@ -476,9 +476,10 @@ func _assert_siege_pause(sim: RefCounted, defender_id: String, ally_id: String, 
 			"repair applies while the interrupted fence line no longer has active work")
 
 
-func _strike_center(sim: RefCounted, center: String) -> bool:
-	return _check(sim.npc_attack_building(Vector2(-1, 0), center, 1000.0) == "building_destroyed",
-			"a raider destroys the designated center")
+func _strike_center(sim: RefCounted, center: String, finished := true) -> bool:
+	# The mark goes at once: a world that lost its center before game over existed still plays on and rebuilds.
+	return _check(sim.npc_attack_building(Vector2(-1, 0), center, 1000.0) == "building_destroyed" and sim.data.erase("game_over") == finished,
+			"a raider destroys the designated center, and only a finished one ends the game")
 
 
 func _rebuild_flags(sim: RefCounted, actor: String, required: bool, placed: bool) -> bool:

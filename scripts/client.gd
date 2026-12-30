@@ -18,6 +18,7 @@ const PauseMenu = preload("res://scripts/pause_menu.gd")
 const PrologueUI = preload("res://scripts/prologue_ui.gd")
 const Tutorial = preload("res://scripts/tutorial.gd")
 const DeathScreen = preload("res://scripts/death_screen.gd")
+const GameOverScreen = preload("res://scripts/game_over_screen.gd")
 const FallenUI = preload("res://scripts/fallen_ui.gd")
 const Fallen = preload("res://scripts/fallen_heroes.gd")
 const MapEvents = preload("res://scripts/map_events.gd")
@@ -172,6 +173,8 @@ const RESULTS := {
 	"too_far": ["Подойдите ближе.", "Move closer."],
 	"demolished": ["Постройка снесена.", "The building is demolished."],
 	"demolished_spilled": ["Постройка снесена. Часть вещей лежит на её месте.", "The building is demolished. Some things lie where it stood."],
+	"demolish_under_raid": ["Во время набега вечевой двор снести нельзя.", "The council yard cannot be demolished during a raid."],
+	"game_over": ["Игра окончена.", "The game is over."],
 	"demolish_not_yours": ["Это чужой дом. Снести его может только хозяин.", "This is someone else’s house. Only its keeper can demolish it."],
 	"no_resource": ["Рядом нет доступного источника.", "No available source nearby."],
 	"no_tree_nearby": ["Рядом нет дерева, которое можно срубить.", "No tree close enough to chop."],
@@ -496,6 +499,7 @@ var tutorial: Control
 var audio: Node
 var overlay: CanvasLayer
 var death_screen := DeathScreen.new()
+var game_over_screen := GameOverScreen.new()
 var fallen_view: Control
 var fps_label: Label
 var fps_elapsed := 0.0
@@ -632,6 +636,8 @@ func _build_overlays() -> void:
 	fps_label.add_theme_color_override("font_outline_color", Color("#111711"))
 	fps_label.add_theme_constant_override("outline_size", 5)
 	overlay.add_child(death_screen)
+	overlay.add_child(game_over_screen)
+	game_over_screen.menu_requested.connect(_pause_action.bind("menu"))
 
 func _sync_preferences() -> void:
 	var prefs: Dictionary = settings.values
@@ -691,6 +697,7 @@ func show_menu(reason := "") -> void:
 	_cancel_strategy_drag()
 	_end_bow_draw()
 	death_screen.dismiss()
+	game_over_screen.dismiss()
 	bow_cancelled_right = false
 	pause_view.hide()
 	prologue_view.cancel()
@@ -1430,7 +1437,8 @@ func _snapshot(next: Dictionary) -> void:
 	if not dug.is_empty() and world.is_trench(dug.cell) != was_trench:
 		hud.notify(loc("Ров засыпан.", "The trench is filled in.") if was_trench \
 			else loc("Клетка выкопана, вода пошла. Копайте следующую рядом.", "The tile is dug and water flows in. Dig the next one beside it."))
-	_observe_prologue(current, initial)
+	if frame.get("game_over", {}).is_empty():
+		_observe_prologue(current, initial)
 	if not session.server_mode:
 		prediction.observe(frame, current)
 	_observe_house_fire()
@@ -1440,7 +1448,8 @@ func _snapshot(next: Dictionary) -> void:
 	hud.refresh(frame, own_id)
 	_observe_fallen(lay, stood, initial)
 	var raid: Dictionary = frame.get("raid", {})
-	var raid_on_our_settlement: bool = raid.get("state") == "active" and raid.get("owner") == settlement_owner()
+	var over: bool = not frame.get("game_over", {}).is_empty()
+	var raid_on_our_settlement: bool = not over and raid.get("state") == "active" and raid.get("owner") == settlement_owner()
 	# A host of an older version does not tell when the fight begins.
 	var fighting: bool = raid_on_our_settlement and raid.get("engaged", true)
 	audio.observe_danger(_raid_nears(raid) or (raid_on_our_settlement and not fighting), fighting, took_hit, float(frame.get("game_time", 0.0)))
@@ -1462,6 +1471,9 @@ func _snapshot(next: Dictionary) -> void:
 	# A treasure is rarer than a new level, so its notice comes last and stays.
 	_observe_places(initial)
 	_observe_village(initial)
+	if over:
+		_show_game_over()
+		return
 	if frame.has("clan") and not clan_offered and not prologue_view.active and not tutorial.active:
 		clan_offered = true
 		if frame.clan.is_empty() and panel.is_empty():
@@ -1568,6 +1580,18 @@ func _fallen_friend() -> String:
 			nearest = distance
 			result = id
 	return result
+
+func _show_game_over() -> void:
+	if not game_over_screen.visible:
+		_close_world_panels()
+		_end_bow_draw()
+		death_screen.dismiss()
+		pause_view.hide()
+		prologue_view.cancel()
+		tutorial.dismiss()
+		if settings_view.visible:
+			settings_view.dismiss()
+	game_over_screen.present(language, frame.game_over)
 
 func _show_death(player: Dictionary) -> void:
 	_close_world_panels()
@@ -2027,7 +2051,7 @@ func _movement_held(action: String, arrow: Key) -> bool:
 	return _held(action) or (Input.is_physical_key_pressed(arrow) and arrow not in settings.values.get("keys", {}).values())
 
 func _modal_open() -> bool:
-	return death_screen.visible or settings_view.visible or pause_view.visible or prologue_view.active or panel == "storage"
+	return game_over_screen.visible or death_screen.visible or settings_view.visible or pause_view.visible or prologue_view.active or panel == "storage"
 
 func _open_settings() -> void:
 	_cancel_strategy_drag()
@@ -2069,6 +2093,9 @@ func _quit_client() -> void:
 	get_tree().quit()
 
 func _input(event: InputEvent) -> void:
+	if game_over_screen.is_visible_in_tree():
+		# Only its own button answers.
+		return
 	if death_screen.is_visible_in_tree():
 		get_viewport().set_input_as_handled()
 		return
