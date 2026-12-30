@@ -107,6 +107,7 @@ static func vote(sim: RefCounted, owner: String, player: String, raid_id: String
 			return "td_vote_waiting"
 		offers.pop_front()
 		_apply(sim, owner, perk, int(card.amount))
+		_refresh_pending(sim.data, owner, offers)
 		return "td_reward_chosen"
 	return "denied"
 
@@ -160,11 +161,19 @@ static func apply_to_structure(data: Dictionary, record: Dictionary) -> void:
 	record.max_hp = maximum
 	record.hp = clampf(float(record.hp) + maximum - prior, 1.0, maximum)
 
-static func price(materials: Dictionary, discount: float) -> Dictionary:
-	if discount <= 0.0:
-		return materials
-	var cost := {}
-	for item: String in materials:
-		if int(materials[item]) > 0:
-			cost[item] = maxi(1, int(materials[item]) - floori(float(materials[item]) * discount))
-	return cost
+static func _refresh_pending(data: Dictionary, owner: String, offers: Array) -> void:
+	for pending: Dictionary in offers:
+		for card: Dictionary in pending.choices:
+			var perk := str(card.id)
+			if STOCK.has(perk):
+				continue
+			var room := _limit(perk) - rank(data, owner, perk)
+			if room <= 0:
+				for replacement: String in STOCK:
+					if CARDS[replacement][0] == CARDS[perk][0]:
+						card.id = replacement
+						card.amount = int(CARDS[replacement][3])
+						card.rarity = 0
+						break
+			else:
+				card.amount = mini(int(card.amount), room)

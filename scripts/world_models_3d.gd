@@ -1,5 +1,7 @@
 extends RefCounted
 
+const RaidEquipment = preload("res://scripts/raid_equipment_3d.gd")
+
 const Animals = preload("res://art/models/medieval_animals.gd")
 const Motion = preload("res://scripts/asset_motion_3d.gd")
 const Catalogue = preload("res://data/asset_catalog_3d.gd")
@@ -322,6 +324,8 @@ func _ash_scene(path: String) -> PackedScene:
 	return _scenes[path]
 
 func instantiate_model(id: String, animated := false) -> Node3D:
+	if id in ["log_trap", "log_trap_spent"]:
+		return RaidEquipment.log_rig(id == "log_trap")
 	if id in ANIMAL_SCALE:
 		return animal_model(id)
 	var nature := id in NATURE_PROPS or id in UNDERGROWTH or VARIANTS.has(_family(id)) or RESOURCES.find_key(id) != null

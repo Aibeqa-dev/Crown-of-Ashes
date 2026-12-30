@@ -31,12 +31,15 @@ var tick_in := 0.0
 var parts := {}
 var slowest_frames: Array[Dictionary] = []
 var lines := PackedStringArray()
+var draw_cpu_sum := 0.0
+var draw_gpu_samples := PackedFloat32Array()
+var peak_active := 0
 
 func _initialize() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
-	var options := {"out": "user://army-load", "quality": "high", "seconds": "8"}
+	var options := {"out": "user://army-load", "quality": "high", "seconds": "8", "zoom": "far,near"}
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--") and "=" in argument:
 			options[argument.get_slice("=", 0).trim_prefix("--")] = argument.get_slice("=", 1)
@@ -61,7 +64,9 @@ func _run() -> void:
 		view.set_process(false)
 		view.set_display_preferences(options.quality, false, "E")
 		view.snap_focus(Sim.position(sim.data.players[hero]))
-		for place: String in ZOOMS:
+		for place: String in str(options.zoom).split(",", false):
+			if not ZOOMS.has(place):
+				continue
 			view.zoom_by(view._zoom / float(ZOOMS[place]))
 			await _play(3.0)
 			var frames: Array[float] = await _play(float(options.seconds))
@@ -73,6 +78,14 @@ func _run() -> void:
 	var file := FileAccess.open(str(options.out).path_join("result.txt"), FileAccess.WRITE)
 	file.store_string("\n".join(lines))
 	file.close()
+	shown.clear()
+	waiting.clear()
+	senders.clear()
+	if is_instance_valid(view):
+		view.queue_free()
+		view = null
+	sim = null
+	await process_frame
 	quit(0)
 
 func _begin(raid: Array) -> void:
@@ -81,6 +94,8 @@ func _begin(raid: Array) -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://" + file))
 	sim = Sim.new()
 	sim.open(Worlds.SEED, "user://army-load.json")
+	sim.data.world_id = "impartial-raid-benchmark"
+	sim.data.first_raid.id = "mechanics-benchmark-%d" % int(raid[1])
 	hero = sim.login(1, "a".repeat(48), "Мирон")
 	Worlds.settle(sim, hero, int(raid[1]), "oakwood")
 	senders = {}
@@ -96,8 +111,9 @@ func _begin(raid: Array) -> void:
 		sim.calendar_offset += float(sim.data.first_raid.due_at) - sim.calendar_time() + 0.1
 	for _index in roundi(APPROACH / TICK):
 		_tick()
-	if int(raid[3]) > 0 and int(sim.data.first_raid.size) != int(raid[3]):
-		_say("ARMY_LOAD_FAILED %d raiders instead of %d" % [sim.data.first_raid.size, raid[3]])
+	var expected := Rules.group_size(int(raid[1]), int(raid[2]), HEROES)
+	if int(raid[3]) > 0 and (sim.data.first_raid.state != "active" or int(sim.data.first_raid.size) != expected):
+		_say("ARMY_LOAD_FAILED %d raiders instead of %d" % [sim.data.first_raid.size, expected])
 
 ## Nobody falls and no house breaks, so that the battle goes on for as long as it is measured.
 func _tick() -> void:
@@ -115,6 +131,9 @@ func _play(seconds: float) -> Array[float]:
 	var spent := 0.0
 	var compiled := _pipelines()
 	slowest_frames = []
+	draw_cpu_sum = 0.0
+	draw_gpu_samples.clear()
+	peak_active = 0
 	parts = {}
 	while spent < seconds:
 		await process_frame
@@ -128,6 +147,9 @@ func _play(seconds: float) -> Array[float]:
 		parts.at = spent
 		parts.draw_cpu = RenderingServer.viewport_get_measured_render_time_cpu(viewport) + RenderingServer.get_frame_setup_time_cpu()
 		parts.draw_gpu = RenderingServer.viewport_get_measured_render_time_gpu(viewport)
+		draw_cpu_sum += float(parts.draw_cpu)
+		draw_gpu_samples.append(float(parts.draw_gpu))
+		peak_active = maxi(peak_active, sim.raid.living_ids(sim, sim.data.first_raid.id).size())
 		parts.pipelines = _pipelines() - compiled
 		compiled += parts.pipelines
 		_keep_slow(parts)
@@ -208,6 +230,13 @@ func _report(raid: Array, place: String, frames: Array[float]) -> void:
 			detailed += int(entity.body_motion.active)
 	_say("%s %s: %d raiders, %d in the world view, %d detailed | %.0f FPS on average, %.0f FPS in the slowest 1%%, longest frame %.0f ms" % [raid[0], place,
 		sim.raid.summary().remaining, visible, detailed, frames.size() * 1000.0 / total, slow.size() * 1000.0 / slowest, frames[-1]])
+	var viewport := root.get_viewport_rid()
+	draw_gpu_samples.sort()
+	var gpu := draw_gpu_samples[draw_gpu_samples.size() >> 1]
+	var drawn := RenderingServer.viewport_get_render_info(viewport, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE,
+		RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)
+	_say("    render CPU mean %.2f ms, GPU median %.2f ms, %d visible draws, peak active %d, VRAM %.1f MiB" % [
+		draw_cpu_sum / frames.size(), gpu, drawn, peak_active, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0])
 	_cut_slow()
 	for frame in slowest_frames:
 		var words := PackedStringArray()

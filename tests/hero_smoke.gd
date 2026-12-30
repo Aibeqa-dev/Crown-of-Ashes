@@ -98,6 +98,10 @@ func check_sources() -> void:
 	raid.merge({"state": "active", "owner": sim.settlement_owner(village.id), "wave": 3}, true)
 	sim.raid.finish_raid(sim, raid, false)
 	check(int(player.xp) == 135, "a lost raid gives nothing")
+	raid = Sim.Raids.Rules.schedule_next(raid, int(raid.due_minute))
+	sim.data.first_raid = raid
+	raid.state = "active"
+	raid.owner = sim.settlement_owner(village.id)
 	sim.raid.finish_raid(sim, raid, true)
 	check(int(player.xp) == 215, "a repelled raid rewards the village")
 	var tree := resource(sim, spot, "wood")

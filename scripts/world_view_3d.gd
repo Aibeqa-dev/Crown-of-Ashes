@@ -1898,8 +1898,6 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 	var visual: Node3D
 	if fence:
 		visual = (GATE_SCENE if spec == "gate" else FENCE_SCENE).instantiate()
-	elif spec in ["log_trap", "log_trap_spent"]:
-		visual = RaidEquipment.log_rig(spec == "log_trap")
 	elif group == "animals":
 		visual = _models.animal_model(spec)
 	elif group == "chests":

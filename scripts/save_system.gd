@@ -11,7 +11,8 @@ const SMITH_VERSION := 12
 const TEAM_SETTLEMENT_VERSION := 13
 const QUICK_ACCESS_VERSION := 14
 const DEATH_PACK_VERSION := 15
-const VERSION := DEATH_PACK_VERSION
+const TOWER_DEFENSE_VERSION := 16
+const VERSION := TOWER_DEFENSE_VERSION
 const RESIDENT_VERSION := 6
 const CHARACTER_VERSION := 5
 const CONSTRUCTION_VERSION := 4
@@ -54,7 +55,7 @@ static func load_world(path: String) -> Dictionary:
 			var version := int(parsed.get("version", -1))
 			if version not in [LEGACY_VERSION, SLOT_VERSION, RESOURCE_VERSION, CONSTRUCTION_VERSION, CHARACTER_VERSION,
 					RESIDENT_VERSION, CALENDAR_VERSION, STACK_VERSION, RAID_VERSION, TEAM_VERSION, COMBAT_VERSION,
-					SMITH_VERSION, TEAM_SETTLEMENT_VERSION, QUICK_ACCESS_VERSION, VERSION]:
+					SMITH_VERSION, TEAM_SETTLEMENT_VERSION, QUICK_ACCESS_VERSION, DEATH_PACK_VERSION, VERSION]:
 				return {"error": "Unsupported save version at " + candidate}
 			var valid := true
 			for key in ["players", "settlements", "buildings", "npcs", "deposits"]:

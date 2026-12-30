@@ -41,8 +41,18 @@ func _run() -> void:
 	sim.data.first_raid = live
 	sim.raid.start_raid(sim, live, int(live.due_minute))
 	_check(sim.raid.summary().mist, "Mist is active during the special raid")
+	var field: Node3D = load("res://World3D.tscn").instantiate()
+	root.add_child(field)
+	field.setup(sim.world)
+	var prior: float = field._environment.fog_density
+	field.raid_mist = true
+	field._update_raid_fog()
+	_check(field._environment.fog_enabled and field._environment.fog_density > prior, "The renderer applies the raid fog")
 	sim.raid.finish_raid(sim, live, true)
 	_check(not sim.raid.summary().mist, "Weather returns after victory")
+	field.raid_mist = false
+	field._update_raid_fog()
+	_check(is_equal_approx(field._environment.fog_density, prior), "The renderer restores the ordinary fog")
 	if failures == 0:
 		print("RAID_SCENARIOS_SMOKE_OK milestones, special compositions, night scheduling and reset")
 	quit(mini(failures, 1))

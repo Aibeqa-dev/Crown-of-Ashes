@@ -3374,6 +3374,8 @@ func flood_hit(slayer: String, bandit_id: String, damage: float) -> void:
 		(rescue if data.bandits[bandit_id].has("camp_id") else raid).hit(bandit_id, damage, where, true)
 
 func respawn(id: String, player: Dictionary) -> void:
+	RaidStats.defender(data.first_raid, "%s/%d" % [id, int(player.get("respawns", 0))],
+		{"owner": settlement_owner(id)}, true)
 	fallen.forget(id)
 	prologue.forget(id)
 	player.erase("fort_stand")

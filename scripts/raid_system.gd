@@ -796,7 +796,10 @@ func fighter_strike(sim: RefCounted, npc: Dictionary, fighter: Dictionary, targe
 	var where := point(sim.data.bandits[target])
 	var ranged := fighter.has("reach")
 	damage *= Engines.factor(sim.data.bandits[target].get("variant", ""), "", ranged)
-	hit(target, damage, origin, ranged, str(fighter.get("weapon", "")), "guard")
+	var station := str(npc.get("fort_stand", ""))
+	if not station.is_empty() and sim.data.buildings.has(station):
+		sim.RaidStats.fired(sim.data.first_raid, station, sim.data.buildings[station].type, "guard")
+	hit(target, damage, origin, ranged, str(fighter.get("weapon", "")), "guard", station)
 	if fighter.has("splash"):
 		for other in living_ids(sim, sim.data.first_raid.id):
 			if other != target and point(sim.data.bandits[other]).distance_to(where) <= Clans.SPLASH_RADIUS:
