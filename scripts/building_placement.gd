@@ -248,7 +248,7 @@ static func fence_connections(cell: Vector2i, buildings: Dictionary, occupied: D
 	return result
 
 static func gate_axis(building: Dictionary, buildings: Dictionary, occupied: Dictionary) -> String:
-	if gate_span(building) > 1:
+	if gate_span(building) > 1 or building.has("fort_ladder"):
 		return ""
 	var cell := Vector2i(point(building))
 	var neighbors := fence_connections(cell, buildings, occupied)
@@ -262,7 +262,7 @@ static func gate_axis(building: Dictionary, buildings: Dictionary, occupied: Dic
 		var adjacent_cell := cell + direction
 		var adjacent: Dictionary = buildings[occupied[adjacent_cell]]
 		if adjacent.get("owner") != building.get("owner") or float(adjacent.get("progress", 0.0)) < 100.0 \
-				or is_gate(adjacent) or adjacent.has("upgrade_to"):
+				or is_gate(adjacent) or adjacent.has("upgrade_to") or adjacent.has("fort_ladder"):
 			return ""
 		var connections := fence_connections(adjacent_cell, buildings, occupied)
 		if across in connections or -across in connections:

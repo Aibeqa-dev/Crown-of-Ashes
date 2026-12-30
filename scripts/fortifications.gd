@@ -2,6 +2,8 @@ extends RefCounted
 
 const Economy = preload("res://scripts/economy_catalog.gd")
 const Placement = preload("res://scripts/building_placement.gd")
+const WallLadder = preload("res://scripts/fort_ladder_path.gd")
+const LADDER_COST := {"wood": 3, "rope": 1}
 
 const MAX_LEVEL := 5
 const WALK_LEVEL := 4
@@ -95,6 +97,132 @@ static func deck_height(building: Dictionary) -> float:
 	if level(building) >= WALK_LEVEL and Placement.is_fence(str(building.type)) and not Placement.is_gate(building):
 		return WALK_HEIGHT
 	return 0.0
+
+static func is_wall_deck(building: Dictionary) -> bool:
+	return (building.get("type") in Placement.FENCE_KINDS and not Placement.is_gate(building)
+		and deck_height(building) > 0.0)
+
+static func install_ladder(sim: RefCounted, owner: String, player: Dictionary, building: Dictionary) -> String:
+	if not is_wall_deck(building) or player.has("fort_stand") or building.owner != owner or building.has("fort_ladder"):
+		return "denied"
+	if not sim.construction_allowed(building):
+		return "rebuild_center_first"
+	var center := Vector2i(sim.position(building).round())
+	var actor: Vector2 = sim.position(player)
+	var chosen := Vector2i.ZERO
+	var distance := WallLadder.FOOT_REACH ** 2
+	for side: Vector2i in SIDES:
+		var foot := center + side
+		var near := actor.distance_squared_to(Vector2(foot))
+		if near <= distance and _ladder_landing(sim, foot):
+			chosen = side
+			distance = near
+	if chosen == Vector2i.ZERO:
+		return "fort_ladder_near"
+	var payment: Dictionary = sim.prepare_payment(owner, player, LADDER_COST)
+	if payment.is_empty():
+		return "cost"
+	sim.commit_payment(player, payment)
+	building.fort_ladder = [chosen.x, chosen.y]
+	var total: Dictionary = building.get("fort_paid", {})
+	for item: String in LADDER_COST:
+		total[item] = int(total.get(item, 0)) + int(LADDER_COST[item])
+	building.fort_paid = total
+	sim.emit_world_sound("construction-complete", Vector2(center + chosen))
+	return "fort_ladder_installed"
+
+static func remove_ladder(sim: RefCounted, player: Dictionary, id: String, building: Dictionary) -> String:
+	var side := WallLadder.direction(building)
+	if side == Vector2i.ZERO or player.has("fort_stand"):
+		return "denied"
+	var foot: Vector2 = sim.position(building) + Vector2(side)
+	if sim.position(player).distance_squared_to(foot) > WallLadder.FOOT_REACH ** 2:
+		return "fort_ladder_near"
+	for online: String in sim.sessions.values():
+		var guest: Dictionary = sim.data.players[online]
+		if guest.get("fort_stand") == id or guest.get("fort_climb", {}).get("wall") == id:
+			return "fort_ladder_busy"
+	var bag: Array = player.bag.duplicate(true)
+	for item: String in LADDER_COST:
+		if sim.Pack.add(bag, item, LADDER_COST[item]) != LADDER_COST[item]:
+			return "bag_full"
+	player.bag = bag
+	var paid: Dictionary = building.get("fort_paid", {})
+	for item: String in LADDER_COST:
+		var remaining := int(paid.get(item, 0)) - int(LADDER_COST[item])
+		if remaining > 0:
+			paid[item] = remaining
+		else:
+			paid.erase(item)
+	# Offline heroes resume on the ground if their way down is removed.
+	for guest: Dictionary in sim.data.players.values():
+		if guest.get("fort_stand") == id:
+			guest.x = foot.x
+			guest.y = foot.y
+			guest.erase("fort_stand")
+			guest.erase("fort_height")
+		elif guest.get("fort_climb", {}).get("wall") == id:
+			cancel_climb(sim, guest)
+	building.erase("fort_ladder")
+	return "fort_ladder_removed"
+
+static func climb_wall(sim: RefCounted, player: Dictionary, id: String, building: Dictionary, down: bool) -> String:
+	if not is_wall_deck(building):
+		return "denied"
+	var side := WallLadder.direction(building)
+	if side == Vector2i.ZERO:
+		return "fort_ladder_missing"
+	if player.has("fort_climb") or player.has("fort_stand") != down or (down and player.fort_stand != id):
+		return "denied"
+	var center := Vector2i(sim.position(building).round())
+	var foot := center + side
+	var actor: Vector2 = sim.position(player)
+	if not down and actor.distance_squared_to(Vector2(foot)) > WallLadder.FOOT_REACH ** 2:
+		return "fort_ladder_near"
+	if not _ladder_landing(sim, foot):
+		return "fort_ladder_blocked"
+	for online: String in sim.sessions.values():
+		var guest: Dictionary = sim.data.players[online]
+		if guest.get("fort_climb", {}).get("wall") == id:
+			return "fort_ladder_busy"
+	player.erase("fort_stand")
+	player.erase("fort_height")
+	player.fort_climb = {
+		"wall": id, "started_at": sim.clock, "down": down, "height": deck_height(building),
+		"start_x": actor.x, "start_y": actor.y, "center_x": center.x, "center_y": center.y, "foot_x": foot.x, "foot_y": foot.y,
+	}
+	return "fort_ladder_descending" if down else "fort_ladder_ascending"
+
+static func advance_climb(sim: RefCounted, player: Dictionary) -> void:
+	var climb: Dictionary = player.fort_climb
+	var wall: Dictionary = sim.data.buildings.get(climb.wall, {})
+	if not is_wall_deck(wall) or WallLadder.direction(wall) == Vector2i.ZERO:
+		cancel_climb(sim, player)
+		return
+	var share := WallLadder.progress(climb, sim.clock)
+	var where := WallLadder.sample(climb, share)
+	player.x = where.x
+	player.y = where.z
+	if share < 1.0:
+		return
+	if not bool(climb.down) or not _ladder_landing(sim, Vector2i(WallLadder.point(climb, "foot_x", "foot_y"))):
+		player.x = float(wall.x)
+		player.y = float(wall.y)
+		player.fort_stand = str(climb.wall)
+		player.fort_height = deck_height(wall)
+	player.erase("fort_climb")
+
+static func cancel_climb(sim: RefCounted, player: Dictionary) -> void:
+	var climb: Dictionary = player.fort_climb
+	var foot := Vector2i(WallLadder.point(climb, "foot_x", "foot_y"))
+	var fallback := Vector2i(int(player.spawn_x), int(player.spawn_y))
+	var landing: Vector2i = foot if _ladder_landing(sim, foot) else sim._clear_standing_cell(foot, fallback)
+	player.x = float(landing.x)
+	player.y = float(landing.y)
+	player.erase("fort_climb")
+
+static func _ladder_landing(sim: RefCounted, foot: Vector2i) -> bool:
+	return not sim.footprint.has(foot) and sim.can_move(Vector2(foot)) and sim._obstacle_radius(foot) <= 0.0
 
 static func ascend(sim: RefCounted, actor: Dictionary, owner: String, id: String) -> String:
 	var building: Dictionary = sim.data.buildings.get(id, {})

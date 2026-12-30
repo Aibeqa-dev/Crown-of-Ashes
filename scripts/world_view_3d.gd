@@ -6,6 +6,8 @@ const Models = preload("res://scripts/world_models_3d.gd")
 const Avatar = preload("res://scripts/world_avatar_3d.gd")
 const Motion = preload("res://scripts/asset_motion_3d.gd")
 const SwimMotion = preload("res://scripts/swim_motion_3d.gd")
+const WallLadder = preload("res://scripts/fort_ladder_path.gd")
+const LadderMotion = preload("res://scripts/fort_ladder_motion_3d.gd")
 const SnowMotion = preload("res://scripts/snow_motion_3d.gd")
 const TrenchWorks = preload("res://scripts/trench_works_3d.gd")
 const RiverWorks = preload("res://scripts/river_works.gd")
@@ -546,7 +548,7 @@ func set_focus(point: Vector2) -> void:
 ## Shows the own hero at this point at once, ahead of the snapshots.
 func lead_player(point: Vector2) -> void:
 	var player: Dictionary = _entities.get("players:" + _own_id, {})
-	if player.is_empty():
+	if player.is_empty() or player.has("fort_climb"):
 		return
 	if not player.has("trail"):
 		player.trail = Trail.new()
@@ -1765,6 +1767,7 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {}), at_once :
 						_renew_fade(entity)
 					if spec != "site":
 						_settle_fence(entity, cell, connections)
+				_sync_fort_attachments(entity, data)
 	for key: String in _entities.keys():
 		if not seen.has(key):
 			if _entities[key].has("engine"):
@@ -2152,7 +2155,6 @@ func _paint_clan(entity: Dictionary, owner: String) -> void:
 		Avatar.wear_livery(visual, clan, "base" if entity.spec == "banner" else "cloth")
 
 func _sync_building_state(entity: Dictionary, data: Dictionary) -> void:
-	_sync_fort_attachments(entity, data)
 	var progress := float(data.get("progress", 100.0))
 	var text := ""
 	if not str(data.get("upgrade_to", "")).is_empty():
@@ -2192,7 +2194,12 @@ func _sync_fort_attachments(entity: Dictionary, data: Dictionary) -> void:
 	var tier: int = forts.level(data)
 	var armed := bool(data.get("mounted_ballista", false))
 	var oil := bool(data.get("oil_cauldron", false))
-	var tag := str(tier) + str(armed) + str(oil)
+	var ladder_side := WallLadder.direction(data)
+	var holder: Node3D = entity.node
+	if ladder_side != Vector2i.ZERO or entity.has("fort_ladder_mesh"):
+		_sync_wall_ladder(entity, _point(data), ladder_side, forts.deck_height(data))
+	var local_side := roundi(Vector2(holder.basis.z.x, holder.basis.z.z).dot(Vector2(ladder_side)))
+	var tag := str(tier) + str(armed) + str(oil) + str(ladder_side) + str(local_side)
 	if entity.get("fort_look", "") == tag:
 		return
 	entity.fort_look = tag
@@ -2204,11 +2211,15 @@ func _sync_fort_attachments(entity: Dictionary, data: Dictionary) -> void:
 	var height := float(entity.extent.y)
 	if tier > 1:
 		for side in [-1.0, 1.0]:
+			if side == local_side:
+				continue
 			var high := height * (0.58 + (tier - 2) * 0.045)
 			RaidEquipment._box(trim, Vector3(float(entity.extent.x) * 0.85, 0.045 + tier * 0.014, tier * 0.035),
 				Vector3(0, high, float(entity.extent.z) * 0.47 * side), Color("534b3e").lightened(tier * 0.045))
 		if tier >= 4 and forts.deck_height(data) > 0.0:
 			for column in [-1.0, 0.0, 1.0]:
+				if local_side == 1 and column == 0.0:
+					continue
 				RaidEquipment._box(trim, Vector3(0.16, 0.18 + (tier - 4) * 0.08, 0.14),
 					Vector3(column * 0.32, height + 0.06, 0.26), Color("82796c"))
 	if oil:
@@ -2224,6 +2235,27 @@ func _sync_fort_attachments(entity: Dictionary, data: Dictionary) -> void:
 		entity.mounted_ballista = mounted
 	else:
 		entity.erase("mounted_ballista")
+
+func _sync_wall_ladder(entity: Dictionary, center: Vector2, side: Vector2i, deck: float) -> void:
+	var ladder: Node3D = entity.get("fort_ladder_mesh")
+	if side == Vector2i.ZERO:
+		ladder.hide()
+		ladder.queue_free()
+		entity.erase("fort_ladder_mesh")
+		return
+	var face := center + Vector2(side) * WallLadder.FACE_OFFSET
+	var bottom := _ground(face).y
+	var rise := snappedf(_ground(center).y + deck - bottom, 0.01)
+	if ladder == null or entity.get("fort_ladder_rise") != rise:
+		if ladder != null:
+			ladder.hide()
+			ladder.queue_free()
+		ladder = RaidEquipment.wall_ladder(rise)
+		entity.node.add_child(ladder)
+		ladder.top_level = true
+		entity.fort_ladder_mesh = ladder
+		entity.fort_ladder_rise = rise
+	ladder.transform = Transform3D(Basis(Vector3.UP, atan2(side.x, side.y)), Vector3(face.x, bottom, face.y))
 
 func _actor_warps(entity: Dictionary, data: Dictionary, target: Vector2) -> bool:
 	return entity.is_empty() or target.distance_squared_to(entity.target) > ACTOR_WARP_DISTANCE_SQUARED \
@@ -2273,7 +2305,24 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	var previous: Vector2 = entity.target
 	var distance := previous.distance_to(target)
 	var sample_at := float(_frame.get("game_time", 0.0))
-	var snap := spawned or _actor_warps(entity, data, target)
+	var climb: Dictionary = data.get("fort_climb", {})
+	var ended_climb := climb.is_empty() and entity.has("fort_climb")
+	if not climb.is_empty():
+		if not entity.has("fort_climb") or entity.fort_climb.started_at != climb.started_at:
+			entity.fort_climb_time = sample_at
+			entity.fort_climb_heading = float(entity.heading)
+		else:
+			entity.fort_climb_time = maxf(float(entity.fort_climb_time), sample_at)
+		entity.fort_climb = climb
+	elif ended_climb:
+		entity.erase("fort_climb")
+		entity.erase("fort_climb_time")
+		entity.erase("fort_climb_heading")
+		var ladder_motion: LadderMotion = entity.get("ladder_motion")
+		if ladder_motion != null:
+			ladder_motion.finish()
+			entity.erase("ladder_motion")
+	var snap := spawned or ended_climb or _actor_warps(entity, data, target)
 	entity.respawns = int(data.get("respawns", 0))
 	if snap:
 		node.position = _ground(target)
@@ -2330,7 +2379,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		animation.stop()
 	if player and (snap or entity.swimming):
 		entity.erase("shore_swing")
-	var can_swing: bool = not entity.swimming and not entity.prone and (not player or not snap or spawned)
+	var can_swing: bool = climb.is_empty() and not entity.swimming and not entity.prone and (not player or not snap or spawned)
 	entity.casting = data.has("cast")
 	entity.shielded = bool(data.get("blocked", false))
 	if entity.has("engine"):
@@ -2392,7 +2441,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	var hand := "hammer" if entity.labor == &"Build" else ("" if entity.lifting else held)
 	entity.held_item = hand
 	if player:
-		Avatar.set_held_item(entity.visual, "" if entity.get("swim_pose", false) or entity.prone else hand)
+		Avatar.set_held_item(entity.visual, "" if not climb.is_empty() or entity.get("swim_pose", false) or entity.prone else hand)
 	elif entity.look != "" and (not native_props or data.has("fighter") or boss):
 		Avatar.set_held_item(entity.visual, hand)
 	if snap:
@@ -2681,6 +2730,9 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 	var nameplate: Label3D = entity.nameplate
 	if entity.group == "players" and is_instance_valid(nameplate):
 		nameplate.pixel_size = camera.size * 0.00063
+	if entity.has("fort_climb"):
+		_move_ladder_climber(entity, delta)
+		return
 	entity.move_hold = maxf(0.0, float(entity.move_hold) - delta)
 	var point := Vector2(node.position.x, node.position.z)
 	var trail: Trail = entity.get("trail")
@@ -2764,6 +2816,44 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 		animation.speed_scale *= -1.0
 	if not Motion.play(animation, clip, true, blend):
 		Motion.play(animation, &"Walk" if moving else &"Idle", true, blend)
+
+func _move_ladder_climber(entity: Dictionary, delta: float) -> void:
+	var climb: Dictionary = entity.fort_climb
+	entity.fort_climb_time = float(entity.fort_climb_time) + delta
+	var share := WallLadder.progress(climb, entity.fort_climb_time)
+	var center := WallLadder.point(climb, "center_x", "center_y")
+	var foot := WallLadder.point(climb, "foot_x", "foot_y")
+	var outside := foot - center
+	var face := center.lerp(foot, WallLadder.FACE_OFFSET)
+	var bottom := _ground(face).y
+	var deck := _ground(center).y + float(climb.height)
+	var rise := deck - bottom
+	var sample := WallLadder.sample(climb, share)
+	var down := bool(climb.down)
+	var phase := 1.0 - share if down else share
+	var began := WallLadder.point(climb, "start_x", "start_y")
+	var y := bottom + rise * sample.y
+	if phase < WallLadder.MOUNT_PHASE:
+		var landing := _ground(foot if down else began).y
+		y = lerpf(landing, bottom, smoothstep(0.0, WallLadder.MOUNT_PHASE, phase))
+	elif down and phase > WallLadder.DISMOUNT_PHASE:
+		y = lerpf(deck, _ground(began).y + float(climb.height), smoothstep(WallLadder.DISMOUNT_PHASE, 1.0, phase))
+	var node: Node3D = entity.node
+	node.position = Vector3(sample.x, y, sample.z)
+	var heading := atan2(-outside.x, -outside.y)
+	entity.heading = lerp_angle(float(entity.fort_climb_heading), heading, smoothstep(0.0, 0.12, share))
+	motion.aim(entity, Vector2.ZERO, true)
+	var animation: AnimationPlayer = entity.animation
+	if is_instance_valid(animation) and animation.is_playing():
+		animation.pause()
+		entity.visual.force_update_transform()
+	var ladder_motion: LadderMotion = entity.get("ladder_motion")
+	if ladder_motion == null:
+		ladder_motion = LadderMotion.new(entity.visual.get_meta(Avatar.RIG_META, null))
+		entity.ladder_motion = ladder_motion
+	ladder_motion.apply_pose(Vector3(face.x, bottom, face.y), Vector3(outside.x, 0.0, outside.y), rise, rise * sample.y,
+		WallLadder.pose_weight(climb, share))
+	_move_combat_health(entity)
 
 ## The feet go down to the bottom of a puddle, a little at a time where its edge is steep.
 func _stand_in_puddle(entity: Dictionary, point: Vector2, delta: float, snap_pose: bool) -> void:

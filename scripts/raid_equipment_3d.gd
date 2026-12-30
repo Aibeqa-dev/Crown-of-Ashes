@@ -1,6 +1,8 @@
 extends RefCounted
 ## Small, shared meshes for the equipment that identifies raid specialists.
 
+const WallLadder = preload("res://scripts/fort_ladder_path.gd")
+
 static var _parts := {}
 
 static func dress(body: Node3D, role: String) -> void:
@@ -36,6 +38,21 @@ static func ladder(height: float) -> Node3D:
 		_box(ladder_node, Vector3(0.068, height, 0.07), Vector3(x, height * 0.5, 0), oak)
 	for index in range(1, ceili(height / 0.24)):
 		_box(ladder_node, Vector3(0.44, 0.045, 0.056), Vector3(0, index * 0.24, 0), oak)
+	return ladder_node
+
+static func wall_ladder(rise: float) -> Node3D:
+	var ladder_node := Node3D.new()
+	ladder_node.name = "PlayerWallLadder"
+	var rail_height := rise + WallLadder.RAIL_EXTENSION
+	for side in [-1.0, 1.0]:
+		var x: float = side * 0.18
+		_box(ladder_node, Vector3(0.058, rail_height, 0.065), Vector3(x, rail_height * 0.5, 0.0), Color("67482c"))
+		for y: float in [rise * 0.29, rise - 0.13]:
+			_box(ladder_node, Vector3(0.067, 0.065, 0.26), Vector3(x, y, -0.139), Color("554b42"))
+	var rungs := 1 + floori((rise + 0.04 - WallLadder.FIRST_RUNG) / WallLadder.RUNG_SPACING)
+	for step in rungs:
+		var rung_y := WallLadder.FIRST_RUNG + step * WallLadder.RUNG_SPACING
+		_box(ladder_node, Vector3(0.36, 0.036, 0.053), Vector3(0.0, rung_y, 0.0), Color("937049"))
 	return ladder_node
 
 static func log_rig(loaded: bool) -> Node3D:

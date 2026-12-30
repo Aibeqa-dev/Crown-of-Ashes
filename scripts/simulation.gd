@@ -672,10 +672,15 @@ func login(peer: int, token: String, display_name: String, appearance: Dictionar
 		var fallback := Vector2i(int(player.spawn_x), int(player.spawn_y))
 		var cell := Vector2i(position(player).round())
 		var building: Dictionary = data.buildings.get(footprint.get(cell, ""), {})
-		if not building.is_empty() and not can_move(position(player), true):
+		var on_deck: bool = player.get("fort_stand") == footprint.get(cell, "") and Fortifications.deck_height(building) > 0.0
+		# Saved wall positions can predate ladders or refer to a section with no descent.
+		var exit_wall: bool = on_deck and Fortifications.is_wall_deck(building) and not building.has("fort_ladder")
+		if not player.has("fort_climb") and (not on_deck or exit_wall) and not building.is_empty() and not can_move(position(player), true):
 			var exit_point := _clear_standing_cell(cell, fallback)
 			player.x = exit_point.x
 			player.y = exit_point.y
+			player.erase("fort_stand")
+			player.erase("fort_height")
 		if int(data.layout) == World.LARGE_LAYOUT:
 			rescue.ensure_near(world.find_spawn(0))
 		else:
@@ -807,6 +812,12 @@ func advance(delta: float) -> void:
 	for id in intents:
 		var player: Dictionary = data.players[id]
 		var intent: Dictionary = intents[id]
+		if player.has("fort_climb"):
+			if fallen.has(id):
+				Fortifications.cancel_climb(self, player)
+			else:
+				Fortifications.advance_climb(self, player)
+			continue
 		var current := clock < float(intent.get("input_until", 0.0))
 		var direction: Vector2 = intent.get("direction", Vector2.ZERO) if current else Vector2.ZERO
 		var point := position(player)
@@ -965,13 +976,14 @@ func active_block(id: String) -> bool:
 	var intent: Dictionary = intents.get(id, {})
 	var player: Dictionary = data.players[id]
 	return intent.get("block", false) and clock < float(intent.get("input_until", 0.0)) \
-		and not is_prone(id) and player.stamina > 8.0 and not afloat(position(player))
+		and not player.has("fort_climb") and not is_prone(id) and player.stamina > 8.0 and not afloat(position(player))
 
 ## Sneaking takes firm ground under the feet, so neither snow nor water allows it.
 func is_crouching(id: String) -> bool:
 	var intent: Dictionary = intents.get(id, {})
 	return intent.get("crouch", false) and clock < float(intent.get("input_until", 0.0)) \
-		and snow_stage(id).is_empty() and _dash_direction(intent) == Vector2.ZERO and not in_water(position(data.players[id]))
+		and not data.players[id].has("fort_climb") and snow_stage(id).is_empty() \
+		and _dash_direction(intent) == Vector2.ZERO and not in_water(position(data.players[id]))
 
 ## Whether somebody who sees a walking hero this far away notices this one.
 func notices(id: String, distance: float, sight: float) -> bool:
@@ -1140,6 +1152,8 @@ func command(peer: int, action: String, args: Array) -> String:
 		return "" if action in ["bow_cancel", "work_stop"] else "fallen"
 	if prologue.holds(self, id) and action != "wake_up":
 		return ""
+	if player.has("fort_climb"):
+		return "" if action in ["bow_cancel", "work_stop"] else "fort_ladder_busy"
 	if action in HAND_ACTIONS and is_prone(id):
 		return "" if fallen.is_rising(id) else "in_snow"
 	if action in HAND_ACTIONS:
@@ -2409,10 +2423,29 @@ func use_building(actor: String, player: Dictionary, id: String, verb: String) -
 	match verb:
 		"break_ladder":
 			return Raids.Tactics.hit_ladder(self, data.first_raid, player, id)
-		"ascend_fort":
+		"install_fort_ladder", "remove_fort_ladder":
+			if is_prone(actor):
+				return "denied"
+			if verb == "install_fort_ladder":
+				return Fortifications.install_ladder(self, owner, player, building)
+			return Fortifications.remove_ladder(self, player, id, building)
+		"ascend_fort", "descend_fort":
+			var down := verb == "descend_fort"
+			if Fortifications.is_wall_deck(building):
+				if is_prone(actor):
+					return "denied"
+				var result := Fortifications.climb_wall(self, player, id, building, down)
+				if player.has("fort_climb"):
+					trenches.stop(actor)
+					river.stop(actor)
+					for field in ["work_on", "work_line", "bow_draw"]:
+						intents[actor].erase(field)
+					intents[actor].running = false
+					intents[actor].input_until = clock
+				return result
+			if down:
+				return "fort_descended" if player.get("fort_stand") == id and Fortifications.descend(self, player) else "denied"
 			return Fortifications.ascend(self, player, owner, id)
-		"descend_fort":
-			return "fort_descended" if player.get("fort_stand") == id and Fortifications.descend(self, player) else "denied"
 	if not near_entrance(player, building):
 		return "near_entrance"
 	if float(building.progress) < 100.0:
@@ -2995,7 +3028,10 @@ func _destroy_building(id: String, building: Dictionary, count_loss := true) -> 
 	_bridges_changed = true
 	for group in [data.players, data.npcs]:
 		for record: Dictionary in group.values():
-			if record.get("fort_stand") == id:
+			if record.get("fort_climb", {}).get("wall") == id:
+				Fortifications.cancel_climb(self, record)
+				record.health = maxf(1.0, float(record.health) - 12.0)
+			elif record.get("fort_stand") == id:
 				Fortifications.descend(self, record)
 				record.health = maxf(1.0, float(record.health) - 12.0)
 	var owner: String = building.owner
@@ -3378,6 +3414,7 @@ func respawn(id: String, player: Dictionary) -> void:
 		{"owner": settlement_owner(id)}, true)
 	fallen.forget(id)
 	prologue.forget(id)
+	player.erase("fort_climb")
 	player.erase("fort_stand")
 	player.erase("fort_height")
 	player.erase("asleep")

@@ -103,6 +103,14 @@ const RESULTS := {
 	"oil_guard_set": ["Дежурный стражник будет выливать масло.", "A nearby guard will pour the oil."],
 	"oil_guard_removed": ["Котёл переведён на ручное управление.", "The cauldron is set to manual control."],
 	"fort_climbed": ["Вы на укреплении.", "On the fortification."],
+	"fort_ladder_near": ["Подойдите ближе к лестнице или стене.", "Approach the ladder or wall."],
+	"fort_ladder_missing": ["На этом участке стены нужна лестница.", "This wall section needs a ladder."],
+	"fort_ladder_blocked": ["Подход к лестнице загорожен.", "The ladder landing is blocked."],
+	"fort_ladder_busy": ["Лестница занята.", "The ladder is in use."],
+	"fort_ladder_installed": ["Лестница установлена.", "Ladder installed."],
+	"fort_ladder_removed": ["Лестница снята.", "Ladder removed."],
+	"fort_ladder_ascending": ["Вы поднимаетесь по лестнице.", "Climbing up the ladder."],
+	"fort_ladder_descending": ["Вы спускаетесь по лестнице.", "Climbing down the ladder."],
 	"fort_descended": ["Спустились с укрепления.", "Off the fortification."],
 	"fort_guard_order": ["Лучник идёт на укрепление.", "An archer is heading to the fortification."],
 	"fort_needs_guard": ["Нужен свободный лучник.", "An available archer is required."],
@@ -1890,6 +1898,8 @@ func _feedback(code: String) -> void:
 			resident_inventory_view.set_message(text)
 		else:
 			hud.notify(text)
+		if panel == "building_use" and code in ["fort_ladder_ascending", "fort_ladder_descending"]:
+			toggle_panel("")
 		if panel == "resident_book" and is_instance_valid(resident_book):
 			resident_book.show_message(text)
 		if code.get_slice(":", 0) in ["placed", "fence_placed"] and not selected_build.is_empty():
@@ -1925,7 +1935,8 @@ func _physics_process(delta: float) -> void:
 			_update_bow_reticle()
 		else:
 			_end_bow_draw()
-	var blocked := _modal_open() or panel in ["inventory", "clan", "hero"] or (panel == "resident_book" and not resident_zone_selecting)
+	var climbing := player_record().has("fort_climb")
+	var blocked := climbing or _modal_open() or panel in ["inventory", "clan", "hero"] or (panel == "resident_book" and not resident_zone_selecting)
 	var map_direction := Vector2.ZERO
 	if not blocked and not get_viewport().gui_get_focus_owner() is LineEdit:
 		map_direction = _movement_direction()
@@ -1955,7 +1966,7 @@ func _physics_process(delta: float) -> void:
 		prediction.sent(session.send_move(move[0], running, blocking, crouching), move[0], running, blocking, crouching)
 	if not session.server_mode:
 		prediction.advance(delta)
-		if prediction.active and not frame.get("players", {}).get(own_id, {}).has("fort_stand"):
+		if prediction.active and not climbing and not player_record().has("fort_stand"):
 			view.lead_player(prediction.position)
 	_mark_trench(blocked)
 	if felling == Vector2i.MAX or blocked:
@@ -3118,8 +3129,23 @@ func _refresh_building_use() -> void:
 			detail += "\n" + hud.cost_text(forts.upgrade_price(building), frame.get("available_materials", {}))
 			actions.append([loc("Укрепить", "Fortify"), "fortify"])
 		if forts.deck_height(building) > 0.0:
-			var aboard: bool = frame.get("players", {}).get(own_id, {}).get("fort_stand") == active_building
-			actions.append([loc("Спуститься", "Descend") if aboard else loc("Подняться", "Climb"), "descend_fort" if aboard else "ascend_fort"])
+			var hero := player_record()
+			var aboard: bool = hero.get("fort_stand") == active_building
+			var climb_action := "descend_fort" if aboard else "ascend_fort"
+			if not forts.is_wall_deck(building):
+				actions.append([loc("Спуститься", "Descend") if aboard else loc("Подняться", "Climb"), climb_action])
+			elif building.has("fort_ladder"):
+				var at_foot: bool = player_position().distance_to(point(building) + Vector2(forts.WallLadder.direction(building))) <= forts.WallLadder.FOOT_REACH
+				var label := loc("Спуститься по лестнице", "Climb down the ladder") if aboard else loc("Подняться по лестнице", "Climb up the ladder")
+				actions.append([label, climb_action, strategy or (not aboard and (not at_foot or hero.has("fort_stand")))])
+				if near and at_foot and not hero.has("fort_stand") and not strategy:
+					actions.append([loc("Снять лестницу", "Remove ladder"), "remove_fort_ladder"])
+				elif not aboard and not strategy:
+					detail += "\n" + loc("Подойдите к основанию лестницы.", "Stand at the foot of the ladder.")
+			else:
+				detail += "\n" + loc("Лестница · %s", "Ladder · %s") % hud.cost_text(forts.LADDER_COST, frame.get("available_materials", {}))
+				detail += "\n" + loc("Подойдите к стене с той стороны, где нужна лестница.", "Approach the wall from the side where you want the ladder.")
+				actions.append([loc("Поставить лестницу", "Install ladder"), "install_fort_ladder", strategy or not near or hero.has("fort_stand")])
 			actions.append([loc("Назначить или отозвать лучника", "Post or recall archer"), "post_wall_guard"])
 		if forts.can_mount(building) and upgrade_to.is_empty():
 			detail += "\n" + loc("Крепление для баллисты · %s", "Ballista mount · %s") % hud.cost_text(forts.MOUNT_COST, frame.get("available_materials", {}))
