@@ -13,7 +13,8 @@ const HEROES := ["dmitry", "eugene", "gogi", "ann", "lumi", "elen"]
 const HERO_PITCH := 1.12
 const MAN := "artyom"
 const WOMAN := "elizaveta"
-const WOMEN := ["Mira", "Vera", "Darya", "Lada", "Мира", "Вера", "Дарья", "Лада", "Алёна"]
+## Keep names from older worlds so rescued residents retain their voices.
+const WOMEN := ["Ивена", "Снежа", "Береслава", "Ясена", "Лесана", "Огнея", "Mira", "Vera", "Darya", "Lada", "Мира", "Вера", "Дарья", "Лада", "Алёна"]
 const DB := {"death": 0.0, "hurt": -2.0, "roar": 0.0, "arrive": 3.0, "move": 2.0, "cheer": 1.0}
 ## Two people never start to speak within this time. Cries of pain do not wait.
 const SPEECH_GAP := 1.6

@@ -41,8 +41,8 @@ const GIFTS := {"leather": 3, "iron_ingot": 2, "metal_parts": 2, "seeds": 4}
 const TRINKETS := ["fang_amulet", "herb_amulet", "might_ring", "swift_ring"]
 const DEN_GOODS := {"raw_venison": 4, "leather": 3, "remedy": 2}
 const TITLES := {
-	"caravan": ["Караван с добычей", "Plunder caravan"], "trader": ["Раненый торговец", "Wounded trader"],
-	"wolves": ["Стая волков", "Wolf pack"],
+	"caravan": ["Обоз Серых Плащей", "Greycloak convoy"], "trader": ["Раненый коробейник", "Wounded peddler"],
+	"wolves": ["Стая с пустошей", "Wasteland pack"],
 }
 const SIDES := [["к востоку", "east"], ["к юго-востоку", "south-east"], ["к югу", "south"], ["к юго-западу", "south-west"],
 	["к западу", "west"], ["к северо-западу", "north-west"], ["к северу", "north"], ["к северо-востоку", "north-east"]]

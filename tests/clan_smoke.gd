@@ -143,8 +143,8 @@ func check_raids() -> void:
 		check(raid.state == "completed" and raid.repelled and sim.data.raids_repelled[village.owner] == wave, "count victory %d" % wave)
 		sim.clock += RaidRules.AFTERMATH + 0.5
 		sim.raid.advance(0.25)
-		var wait: float = float(sim.data.first_raid.due_at) - sim.calendar_time()
-		check(sim.data.first_raid.state == "scheduled" and absf(wait - 2.0 * Calendar.DAY_SECONDS) < 1.0, "two days between raids")
+		var interval := float(sim.data.first_raid.due_at) - float(raid.due_at)
+		check(sim.data.first_raid.state == "scheduled" and is_equal_approx(interval, 2.0 * Calendar.DAY_SECONDS), "two days between raid starts")
 	var lost := RaidRules.schedule_next({"serial": 3, "wave": 3, "repelled": false}, 0)
 	check(int(lost.wave) == 3 and int(lost.serial) == 4, "a lost raid does not make the next one stronger")
 

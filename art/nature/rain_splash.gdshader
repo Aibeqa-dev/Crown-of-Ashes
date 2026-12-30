@@ -21,14 +21,28 @@ void vertex() {
 
 float splashes(vec2 at, vec2 right, vec2 ahead, float rise, float flat_ground, float layer) {
 	vec2 cell = floor(at / CELL);
+	// Centers vary by 0.35 cells, spray spreads by at most 1.25 * 0.10.
+	// A vertical jump projects only along the camera's forward direction.
+	float bead = max(0.015, pixel * 1.25);
+	float reach = 0.35 * CELL + 0.125 + bead;
+	vec2 jump = ahead * (rise * 1.25 * 0.60 * 0.25);
+	vec2 lower = min(vec2(0.0), jump) - reach;
+	vec2 upper = max(vec2(0.0), jump) + reach;
 	float light = 0.0;
 	for (int x = -1; x <= 1; x++) {
 		for (int y = -1; y <= 1; y++) {
 			vec2 home = cell + vec2(float(x), float(y));
+			vec2 offset = at - (home + 0.5) * CELL;
+			if (any(lessThan(offset, lower)) || any(greaterThan(offset, upper))) {
+				continue;
+			}
 			float phase = clock * 1.55 + hash4(vec3(home, layer)).x * 7.0;
-			vec4 dice = hash4(vec3(home, floor(phase) + layer * 57.0));
 			float age = fract(phase) / 0.42;
-			if (age >= 1.0 || dice.z > amount * 0.85 + 0.1) {
+			if (age >= 1.0) {
+				continue;
+			}
+			vec4 dice = hash4(vec3(home, floor(phase) + layer * 57.0));
+			if (dice.z > amount * 0.85 + 0.1) {
 				continue;
 			}
 			float size = mix(0.6, 1.25, dice.w);
@@ -39,7 +53,6 @@ float splashes(vec2 at, vec2 right, vec2 ahead, float rise, float flat_ground, f
 			light += 0.38 * flat_ground * (1.0 - age) * (1.0 - age) * (1.0 - smoothstep(0.0, edge, front));
 			// Droplets jump up and out. What is higher covers ground that is farther from the camera.
 			vec2 seen = vec2(dot(q, right), dot(q, ahead));
-			float bead = max(0.015, pixel * 1.25);
 			float spread = size * 0.10 * age + bead;
 			if (abs(seen.x) > spread || seen.y < -spread || seen.y > spread + rise * size * 0.60 * age * (1.0 - age)) {
 				continue;
@@ -65,7 +78,7 @@ void fragment() {
 	facing *= -sign(dot(facing, ahead));
 	float open = smoothstep(0.45, 0.80, facing.y);
 	float light = 0.0;
-	if (open > 0.0 && depth > 0.0) {
+	if (open > 0.0 && depth > 0.0 && pixel < 0.045) {
 		vec2 along = normalize(ahead.xz);
 		vec2 right = normalize(INV_VIEW_MATRIX[0].xz);
 		float rise = length(ahead.xz) / max(0.2, abs(ahead.y));

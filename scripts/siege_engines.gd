@@ -1,5 +1,5 @@
 extends RefCounted
-## Siege engines of the barbarians: a ram that breaks gates and a catapult that shells the village.
+## Siege engines of the barbarians: a ram that breaks gates and a Siege Hewer that shells the village.
 ## An engine is a member of the raid like a raider, but raiders have to push it. Without a crew it stands still.
 ## The server runs the engines and the stones in the air, the client reads names, looks and tips.
 
@@ -7,9 +7,9 @@ const Clans = preload("res://scripts/clans.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const KINDS := {
 	"ram": {
-		"ru": "Таран", "en": "Battering Ram",
-		"omen_ru": "Слышен скрип колёс: варвары тащат таран к воротам.",
-		"omen_en": "Wheels creak in the distance: the barbarians are dragging a ram to the gates.",
+		"ru": "Таран «Зубр»", "en": "Aurochs Ram",
+		"omen_ru": "Слышен скрип колёс: Серые Плащи тащат таран к воротам.",
+		"omen_en": "Wheels creak in the distance: the Greycloaks are dragging a ram to the gates.",
 		"tip_ru": "Рубите таран топором или перебейте тех, кто его толкает", "tip_en": "Chop the ram with an axe or kill those who push it",
 		"broken_ru": "Таран разбит!", "broken_en": "The ram is broken!",
 		"from": 2, "second": 7, "health": 340.0, "speed": 1.0, "interval": 2.6, "wall": 26.0, "wreck": 14.0,
@@ -18,17 +18,17 @@ const KINDS := {
 		"loot": {"wood": 8, "rope": 2, "iron_ingot": 1},
 	},
 	"catapult": {
-		"ru": "Катапульта", "en": "Catapult",
-		"omen_ru": "За холмом стучат топоры: варвары собирают катапульту.",
-		"omen_en": "Axes knock behind the hill: the barbarians are building a catapult.",
+		"ru": "Камнемёт «Осадник»", "en": "Siege Hewer",
+		"omen_ru": "За холмом стучат топоры: Серые Плащи собирают камнемёт.",
+		"omen_en": "Axes knock behind the hill: the Greycloaks are building a Siege Hewer.",
 		"tip_ru": "Она бьёт издалека: выйдите за стены и сломайте её", "tip_en": "It strikes from afar: leave the walls and break it",
-		"broken_ru": "Катапульта сломана!", "broken_en": "The catapult is broken!",
+		"broken_ru": "Камнемёт разрушен!", "broken_en": "The Siege Hewer is broken!",
 		"from": 3, "second": 9, "health": 240.0, "speed": 0.85, "interval": 9.0, "wreck": 20.0, "power": 30.0, "radius": 1.5,
 		"slots": [Vector2(-0.52, -0.95), Vector2(0.52, -0.95)],
 		"loot": {"wood": 6, "rope": 4, "stone": 6},
 	},
 }
-## The catapult rolls until it is this close to its goal, and throws at most so far.
+## The Siege Hewer rolls until it is this close to its goal, and throws at most so far.
 const SIEGE_RANGE := 11.0
 const THROW_RANGE := 14.0
 const THROW_NEAR := 4.0

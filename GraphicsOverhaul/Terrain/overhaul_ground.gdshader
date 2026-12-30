@@ -73,12 +73,14 @@ void face(inout vec3 stone, inout vec3 crag, vec2 uv, vec2 dx, vec2 dy, float sh
 }
 
 void lay(inout vec3 tone, inout vec3 relief, vec2 uv, vec2 dx, vec2 dy, float layer, vec3 paint, float weight, float bumps) {
-	if (weight < 0.004) {
+	// At the maximum possible height (1.0), over() still gives zero below this threshold.
+	const float SOFTNESS = 0.22;
+	if (weight < SOFTNESS / (1.0 + 2.0 * SOFTNESS)) {
 		return;
 	}
 	vec3 tex = textureGrad(layer_color, vec3(uv, layer), dx, dy).rgb * 2.0;
 	vec3 shape = textureGrad(layer_shape, vec3(uv, layer), dx, dy).rgb;
-	float share = over(weight, shape.b, 0.22);
+	float share = over(weight, shape.b, SOFTNESS);
 	tone = mix(tone, tex * paint, share);
 	relief = mix(relief, vec3((shape.rg - 0.5) * bumps, shape.b), share);
 }
@@ -223,27 +225,34 @@ void fragment() {
 		// Deep gaps between blades and stones stay dark.
 		tone *= 0.78 + 0.34 * relief.b;
 		tone *= 1.0 - UV2.y * UV2.y * 0.30;
-		// Water gathers in ruts, on trodden earth and in the hollows of the relief, and never on a slope.
-		float hollow = medium.r * 0.50 + broad.b * 0.28 + fine.b * 0.10 + 0.20 * rut + 0.11 * trodden + 0.05 * track
-			- 0.13 * relief.b - 0.10 * litter;
-		float shore = 1.0 - MOST_PUDDLES * soaked;
-		float level = (1.0 - smoothstep(0.02, 0.10, slope)) * (1.0 - rock) * (1.0 - verge) * smoothstep(0.0, 0.25, soaked);
-		float puddle = smoothstep(shore * 0.72, shore * 0.72 + 0.045, hollow) * level;
-		float mud = max(puddle, smoothstep(shore * 0.72 - 0.14, shore * 0.72 + 0.01, hollow) * level);
-		float damp = max(soaked, 0.8 * rain);
-		tone *= 1.0 - damp * thirst * (0.36 + 0.24 * mud);
-		// Shallow water keeps the color of its bed and takes some of the sky.
-		vec3 pool = tone * vec3(0.42, 0.43, 0.42) + sky_tone * 0.30;
-		tone = mix(tone, pool, puddle);
-		roughness = mix(dry, dry * 0.72, damp * (0.4 + 0.6 * thirst));
-		roughness = mix(roughness, 0.42, mud * thirst);
-		roughness = mix(roughness, 0.06, puddle);
+		float puddle = 0.0;
+		roughness = dry;
+		if (soaked > 0.0 || rain > 0.0) {
+			// Water gathers in ruts, on trodden earth and in the hollows of the relief, and never on a slope.
+			float hollow = medium.r * 0.50 + broad.b * 0.28 + fine.b * 0.10 + 0.20 * rut + 0.11 * trodden + 0.05 * track
+				- 0.13 * relief.b - 0.10 * litter;
+			float shore = 1.0 - MOST_PUDDLES * soaked;
+			float level = (1.0 - smoothstep(0.02, 0.10, slope)) * (1.0 - rock) * (1.0 - verge) * smoothstep(0.0, 0.25, soaked);
+			puddle = smoothstep(shore * 0.72, shore * 0.72 + 0.045, hollow) * level;
+			float mud = max(puddle, smoothstep(shore * 0.72 - 0.14, shore * 0.72 + 0.01, hollow) * level);
+			float damp = max(soaked, 0.8 * rain);
+			tone *= 1.0 - damp * thirst * (0.36 + 0.24 * mud);
+			// Shallow water keeps the color of its bed and takes some of the sky.
+			vec3 pool = tone * vec3(0.42, 0.43, 0.42) + sky_tone * 0.30;
+			tone = mix(tone, pool, puddle);
+			roughness = mix(dry, dry * 0.72, damp * (0.4 + 0.6 * thirst));
+			roughness = mix(roughness, 0.42, mud * thirst);
+			roughness = mix(roughness, 0.06, puddle);
+			highlights = mix(highlights + 0.12 * damp + 0.14 * mud * thirst, 0.55, puddle);
+		}
 		roughness -= 0.22 * smoothstep(0.24, 0.45, wetness);
-		highlights = mix(highlights + 0.12 * damp + 0.14 * mud * thirst, 0.55, puddle);
-		float frost = frost_at(broad, medium, fine.g, slope * 0.59 + 0.3 * rut + 0.36 * verge + 0.25 * trodden);
-		tone = mix(tone, SNOW_TONE * (0.86 + 0.20 * fine.g), frost * (0.90 + 0.10 * relief.b));
-		roughness = mix(roughness, 0.80, frost);
-		highlights = mix(highlights, 0.25, frost);
+		float frost = 0.0;
+		if (snow > 0.0) {
+			frost = frost_at(broad, medium, fine.g, slope * 0.59 + 0.3 * rut + 0.36 * verge + 0.25 * trodden);
+			tone = mix(tone, SNOW_TONE * (0.86 + 0.20 * fine.g), frost * (0.90 + 0.10 * relief.b));
+			roughness = mix(roughness, 0.80, frost);
+			highlights = mix(highlights, 0.25, frost);
+		}
 		if (detail) {
 			// Texture space follows the world axes, so the bump is turned into view space directly.
 			vec2 lean = (relief.xy * 1.8 + relief_bump * rock) * (1.0 - 0.75 * frost) * (1.0 - puddle)

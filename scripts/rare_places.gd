@@ -7,13 +7,13 @@ extends RefCounted
 const World = preload("res://scripts/world_system.gd")
 const DenBear = preload("res://scripts/den_bear.gd")
 const KINDS := {
-	"smithy": {"title": ["Старая кузница", "Old smithy"], "letter": ["К", "S"], "boon": "ballista",
+	"smithy": {"title": ["Кузня Первой искры", "Sparkfall smithy"], "letter": ["К", "S"], "boon": "ballista",
 		"crew": ["enforcer", "sentry", "enforcer", "sentry"], "goods": {"iron_ingot": 6, "metal_parts": 4}},
-	"mine": {"title": ["Заброшенная шахта", "Abandoned mine"], "letter": ["Ш", "M"], "boon": "blade",
+	"mine": {"title": ["Шахта Падшего короля", "Mine of the Lost King"], "letter": ["Ш", "M"], "boon": "blade",
 		"crew": ["enforcer", "enforcer", "enforcer", "sentry"], "goods": {"iron_ore": 12}},
-	"shrine": {"title": ["Заброшенное святилище", "Forsaken shrine"], "letter": ["Д", "H"], "boon": "walls",
+	"shrine": {"title": ["Двор забытых клятв", "Hall of Broken Oaths"], "letter": ["Д", "H"], "boon": "walls",
 		"crew": [], "goods": {"remedy": 3, "bandage": 3}},
-	"den": {"title": ["Медвежье логово", "Bear den"], "letter": ["М", "B"], "boon": "",
+	"den": {"title": ["Медвежий распадок", "Bear hollow"], "letter": ["М", "B"], "boon": "",
 		"crew": [], "goods": {"animal_fat": 2}},
 }
 const BLADE := "dawn_blade"

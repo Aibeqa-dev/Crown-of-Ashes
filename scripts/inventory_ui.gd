@@ -14,6 +14,7 @@ const Heroes = preload("res://scripts/heroes.gd")
 const Gear = preload("res://scripts/hero_gear.gd")
 const Services = preload("res://scripts/settlement_services.gd")
 const CharacterPreview = preload("res://scripts/character_preview_3d.gd")
+const Guide = preload("res://scripts/item_guide.gd")
 const SLOT_COUNT := PACK.SLOT_COUNT
 const QUICK_COUNT := PACK.HOTBAR_COUNT
 const BAG_SLOT_COUNT := PACK.BACKPACK_COUNT
@@ -43,50 +44,50 @@ const STAT_ROWS := {
 const LESS_IS_BETTER := ["breath", "warmth"]
 const PANE_WIDTH := 1230.0
 const ITEM_NAMES := {
-	"branch": ["Ветка", "Branch"],
-	"wood": ["Древесина", "Timber"],
-	"stone": ["Камень", "Stone"],
-	"log": ["Бревно", "Log"],
-	"firewood": ["Дрова", "Firewood"],
-	"axe": ["Каменный топор", "Stone axe"],
-	"pickaxe": ["Каменная кирка", "Stone pickaxe"],
-	"shovel": ["Лопата", "Shovel"],
-	"stone_knife": ["Каменный нож", "Stone knife"],
-	"stone_sword": ["Каменный меч", "Stone sword"],
-	"bow": ["Лук", "Bow"], "arrow": ["Стрела", "Arrow"],
-	"fiber": ["Растительное волокно", "Plant fiber"], "reed": ["Тростник", "Reeds"],
-	"clay": ["Глина", "Clay"], "iron_ore": ["Железная руда", "Iron ore"],
-	"cotton": ["Хлопок", "Cotton"], "seeds": ["Семена", "Seeds"],
-	"herbs": ["Лечебные травы", "Medicinal herbs"], "animal_fat": ["Животный жир", "Animal fat"],
-	"rope": ["Верёвка", "Rope"], "plank": ["Доска", "Plank"],
-	"iron_ingot": ["Железный слиток", "Iron ingot"], "nails": ["Набор гвоздей", "Set of nails"],
-	"remedy": ["Снадобье", "Remedy"], "bandage": ["Бинт", "Bandage"],
-	"water": ["Вода", "Water"], "eggs": ["Яйца", "Eggs"],
-	"camp_meal": ["Походная еда", "Camp meal"], "meal": ["Блюдо", "Meal"],
-	"cloth": ["Ткань", "Cloth"], "clothing": ["Одежда", "Clothing"], "shorts": ["Шорты", "Shorts"],
-	"metal_parts": ["Металлические детали", "Metal parts"], "iron_pickaxe": ["Железная кирка", "Iron pickaxe"],
-	"iron_shovel": ["Железная лопата", "Iron shovel"],
-	"iron_sword": ["Железный меч", "Iron sword"],
-	"dawn_blade": ["Рассветный клинок", "Dawn blade"],
-	"iron_knife": ["Железный нож", "Iron knife"],
-	"iron_shield": ["Железный щит", "Iron shield"],
-	"raw_meat": ["Сырая свинина", "Raw pork"], "pig_hide": ["Свиная шкура", "Pig hide"],
-	"raw_chicken": ["Сырая курица", "Raw chicken"], "roast_chicken": ["Жареная курица", "Roast chicken"],
-	"fried_eggs": ["Яичница", "Fried eggs"],
-	"raw_venison": ["Сырая оленина", "Raw venison"], "roast_venison": ["Жареная оленина", "Roast venison"],
-	"deer_hide": ["Оленья шкура", "Deer hide"], "wolf_hide": ["Волчья шкура", "Wolf pelt"],
-	"bear_hide": ["Медвежья шкура", "Bear pelt"], "bear_cloak": ["Медвежий плащ", "Bear cloak"],
-	"chicken_skin": ["Куриная кожа", "Chicken skin"], "feather": ["Перья", "Feathers"],
-	"roast_meat": ["Жареная свинина", "Roast pork"], "leather": ["Выделанная кожа", "Cured leather"],
-	"leather_clothing": ["Кожаная одежда", "Leather clothing"], "padded_clothing": ["Стёганая одежда", "Padded clothing"],
-	"leather_helmet": ["Кожаный шлем", "Leather helmet"], "leather_armor": ["Кожаный доспех", "Leather armour"],
-	"leather_gloves": ["Кожаные перчатки", "Leather gloves"], "leather_greaves": ["Кожаные поножи", "Leather greaves"],
-	"leather_boots": ["Кожаные сапоги", "Leather boots"], "wolf_mantle": ["Волчья накидка", "Wolf mantle"],
-	"iron_helmet": ["Железный шлем", "Iron helmet"], "iron_pauldrons": ["Железные наплечники", "Iron pauldrons"],
-	"iron_armor": ["Железный доспех", "Iron armour"], "iron_gloves": ["Железные рукавицы", "Iron gauntlets"],
-	"iron_greaves": ["Железные поножи", "Iron greaves"], "iron_boots": ["Железные сапоги", "Iron boots"],
-	"fang_amulet": ["Амулет из клыков", "Fang amulet"], "herb_amulet": ["Травяной оберег", "Herb amulet"],
-	"might_ring": ["Кольцо силы", "Ring of might"], "swift_ring": ["Кольцо ветра", "Ring of the wind"],
+	"branch": ["Сухая ветка", "Dry branch"],
+	"wood": ["Тёсаная древесина", "Hewn timber"],
+	"stone": ["Серый камень", "Grey stone"],
+	"log": ["Смолистое бревно", "Resinous log"],
+	"firewood": ["Колотые дрова", "Split firewood"],
+	"axe": ["Топор первопроходца", "Trail axe"],
+	"pickaxe": ["Кирка старателя", "Prospector’s pickaxe"],
+	"shovel": ["Земляная лопата", "Earth shovel"],
+	"stone_knife": ["Кремнёвый нож", "Flint knife"],
+	"stone_sword": ["Меч из сланца", "Slate sword"],
+	"bow": ["Охотничий лук", "Hunter’s bow"], "arrow": ["Кремнёвая стрела", "Flint arrow"],
+	"fiber": ["Луговое волокно", "Meadow fibre"], "reed": ["Речной тростник", "River reeds"],
+	"clay": ["Сырая глина", "Wet clay"], "iron_ore": ["Бурая железная руда", "Brown iron ore"],
+	"cotton": ["Дикий хлопок", "Wild cotton"], "seeds": ["Горсть семян", "Handful of seeds"],
+	"herbs": ["Целебные травы", "Healing herbs"], "animal_fat": ["Звериный жир", "Beast fat"],
+	"rope": ["Плетёная верёвка", "Braided rope"], "plank": ["Строганая доска", "Planed plank"],
+	"iron_ingot": ["Слиток кричного железа", "Bloom iron ingot"], "nails": ["Кованые гвозди", "Forged nails"],
+	"remedy": ["Снадобье травника", "Herbalist’s remedy"], "bandage": ["Травяной бинт", "Herbal bandage"],
+	"water": ["Ключевая вода", "Spring water"], "eggs": ["Птичьи яйца", "Fowl eggs"],
+	"camp_meal": ["Каша путника", "Wayfarer’s porridge"], "meal": ["Похлёбка артели", "Crew stew"],
+	"cloth": ["Хлопковая ткань", "Cotton cloth"], "clothing": ["Рубаха поселенца", "Settler’s tunic"], "shorts": ["Походные шорты", "Trail shorts"],
+	"metal_parts": ["Железные скобы", "Iron fittings"], "iron_pickaxe": ["Кованая кирка", "Forged pickaxe"],
+	"iron_shovel": ["Кованая лопата", "Forged shovel"],
+	"iron_sword": ["Меч дозорного", "Watch sword"],
+	"dawn_blade": ["Клинок «Угасший венец»", "Blade of the Fallen Crown"],
+	"iron_knife": ["Нож разведчика", "Scout’s knife"],
+	"iron_shield": ["Щит заставы", "Outpost shield"],
+	"raw_meat": ["Парная свинина", "Fresh pork"], "pig_hide": ["Шкура кабана", "Boar hide"],
+	"raw_chicken": ["Тушка курицы", "Dressed chicken"], "roast_chicken": ["Курица на углях", "Ember chicken"],
+	"fried_eggs": ["Яичница в золе", "Ash-pan eggs"],
+	"raw_venison": ["Свежая оленина", "Fresh venison"], "roast_venison": ["Оленина на вертеле", "Spit-roast venison"],
+	"deer_hide": ["Шкура оленя", "Stag hide"], "wolf_hide": ["Шкура волка", "Wolf hide"],
+	"bear_hide": ["Шкура медведя", "Bear hide"], "bear_cloak": ["Плащ медвежатника", "Bear hunter’s cloak"],
+	"chicken_skin": ["Кожа дикой курицы", "Wildfowl skin"], "feather": ["Маховые перья", "Flight feathers"],
+	"roast_meat": ["Свинина с травами", "Herb-roast pork"], "leather": ["Дублёная кожа", "Tanned leather"],
+	"leather_clothing": ["Охотничья куртка", "Hunter’s jacket"], "padded_clothing": ["Стёганый кафтан", "Quilted coat"],
+	"leather_helmet": ["Шлем ловчего", "Trapper’s helm"], "leather_armor": ["Доспех ловчего", "Trapper’s vest"],
+	"leather_gloves": ["Перчатки ловчего", "Trapper’s gloves"], "leather_greaves": ["Поножи ловчего", "Trapper’s greaves"],
+	"leather_boots": ["Сапоги ловчего", "Trapper’s boots"], "wolf_mantle": ["Накидка серой стаи", "Grey pack mantle"],
+	"iron_helmet": ["Шлем венценосца", "Crown helm"], "iron_pauldrons": ["Наплечники венценосца", "Crown pauldrons"],
+	"iron_armor": ["Латы венценосца", "Crown plate"], "iron_gloves": ["Рукавицы венценосца", "Crown gauntlets"],
+	"iron_greaves": ["Поножи венценосца", "Crown greaves"], "iron_boots": ["Сапоги венценосца", "Crown boots"],
+	"fang_amulet": ["Клык вожака", "Packlord’s fang"], "herb_amulet": ["Оберег лугов", "Meadow charm"],
+	"might_ring": ["Перстень горна", "Forge ring"], "swift_ring": ["Кольцо ласточки", "Swallow ring"],
 }
 
 class ItemSlot extends Button:
@@ -100,20 +101,35 @@ class ItemSlot extends Button:
 	var key_label := ""
 	var kind := ""
 	var quantity := 0
+	var durability := 0
 	var highlighted := false
 	var held := false
 	var can_drag := false
 	## An empty slot can show faintly what belongs there.
 	var shadow := ""
 
-	func refresh(item: String, amount: int, selected: bool, equipped: bool) -> void:
-		if [kind, quantity, highlighted, held] == [item, amount, selected, equipped]:
+	func refresh(item: String, amount: int, selected: bool, equipped: bool, remaining := 0) -> void:
+		if kind == item and quantity == amount and highlighted == selected and held == equipped and durability == remaining:
 			return
 		kind = item
 		quantity = amount
+		durability = remaining
 		highlighted = selected
 		held = equipped
 		queue_redraw()
+
+	# The bar belongs to the first copy in a stack. A last use must still be visible.
+	static func draw_durability(slot: Control, item: String, remaining: int) -> void:
+		var maximum := Items.weapon_max_uses(item)
+		if maximum <= 0:
+			return
+		var ratio := clampf(float(remaining) / maximum, 0.0, 1.0)
+		var tint := WORSE if ratio <= 0.2 else (GOLD if ratio <= 0.5 else BETTER)
+		var line := Rect2(6, slot.size.y - 8, slot.size.x - 12, 3)
+		slot.draw_rect(line.grow(1.0), SHADE)
+		slot.draw_rect(line, Color("4b4034"))
+		line.size.x = maxf(1.0, roundf(line.size.x * ratio))
+		slot.draw_rect(line, tint)
 
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
@@ -161,21 +177,26 @@ class ItemSlot extends Button:
 			if icon:
 				var icon_size := minf(size.x, size.y) * .77
 				var position := ((size - Vector2.ONE * icon_size) / 2.0).floor()
+				if durability > 0:
+					position.y -= 2.0
 				draw_texture_rect(icon, Rect2(position + Vector2(0,2), Vector2.ONE * icon_size), false, Color("000000a8"))
 				draw_texture_rect(icon, Rect2(position, Vector2.ONE * icon_size), false,Color(1.12,1.12,1.12))
 		var font := get_theme_default_font()
 		if not key_label.is_empty():
 			draw_string_outline(font, Vector2(7, 16), key_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 5, SHADE)
 			draw_string(font, Vector2(7, 16), key_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, GOLD if held else DIM)
+		var baseline := size.y - (13 if durability > 0 else 7)
 		var level := Items.weapon_level(kind)
 		if level > 1:
-			draw_string_outline(font, Vector2(8, size.y - 7), "II" if level == 2 else "III", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 5, SHADE)
-			draw_string(font, Vector2(8, size.y - 7), "II" if level == 2 else "III", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, GOLD)
+			draw_string_outline(font, Vector2(8, baseline), "II" if level == 2 else "III", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 5, SHADE)
+			draw_string(font, Vector2(8, baseline), "II" if level == 2 else "III", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, GOLD)
 		if quantity > 1:
 			var count := str(quantity)
 			var width := font.get_string_size(count, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-			draw_string_outline(font, Vector2(size.x - width - 7, size.y - 7), count, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 6, SHADE)
-			draw_string(font, Vector2(size.x - width - 7, size.y - 7), count, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, BONE)
+			draw_string_outline(font, Vector2(size.x - width - 7, baseline), count, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 6, SHADE)
+			draw_string(font, Vector2(size.x - width - 7, baseline), count, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, BONE)
+		if durability > 0:
+			draw_durability(self, kind, durability)
 
 class GarmentSlot extends ItemSlot:
 	signal dress_requested(source: int)
@@ -217,6 +238,9 @@ var language := "ru"
 var display_font := Royal.FACE
 var scrim: TextureRect
 var pane: PanelContainer
+var inventory_page: VBoxContainer
+var guide: Guide
+var guide_button: Button
 var world_hotbar: PanelContainer
 var quick_slots: Array[ItemSlot] = []
 var inventory_quick_slots: Array[ItemSlot] = []
@@ -311,10 +335,21 @@ func show_inventory(open: bool) -> void:
 	scrim.visible = open
 	world_hotbar.visible = not open
 	if not open:
+		close_guide()
 		station_id = ""
 		_show_recipes(false)
 		selected_gear = ""
 		select_slot(-1)
+
+func open_guide() -> void:
+	var item := str(_entry(selected).get("item", worn_gear.get(selected_gear, "")))
+	inventory_page.hide()
+	guide.open(item, clan)
+
+func close_guide() -> void:
+	if guide.visible:
+		guide.hide()
+		inventory_page.show()
 
 func set_bindings(labels: Dictionary) -> void:
 	bindings = labels
@@ -351,9 +386,10 @@ func refresh(frame: Dictionary, own_id := "") -> void:
 		var label := _slot_description(entry)
 		var current := index == equipped
 		var slot := _inventory_slot(index)
-		slot.refresh(item, qty, index == selected, current)
+		var remaining := PACK.remaining_durability(entry)
+		slot.refresh(item, qty, index == selected, current, remaining)
 		if index < QUICK_COUNT:
-			quick_slots[index].refresh(item, qty, false, current)
+			quick_slots[index].refresh(item, qty, false, current, remaining)
 			label = _quick_tooltip(index, label)
 			quick_slots[index].tooltip_text = label
 		elif not item.is_empty():
@@ -373,7 +409,7 @@ func refresh(frame: Dictionary, own_id := "") -> void:
 		_show_recipes(false)
 	var station_kind := str(station.get("type", ""))
 	var definition: Resource = Economy.BUILDINGS.get(station_kind)
-	recipe_title.text = _t("Ручной крафт", "Hand crafting") if definition == null else _t(definition.name_ru, definition.name_en)
+	recipe_title.text = _t("Создать вручную", "Craft by hand") if definition == null else _t(definition.name_ru, definition.name_en)
 	var materials: Dictionary = frame.get("available_materials", frame.get("inventory", {}))
 	var totals := materials.duplicate()
 	var stock: Dictionary = station.get("stock", {})
@@ -453,11 +489,11 @@ func select_slot(index: int) -> void:
 		_mark_gear("")
 	var old := _inventory_slot(selected)
 	if old != null:
-		old.refresh(old.kind, old.quantity, false, selected == equipped)
+		old.refresh(old.kind, old.quantity, false, selected == equipped, old.durability)
 	var slot := _inventory_slot(index)
 	selected = index if slot != null else -1
 	if slot != null:
-		slot.refresh(slot.kind, slot.quantity, true, selected == equipped)
+		slot.refresh(slot.kind, slot.quantity, true, selected == equipped, slot.durability)
 	_refresh_selected()
 
 func _inventory_slot(index: int) -> ItemSlot:
@@ -530,7 +566,7 @@ func _refresh_selected() -> void:
 	elif Gear.ITEMS.has(item) or not worn.is_empty():
 		selected_note.text = _gear_note(item if has_item else worn)
 	elif item == "log":
-		selected_note.text = _t("Распилите бревно на древесину вручную или на доски в плотницкой. Можно также расколоть его на дрова.", "Saw the log into timber by hand or planks at a carpenter’s workshop. You can also split it into firewood.")
+		selected_note.text = _t("Распилите бревно на древесину вручную или на доски на плотницком дворе. Можно также расколоть его на дрова.", "Saw the log into timber by hand or planks at the timber yard. You can also split it into firewood.")
 	elif has_item:
 		if qty > 1 and not room:
 			selected_note.text = _t("Для разделения нужна свободная ячейка.", "Splitting needs an empty slot.")
@@ -592,13 +628,23 @@ func _build_inventory() -> void:
 	pane.mouse_filter = Control.MOUSE_FILTER_STOP
 	_pin(pane, Vector2(0.5, 0.5), Rect2(-484, -364, 968, 664))
 	var stack := _column(12)
+	inventory_page = stack
 	pane.add_child(stack)
+	guide = Guide.new()
+	pane.add_child(guide)
+	guide.setup(language, _item_name)
+	guide.closed.connect(close_guide)
+	guide.hide()
 	var heading := _row(18)
 	stack.add_child(heading)
 	var title := _label(_t("Инвентарь", "Inventory"), 33, BONE, true)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.add_child(Royal.image("inventory", Vector2(25, 25)))
 	heading.add_child(title)
+	guide_button = _button(_t("Книга ремёсел", "Crafting handbook"), true)
+	guide_button.tooltip_text = _t("Где добывать и как изготавливать предметы", "Where to find items and how to make them")
+	guide_button.pressed.connect(open_guide)
+	heading.add_child(guide_button)
 	heading.add_child(_label(_t("До %d в стопке", "Up to %d per stack") % PACK.STACK_LIMIT, 15, GOLD))
 	close_button = _button("", false)
 	Royal.close(close_button)
@@ -686,7 +732,7 @@ func _build_inventory() -> void:
 	right.add_child(mode_tabs)
 	var pages := ButtonGroup.new()
 	equipment_tab = _button(_t("Персонаж", "Character"), false)
-	crafting_tab = _button(_t("Ручной крафт", "Hand crafting"), false)
+	crafting_tab = _button(_t("Создать вручную", "Craft by hand"), false)
 	for tab: Button in [equipment_tab, crafting_tab]:
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tab.toggle_mode = true
@@ -809,7 +855,7 @@ func _refresh_equipment(player: Dictionary) -> void:
 		gear_slots[id].refresh(item, 0 if item.is_empty() else 1, id == selected_gear, false)
 		gear_slots[id].tooltip_text = _slot_caption(Gear.slot_name(id, language), _slot_description({"item": item}) if not item.is_empty() else "")
 	held_slot.index = equipped
-	held_slot.refresh(held, int(held_entry.get("qty", 0)), false, not held.is_empty())
+	held_slot.refresh(held, int(held_entry.get("qty", 0)), false, not held.is_empty(), PACK.remaining_durability(held_entry))
 	held_slot.tooltip_text = _slot_caption(_t("В руках", "In hand"), _slot_description(held_entry))
 	if pane.visible and equipment_page.visible:
 		avatar_preview.set_equipment(player.get("appearance", {}), worn_clothing, Items.base_item(held),
@@ -1031,10 +1077,10 @@ func _item_use(item: String) -> String:
 		"stone_knife": return _t("Лёгкое оружие ближнего боя", "Light melee weapon")
 		"stone_sword": return _t("Бьёт сильнее ножа", "Strikes harder than a knife")
 		"iron_knife", "iron_sword": return _t("Урон в ближнем бою: %d", "Melee damage: %d") % int(Items.melee_damage(item))
-		"dawn_blade": return _t("Урон в ближнем бою: %d. Такой не выковать, его нашли в заброшенной шахте.", "Melee damage: %d. No smith can forge it, it was found in the abandoned mine.") % int(Items.melee_damage(item))
+		"dawn_blade": return _t("Урон в ближнем бою: %d. Такой не выковать, его нашли в шахте Падшего короля.", "Melee damage: %d. No smith can forge it, it was found in the Mine of the Lost King.") % int(Items.melee_damage(item))
 		"iron_shield": return _t("Выберите на панели и удерживайте ПКМ для усиленного блока.", "Select on the hotbar and hold RMB to strengthen your block.")
 		"rope": return _t("Свивается вручную из волокон", "Twist by hand from plant fibers")
-		"plank": return _t("Из бревна на верстаке", "Saw a log at the workbench")
+		"plank": return _t("Из бревна на плотницком дворе", "Saw a log at the timber yard")
 		"iron_ingot": return _t("Из железной руды", "Smelt from iron ore")
 		"nails": return _t("Из железного слитка", "Forge from an iron ingot")
 		"raw_meat": return _t("Добывается с диких свиней. Жарится на костре или на кухне.", "Hunted from wild pigs. Roast over a campfire or at the kitchen.")
@@ -1042,7 +1088,7 @@ func _item_use(item: String) -> String:
 		"raw_venison": return _t("Добывается с оленей. Жарится на костре или на кухне.", "Hunted from deer. Roast over a campfire or at the kitchen.")
 		"eggs": return _t("Жарятся на костре или на кухне.", "Fry over a campfire or at the kitchen.")
 		"wolf_hide": return _t("Портной шьёт из шкур стёганую одежду, накидку и амулет.", "The tailor makes padded clothing, a mantle and an amulet from pelts.")
-		"bear_hide": return _t("Из двух шкур портной шьёт медвежий плащ, самый тёплый. Шкуры лежат в медвежьем логове.", "The tailor makes a bear cloak, the warmest one, from two pelts. They lie in the bear den.")
+		"bear_hide": return _t("Из двух шкур портной шьёт плащ медвежатника, самый тёплый. Шкуры лежат в Медвежьем распадке.", "The tailor makes a bear hunter’s cloak, the warmest one, from two pelts. They lie in Bear hollow.")
 		"pig_hide", "deer_hide": return _t("Портной выделывает шкуру с водой.", "The tailor cures the hide with water.")
 		"chicken_skin", "feather": return _t("Для стёганой одежды у портного.", "Used for padded clothing at the tailor.")
 		"animal_fat": return _t("Добывается со свиней, волков и медведя или меняется на верёвки у торговца.", "Obtain from pigs, wolves and the bear or barter for rope at the trader.")

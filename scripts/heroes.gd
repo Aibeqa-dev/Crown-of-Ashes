@@ -21,31 +21,31 @@ const SHARE_RADIUS := 12.0
 const SHARE := 0.5
 
 const BRANCHES := {
-	"warrior": {"ru": "Ратник", "en": "Warrior", "color": Color("c8553b")},
-	"ranger": {"ru": "Следопыт", "en": "Ranger", "color": Color("6f9e57")},
-	"master": {"ru": "Хозяин", "en": "Steward", "color": Color("cf9d43")},
+	"warrior": {"ru": "Страж очага", "en": "Hearthguard", "color": Color("c8553b")},
+	"ranger": {"ru": "Разведчик", "en": "Pathfinder", "color": Color("6f9e57")},
+	"master": {"ru": "Староста", "en": "Village elder", "color": Color("cf9d43")},
 }
 ## `gain` is what one rank adds. The descriptions show the sum of the learned ranks.
 const SKILLS := {
-	"might": {"branch": "warrior", "ranks": 3, "gain": 0.1, "ru": "Тяжёлая рука", "en": "Heavy Hand",
+	"might": {"branch": "warrior", "ranks": 3, "gain": 0.1, "ru": "Сила молота", "en": "Hammer arm",
 		"about_ru": "Оружие бьёт сильнее на %d%%", "about_en": "Weapons hit %d%% harder"},
-	"vigor": {"branch": "warrior", "ranks": 3, "gain": 15.0, "ru": "Крепкое тело", "en": "Tough Body",
+	"vigor": {"branch": "warrior", "ranks": 3, "gain": 15.0, "ru": "Дубовая стать", "en": "Heart of oak",
 		"about_ru": "Здоровья больше на %d", "about_en": "%d more health"},
-	"whirl": {"branch": "warrior", "ranks": 1, "ru": "Вихрь", "en": "Whirlwind",
+	"whirl": {"branch": "warrior", "ranks": 1, "ru": "Круг стали", "en": "Steel arc",
 		"about_ru": "Круговой удар по всем врагам рядом, в полтора раза сильнее обычного", "about_en": "A sweeping blow at every foe nearby, half again as strong",
 		"cooldown": 10.0, "stamina": 25.0, "radius": 2.4, "power": 1.5},
-	"stride": {"branch": "ranger", "ranks": 3, "gain": 0.06, "ru": "Лёгкий шаг", "en": "Light Step",
+	"stride": {"branch": "ranger", "ranks": 3, "gain": 0.06, "ru": "Лисья поступь", "en": "Fox tread",
 		"about_ru": "Шаг и бег быстрее на %d%%", "about_en": "Walk and run %d%% faster"},
-	"breath": {"branch": "ranger", "ranks": 3, "gain": 0.12, "ru": "Ровное дыхание", "en": "Steady Breath",
+	"breath": {"branch": "ranger", "ranks": 3, "gain": 0.12, "ru": "Второе дыхание", "en": "Second wind",
 		"about_ru": "Бег, удары и добыча тратят на %d%% меньше сил", "about_en": "Running, blows and gathering take %d%% less stamina"},
-	"dash": {"branch": "ranger", "ranks": 1, "ru": "Рывок", "en": "Dash",
+	"dash": {"branch": "ranger", "ranks": 1, "ru": "Шаг сквозь дым", "en": "Smoke step",
 		"about_ru": "Бросок в сторону движения. Во время него герой неуязвим", "about_en": "A burst in the direction of movement. Nothing can hurt the hero during it",
 		"cooldown": 5.0, "stamina": 18.0, "speed": 12.0, "seconds": 0.28},
-	"bounty": {"branch": "master", "ranks": 3, "gain": 0.2, "ru": "Щедрая добыча", "en": "Rich Haul",
+	"bounty": {"branch": "master", "ranks": 3, "gain": 0.2, "ru": "Глаз рудознатца", "en": "Prospector’s eye",
 		"about_ru": "Деревья и залежи дают больше на %d%%", "about_en": "Trees and deposits give %d%% more"},
-	"builder": {"branch": "master", "ranks": 3, "gain": 0.25, "ru": "Умелые руки", "en": "Skilled Hands",
+	"builder": {"branch": "master", "ranks": 3, "gain": 0.25, "ru": "Сноровка зодчего", "en": "Mason’s touch",
 		"about_ru": "Герой строит и чинит быстрее на %d%%", "about_en": "The hero builds and repairs %d%% faster"},
-	"rally": {"branch": "master", "ranks": 1, "ru": "Боевой клич", "en": "Rallying Cry",
+	"rally": {"branch": "master", "ranks": 1, "ru": "Зов очага", "en": "Hearth call",
 		"about_ru": "Лечит героя, союзников и охрану рядом на 35 и поднимает мораль", "about_en": "Heals the hero, allies and guards nearby by 35 and lifts morale",
 		"cooldown": 40.0, "stamina": 20.0, "radius": 7.0, "healing": 35.0, "morale": 10.0},
 }

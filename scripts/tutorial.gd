@@ -10,6 +10,7 @@ const Frame = preload("res://scripts/launch_menu.gd")
 const KeyCap = preload("res://scripts/key_cap.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
 const Items = preload("res://scripts/inventory_system.gd")
+const Inventory = preload("res://scripts/inventory_ui.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
 const Prologue = preload("res://scripts/prologue.gd")
 const PROGRESS := "user://tutorial.cfg"
@@ -236,7 +237,7 @@ func _missing() -> String:
 
 func _title() -> String:
 	match step:
-		"shorts": return _t("Найдите шорты", "Find the shorts")
+		"shorts": return _t("Найдите походные шорты", "Find the trail shorts")
 		"camera": return _t("Осмотритесь", "Look around")
 		"gather": return _t("Соберите ветки и камни", "Gather branches and stones")
 		"axe": return _t("Сделайте топор", "Make an axe")
@@ -260,7 +261,7 @@ func _text() -> String:
 		return _t("[%s] — закрыть окно и вернуться к делу", "[%s] — close the window and go on") % client.panel
 	match step:
 		"shorts":
-			return _t("[interact] — надеть шорты", "[interact] — put the shorts on") if _distance() <= NEAR \
+			return _t("[interact] — надеть походные шорты", "[interact] — put the trail shorts on") if _distance() <= NEAR \
 				else _t("Идите к отметке: [move_up] [move_left] [move_down] [move_right] Удерживайте [sprint], чтобы бежать", "Walk to the mark: [move_up] [move_left] [move_down] [move_right] Hold [sprint] to run")
 		"camera":
 			return _t("<wheel> покрутите колесо, чтобы приблизить или отдалить. <wheel_drag> Зажмите колесо и ведите мышь, чтобы повернуть камеру",
@@ -268,11 +269,11 @@ func _text() -> String:
 		"gather", "stones":
 			return _t("Подойдите к отметке. [interact] — подобрать", "Come to the mark. [interact] — pick up")
 		"axe", "pickaxe":
-			var name := _t("Каменный топор", "Stone axe") if step == "axe" else _t("Кирка", "Pickaxe")
-			return _t("Откройте «Ручной крафт» и создайте: %s", "Open “Hand crafting” and make: %s") % name if inventory \
+			var name := Inventory.item_name(step, _language)
+			return _t("Откройте «Создать вручную» и выберите «%s». Где взять материалы, подскажет «Книга ремёсел».", "Find “%s” under Craft by hand. The Crafting handbook lists the sources of each material.") % name if inventory \
 				else _t("[inventory] — открыть инвентарь", "[inventory] — open the inventory")
 		"saw":
-			return _t("Откройте «Ручной крафт» и создайте древесину: из бревна выйдет 4", "Open “Hand crafting” and make timber: a log gives 4") if inventory \
+			return _t("Откройте «Создать вручную» и создайте древесину: из бревна выйдет 4", "Open “Craft by hand” and make timber: a log gives 4") if inventory \
 				else _t("[inventory] — открыть инвентарь", "[inventory] — open the inventory")
 		"hold_axe":
 			var slot := _slot_of(["axe"])
@@ -295,7 +296,7 @@ func _text() -> String:
 		"fight":
 			return _t("<left> — ударить туда, куда смотрит мышь. <right> удерживайте, чтобы закрыться от удара", "<left> — strike where the mouse points. Hold <right> to block a blow")
 		"map":
-			return _t("[map] — закрыть карту. На ней видны лагеря варваров: в одном держат пленного, в других стоят сундуки", "[map] — close the map. It shows barbarian camps: one holds a prisoner, others have chests") if client.panel == "map" \
+			return _t("[map] — закрыть карту. На ней видны лагеря Серых Плащей: в одном держат пленного, в других стоят сундуки", "[map] — close the map. It shows Greycloak camps: one holds a prisoner, others have chests") if client.panel == "map" \
 				else _t("[map] — посмотреть, что вокруг", "[map] — see what is around")
 		"build":
 			if client.panel == "build":
@@ -303,8 +304,8 @@ func _text() -> String:
 					"Choose “%s” and press <left> on level ground. What is missing is shown under the button" % client.hud.building_name("settlement_center"))
 			return _t("[build] — открыть строительство", "[build] — open construction")
 		"advice":
-			return _t("Постройте центр и дом, освободите пленного: он станет жителем. Новый пленный появляется раз в 10 дней. Ешьте, грейтесь у костра и готовьтесь к набегам варваров",
-				"Build the center and a house and free the prisoner, who will become a resident. A new prisoner appears every 10 days. Eat, warm up by a fire and get ready for barbarian raids")
+			return _t("Постройте вечевой двор и избу поселенца. Освободите пленного, чтобы он поселился у вас. Серые Плащи придут на второй день и дальше каждые два дня.",
+				"Build the council yard and a settler’s cottage. Free a captive to gain a resident. The Greycloaks raid on day two and every two days thereafter.")
 	return ""
 
 func _amounts() -> String:

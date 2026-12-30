@@ -127,7 +127,7 @@ func _windows() -> void:
 	client.hud.notify("Постройка завершена: дом")
 	client.hud._refresh_bosses({"state": "active", "bosses": [{"variant": "boss_gundar", "health": 190.0, "max_health": 260.0}]})
 	client.hud.raid_badge.show()
-	client.hud.raid_count.text = "Варваров осталось 5 из 9"
+	client.hud.raid_count.text = "Серых Плащей осталось 5 из 9"
 	client.hud.needs_alerts_plate.show()
 	client.hud.needs_alerts.get_child(0).show()
 	client.hud.needs_alerts.get_child(0).text = "Вы голодны · Поешьте"

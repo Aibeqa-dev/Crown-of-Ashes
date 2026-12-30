@@ -6,6 +6,7 @@ extends RefCounted
 const World = preload("res://scripts/world_system.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const Resources = preload("res://scripts/resource_rules.gd")
+const Pack = preload("res://scripts/pack_inventory.gd")
 
 # The work of one hero. Everybody who digs the same cell adds to it, so two need half the time.
 const DIG_SECONDS := 30.0
@@ -110,6 +111,8 @@ func advance(sim: RefCounted, delta: float) -> void:
 			continue
 		var cell: Vector2i = _digging[id].cell
 		var entry: Dictionary = sim.data.excavations.get_or_add(sim.cell_key(cell), {"x": cell.x, "y": cell.y})
+		if delta > 0.0 and float(entry.get("seconds", 0.0)) < DIG_SECONDS:
+			_digging[id].worked = true
 		entry.seconds = minf(DIG_SECONDS, float(entry.get("seconds", 0.0)) + delta)
 		# Nobody is drowned or buried: the last spadeful waits until the cell is free.
 		if entry.seconds >= DIG_SECONDS and not _is_taken(_frame(sim), cell):
@@ -118,6 +121,10 @@ func advance(sim: RefCounted, delta: float) -> void:
 func _finish(sim: RefCounted, id: String, cell: Vector2i) -> void:
 	for other: String in _digging.keys():
 		if _digging[other].cell == cell:
+			# A completed dig or refill costs each active digger one use, even in co-op.
+			if _digging[other].get("worked", false) and not _is_interrupted(sim, other):
+				var player: Dictionary = sim.data.players[other]
+				Pack.wear_weapon(player.bag, int(player.equipped))
 			stop(other)
 	var key: String = sim.cell_key(cell)
 	if sim.world.is_trench(cell):
