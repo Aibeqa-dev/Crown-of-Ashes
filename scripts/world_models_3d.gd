@@ -94,7 +94,7 @@ const PEOPLE_RIG := "player"
 const PEOPLE := [
 	"worker", "builder", "guard", "miner", "hunter", "farmer", "smith", "cook", "medic", "merchant", "fisher",
 	"archer", "swordsman", "commander", "rival",
-	"boss_ulf", "boss_ragna", "boss_gundar", "boss_morana",
+	"boss_ulf", "boss_ragna", "boss_gundar", "boss_morana", "elshibek",
 	"shieldman", "arsonist", "bowman", "berserker", "sapper", "armored", "standard_bearer", "drummer", "ladderman",
 ]
 const ITEM_SUBSTITUTES := {

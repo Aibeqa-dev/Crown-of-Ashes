@@ -97,7 +97,7 @@ const VICTORY_MORALE := 15.0
 const COMMAND_INTERVALS := {
 	"choose_raid_reward": 0.25,
 	"gather": 0.30, "mine": 0.50, "attack": 0.64, "found": 0.40, "build": 0.30,
-	"rescue": 0.35, "open_chest": 0.35, "light_brazier": 0.35, "tend": 0.35, "transfer": 0.16, "order": 0.22, "slot_move": 0.10,
+	"rescue": 0.35, "open_chest": 0.35, "light_brazier": 0.35, "tend": 0.35, "talk": 0.35, "transfer": 0.16, "order": 0.22, "slot_move": 0.10,
 	"stock_move": 0.10, "home_store": 0.16, "resident_item_move": 0.10,
 	"slot_split": 0.16, "slot_drop": 0.20, "craft": 0.25, "equip": 0.08,
 	"pickup": 0.20, "dig": 0.35, "dig_line": 0.40, "dig_cancel": 0.3, "river": 0.35, "plant": 0.3, "harvest_crop": 0.3, "use_item": 0.3,
@@ -1041,7 +1041,7 @@ func _advance_snowbound(delta: float) -> void:
 		for id: String in data[group]:
 			var actor: Dictionary = data[group][id]
 			# A raid leader in the middle of a special move does not sink.
-			if actor.has("cast") or actor.has("leap") or Raids.Engines.is_engine(actor.get("variant", "")):
+			if actor.has("cast") or actor.has("leap") or rescue.Elshibek.rests(actor) or Raids.Engines.is_engine(actor.get("variant", "")):
 				continue
 			var depth := drifts.depth_at(position(actor), calendar_time(), footprint) if snowy else 0.0
 			if depth <= 0.0 and not snowbound.has(id):
@@ -1289,6 +1289,9 @@ func command(peer: int, action: String, args: Array) -> String:
 		"tend":
 			if args.size() == 1 and args[0] is String and args[0].length() <= 24:
 				return map_events.tend(player, args[0])
+		"talk":
+			if args.size() == 1 and args[0] is String and args[0].length() <= 24:
+				return rescue.Elshibek.talk(self, player, args[0])
 		"transfer":
 			if args.size() == 2 and args[0] is String and args[1] is bool:
 				return warehouse_transfer(owner, player, args[0], args[1])
@@ -3037,7 +3040,7 @@ func attack(id: String, player: Dictionary, direction: Vector2, target_id := "")
 			if not ranged and Items.is_weapon(tool):
 				Pack.wear_weapon(player.bag, index)
 			_adjust_morale(player, HIT_MORALE)
-		"bandit_defeated", "animal_killed", "engine_broken":
+		"bandit_defeated", "animal_killed", "engine_broken", "elshibek_beaten":
 			if not ranged and Items.is_weapon(tool):
 				Pack.wear_weapon(player.bag, index)
 			_adjust_morale(player, VICTORY_MORALE)
@@ -3506,11 +3509,13 @@ func _hit_bandit(actor: Dictionary, bandit_id: String, damage: float, origin: Ve
 	if result in ["bandit_hit", "bandit_blocked"]:
 		combat_until[bandit_id] = clock + COMBAT_DISPLAY_TIME
 	elif result == "bandit_defeated":
-		var kind := "leader" if Raids.Bosses.is_boss(variant) else ("brute" if variant in ["brute", "enforcer", "shieldman"] else "warrior")
+		var kind := "leader" if Raids.Bosses.is_boss(variant) else ("brute" if variant in ["brute", "enforcer", "shieldman", "elshibek"] else "warrior")
 		var engine: bool = Raids.Engines.is_engine(variant)
 		_grant_kill(actor, Heroes.XP["engine" if engine else kind], not camp)
 		if engine:
 			return "engine_broken"
+		if variant == rescue.Elshibek.VARIANT:
+			return "elshibek_beaten"
 	return "engine_hit" if result == "bandit_hit" and Raids.Engines.is_engine(variant) else result
 
 ## The flood takes a raider. The hero who let the water loose gets the experience.
@@ -3654,7 +3659,7 @@ func refresh_moving() -> void:
 			index_snapshot(spatial, kind, id, record)
 	for id: String in data.bandits:
 		var bandit: Dictionary = data.bandits[id]
-		if float(bandit.health) <= 0.0:
+		if float(bandit.health) <= 0.0 and not rescue.Elshibek.rests(bandit):
 			continue
 		var public_bandit := {"raid_id": bandit.get("raid_id", ""), "camp_id": bandit.get("camp_id", ""),
 			"variant": bandit.get("variant", ""), "x": bandit.x, "y": bandit.y,

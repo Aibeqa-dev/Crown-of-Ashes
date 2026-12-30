@@ -19,6 +19,7 @@ const TEND := &"snow/Tend"
 const SLEEP := &"snow/Sleep"
 const WAKE := &"snow/Wake"
 const DIG := &"snow/Dig"
+const SIT := &"snow/Sit"
 const WADE_SECONDS := 0.88
 const CRAWL_SECONDS := 1.20
 const REST_SECONDS := 3.6
@@ -26,6 +27,7 @@ const STRIKE_SECONDS := 0.95
 const TEND_SECONDS := 1.5
 const SLEEP_SECONDS := 4.0
 const DIG_SECONDS := 1.6
+const SIT_SECONDS := 4.0
 # When the blade enters the ground.
 const DIG_BITE := 0.55
 # From the hand on the shaft to the hand on the end of the handle, and from the wrist to the middle of the fist.
@@ -71,6 +73,7 @@ static func install(model: Node3D, player: AnimationPlayer) -> void:
 		library.add_animation(&"Tend", _clip(path, rig, TEND_SECONDS, true, _tend))
 		library.add_animation(&"Sleep", _clip(path, rig, SLEEP_SECONDS, true, _sleep))
 		library.add_animation(&"Wake", _clip(path, rig, Drifts.WAKE_SECONDS, false, _along.bind(_wake_keys())))
+		library.add_animation(&"Sit", _clip(path, rig, SIT_SECONDS, true, _sit))
 		library.add_animation(&"Dig", _clip(path, rig, DIG_SECONDS, true, _dig))
 		_libraries[path] = library
 	player.add_animation_library(LIBRARY, _libraries[path])
@@ -318,6 +321,23 @@ static func _tend(phase: float) -> Dictionary:
 		var out: float = SIDES[side]
 		places["hand" + side] = Vector3(out * 0.14, 0.27 + 0.05 * out * pull, 0.60 - 0.05 * out * pull)
 		places["elbow" + side] = Vector3(out, 0.1, -0.6)
+	return places
+
+# On the ground with the knees up and the forearms on them, tired but at ease.
+static func _sit(phase: float) -> Dictionary:
+	var breath := sin(TAU * phase)
+	var places := {
+		"hips": Vector3(0.0, 0.135, -0.16), "turn": Vector3(-8.0, 0.0, 0.0),
+		"spine": Vector3(18.0 + 1.5 * breath, 0.0, 0.0), "chest": Vector3(14.0 - 2.0 * breath, 0.0, 0.0),
+		"head": Vector3(-8.0 + 2.0 * breath, 9.0 * sin(TAU * phase + 0.7), 0.0),
+	}
+	for side: String in SIDES:
+		var out: float = SIDES[side]
+		places["foot" + side] = Vector3(out * 0.17, ANKLE, 0.36 + 0.03 * out)
+		places["knee" + side] = Vector3(out * 0.30, 1.0, 0.35)
+		places["sole" + side] = Vector3(0.0, 10.0 * out, 0.0)
+		places["hand" + side] = Vector3(out * 0.15, 0.40 + 0.006 * breath, 0.33)
+		places["elbow" + side] = Vector3(out, -0.3, -0.5)
 	return places
 
 # The blade goes down, the handle prises the soil loose, and the load flies to the left.

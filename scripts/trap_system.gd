@@ -281,7 +281,7 @@ func _hurt(sim: RefCounted, id: String, damage: float, device := "") -> void:
 		return
 	# Whoever defends this place learns from it as much as from the kill of a friend.
 	var kind := "leader" if Bosses.is_boss(variant) else ("engine" if Engines.is_engine(variant) \
-		else ("brute" if variant in ["brute", "enforcer", "shieldman"] else "warrior"))
+		else ("brute" if variant in ["brute", "enforcer", "shieldman", "elshibek"] else "warrior"))
 	for hero: String in sim.sessions.values():
 		if sim.position(sim.data.players[hero]).distance_to(place) <= sim.Heroes.SHARE_RADIUS:
 			sim.grant_combat_xp(hero, roundi(sim.Heroes.XP[kind] * sim.Heroes.SHARE), not camp)

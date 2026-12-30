@@ -87,7 +87,7 @@ func _run() -> void:
 				_check(absf(l.rotation.y)>1.4 and absf(r.rotation.y)>1.4 and l.rotation.y*r.rotation.y<0.0,name+" hinges")
 		checked += 1
 		await process_frame
-	_check(checked==70 and structures==21 and people==29,"catalog coverage %d/%d/%d" % [checked, structures, people])
+	_check(checked==71 and structures==21 and people==30,"catalog coverage %d/%d/%d" % [checked, structures, people])
 	if passed: print("ASH_ART_OK ",checked," models, ",structures," structures, ",people," skinned people, hero ",main_height)
 	quit(0 if passed else 1)
 

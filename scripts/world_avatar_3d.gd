@@ -49,7 +49,7 @@ const REQUIRED_BONES := [
 const ROLE_TOOLS := {
 	"guard": "spear", "swordsman": "iron_sword", "archer": "bow", "hunter": "bow", "miner": "pickaxe", "lumberjack": "axe",
 	"farmer": "fork", "smith": "hammer", "cook": "ladle", "medic": "basket", "fisher": "rod", "builder": "hammer",
-	"commander": "iron_sword", "rival": "raid_axe", "sentry": "spear", "enforcer": "iron_sword",
+	"commander": "iron_sword", "rival": "raid_axe", "sentry": "spear", "enforcer": "iron_sword", "elshibek": "iron_sword",
 }
 # What a role carries on the left arm besides the weapon.
 const OFFHAND := {"shieldman": "raid_shield"}

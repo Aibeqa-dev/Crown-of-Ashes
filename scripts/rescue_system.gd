@@ -10,6 +10,7 @@ const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const Places = preload("res://scripts/rare_places.gd")
 const Spirits = preload("res://scripts/shrine_spirits.gd")
 const Village = preload("res://scripts/lost_village.gd")
+const Elshibek = preload("res://scripts/elshibek.gd")
 ## The first captive waits from the first day, then one more may appear every so many days.
 const CAPTIVE_DAYS := 10
 const CAPTIVE_WALK := 60
@@ -47,6 +48,7 @@ const RESCUE_NAMES := ["Ивена", "Твердис", "Снежа", "Рудан
 const ENEMIES := {
 	"sentry": {"health": 34.0, "damage": 6.0, "weapon": "stone_knife"},
 	"enforcer": {"health": 52.0, "damage": 11.0, "weapon": "stone_sword"},
+	Elshibek.VARIANT: Elshibek.KIND,
 }
 const WAITING_FEEDBACK := {
 	"found_first": "rescue_found_first", "needs_home": "rescue_needs_home",
@@ -117,6 +119,7 @@ func ensure_near(origin: Vector2i) -> void:
 	# After the camps, so that these keep the places they had in older versions.
 	Places.settle(self, sim, origin)
 	Village.settle(self, sim, origin)
+	Elshibek.settle(self, sim, origin)
 	_surveys.clear()
 
 func _ensure_camps(sim: RefCounted, origin: Vector2i) -> void:
@@ -237,7 +240,7 @@ func camp_site_open(sim: RefCounted, cell: Vector2i, spacing := CAMP_SPACING) ->
 	return true
 
 ## Sets up a camp with a captive, or with a chest when `wealth` is given. Returns false when the place does not fit.
-func _place_camp(sim: RefCounted, cell: Vector2i, crew: Array, wealth: String, spacing: float) -> bool:
+func _place_camp(sim: RefCounted, cell: Vector2i, crew: Array, wealth: String, spacing: float, camp_id := "") -> bool:
 	if not camp_site_open(sim, cell, spacing):
 		return false
 	var steps: Array[Vector2i] = []
@@ -247,7 +250,8 @@ func _place_camp(sim: RefCounted, cell: Vector2i, crew: Array, wealth: String, s
 	# The guards need their places and the fire needs one more.
 	if steps.size() <= crew.size():
 		return false
-	var camp_id := "camp_%d_%d" % [cell.x, cell.y]
+	if camp_id.is_empty():
+		camp_id = "camp_%d_%d" % [cell.x, cell.y]
 	var camp := {"x": cell.x, "y": cell.y, "guards": [], "captives": [], "loot_pending": {}}
 	if wealth.is_empty():
 		var captive_id := camp_id + "_captive_1"
@@ -335,7 +339,7 @@ func open_chest(player: Dictionary, id: String) -> String:
 func _clear_looted(sim: RefCounted) -> void:
 	for id: String in sim.data.rescue_camps.keys():
 		var camp: Dictionary = sim.data.rescue_camps[id]
-		if camp.has("chest") and not camp.has("place") and camp.chest.opened and camp.guards.is_empty() and camp.loot_pending.is_empty() \
+		if camp.has("chest") and not camp.has("place") and not camp.has("loner") and camp.chest.opened and camp.guards.is_empty() and camp.loot_pending.is_empty() \
 				and sim.clock - float(camp.chest.opened_at) >= Calendar.DAY_SECONDS and not _is_visited(sim, point(camp)):
 			sim.data.rescue_camps.erase(id)
 
@@ -351,6 +355,9 @@ func hit(id: String, damage: float, attacker_position: Vector2, ranged := false)
 	if bandit.health > 0.0:
 		return "bandit_hit"
 	var camp: Dictionary = sim.data.rescue_camps[bandit.camp_id]
+	if bandit.variant == Elshibek.VARIANT:
+		Elshibek.beaten(sim, id, bandit, camp)
+		return "bandit_defeated"
 	var loot := Rules.loot(int(sim.data.seed), id)
 	if not sim.drop_materials(where, loot, id):
 		camp.loot_pending[id] = {"x": where.x, "y": where.y, "items": loot}
@@ -409,6 +416,7 @@ func advance(delta: float) -> void:
 	for id: String in sim.sessions.values():
 		if not sim.fallen.has(id):
 			players.append({"id": id, "point": point(sim.data.players[id])})
+	Elshibek.advance(sim, players)
 	for camp: Dictionary in sim.data.rescue_camps.values():
 		if camp.guards.is_empty():
 			continue
@@ -472,6 +480,8 @@ func overview(origin: Vector2, mark_range := CAMP_MARK_RANGE) -> Dictionary:
 			camps[id].place = camp.place
 		if camp.has("village"):
 			camps[id].village = true
+		if camp.has("loner"):
+			camps[id].loner = true
 		if has_fire(camp):
 			camps[id].fire_position = _fire_position(sim, camp)
 		if camp.has("chest"):
