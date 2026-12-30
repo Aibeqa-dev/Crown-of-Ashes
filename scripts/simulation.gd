@@ -43,6 +43,7 @@ const Prologue = preload("res://scripts/prologue.gd")
 const Places = preload("res://scripts/rare_places.gd")
 const Village = preload("res://scripts/lost_village.gd")
 const Ballistas = preload("res://scripts/ballista_system.gd")
+const Fortifications = preload("res://scripts/fortifications.gd")
 const BUILDINGS := Economy.BUILDINGS
 const REACH := 2.25
 const TERRITORY := Placement.TERRITORY
@@ -827,6 +828,12 @@ func advance(delta: float) -> void:
 		var others: Array[Vector3] = []
 		if step != Vector2.ZERO:
 			others = Obstacles.loose(point, _standing_sites(), rescue.overview(point), data.captives)
+		if player.has("fort_stand"):
+			for _index in steps:
+				Fortifications.walk(self, player, settlement_owner(id), step)
+			intent.running = false
+			player.stamina = minf(100.0, float(player.stamina) + 10.0 * delta)
+			continue
 		# Nobody crawls into deep water.
 		var swims := not dashing and not shoved and not fallen.has(id)
 		for _index in steps:
@@ -1943,7 +1950,7 @@ func construction_allowed(building: Dictionary) -> bool:
 	return building.type == "settlement_center" and is_same(building, data.buildings.get(settlement.center_rebuild_site))
 
 func building_needs_repair(building: Dictionary) -> bool:
-	return float(building.progress) >= 100.0 and float(building.hp) < float(BUILDINGS[building.type].hit_points)
+	return float(building.progress) >= 100.0 and RepairCost.missing(building) > 0.001
 
 ## Whether there is enough to mend at least the next point of strength.
 func can_pay_repair(building: Dictionary, player := {}) -> bool:
@@ -2360,15 +2367,42 @@ func use_building(actor: String, player: Dictionary, id: String, verb: String) -
 	var building: Dictionary = data.buildings.get(id, {})
 	if building.is_empty() or building.owner != owner:
 		return "denied"
-	if verb == "break_ladder":
-		return Raids.Tactics.hit_ladder(self, data.first_raid, player, id)
+	match verb:
+		"break_ladder":
+			return Raids.Tactics.hit_ladder(self, data.first_raid, player, id)
+		"ascend_fort":
+			return Fortifications.ascend(self, player, owner, id)
+		"descend_fort":
+			return "fort_descended" if player.get("fort_stand") == id and Fortifications.descend(self, player) else "denied"
 	if not near_entrance(player, building):
 		return "near_entrance"
 	if float(building.progress) < 100.0:
 		return "building_incomplete"
+	if verb in ["fortify", "mount_ballista"]:
+		return Fortifications.begin(self, owner, player, building, verb == "mount_ballista")
+	if verb == "post_wall_guard":
+		return post_wall_guard(owner, id)
 	if Homes.is_house(building):
 		Homes.enter(self, building, actor)
 	return Services.use(self, owner, player, id, verb)
+
+func post_wall_guard(owner: String, id: String) -> String:
+	var building: Dictionary = data.buildings[id]
+	if Fortifications.deck_height(building) <= 0.0:
+		return "denied"
+	for npc: Dictionary in data.npcs.values():
+		if npc.get("fort_stand") == id or npc.get("fort_order") == id:
+			Fortifications.descend(self, npc)
+			npc.erase("fort_order")
+			return "fort_descended"
+	for resident in fighter_ids(owner):
+		var npc: Dictionary = data.npcs[resident]
+		var fighter: Dictionary = Clans.FIGHTERS.get(npc.get("fighter", ""), {})
+		if fighter.has("reach") and not npc.has("fort_order") and not npc.has("fort_stand"):
+			npc.fort_order = id
+			worker_system.routes.erase(resident)
+			return "fort_guard_order"
+	return "fort_needs_guard"
 
 func index_building(id: String) -> void:
 	var building: Dictionary = data.buildings[id]
@@ -2914,6 +2948,11 @@ func _destroy_building(id: String, building: Dictionary) -> void:
 	yards.touch()
 	_route_footprint_dirty = true
 	_bridges_changed = true
+	for group in [data.players, data.npcs]:
+		for record: Dictionary in group.values():
+			if record.get("fort_stand") == id:
+				Fortifications.descend(self, record)
+				record.health = maxf(1.0, float(record.health) - 12.0)
 	var owner: String = building.owner
 	var owned: Array = by_owner.get(owner, [])
 	owned.erase(id)
@@ -3108,8 +3147,12 @@ func _attack_path_clear(origin: Vector2, target: Vector2, building_id: String, r
 			next.y += interval.y
 	return _attack_cell_clear(cell, building_id, ranged) and _attack_cell_clear(Vector2i((target + Vector2.ONE * 0.5).floor()), building_id, ranged)
 
-func can_shoot(origin: Vector2, target: Vector2) -> bool:
-	return _attack_path_clear(origin, target, "", true)
+func can_shoot(origin: Vector2, target: Vector2, fort := "") -> bool:
+	return _attack_path_clear(origin, target, fort, true)
+
+func fort_cover(actor: Dictionary) -> float:
+	var building: Dictionary = data.buildings.get(actor.get("fort_stand", ""), {})
+	return 1.0 if building.is_empty() else Fortifications.below_damage(building)
 
 func _attack_cell_clear(cell: Vector2i, building_id: String, ranged: bool) -> bool:
 	if not building_id.is_empty() and footprint.get(cell) == building_id:
@@ -3128,7 +3171,7 @@ func _bow_hit(player: Dictionary, direction: Vector2, target_id: String) -> Stri
 		return "miss"
 	if offset.length_squared() > 0.0064 and direction.normalized().dot(offset.normalized()) <= BOW_TARGET_AIM_DOT:
 		return "miss"
-	if not _attack_path_clear(origin, position(target), "", true):
+	if not _attack_path_clear(origin, position(target), str(player.get("fort_stand", "")), true):
 		return "miss"
 	if data.bandits.has(target_id):
 		var power := Items.BOW_DAMAGE * Raids.Engines.factor(target.get("variant", ""), "bow", true)
@@ -3287,6 +3330,8 @@ func flood_hit(slayer: String, bandit_id: String, damage: float) -> void:
 func respawn(id: String, player: Dictionary) -> void:
 	fallen.forget(id)
 	prologue.forget(id)
+	player.erase("fort_stand")
+	player.erase("fort_height")
 	player.erase("asleep")
 	player.respawn_dropped_bag = _drop_death_pack(id, player)
 	player.equipped = 0
@@ -3690,7 +3735,7 @@ func resident_inventory(npc: Dictionary) -> Dictionary:
 func spatial_npc(npc: Dictionary) -> Dictionary:
 	var public := {}
 	for field in ["owner", "name", "x", "y", "health", "max_health", "role", "state", "job_status", "carried", "worked", "delivered",
-			"home", "tool", "clothing", "working", "swing", "fighter"]:
+			"home", "tool", "clothing", "working", "swing", "fighter", "fort_height", "fort_stand"]:
 		if npc.has(field):
 			public[field] = npc[field]
 	if npc.has("fighter"):

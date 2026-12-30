@@ -2128,6 +2128,7 @@ func _paint_clan(entity: Dictionary, owner: String) -> void:
 		Avatar.wear_livery(visual, clan, "base" if entity.spec == "banner" else "cloth")
 
 func _sync_building_state(entity: Dictionary, data: Dictionary) -> void:
+	_sync_fort_attachments(entity, data)
 	var progress := float(data.get("progress", 100.0))
 	var text := ""
 	if not str(data.get("upgrade_to", "")).is_empty():
@@ -2160,11 +2161,47 @@ func _resident_look(id: String) -> Dictionary:
 		"hair_style": posmod(seed_value >> 11, Character.LOOSE_HAIR),
 		"hair_color": posmod(seed_value >> 16, Character.NATURAL_HAIR)}
 
+func _sync_fort_attachments(entity: Dictionary, data: Dictionary) -> void:
+	var forts = Sim.Fortifications
+	if not forts.supports(data) or float(data.progress) < 100.0:
+		return
+	var tier: int = forts.level(data)
+	var armed := bool(data.get("mounted_ballista", false))
+	var tag := str(tier) + str(armed)
+	if entity.get("fort_look", "") == tag:
+		return
+	entity.fort_look = tag
+	if is_instance_valid(entity.get("fort_additions")):
+		entity.fort_additions.queue_free()
+	var trim := Node3D.new()
+	entity.node.add_child(trim)
+	entity.fort_additions = trim
+	var height := float(entity.extent.y)
+	if tier > 1:
+		for side in [-1.0, 1.0]:
+			var high := height * (0.58 + (tier - 2) * 0.045)
+			RaidEquipment._box(trim, Vector3(float(entity.extent.x) * 0.85, 0.045 + tier * 0.014, tier * 0.035),
+				Vector3(0, high, float(entity.extent.z) * 0.47 * side), Color("534b3e").lightened(tier * 0.045))
+		if tier >= 4 and forts.deck_height(data) > 0.0:
+			for column in [-1.0, 0.0, 1.0]:
+				RaidEquipment._box(trim, Vector3(0.16, 0.18 + (tier - 4) * 0.08, 0.14),
+					Vector3(column * 0.32, height + 0.06, 0.26), Color("82796c"))
+	if armed:
+		var mounted := Ballista.new()
+		mounted.setup(_models.instantiate_model("ballista"), _reduced_motion)
+		trim.add_child(mounted)
+		mounted.position.y = forts.deck_height(data)
+		mounted.scale = Vector3.ONE * 0.62
+		entity.mounted_ballista = mounted
+	else:
+		entity.erase("mounted_ballista")
+
 func _actor_warps(entity: Dictionary, data: Dictionary, target: Vector2) -> bool:
 	return entity.is_empty() or target.distance_squared_to(entity.target) > ACTOR_WARP_DISTANCE_SQUARED \
 		or int(data.get("respawns", 0)) > int(entity.get("respawns", 0))
 
 func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2, spawned: bool) -> void:
+	entity.fort_height = float(data.get("fort_height", 0.0))
 	var node: Node3D = entity.node
 	var nameplate: Label3D = entity.nameplate
 	if entity.group == "players" and is_instance_valid(nameplate):
@@ -2476,8 +2513,11 @@ func _observe_casts(snapshot: Dictionary) -> void:
 	for missile: Dictionary in missiles:
 		if missile.kind == "bolt":
 			var ballista: Dictionary = _entities.get("buildings:" + str(missile.id).get_slice("@", 0), {})
-			if ballista.get("spec", "") == "ballista":
-				ballista.visual.shoot(str(missile.id), Vector2(missile.to[0] - missile.from[0], missile.to[1] - missile.from[1]))
+			var direction := Vector2(missile.to[0] - missile.from[0], missile.to[1] - missile.from[1])
+			if is_instance_valid(ballista.get("mounted_ballista")):
+				ballista.mounted_ballista.shoot(str(missile.id), direction)
+			elif ballista.get("spec", "") == "ballista":
+				ballista.visual.shoot(str(missile.id), direction)
 	_shrines.observe(snapshot.get("shrines", {}), snapshot.get("camps", {}), fog.is_explored, fog.is_visible)
 	_boss_marks.observe(casts, float(snapshot.get("game_time", 0.0)))
 
@@ -2626,7 +2666,7 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 		entity.travel_elapsed = minf(float(entity.travel_elapsed) + delta, float(entity.travel_length))
 		var origin: Vector3 = entity.travel_from
 		point = Vector2(origin.x, origin.z).lerp(entity.target, float(entity.travel_elapsed) / float(entity.travel_length))
-	node.position = _ground(point)
+	node.position = _ground(point) + Vector3.UP * float(entity.get("fort_height", 0.0))
 	var climb: Dictionary = entity.get("raid_climb", {})
 	if not climb.is_empty():
 		climb.phase = minf(1.0, float(climb.phase) + delta / 1.6)

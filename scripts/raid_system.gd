@@ -367,6 +367,8 @@ func advance_bandit(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: Stri
 		return
 	var speed: float = sim.snow_speed(id, Rules.BANDIT_SPEED * Bosses.pace(sim, bandit) * Warriors.pace(bandit) * Tactics.pace(sim, bandit))
 	for target in targets:
+		if target.get("elevated", false):
+			continue
 		var action := engage(sim, formation, id, bandit, target.id, target.position, speed)
 		if action.is_empty():
 			continue
@@ -673,7 +675,8 @@ func combat_targets(sim: RefCounted, origin: Vector2, altar: Vector2) -> Array[D
 			continue
 		var where := point(sim.data.players[id])
 		if nearby_target(origin, altar, where):
-			targets.append({"id": id, "position": where, "guard": false, "distance": where.distance_squared_to(origin)})
+			targets.append({"id": id, "position": where, "guard": false, "distance": where.distance_squared_to(origin),
+				"elevated": sim.data.players[id].has("fort_stand")})
 	for id: String in sim.data.npcs:
 		var npc: Dictionary = sim.data.npcs[id]
 		if not npc.get("arrived", true) or not is_guard(npc) or npc.has("raid_recover_at") or float(npc.get("health", 100.0)) <= 0.0:
@@ -681,7 +684,8 @@ func combat_targets(sim: RefCounted, origin: Vector2, altar: Vector2) -> Array[D
 		var where := point(npc)
 		if nearby_target(origin, altar, where):
 			var draw := 0.2 if Clans.FIGHTERS.get(npc.get("fighter", ""), {}).has("taunt") else 1.0
-			targets.append({"id": id, "position": where, "guard": true, "distance": where.distance_squared_to(origin) * draw})
+			targets.append({"id": id, "position": where, "guard": true, "distance": where.distance_squared_to(origin) * draw,
+				"elevated": npc.has("fort_stand")})
 	targets.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		var first := formation.priority(a.id, a.distance)
 		var second := formation.priority(b.id, b.distance)
@@ -700,10 +704,20 @@ func tick_guard(id: String, npc: Dictionary, interval: float) -> bool:
 		npc.health = float(npc.get("max_health", 100.0))
 		npc.erase("raid_recover_at")
 		npc.state = "idle"
+	if npc.has("fort_order") and not npc.has("fort_stand"):
+		var post: Dictionary = sim.data.buildings.get(npc.fort_order, {})
+		if post.is_empty():
+			npc.erase("fort_order")
+		else:
+			var post_id: String = npc.fort_order
+			if sim.Fortifications.ascend(sim, npc, npc.owner, post_id) != "fort_climbed":
+				move_actor(sim, route_id, npc, sim.entrance_of(post), 2.6, interval)
+			return true
+	var elevated := str(npc.get("fort_stand", ""))
 	var raid: Dictionary = sim.data.first_raid
 	if not is_guard(npc) or raid.state != "active" or sim.clock <= float(raid.spawned_at):
 		_routes.erase(route_id)
-		return false
+		return not elevated.is_empty()
 	var origin := point(npc)
 	var fighter: Dictionary = Clans.FIGHTERS.get(npc.get("fighter", ""), {})
 	if fighter.has("healing"):
@@ -720,13 +734,15 @@ func tick_guard(id: String, npc: Dictionary, interval: float) -> bool:
 		var where := point(sim.data.bandits[target])
 		if where.distance_squared_to(origin) > pursuit * pursuit:
 			break
-		if not fighter.is_empty() and fighter_reaches(sim, origin, where, fighter):
+		if not fighter.is_empty() and fighter_reaches(sim, origin, where, fighter, elevated):
 			_routes.erase(route_id)
 			npc.state = "guard"
 			npc.working = false
 			if not lying:
 				fighter_strike(sim, npc, fighter, target, origin)
 			return true
+		if not elevated.is_empty():
+			continue
 		if sim.in_melee_range(origin, where, where - origin):
 			_routes.erase(route_id)
 			npc.state = "guard"
@@ -750,13 +766,13 @@ func tick_guard(id: String, npc: Dictionary, interval: float) -> bool:
 			npc.working = false
 			return true
 	_routes.erase(route_id)
-	return false
+	return not elevated.is_empty()
 
-func fighter_reaches(sim: RefCounted, origin: Vector2, target: Vector2, fighter: Dictionary) -> bool:
+func fighter_reaches(sim: RefCounted, origin: Vector2, target: Vector2, fighter: Dictionary, elevated := "") -> bool:
 	if not fighter.has("reach"):
 		return sim.in_melee_range(origin, target, target - origin)
 	var reach := float(fighter.reach)
-	return origin.distance_squared_to(target) <= reach * reach and sim.can_shoot(origin, target)
+	return origin.distance_squared_to(target) <= reach * reach and sim.can_shoot(origin, target, elevated)
 
 func fighter_strike(sim: RefCounted, npc: Dictionary, fighter: Dictionary, target: String, origin: Vector2) -> void:
 	if sim.clock < float(npc.get("raid_attack_at", 0.0)):

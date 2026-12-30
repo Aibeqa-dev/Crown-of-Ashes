@@ -478,7 +478,7 @@ func choose_building_task(sim: RefCounted, id: String, npc: Dictionary, from: Ve
 	var buildings: Array = sim.by_owner.get(npc.owner, [])
 	for bid in buildings:
 		var building: Dictionary = sim.data.buildings[bid]
-		if float(building.progress) < 100.0 and sim.construction_allowed(building) and Village.is_own_side(sim, npc, building) \
+		if (building.has("fort_project") or float(building.progress) < 100.0) and sim.construction_allowed(building) and Village.is_own_side(sim, npc, building) \
 				and route_to_building(sim, id, npc, from, "build", bid, 0.0):
 			return true
 	for bid in buildings:
@@ -611,12 +611,16 @@ func work(sim: RefCounted, building: Dictionary, interval: float, player := {}) 
 	if building.has("upgrade_to") and sim.construction_allowed(building):
 		var design: Resource = sim.BUILDINGS[building.upgrade_to]
 		var previous := float(building.upgrade_progress)
-		var progress := minf(100.0, previous + interval * 100.0 * Clans.bonus(sim.clan_of(building.owner), "building") / design.build_seconds)
+		var duration := float(building.get("fort_project", {}).get("seconds", design.build_seconds))
+		var progress := minf(100.0, previous + interval * 100.0 * Clans.bonus(sim.clan_of(building.owner), "building") / duration)
 		building.upgrade_progress = progress
 		if progress > previous:
 			construction_sound(sim, building, progress >= 100.0)
 		if progress < 100.0:
 			return false
+		if building.has("fort_project"):
+			sim.Fortifications.complete(building)
+			return true
 		building.type = design.kind
 		building.hp = design.hit_points
 		building.erase("upgrade_to")
@@ -628,7 +632,7 @@ func work(sim: RefCounted, building: Dictionary, interval: float, player := {}) 
 			return true
 		construct(sim, building, interval)
 		return float(building.progress) >= 100.0
-	var target := float(sim.BUILDINGS[building.type].hit_points)
+	var target := RepairCost.strength(building)
 	var points := minf(interval * 10.0, RepairCost.missing(building))
 	if not sim.pay_repair(building, points, player):
 		# The last pieces may still do for a single point.

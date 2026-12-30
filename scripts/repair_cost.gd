@@ -9,8 +9,11 @@ const Demolition = preload("res://scripts/demolition.gd")
 static func is_free(building: Dictionary) -> bool:
 	return building.has("sprung")
 
+static func strength(building: Dictionary) -> float:
+	return float(building.get("max_hp", Economy.BUILDINGS[building.type].hit_points))
+
 static func missing(building: Dictionary) -> float:
-	return maxf(0.0, float(Economy.BUILDINGS[building.type].hit_points) - float(building.hp))
+	return maxf(0.0, strength(building) - float(building.hp))
 
 ## The materials for the next points of strength. A whole piece is taken when its first point is mended,
 ## and the building remembers how far it lasts, so many small repairs cost as much as a single big one.
@@ -18,9 +21,9 @@ static func price(building: Dictionary, points: float) -> Dictionary:
 	var result := {}
 	if is_free(building):
 		return result
-	var strength := float(Economy.BUILDINGS[building.type].hit_points)
-	var before := float(building.get("mended", 0.0)) / strength
-	var after := before + points / strength
+	var capacity := strength(building)
+	var before := float(building.get("mended", 0.0)) / capacity
+	var after := before + points / capacity
 	var worth: Dictionary = Demolition.worth(building)
 	for item: String in worth:
 		var share := int(worth[item]) * Demolition.RETURNED_SHARE
@@ -33,11 +36,11 @@ static func full_price(building: Dictionary) -> Dictionary:
 	return price(building, missing(building))
 
 static func mend(building: Dictionary, points: float) -> void:
-	var strength := float(Economy.BUILDINGS[building.type].hit_points)
+	var capacity := strength(building)
 	if not is_free(building):
 		# Two full repairs take whole pieces of everything, so the count can start again there.
-		building.mended = fmod(float(building.get("mended", 0.0)) + points, strength * 2.0)
-	building.hp = minf(strength, float(building.hp) + points)
+		building.mended = fmod(float(building.get("mended", 0.0)) + points, capacity * 2.0)
+	building.hp = minf(capacity, float(building.hp) + points)
 
 static func _pieces(amount: float) -> int:
 	return ceili(amount - 0.0001)

@@ -407,6 +407,6 @@ static func _land_arrow(raids: RefCounted, sim: RefCounted, missile: Dictionary)
 			best = distance
 			guard = npc
 	if not guard.is_empty():
-		raids.damage_guard(sim, guard, float(missile.power))
+		raids.damage_guard(sim, guard, float(missile.power) * sim.fort_cover(guard))
 	elif not hero.is_empty():
-		sim.damage_player(hero, float(missile.power) * Clans.bonus(sim.clan_of(sim.settlement_owner(hero)), "raid_damage"))
+		sim.damage_player(hero, float(missile.power) * sim.fort_cover(sim.data.players[hero]) * Clans.bonus(sim.clan_of(sim.settlement_owner(hero)), "raid_damage"))
