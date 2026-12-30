@@ -2510,6 +2510,8 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	motion.aim(entity, aim, snap)
 	entity.target = target
 	entity.swimming = player and bool(data.get("swimming", false))
+	if player:
+		entity.told_below = [Vector2i(target.round()), bool(data.get("below_deck", false))]
 	var stage := str(data.get("snow", ""))
 	if entity.group != "animals" and not entity.has("engine") and (snap or stage != str(entity.get("snow_stage", ""))):
 		entity.snow_stage = stage
@@ -2902,8 +2904,9 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 		entity.travel_elapsed = minf(float(entity.travel_elapsed) + delta, float(entity.travel_length))
 		var origin: Vector3 = entity.travel_from
 		point = Vector2(origin.x, origin.z).lerp(entity.target, float(entity.travel_elapsed) / float(entity.travel_length))
+	var below := _is_below_deck(entity, point)
 	var fort_height := float(entity.get("fort_height", 0.0))
-	node.position = Vector3(point.x, _deck_y(point, fort_height), point.y) if fort_height > 0.0 else _ground(point)
+	node.position = Vector3(point.x, _deck_y(point, fort_height), point.y) if fort_height > 0.0 else (_floor(point) if below else _ground(point))
 	var climb: Dictionary = entity.get("raid_climb", {})
 	if not climb.is_empty():
 		climb.phase = minf(1.0, float(climb.phase) + delta / 1.6)
@@ -2923,7 +2926,7 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 	if entity.group in SWIMMERS:
 		# The snapshot's swim flag controls actions. The pose follows the rendered avatar at the waterline.
 		swim_pose = is_equal_approx(node.position.y, World.WATER_SURFACE_Y) \
-			and motion.ice.is_open_water(Vector2i(point.round()))
+			and motion.ice.is_open_water_at(Vector2i(point.round()), below)
 		if swim_pose:
 			entity.bathed = true
 		entity.swim_pose = swim_pose
@@ -3002,9 +3005,9 @@ func _move_ladder_climber(entity: Dictionary, delta: float) -> void:
 ## The feet go down to the bottom of a puddle, a little at a time where its edge is steep.
 func _stand_in_puddle(entity: Dictionary, point: Vector2, delta: float, snap_pose: bool) -> void:
 	var node: Node3D = entity.node
-	entity.wading = motion.ice.is_open_puddle(Vector2i(point.round()))
+	entity.wading = motion.ice.is_open_puddle_at(Vector2i(point.round()), entity.get("below", false))
 	var sink := 0.0
-	if not entity.swim_pose and not entity.prone and _by_puddle(point):
+	if not entity.swim_pose and not entity.prone and (entity.wading or _by_puddle(point)):
 		sink = maxf(0.0, _terrain.height_at(point) - _terrain.bed_at(point))
 	var weight := 1.0 if snap_pose or _reduced_motion else 1.0 - exp(-12.0 * delta)
 	entity.sink = lerpf(float(entity.get("sink", 0.0)), sink, weight)
@@ -3508,7 +3511,23 @@ static func _heading_for(cell: Vector2i) -> float:
 
 ## Where things stand: on the land, on the floor of an open pit or on a bridge.
 func _ground(point: Vector2) -> Vector3:
-	return Vector3(point.x, maxf(_terrain.height_at(point) - _terrain.depth_at(point), _bridge_height(point)), point.y)
+	var floor_there := _floor(point)
+	floor_there.y = maxf(floor_there.y, _bridge_height(point))
+	return floor_there
+
+## The same without the bridges.
+func _floor(point: Vector2) -> Vector3:
+	return Vector3(point.x, _terrain.height_at(point) - _terrain.depth_at(point), point.y)
+
+## Whether this hero is under a deck at the place where the picture shows him, which is not quite where the host has him.
+func _is_below_deck(entity: Dictionary, point: Vector2) -> bool:
+	if entity.group != "players":
+		return false
+	var cell := Vector2i(point.round())
+	var told: Array = entity.get("told_below", [cell, false])
+	entity.below = told[1] if told[0] == cell else _world.is_below_deck(entity.get("below_cell", cell), cell, entity.get("below", told[1]))
+	entity.below_cell = cell
+	return entity.below
 
 func _surface(point: Vector2) -> Vector3:
 	return Vector3(point.x, _terrain.height_at(point), point.y)

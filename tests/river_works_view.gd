@@ -1,6 +1,6 @@
 extends SceneTree
 ## Two whole games side by side over ENet: the guest breaks and mends a bridge, mends a dam, opens it, and the water takes the raiders in the ford.
-## godot --path . --fixed-fps 30 -s tests/river_works_view.gd -- --port=24772 [--out=/folder] [--only=13] [--part=bridge] [--size=1280x760] [--bare] [--zoom=1.2]   (needs a window)
+## godot --path . --fixed-fps 30 -s tests/river_works_view.gd -- --port=24772 [--out=/folder] [--only=13] [--part=bridge|below|dam] [--size=1280x760] [--bare] [--zoom=1.2]   (needs a window)
 
 const Network = preload("res://scripts/network_system.gd")
 const Sim = preload("res://scripts/simulation.gd")
@@ -55,6 +55,8 @@ func _run() -> void:
 	Worlds.settle(sim, host.client.own_id, 2, "oakwood")
 	if options.get("part", "bridge") == "bridge":
 		await _bridge()
+	if options.get("part", "below") == "below":
+		await _below()
 	if options.get("part", "dam") == "dam":
 		await _dam()
 	_finish()
@@ -77,6 +79,32 @@ func _bridge() -> void:
 	await _until(func() -> bool: return guest.client.world.is_swimmable(middle) and host.client.world.is_swimmable(middle), "both see it broken")
 	await _pass(10)
 	await _shoot("2-broken")
+
+## The guest swims below the bridge while the host stands on it.
+func _below() -> void:
+	var id := _nearest(Sites.BRIDGE)
+	var site: Dictionary = sim.river.plan[id]
+	sim.data.river_works[id].broken = false
+	sim.river._lay(sim)
+	var middle: Vector2i = site.from + site.along * ((site.length + 1) / 2)
+	var across := Vector2i(absi(site.along.y), absi(site.along.x))
+	await _go(host, Vector2(middle))
+	await _go(guest, Vector2(middle + across * 3))
+	await _shoot("b-beside")
+	for shot: int in 3:
+		var place: Vector2 = Vector2(middle) + Vector2(across) * [1.3, 0.0, -1.3][shot]
+		var peer: int = sim.sessions.find_key(guest.client.own_id)
+		await _until(func() -> bool:
+			var there: Vector2 = place - Sim.position(sim.data.players[guest.client.own_id])
+			sim.input_for(peer, Vector2.ZERO if there.length() < 0.3 else there.normalized(), false, false)
+			return there.length() < 0.3, "swim to %s" % place)
+		await _pass(20)
+		for game in [host, guest]:
+			var seen: Dictionary = game.client.view._entities["players:" + guest.client.own_id]
+			_check(seen.swim_pose and is_equal_approx(seen.node.position.y, World.WATER_SURFACE_Y), "the swimmer is in the water, not on the deck, at %.2f" % seen.node.position.y)
+		var above: Node3D = guest.client.view._entities["players:" + host.client.own_id].node
+		_check(above.position.y > World.WATER_SURFACE_Y + 0.05, "the other hero stays on the planks")
+		await _shoot("%s-below" % "cde"[shot])
 
 func _dam() -> void:
 	var id := _nearest(Sites.DAM)

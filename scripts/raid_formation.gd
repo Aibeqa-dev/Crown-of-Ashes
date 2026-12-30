@@ -92,8 +92,9 @@ static func clear_lane(sim: RefCounted, origin: Vector2i, goal: Vector2i) -> Arr
 		path.clear()
 		while cell != goal:
 			var step_x: bool = cell.x != goal.x and (horizontal or cell.y == goal.y)
+			var before := cell
 			cell += across if step_x else along
-			if blocked.has(cell) or not sim.can_move(Vector2(cell)) or sim.is_obstacle(cell):
+			if sim.world.is_deck_edge(before, cell) or blocked.has(cell) or not sim.can_move(Vector2(cell)) or sim.is_obstacle(cell):
 				break
 			path.append(cell)
 			if cell == goal:

@@ -202,7 +202,7 @@ func start(sim: RefCounted, id: String, cell: Vector2i) -> String:
 		return ""
 	stop(id)
 	var player: Dictionary = sim.data.players[id]
-	if sim.afloat(sim.position(player)):
+	if sim.is_swimming(player):
 		return "in_water"
 	var refusal := problem(sim.world, _frame(sim), id, cell, sim._landmark_cells(), sim.resource_left)
 	if not refusal.is_empty():
@@ -328,7 +328,7 @@ func _is_interrupted(sim: RefCounted, id: String) -> bool:
 		return true
 	var player: Dictionary = sim.data.players[id]
 	var place: Vector2 = sim.position(player)
-	return sim.afloat(place) or not Resources.tool_matches("shovel", sim.equipped_item(player)) \
+	return sim.is_swimming(player) or not Resources.tool_matches("shovel", sim.equipped_item(player)) \
 		or place.distance_to(Vector2(_digging[id].cell)) > REACH \
 		or (sim.clock - float(_digging[id].since) > SETTLE_SECONDS and _is_moving(sim, intent))
 

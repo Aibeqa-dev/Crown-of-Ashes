@@ -193,7 +193,7 @@ func use(sim: RefCounted, id: String, site_id: String) -> String:
 		return "denied"
 	var player: Dictionary = sim.data.players[id]
 	var place: Vector2 = sim.position(player)
-	if sim.in_water(place):
+	if sim.is_wet(player):
 		return "in_water"
 	if Vector2i(place.round()) in plan[site_id].cells:
 		return "bridge_step_off"
@@ -230,7 +230,7 @@ func _is_interrupted(sim: RefCounted, id: String) -> bool:
 		return true
 	var place: Vector2 = sim.position(sim.data.players[id])
 	var site := plan[_busy[id].site]
-	return sim.in_water(place) or not _is_beside(site, place) \
+	return sim.is_wet(sim.data.players[id]) or not _is_beside(site, place) \
 		or (sim.clock - float(_busy[id].since) > SETTLE_SECONDS and sim.clock < float(intent.get("input_until", 0.0))
 			and Vector2(intent.get("direction", Vector2.ZERO)).length_squared() > 0.01)
 
@@ -348,7 +348,7 @@ func _front_at_ford(site: Dictionary) -> float:
 static func _hit_at(sim: RefCounted, site: Dictionary, actor: Dictionary, age: float) -> String:
 	var cell := Vector2i(Placement.point(actor).round())
 	if site.flood.bed.has(cell):
-		return "bed" if is_high(site.flood.bed[cell], age) and not sim.world.is_bridged(cell) else ""
+		return "bed" if is_high(site.flood.bed[cell], age) and (not sim.world.is_bridged(cell) or actor.get("below_deck", false)) else ""
 	return "bank" if site.flood.banks.has(cell) and is_high(site.flood.banks[cell], age) else ""
 
 ## Down the river in the bed, away from it on the banks.
@@ -372,8 +372,10 @@ func _lay(sim: RefCounted) -> void:
 	for site: Dictionary in before:
 		for cell: Vector2i in site.cells:
 			passable[cell] = sim.world.is_walkable(cell)
+	var low: Dictionary = sim.people_in_river()
 	if not lay(sim.world, plan, sim.data.river_works):
 		return
+	sim.keep_below(low)
 	revision += 1
 	var gone := {}
 	for cell: Vector2i in passable:
