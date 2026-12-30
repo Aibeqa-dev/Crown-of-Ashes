@@ -38,6 +38,32 @@ static func ladder(height: float) -> Node3D:
 		_box(ladder_node, Vector3(0.44, 0.045, 0.056), Vector3(0, index * 0.24, 0), oak)
 	return ladder_node
 
+static func log_rig(loaded: bool) -> Node3D:
+	var rig := Node3D.new()
+	var oak := Color("795237")
+	for side: float in [-1.0, 1.0]:
+		_box(rig, Vector3(0.085, 1.15, 0.08), Vector3(side * 0.39, 0.575, 0.26), oak)
+		_box(rig, Vector3(0.085, 0.11, 0.65), Vector3(side * 0.39, 0.07, -0.07), oak)
+	_box(rig, Vector3(0.86, 0.09, 0.10), Vector3(0, 1.08, 0.26), oak)
+	if loaded:
+		for slot in range(3):
+			_box(rig, Vector3(0.70, 0.105, 0.105), Vector3(0, 0.85 + slot * 0.07, slot * -0.10), oak.lightened(0.10))
+	return rig
+
+static func cauldron() -> Node3D:
+	var pot := MeshInstance3D.new()
+	if not _parts.has("cauldron"):
+		var shape := CylinderMesh.new()
+		shape.top_radius = 0.28
+		shape.bottom_radius = 0.17
+		shape.height = 0.28
+		shape.radial_segments = 12
+		shape.rings = 1
+		shape.material = _material(Color("423b37"))
+		_parts.cauldron = shape
+	pot.mesh = _parts.cauldron
+	return pot
+
 static func _box(parent: Node3D, size: Vector3, offset: Vector3, color: Color) -> void:
 	var key := str(size) + color.to_html()
 	if not _parts.has(key):

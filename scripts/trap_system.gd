@@ -7,10 +7,16 @@ const Placement = preload("res://scripts/building_placement.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const Engines = preload("res://scripts/siege_engines.gd")
+const GateDefenses = preload("res://scripts/gate_defenses.gd")
 
 const PIT := "spike_pit"
 const JAWS := "jaw_trap"
 const TAR := "tar_patch"
+const LOGS := "log_trap"
+const STAKES := "stake_trench"
+const LOG_DAMAGE := 36.0
+const STAKE_DAMAGE := 18.0
+const LOG_RELOAD := 7.0
 
 ## How near the middle of a trap an enemy has to step.
 const TRIGGER := 0.42
@@ -64,6 +70,8 @@ func pace(id: String) -> float:
 		return 1.0
 	if sim.clock < float(enemy.get("held_until", 0.0)):
 		return 0.0
+	if sim.clock < float(enemy.get("stakes_until", 0.0)):
+		return 0.56
 	if is_tar(_trap_at(sim, sim.position(enemy))):
 		return LEADER_TAR_PACE if Bosses.is_boss(enemy.get("variant", "")) else TAR_PACE
 	return 1.0
@@ -78,9 +86,12 @@ func advance(delta: float) -> void:
 		_elapsed = 0.0
 	for id: String in sim.data.buildings.keys():
 		var building: Dictionary = sim.data.buildings[id]
+		if tick and building.get("oil_guard", false):
+			GateDefenses.automatic(sim, building)
 		if not Placement.is_trap(building.type):
 			continue
-		if building.has("sprung") and float(building.hp) >= float(Economy.BUILDINGS[building.type].hit_points):
+		if building.has("sprung") and sim.clock >= float(building.get("reload_at", 0.0)) \
+				and float(building.hp) >= float(Economy.BUILDINGS[building.type].hit_points):
 			building.erase("sprung")
 			sim.emit_world_sound("trap-set", sim.position(building))
 		if building.type != TAR:
@@ -139,6 +150,9 @@ func _step_on_traps(sim: RefCounted, id: String, enemy: Dictionary) -> void:
 			or place.distance_to(Vector2(enemy.held_x, enemy.held_y)) > FREE_DISTANCE):
 		_release(enemy)
 	var trap := _trap_at(sim, place)
+	if not trap.is_empty() and trap.type in [LOGS, STAKES]:
+		_step_heavy_trap(sim, id, enemy, trap, place)
+		return
 	if trap.is_empty() or trap.type == TAR or trap.has("sprung") or enemy.has("held_until") \
 			or Engines.is_engine(enemy.get("variant", "")) or place.distance_to(sim.position(trap)) > TRIGGER:
 		return
@@ -154,6 +168,40 @@ func _step_on_traps(sim: RefCounted, id: String, enemy: Dictionary) -> void:
 	enemy.held_by = trap.type
 	sim.emit_world_sound("pit-fall" if pit else "jaws-snap", middle)
 	_hurt(sim, id, PIT_DAMAGE if pit else JAWS_DAMAGE)
+
+func _step_heavy_trap(sim: RefCounted, id: String, enemy: Dictionary, trap: Dictionary, place: Vector2) -> void:
+	var middle: Vector2 = sim.position(trap)
+	if place.distance_squared_to(middle) > 0.48 * 0.48 or trap.has("sprung"):
+		return
+	if trap.type == STAKES:
+		if float(trap.hp) <= 1.0 or sim.clock < float(enemy.get("stakes_until", 0.0)) or Engines.is_engine(enemy.get("variant", "")):
+			return
+		enemy.stakes_until = sim.clock + 2.1
+		trap.hp = maxf(1.0, float(trap.hp) - 9.0)
+		sim.emit_world_sound("pit-fall", middle)
+		_hurt(sim, id, STAKE_DAMAGE)
+		return
+	trap.sprung = true
+	trap.hp = SPENT
+	trap.reload_at = sim.clock + LOG_RELOAD
+	sim.emit_world_sound("tree-fall", middle)
+	for target: String in sim.data.bandits.keys():
+		var other: Dictionary = sim.data.bandits.get(target, {})
+		if other.is_empty():
+			continue
+		var at: Vector2 = sim.position(other)
+		if at.distance_squared_to(middle) > 1.85 * 1.85:
+			continue
+		_hurt(sim, target, LOG_DAMAGE)
+		if not sim.data.bandits.has(target) or Engines.is_engine(other.get("variant", "")):
+			continue
+		var heading := middle.direction_to(at)
+		if heading == Vector2.ZERO:
+			heading = -Vector2(float(other.get("facing_x", 1.0)), float(other.get("facing_y", 0.0)))
+		var pushed := at + heading * 0.7
+		if sim.can_cross(pushed) and not sim.is_obstacle(Vector2i(pushed.round())):
+			other.x = pushed.x
+			other.y = pushed.y
 
 static func _release(enemy: Dictionary) -> void:
 	for field: String in ["held_until", "held_x", "held_y", "held_by"]:

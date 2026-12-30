@@ -44,6 +44,7 @@ const Places = preload("res://scripts/rare_places.gd")
 const Village = preload("res://scripts/lost_village.gd")
 const Ballistas = preload("res://scripts/ballista_system.gd")
 const Fortifications = preload("res://scripts/fortifications.gd")
+const GateDefenses = preload("res://scripts/gate_defenses.gd")
 const BUILDINGS := Economy.BUILDINGS
 const REACH := 2.25
 const TERRITORY := Placement.TERRITORY
@@ -2378,6 +2379,8 @@ func use_building(actor: String, player: Dictionary, id: String, verb: String) -
 		return "near_entrance"
 	if float(building.progress) < 100.0:
 		return "building_incomplete"
+	if verb in ["install_oil", "oil_guard", "pour_oil"]:
+		return GateDefenses.use(self, owner, player, building, verb)
 	if verb in ["fortify", "mount_ballista"]:
 		return Fortifications.begin(self, owner, player, building, verb == "mount_ballista")
 	if verb == "post_wall_guard":

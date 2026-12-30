@@ -65,7 +65,8 @@ func _start() -> void:
 	_build("settlement_center", Vector2i(-8, -8))
 
 func _check_placement() -> void:
-	for material: String in ["log", "wood", "rope", "iron_ingot", "firewood", "animal_fat"]:
+	_build("carpenter", Vector2i(-5, -5))
+	for material: String in ["log", "wood", "rope", "iron_ingot", "firewood", "animal_fat", "stone", "plank"]:
 		Pack.add(player.bag, material, 20)
 	for index in Traps.Placement.TRAP_KINDS.size():
 		var kind: String = Placement.TRAP_KINDS[index]

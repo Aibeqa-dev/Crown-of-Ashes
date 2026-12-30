@@ -79,6 +79,7 @@ const BUILDINGS := {
 	"trader": "market", "garden": "field", "pen": "coop", "tavern": "tavern", "church": "temple",
 	"floor_torch": "torch", "warning_sign": "warning_sign", "wood_fence": "palisade", "stone_fence": "stone_wall",
 	"spike_pit": "spike_pit", "jaw_trap": "jaw_trap", "tar_patch": "tar_patch",
+	"log_trap": "log_trap", "stake_trench": "spike_pit_open",
 	"ballista": "ballista",
 }
 const RESIDENTS := {

@@ -110,7 +110,7 @@ static func sap(raids: RefCounted, sim: RefCounted, raid: Dictionary, id: String
 	return true
 
 static func _is_armed(trap: Dictionary) -> bool:
-	return trap.get("type") in [Traps.PIT, Traps.JAWS] and not trap.has("sprung") and float(trap.get("progress", 0.0)) >= 100.0
+	return trap.get("type") in [Traps.PIT, Traps.JAWS, Traps.LOGS, Traps.STAKES] and not trap.has("sprung") and float(trap.get("progress", 0.0)) >= 100.0
 
 static func handle_ladders(raids: RefCounted, sim: RefCounted, raid: Dictionary, id: String, enemy: Dictionary) -> bool:
 	var ladders: Dictionary = raid.get("ladders", {})

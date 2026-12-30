@@ -1,4 +1,4 @@
-[gd_resource type="Resource" load_steps=34 format=3]
+[gd_resource type="Resource" load_steps=36 format=3]
 
 [ext_resource type="Script" path="res://scripts/building_catalog_data.gd" id="1"]
 [ext_resource type="Script" path="res://scripts/building_data.gd" id="2"]
@@ -488,6 +488,34 @@ function_id = "trap"
 build_seconds = 3.0
 hit_points = 20
 
+[sub_resource type="Resource" id="log_trap"]
+script = ExtResource("2")
+kind = "log_trap"
+name_ru = "Падающие брёвна"
+name_en = "Falling logs"
+category = "defense"
+sprite = "spike_pit"
+materials = {"log": 4, "plank": 2, "rope": 2}
+requires = PackedStringArray("settlement_center", "carpenter")
+blocking = false
+function_id = "trap"
+build_seconds = 7.0
+hit_points = 55
+
+[sub_resource type="Resource" id="stake_trench"]
+script = ExtResource("2")
+kind = "stake_trench"
+name_ru = "Ров с кольями"
+name_en = "Staked ditch"
+category = "defense"
+sprite = "spike_pit"
+materials = {"log": 2, "wood": 6, "stone": 2}
+requires = PackedStringArray("settlement_center")
+blocking = false
+function_id = "trap"
+build_seconds = 8.0
+hit_points = 85
+
 [sub_resource type="Resource" id="ballista"]
 script = ExtResource("2")
 kind = "ballista"
@@ -535,5 +563,7 @@ buildings = {
 "spike_pit": SubResource("spike_pit"),
 "jaw_trap": SubResource("jaw_trap"),
 "tar_patch": SubResource("tar_patch"),
+"log_trap": SubResource("log_trap"),
+"stake_trench": SubResource("stake_trench"),
 "ballista": SubResource("ballista")
 }

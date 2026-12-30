@@ -7,6 +7,7 @@ const LaunchMenu = preload("res://scripts/launch_menu.gd")
 const PortholeTunnel = preload("res://scripts/porthole_tunnel.gd")
 const SteamLink = preload("res://scripts/steam_link.gd")
 const Fortifications = preload("res://scripts/fortifications.gd")
+const GateDefenses = preload("res://scripts/gate_defenses.gd")
 const PlayerPrediction = preload("res://scripts/player_prediction.gd")
 const PortholeSetup = preload("res://scripts/porthole_setup.gd")
 const LastServer = preload("res://scripts/last_server.gd")
@@ -92,6 +93,12 @@ const DEMOLISH_PAUSE_MSEC := 350
 const SELECTION_DRAG_THRESHOLD := 6.0
 const MINE_SOURCES := ["stone", "iron_ore"]
 const RESULTS := {
+	"oil_installed": ["Котёл установлен.", "Cauldron installed."],
+	"oil_poured": ["Масло вылито.", "Oil poured."],
+	"oil_no_targets": ["У ворот нет целей.", "No targets at the gate."],
+	"oil_reloading": ["Котёл перезаряжается.", "Cauldron is reloading."],
+	"oil_guard_set": ["Дежурный стражник будет выливать масло.", "A nearby guard will pour the oil."],
+	"oil_guard_removed": ["Котёл переведён на ручное управление.", "The cauldron is set to manual control."],
 	"fort_climbed": ["Вы на укреплении.", "On the fortification."],
 	"fort_descended": ["Спустились с укрепления.", "Off the fortification."],
 	"fort_guard_order": ["Лучник идёт на укрепление.", "An archer is heading to the fortification."],
@@ -2961,6 +2968,19 @@ func _manual_build(id: String) -> void:
 
 func _trap_detail(building: Dictionary) -> String:
 	match str(building.type):
+		"log_trap":
+			if building.has("sprung"):
+				var wait := ceili(float(building.get("reload_at", 0.0)) - float(frame.get("game_time", 0.0)))
+				if wait > 0:
+					return loc("Перезарядка · ещё %d с", "Reloading · %d s left") % wait
+				var pocket: Dictionary = frame.get("available_materials", {})
+				if int(pocket.get("wood", 0)) < 2 and float(building.hp) <= 1.0:
+					return loc("Не хватает двух единиц древесины", "Two wood are needed to reload")
+				return loc("После срабатывания · зарядите брёвна повторно", "Triggered · reload the logs")
+			return loc("Готово · брёвна поражают группу и отбрасывают врагов", "Ready · logs damage and knock back a group")
+		"stake_trench":
+			return loc("Колья замедляют и ранят врагов. Прочность %d / %d", "Stakes slow and wound enemies. Durability %d / %d") % [
+				roundi(float(building.hp)), roundi(float(Economy.BUILDINGS.stake_trench.hit_points))]
 		"spike_pit":
 			if building.has("sprung"):
 				return loc("Яма открыта, враги её обходят. Накройте её снова.", "The pit is open and enemies walk around it. Cover it again.")
@@ -3104,6 +3124,15 @@ func _refresh_building_use() -> void:
 					detail += "\n" + message("gate_straight_required")
 				else:
 					actions.push_front([loc("Расширить до трёх секций", "Widen to three sections"), "convert_gate"])
+			if building.get("oil_cauldron", false):
+				var wait := ceili(maxf(0.0, float(building.get("oil_ready_at", 0.0)) - float(frame.get("game_time", 0.0))))
+				detail += "\n" + (loc("Котёл готов", "Cauldron ready") if wait == 0 else loc("Котёл · перезарядка %d с", "Cauldron · reload %d s") % wait)
+				actions.append([loc("Вылить масло", "Pour oil"), "pour_oil", wait > 0])
+				actions.append([loc("Перейти на ручное управление", "Set manual control") if building.get("oil_guard", false)
+					else loc("Разрешить стражнику выливать масло", "Let a guard pour oil"), "oil_guard"])
+			elif GateDefenses.can_install(building):
+				detail += "\n" + hud.cost_text(GateDefenses.INSTALL, frame.get("available_materials", {}))
+				actions.append([loc("Установить котёл", "Install cauldron"), "install_oil"])
 			var open := Placement.gate_open(building)
 			if view.bridges.has(active_building):
 				detail += "\n" + (loc("Мост опущен", "The bridge is down") if open else loc("Мост поднят", "The bridge is up"))

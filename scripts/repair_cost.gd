@@ -7,7 +7,7 @@ const Demolition = preload("res://scripts/demolition.gd")
 
 ## Setting a sprung trap again is not a repair: nothing of it is broken.
 static func is_free(building: Dictionary) -> bool:
-	return building.has("sprung")
+	return building.has("sprung") and building.type != "log_trap"
 
 static func strength(building: Dictionary) -> float:
 	return float(building.get("max_hp", Economy.BUILDINGS[building.type].hit_points))
@@ -19,6 +19,8 @@ static func missing(building: Dictionary) -> float:
 ## and the building remembers how far it lasts, so many small repairs cost as much as a single big one.
 static func price(building: Dictionary, points: float) -> Dictionary:
 	var result := {}
+	if building.get("type") == "log_trap" and building.has("sprung"):
+		return {"wood": 2} if float(building.hp) <= 1.0 and points > 0.0 else {}
 	if is_free(building):
 		return result
 	var capacity := strength(building)

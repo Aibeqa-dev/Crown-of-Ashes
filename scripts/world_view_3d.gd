@@ -116,7 +116,7 @@ const TALL_SOURCES := ["wood", "stone", "iron_ore"]
 const FENCE_HEIGHT := 2.0 * Avatar.HERO_HEIGHT
 const WIDE_GATE_HEIGHT := FENCE_HEIGHT
 const STRUCTURE_HEIGHT := 4.3 * Avatar.HERO_HEIGHT
-const SPRUNG := {"spike_pit": "spike_pit_open", "jaw_trap": "jaw_trap_shut"}
+const SPRUNG := {"spike_pit": "spike_pit_open", "jaw_trap": "jaw_trap_shut", "log_trap": "log_trap_spent"}
 const TRAP_HEIGHT := 0.14
 ## Heights of buildings of the full size. A building of an older world that had no room to grow is lower.
 const BUILDING_HEIGHTS := {
@@ -1848,7 +1848,7 @@ func _entity_spec(group: String, id: String, data: Dictionary) -> String:
 		"buildings":
 			if Placement.is_gate(data):
 				return "gate"
-			if data.has("sprung"):
+			if data.has("sprung") and SPRUNG.has(data.type):
 				return SPRUNG[data.type]
 			return _models.building_model(str(data.get("type", "")), float(data.get("progress", 0.0)) >= 100.0)
 		"drops":
@@ -1868,12 +1868,14 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 	var humanoid := group in ["players", "npcs", "bandits"] and not siege
 	var boss := group == "bandits" and Bosses.is_boss(spec)
 	var ambient: StringName = &"Ambient" if spec in ["campfire", "bonfire", "torch"] else &""
-	var fence := group == "buildings" and spec in ["palisade", "stone_wall", "gate"]
+	var fence := group == "buildings" and Placement.is_fence(str(data.get("type", ""))) and spec in ["palisade", "stone_wall", "gate"]
 	var trap := group == "buildings" and spec != "site" and Placement.is_trap(str(data.get("type", "")))
 	var construct := just_built and not _reduced_motion and spec != "gate"
 	var visual: Node3D
 	if fence:
 		visual = (GATE_SCENE if spec == "gate" else FENCE_SCENE).instantiate()
+	elif spec in ["log_trap", "log_trap_spent"]:
+		visual = RaidEquipment.log_rig(spec == "log_trap")
 	elif group == "animals":
 		visual = _models.animal_model(spec)
 	elif group == "chests":
@@ -2167,7 +2169,8 @@ func _sync_fort_attachments(entity: Dictionary, data: Dictionary) -> void:
 		return
 	var tier: int = forts.level(data)
 	var armed := bool(data.get("mounted_ballista", false))
-	var tag := str(tier) + str(armed)
+	var oil := bool(data.get("oil_cauldron", false))
+	var tag := str(tier) + str(armed) + str(oil)
 	if entity.get("fort_look", "") == tag:
 		return
 	entity.fort_look = tag
@@ -2186,6 +2189,10 @@ func _sync_fort_attachments(entity: Dictionary, data: Dictionary) -> void:
 			for column in [-1.0, 0.0, 1.0]:
 				RaidEquipment._box(trim, Vector3(0.16, 0.18 + (tier - 4) * 0.08, 0.14),
 					Vector3(column * 0.32, height + 0.06, 0.26), Color("82796c"))
+	if oil:
+		var cauldron := RaidEquipment.cauldron()
+		cauldron.position = Vector3(0, height + 0.15, 0)
+		trim.add_child(cauldron)
 	if armed:
 		var mounted := Ballista.new()
 		mounted.setup(_models.instantiate_model("ballista"), _reduced_motion)
