@@ -6,7 +6,7 @@ const MODEL := "res://art/ash/tools/%s.glb"
 const LEFT := ["bow", "iron_shield", "shield", "raid_shield", "basket"]
 const POLES := ["spear", "fork", "rod", "seer_staff"]
 const MODELS := {"iron_shield": "shield"}
-const WORK := {&"Build": "hammer", &"Chop": "axe", &"Mine": "pickaxe", &"Shoot": "bow", &"Carry": "crate"}
+const WORK := {&"Build": "hammer", &"Chop": "axe", &"Mine": "pickaxe", &"Shoot": "bow", &"Carry": "crate", &"snow/Dig": "shovel"}
 const CALM := [&"Idle", &"Walk", &"Run"]
 ## In these clips the shield covers the front, whatever the wrist does. Otherwise it follows the hand.
 const COVERED := [&"Idle", &"Walk", &"Run", &"Block", &"Attack"]

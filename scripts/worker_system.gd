@@ -9,6 +9,7 @@ const Winter = preload("res://scripts/winter.gd")
 const ResidentJobs = preload("res://scripts/resident_jobs.gd")
 const ResidentPriorities = preload("res://scripts/resident_priorities.gd")
 const Village = preload("res://scripts/lost_village.gd")
+const TrenchHelpers = preload("res://scripts/trench_helpers.gd")
 const UPDATE_STEP := 0.25
 ## Whoever is on the way from one village to the other looks for a new way no more often than this.
 const TREK_RETRY := 4.0
@@ -38,6 +39,7 @@ var jobs := ResidentJobs.new()
 var priorities := ResidentPriorities.new()
 var construction_sites: Dictionary[String, bool] = {}
 var next_construction_dispatch := 0.0
+var trench_helpers := TrenchHelpers.new()
 
 func _init(owner: RefCounted) -> void:
 	simulation = weakref(owner)
@@ -47,6 +49,7 @@ func advance(delta: float) -> void:
 	if not construction_sites.is_empty() and sim.clock >= next_construction_dispatch:
 		next_construction_dispatch = sim.clock + CONSTRUCTION_DISPATCH_INTERVAL
 		dispatch_construction_helpers(sim)
+	trench_helpers.advance(sim, self)
 	advance_residents(sim, delta)
 	manual_elapsed += delta
 	if manual_elapsed < UPDATE_STEP:
@@ -114,7 +117,7 @@ func resume_construction(sim: RefCounted) -> void:
 		if float(sim.data.buildings[site].progress) < 100.0:
 			queue_construction(site)
 	for npc: Dictionary in sim.data.npcs.values():
-		if npc.get("state") == "auto_build":
+		if npc.get("state") in ["auto_build", TrenchHelpers.TASK]:
 			jobs.status(npc, "idle")
 
 func dispatch_construction_helpers(sim: RefCounted) -> void:
@@ -238,7 +241,7 @@ func tick_resident(sim: RefCounted, id: String, npc: Dictionary, interval: float
 		routes.erase(id)
 		if npc.get("job_status") in ["defending", "recovering_guard"]:
 			npc.job_status = "idle"
-	if routes.get(id, {}).get("task") == "auto_build" or not jobs.tick(sim, id, npc, interval):
+	if routes.get(id, {}).get("task") in ["auto_build", TrenchHelpers.TASK] or not jobs.tick(sim, id, npc, interval):
 		tick_worker(sim, id, npc, interval)
 
 func enter_override(sim: RefCounted, id: String, npc: Dictionary, mode: String) -> void:
@@ -309,6 +312,10 @@ func tick_worker(sim: RefCounted, id: String, npc: Dictionary, interval: float) 
 		if float(site.get("progress", 100.0)) >= 100.0 or not sim.construction_allowed(site):
 			release_construction_helper(id, npc)
 			return
+	var digging: bool = routine.task == TrenchHelpers.TASK
+	if digging and not trench_helpers.is_wanted(sim, self, npc, routine):
+		trench_helpers.release(self, id, npc)
+		return
 	if routine.task == "chop" and sim.resource_left(routine.target, "wood") <= 0:
 		routes.erase(id)
 		choose_work(sim, id, npc)
@@ -317,7 +324,7 @@ func tick_worker(sim: RefCounted, id: String, npc: Dictionary, interval: float) 
 	if not path.is_empty():
 		var waypoint := Vector2(path[0])
 		if not sim.can_move(waypoint) or sim.navigation_blockers().has(Vector2i(waypoint)):
-			if automatic:
+			if automatic or digging:
 				release_construction_helper(id, npc)
 			else:
 				routes.erase(id)
@@ -336,6 +343,9 @@ func tick_worker(sim: RefCounted, id: String, npc: Dictionary, interval: float) 
 			if float(site.progress) < 100.0:
 				return
 		release_construction_helper(id, npc)
+		return
+	if digging:
+		trench_helpers.dig(sim, self, npc, routine, interval)
 		return
 	routine.remaining -= interval
 	if routine.remaining > 0.0:
@@ -513,10 +523,10 @@ func route_to_building(sim: RefCounted, id: String, npc: Dictionary, from: Vecto
 
 ## Takes the first goal with a clear way, or else the first one that can be reached at all.
 func route_to_any(sim: RefCounted, id: String, npc: Dictionary, from: Vector2i, goals: Array[Vector2i],
-		task: String, target: Variant, duration: float) -> bool:
+		task: String, target: Variant, duration: float, max_nodes := 400) -> bool:
 	var squeeze := {}
 	for goal in goals:
-		if set_route(sim, id, npc, from, goal, task, target, duration):
+		if set_route(sim, id, npc, from, goal, task, target, duration, max_nodes):
 			if sim.is_clear(routes[id].path):
 				return true
 			if squeeze.is_empty():
@@ -552,7 +562,7 @@ func assign_job(owner: String, id: String, role: String) -> String:
 	npc.role = role
 	if not npc.get("arrived", true):
 		return "job_assigned"
-	if routes.get(id, {}).get("task") == "auto_build":
+	if routes.get(id, {}).get("task") in ["auto_build", TrenchHelpers.TASK]:
 		release_construction_helper(id, npc)
 	npc.state = "idle"
 	routes.erase(id)
@@ -573,7 +583,7 @@ func order(owner: String, id: String, target: Vector2i) -> String:
 	var path: Array[Vector2i] = sim.find_way(from, target, sim.navigation_blockers())
 	if from != target and path.is_empty():
 		return "no_path"
-	if routes.get(id, {}).get("task") == "auto_build":
+	if routes.get(id, {}).get("task") in ["auto_build", TrenchHelpers.TASK]:
 		release_construction_helper(id, npc)
 	npc.state = "ordered"
 	routes[id] = {"task": "order", "path": path, "remaining": 2.0}

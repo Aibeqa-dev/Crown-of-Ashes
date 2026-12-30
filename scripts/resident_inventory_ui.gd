@@ -14,6 +14,7 @@ const NO_SLOT := -3
 const SLOT_EXTENT := Vector2(48, 46)
 const ACTIVITY := {
 	"auto_build": ["Помогает на стройке", "Assisting construction"],
+	"auto_dig": ["Помогает копать ров", "Helping with the trench"],
 	"downed": ["Ранен", "Incapacitated"],
 }
 

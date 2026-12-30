@@ -1,5 +1,5 @@
 extends SceneTree
-## Two whole games side by side over ENet: a moat around a house, and the guest digs one more cell of it with the mouse.
+## Two whole games side by side over ENet: a moat around a house, and the guest digs one more cell of it with the mouse, and a resident helps.
 ## godot --path . --fixed-fps 30 -s tests/trench_view.gd -- --port=24761 [--out=/folder] [--only=135] [--size=1280x760]   (needs a window)
 
 const Network = preload("res://scripts/network_system.gd")
@@ -9,6 +9,7 @@ const Placement = preload("res://scripts/building_placement.gd")
 const Trenches = preload("res://scripts/trench_system.gd")
 const World = preload("res://scripts/world_system.gd")
 const Worlds = preload("res://tests/boss_worlds.gd")
+const Avatar = preload("res://scripts/world_avatar_3d.gd")
 const HOST_KEY := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 const GUEST_KEY := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
@@ -86,11 +87,20 @@ func _run() -> void:
 	await _pass(6)
 	_check(guest.client.view.trench_works._marker != null and guest.client.view.trench_works._allowed, "the cell under the cursor is marked")
 	await _shoot("1-choose")
+	var spot := sim.standing_cell(Vector2(last) + (Vector2(last) - Vector2(stand)) * 3.0)
+	sim.data.npcs["n_helper"] = {"owner": sim.settlement_owner(id), "name": "Лада", "x": spot.x, "y": spot.y, "health": 100.0, "role": "idle",
+		"state": "idle", "carried": 0, "worked": 0, "delivered": 0, "bag": Pack.new_bag(), "tool": ""}
 	guest.client.primary()
 	await _until(func() -> bool: return host.client.frame.players[id].has("digging"), "the host sees the digging")
 	sim.data.excavations[Sim.cell_key(last)].seconds = 13.0
 	await _pass(20)
 	_check(guest.client.view._entities["players:" + id].animation.current_animation == &"snow/Dig", "with its own clip")
+	await _until(func() -> bool:
+		sim.data.excavations[Sim.cell_key(last)].seconds = 13.0
+		var helper: Dictionary = guest.client.view._entities.get("npcs:n_helper", {})
+		return not helper.is_empty() and helper.animation.current_animation == &"snow/Dig", "a resident comes and digs as well")
+	var hands: Node3D = Avatar.held_node(guest.client.view._entities["npcs:n_helper"].visual)
+	_check(hands.shown == "shovel", "with a shovel")
 	for step in 6:
 		await _pass(8)
 		await _shoot("2-dig-%d" % step)
@@ -99,11 +109,49 @@ func _run() -> void:
 	await _pass(25)
 	await _shoot("3-done")
 	_check(guest.client.view._entities["players:" + id].animation.current_animation != &"snow/Dig", "the hero stops")
+	_check(hands.shown != "shovel", "and the resident puts the shovel away")
+	await _check_line(ring + [last])
 	for game in [host, guest]:
 		game.client.view.zoom_by(float(options.get("far", "0.6")))
 	await _pass(30)
 	await _shoot("4-moat")
 	_finish()
+
+## The guest draws a line away from the moat with the mouse, and the resident digs it without further orders.
+func _check_line(moat: Array) -> void:
+	var line: Array[Vector2i] = []
+	for cell: Vector2i in moat:
+		for side in World.DIRECTIONS:
+			var way: Array[Vector2i] = []
+			for step in range(1, 5):
+				way.append(cell + side * step)
+			if line.is_empty() and way.all(_is_free) and Vector2(way[3]).distance_to(Sim.position(sim.data.players[guest.client.own_id])) < 9.0:
+				line = way
+	if not _check(not line.is_empty(), "find room for a line"):
+		return
+	_point(guest, line[0])
+	_click(guest, MOUSE_BUTTON_LEFT, true)
+	_check(guest.client.trench_drag_start == line[0], "a press begins the line")
+	_point(guest, line[3])
+	await _pass(8)
+	_check(guest.client.view.trench_works._marked == line and guest.client.view.trench_works._allowed, "the line is shown while it is drawn")
+	await _shoot("5-draw")
+	_click(guest, MOUSE_BUTTON_LEFT, false)
+	await _until(func() -> bool: return host.client.view.trench_works._planned.size() == 12, "both games show the marks")
+	_check(sim.trenches.plan_list().size() == 12, "the host knows them")
+	await _until(func() -> bool: return sim.data.npcs.n_helper.state == "auto_dig" and sim.data.npcs.n_helper.get("working", false), "the resident goes to the line")
+	await _pass(45)
+	await _shoot("6-line")
+	_point(guest, line[2])
+	_click(guest, MOUSE_BUTTON_RIGHT, true)
+	await _until(func() -> bool: return host.client.view.trench_works._plan == null and guest.client.view.trench_works._plan == null, "the right button takes the marks back")
+
+func _click(game: Dictionary, button: MouseButton, pressed: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	event.pressed = pressed
+	event.position = game.client.pointer_position
+	game.client._unhandled_input(event)
 
 ## Builds a house with room for a ring around it and leads a channel from the ring to natural water.
 ## The last cell of the ring comes last.
