@@ -146,7 +146,9 @@ func _check_battle_cry() -> void:
 
 ## Residents share the heads of the heroes, but only those that have a body of their own.
 func _check_residents() -> void:
-	var view = load("res://scripts/world_view_3d.gd").new()
+	var view = load("res://World3D.tscn").instantiate()
+	root.add_child(view)
+	view.setup(load("res://scripts/world_system.gd").new(1848))
 	for index in 60:
 		var look: Dictionary = view._resident_look("resident-%d" % index)
 		_check(look.hair_style < Looks.LOOSE_HAIR and look.hair_color < Looks.NATURAL_HAIR, "a resident keeps the usual hair")

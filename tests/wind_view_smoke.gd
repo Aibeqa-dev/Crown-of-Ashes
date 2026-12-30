@@ -41,6 +41,10 @@ func _run() -> void:
 		await call("_show_" + state)
 	print("%.0f s" % (Time.get_ticks_msec() * 0.001))
 	print("WIND_VIEW_OK" if _passed else "WIND_VIEW_FAILED")
+	view.queue_free()
+	view = null
+	sim = null
+	await process_frame
 	quit(0 if _passed else 1)
 
 func _show_calm() -> void:
