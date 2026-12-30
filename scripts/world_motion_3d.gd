@@ -5,6 +5,7 @@ extends Node3D
 const CharacterMotion = preload("res://scripts/character_motion_3d.gd")
 const CrouchPose = preload("res://scripts/crouch_pose_3d.gd")
 const FallenBody = preload("res://scripts/fallen_body_3d.gd")
+const FallPose = preload("res://scripts/fall_pose_3d.gd")
 const Arrow = preload("res://scripts/arrow_flight_3d.gd")
 const GroundFx = preload("res://scripts/ground_fx_3d.gd")
 const ItemToss = preload("res://scripts/item_toss_3d.gd")
@@ -23,7 +24,8 @@ const MELEE_RANGE := 2.6
 const BOW_RANGE := Items.BOW_REACH + 1.0
 const BOW_AIM_DOT := 0.80
 const CHEST_HEIGHT := 0.55
-const MAX_BODIES := 14
+const MAX_BODIES := 20
+const MAX_BODIES_LOW := 12
 # Of an army only the nearest raiders sway, breathe and have clothes that swing. In a crowd nobody can tell.
 const DETAILED_RAIDERS := 24
 const CROWD_SECONDS := 0.5
@@ -38,8 +40,6 @@ const CLIP_PACE := {&"Walk": 0.62, &"Carry": 0.59, &"Run": 1.75}
 const JOG_PACE := 1.7
 const ANIMAL_PACE := {&"Walk": 0.62, &"Run": 1.45}
 const LONG_LEGGED_PACE := {"wolf": {&"Walk": 0.68, &"Run": 2.6}, "deer": {&"Walk": 0.66, &"Run": 3.0}, "bear": {&"Walk": 0.67, &"Run": 2.9}}
-# Height of a body that lies on its side.
-const CARCASS := {"pig": 0.13, "chicken": 0.07, "wolf": 0.09, "deer": 0.10, "bear": 0.18}
 const MAX_STRIDE := 1.35
 const MAX_CADENCE := 2.3
 const GREETING_RANGE := 3.0
@@ -236,6 +236,7 @@ func observe(previous: Dictionary, frame: Dictionary, entities: Dictionary, occu
 	for id: String in frame.get("drops", {}):
 		if not old_drops.has(id):
 			fresh_loot[str(frame.drops[id].get("group", ""))] = true
+	var slain: Array = frame.get("slain", [])
 	var swingers: Array[Dictionary] = []
 	var hurt: Array[Dictionary] = []
 	for entity: Dictionary in entities.values():
@@ -243,7 +244,7 @@ func observe(previous: Dictionary, frame: Dictionary, entities: Dictionary, occu
 			continue
 		var data: Dictionary = frame.get(entity.group, {}).get(entity.id, {})
 		if data.is_empty():
-			if entity.group in ["bandits", "animals"] and fresh_loot.has(entity.id):
+			if entity.group in ["bandits", "animals"] and (entity.id in slain or fresh_loot.has(entity.id)):
 				entity.dying = true
 				hurt.append(entity)
 			continue
@@ -378,13 +379,31 @@ func fall(entity: Dictionary, double: Node3D = null) -> void:
 	add_child(body)
 	body.setup(visual, Transform3D(Basis(Vector3.UP, entity.node.rotation.y), entity.node.position),
 		blow.get("push", Vector2.ZERO) * (2.6 if animal else 2.1), float(blow.get("delay", 0.0)),
-		float(CARCASS[entity.spec]) if animal else 0.0,
 		_ground, _is_blocked, func(at: Vector3) -> void: _dust(at, 5 if animal else 9, 0.35),
-		Vector2.ZERO if animal else Vector2(entity.velocity), _detailed(), cloth)
+		Vector2(entity.velocity), cloth)
 	_bodies = _bodies.filter(func(node: Variant) -> bool: return is_instance_valid(node))
 	_bodies.append(body)
-	if _bodies.size() > MAX_BODIES:
-		_bodies.pop_front().queue_free()
+	if _bodies.size() > (MAX_BODIES_LOW if _low else MAX_BODIES):
+		_bodies.pop_front().leave()
+
+## A wounded hero who can still be helped drops where they stand. The clip of the lying hero takes over afterwards.
+func knock_down(entity: Dictionary) -> void:
+	if _reduced:
+		return
+	var rigs: Array[Node] = entity.visual.find_children("*", "Skeleton3D", true, false)
+	if rigs.is_empty():
+		return
+	var pose := FallPose.new()
+	pose.setup(Vector2(entity.get("blow", {}).get("push", Vector2.ZERO)) * 1.3, _ground, _is_blocked)
+	rigs[0].add_child(pose)
+	entity.fall_pose = pose
+
+## The hero is somewhere else or up again, so the fall no longer matters.
+func forget_fall(entity: Dictionary) -> void:
+	if is_instance_valid(entity.get("fall_pose")):
+		entity.fall_pose.active = false
+		entity.fall_pose.queue_free()
+	entity.erase("fall_pose")
 
 func toss(visual: Node3D, holder: Node3D, source: Vector3) -> void:
 	if _reduced:

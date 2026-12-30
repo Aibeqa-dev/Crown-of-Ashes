@@ -2459,10 +2459,6 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	if entity.group == "players" and is_instance_valid(nameplate):
 		var level := Heroes.level(data)
 		nameplate.text = str(data.get("name", "")) + (" · %d" % level if level > 1 else "")
-	if entity.has("dying") and entity.prone and _quality == "low":
-		# The recorded death begins on the feet, so a hero who already lies just disappears.
-		entity.erase("dying")
-		entity.erase("blow")
 	if entity.has("dying"):
 		motion.fall(entity, _fallen_double(entity))
 	var clothing := str(data.get("clothing", ""))
@@ -2552,6 +2548,10 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		entity.snow_stage = stage
 		entity.snow_age = 0.0
 		entity.prone = stage in Drifts.PRONE
+		if stage != Drifts.CRAWL or snap:
+			motion.forget_fall(entity)
+		if stage == Drifts.FALL and data.has("fallen") and not snap:
+			motion.knock_down(entity)
 		var hands := Avatar.held_node(entity.visual)
 		if entity.group == "npcs" and hands != null:
 			hands.put_away = entity.prone

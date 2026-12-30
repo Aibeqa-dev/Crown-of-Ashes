@@ -185,7 +185,9 @@ func _check_animal_and_loot() -> void:
 	var loot: Node3D = view._entities["drops:meat"].visual
 	var lifted := loot.position.y
 	_advance(1.6)
-	_check(absf(absf(bodies[0]._visual.rotation.z) - PI * 0.5) < 0.05, "the pig ends on its side")
+	_advance(1.6)
+	var trunk: Node3D = bodies[0]._visual.get_node("Body")
+	_check(absf(trunk.global_basis.y.normalized().y) < 0.6, "the pig ends on its side: %.2f" % trunk.global_basis.y.normalized().y)
 	_check(loot.position.y < lifted - 0.3 and view.motion._tosses.is_empty(), "loot falls and comes to rest")
 	view.set_snapshot(frame.duplicate(true), "hero")
 	_check(view.motion._tosses.is_empty(), "resting loot is not thrown again")

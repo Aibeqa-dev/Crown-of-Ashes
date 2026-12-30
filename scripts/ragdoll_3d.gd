@@ -4,7 +4,6 @@ extends RefCounted
 
 const GRAVITY := 11.5
 const STEP := 1.0 / 90.0
-const PASSES := 6
 const POINTS := ["ThighL", "ThighR", "ArmL", "ArmR", "Head", "Top", "ForeL", "ForeR", "PalmL", "PalmR", "ShinL", "ShinR", "FootL", "FootR"]
 const RADIUS := [0.105, 0.105, 0.09, 0.09, 0.08, 0.09, 0.045, 0.045, 0.035, 0.035, 0.055, 0.055, 0.05, 0.05]
 const LIGHTNESS := [0.35, 0.35, 0.4, 0.4, 0.6, 0.8, 1.0, 1.0, 1.0, 1.0, 0.8, 0.8, 1.0, 1.0]
@@ -29,6 +28,8 @@ const REST_SPEED := 0.12
 
 var landed := false
 var asleep := false
+## More of them hold the bones better and cost more time.
+var passes := 6
 
 var _rig: Skeleton3D
 var _bones: Dictionary[String, int] = {}
@@ -97,7 +98,7 @@ func _step(floors: PackedFloat32Array, blocked: bool) -> void:
 		_before[point] = _at[point]
 		_at[point] += speed + Vector3.DOWN * GRAVITY * STEP * STEP * (1.0 - tonus * 0.75)
 		fastest = maxf(fastest, speed.length() / STEP)
-	for _pass in PASSES:
+	for _pass in passes:
 		_hold_bones()
 		_bend_joints()
 		_stop_at_ground(floors)
