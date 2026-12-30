@@ -50,6 +50,8 @@ const STATUS := {
 	"seeking_care": ["Идёт отдыхать после ранения", "Heading to rest after an injury"],
 	"recovering_care": ["Восстанавливает здоровье", "Recovering health"],
 	"care_unreachable": ["Нет доступного места для отдыха", "No reachable place to rest"],
+	"to_fire": ["Идёт к костру", "Heading to the fire"], "at_fire": ["Ужинает у костра", "Having supper at the fire"],
+	"to_bed": ["Идёт спать", "Going to bed"], "sleeping": ["Спит", "Asleep"],
 	"wandering": ["Гуляет по поселению", "Walking around the settlement"],
 	"deliver": ["Доставляет припасы", "Delivering"], "waiting": ["Ждёт работы", "Waiting for work"],
 	"ordered": ["Идёт к указанному месту", "Moving to the ordered location"],

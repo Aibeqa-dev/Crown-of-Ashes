@@ -120,23 +120,26 @@ func _speak(hero: Dictionary, entity: Dictionary) -> void:
 
 func _write(hero: Dictionary, entity: Dictionary) -> void:
 	if not is_instance_valid(hero.get("label")):
-		var label := Label3D.new()
-		label.name = "HeroLine"
-		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.font_size = 30
-		label.outline_size = 9
-		label.modulate = TINT
-		# Smoke, branches and roofs must not hide the words.
-		label.no_depth_test = true
-		label.render_priority = PRIORITY
-		label.outline_render_priority = PRIORITY - 1
-		add_child(label)
-		hero.label = label
+		hero.label = new_label()
+		add_child(hero.label)
 	var column := 2
 	if _language == "ru":
 		column = int(Voices.is_woman(_voices.voice_for(entity)))
 	hero.label.text = WORDS[hero.kind][column]
 	hero.label.show()
+
+static func new_label() -> Label3D:
+	var label := Label3D.new()
+	label.name = "HeroLine"
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.font_size = 30
+	label.outline_size = 9
+	label.modulate = TINT
+	# Smoke, branches and roofs must not hide the words.
+	label.no_depth_test = true
+	label.render_priority = PRIORITY
+	label.outline_render_priority = PRIORITY - 1
+	return label
 
 func _show(hero: Dictionary, entity: Dictionary, zoom: float) -> void:
 	var label: Label3D = hero.label

@@ -207,6 +207,8 @@ func _check_helpers() -> void:
 	var done := float(sim.data.excavations[Sim.cell_key(second)].seconds)
 	_wait(3.0)
 	_check(_helpers().is_empty() and is_equal_approx(done, float(sim.data.excavations[Sim.cell_key(second)].seconds)), "nobody digs without the hero")
+	# In the evening residents without work go to the fire instead, see resident_routine.gd.
+	sim.calendar_offset -= Sim.Calendar.DAY_SECONDS / 4.0
 	# A raid calls everybody away, and a save in the middle of the work leaves nobody stuck.
 	_dig(second)
 	_wait(2.0)
@@ -234,6 +236,8 @@ func _check_helpers() -> void:
 func _check_line() -> void:
 	_open(_path + "-line")
 	Village.settle(sim, hero, 200.0, {"log": 20})
+	# Residents rest from the evening to the morning, so the line is dug by day.
+	sim.calendar_offset -= Sim.Calendar.DAY_SECONDS * 0.4
 	for list: String in ["bandits", "captives", "rescue_camps", "animals"]:
 		sim.data[list].clear()
 	var first := _shore()

@@ -247,7 +247,7 @@ func _burn(sim: RefCounted, burning: Dictionary, delta: float, tick: bool, step:
 			sim._apply_player_damage(id, player, FRIEND_DAMAGE * delta)
 	for npc: Dictionary in sim.data.npcs.values():
 		var health := float(npc.get("health", 100.0))
-		if health > SPARED_HEALTH and npc.get("job_status") != "sheltered" and inside.call(sim.position(npc)):
+		if health > SPARED_HEALTH and not sim.Workers.Routine.is_indoors(npc) and inside.call(sim.position(npc)):
 			npc.health = maxf(SPARED_HEALTH, health - FRIEND_DAMAGE * delta)
 
 func _burn_the_burning(sim: RefCounted, delta: float) -> void:

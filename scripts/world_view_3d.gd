@@ -62,6 +62,8 @@ const Wildfire = preload("res://scripts/wildfire_3d.gd")
 const TrapFires = preload("res://scripts/trap_fires_3d.gd")
 const BuildingDamage = preload("res://scripts/building_damage_3d.gd")
 const HeroLines = preload("res://scripts/hero_lines.gd")
+const FiresideTalk = preload("res://scripts/fireside_talk.gd")
+const Routine = preload("res://scripts/resident_routine.gd")
 const Drawbridge = preload("res://scripts/drawbridge.gd")
 const Bridge3D = preload("res://scripts/drawbridge_3d.gd")
 const Lightning = preload("res://scripts/lightning_3d.gd")
@@ -297,6 +299,7 @@ var sounds := WorldSounds.new()
 var _trap_fires := TrapFires.new()
 var _building_damage := BuildingDamage.new()
 var _hero_lines := HeroLines.new()
+var _fireside := FiresideTalk.new()
 var _moss: StandardMaterial3D
 var _leaves := FlyingLeaves.new()
 var _leaves_in := 0.0
@@ -348,6 +351,9 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	_hero_lines.name = "HeroLines"
 	_hero_lines.setup(_entities, sounds.voices)
 	add_child(_hero_lines)
+	_fireside.name = "FiresideTalk"
+	_fireside.setup(_entities, sounds.voices)
+	add_child(_fireside)
 	trench_works.tile = _surface_tile
 	trench_works.ground = _ground
 	trench_works.puff = func(at: Vector3) -> void:
@@ -792,6 +798,7 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 	_observe_lightning(snapshot.get("strikes", []), initial)
 	sounds.observe(previous, snapshot, own_id, _language)
 	_hero_lines.observe(snapshot, _language)
+	_fireside.observe(snapshot, _language)
 	_prune_strategy_selection()
 	_update_gate_navigation()
 	_observe_world_sounds(snapshot.get("sound_events", []), initial)
@@ -1482,6 +1489,8 @@ func _process(delta: float) -> void:
 	_building_damage.advance(delta, camera.size)
 	_hero_lines.visible = not quiet
 	_hero_lines.advance(delta, camera.size)
+	_fireside.visible = not quiet
+	_fireside.advance(delta, camera.size)
 	trench_works.advance()
 	river.survey(_camera_center, _surface_revision, _reduced_motion)
 	river.advance(delta)
@@ -2662,7 +2671,9 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		_face_work(entity, target)
 	if entity.group == "bandits" and data.get("state", "") == "sit":
 		entity.labor = SnowMotion.SIT
-	var hand := "hammer" if entity.labor == &"Build" else ("" if entity.lifting or entity.labor == SnowMotion.SIT else held)
+	elif entity.group == "npcs" and data.get("job_status") == Routine.AT_FIRE:
+		entity.labor = FiresideTalk.clip_of(entity.id, float(_frame.get("game_time", 0.0)))
+	var hand := "hammer" if entity.labor == &"Build" else ("" if entity.lifting or entity.labor in SnowMotion.SEATED else held)
 	entity.held_item = hand
 	if player:
 		Avatar.set_held_item(entity.visual, "" if not climb.is_empty() or entity.get("swim_pose", false) or entity.prone else hand)
@@ -3045,7 +3056,7 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 	animation.speed_scale = motion.gait(entity, clip, float(entity.motion_speed)) if moving else (float(entity.tempo) if clip == &"Idle" else 1.0)
 	if backwards:
 		animation.speed_scale *= -1.0
-	if not snap_pose and SnowMotion.SIT in [clip, animation.current_animation] and clip != animation.current_animation:
+	if not snap_pose and (clip in SnowMotion.SEATED or animation.current_animation in SnowMotion.SEATED) and clip != animation.current_animation:
 		# He lets himself down and gets up without haste.
 		blend = 0.55
 	if not Motion.play(animation, clip, true, blend):

@@ -3742,7 +3742,7 @@ func refresh_moving() -> void:
 			if kind == "animals" and not Wildlife.visible(record):
 				continue
 			if kind == "npcs":
-				if record.get("job_status") == "sheltered":
+				if Workers.Routine.is_indoors(record):
 					continue
 				record = spatial_npc(record)
 				if snowbound.has(id):
@@ -3798,7 +3798,7 @@ func _survey_snapshot(id: String, player: Dictionary, owner: String) -> Dictiona
 	if float(player.get("health", 0.0)) > 0.0 or fallen.has(id):
 		sight.append(Vector3i(center.x, center.y, Fog.PLAYER_RADIUS))
 	for resident: Dictionary in data.npcs.values():
-		if resident.owner != owner or not resident.get("arrived", true) or resident.get("job_status") == "sheltered" \
+		if resident.owner != owner or not resident.get("arrived", true) or Workers.Routine.is_indoors(resident) \
 				or float(resident.get("health", 100.0)) <= 0.0:
 			continue
 		var tile := Vector2i(position(resident).round())
@@ -4065,6 +4065,7 @@ func spatial_npc(npc: Dictionary) -> Dictionary:
 	var assisting: bool = state == "auto_build" or npc.get("task", {}).get("kind") == "build_assist"
 	if state in ["build", "repair"] or (assisting and npc.get("working", false)):
 		public.building_work = true
+	Workers.Routine.show(npc, public)
 	return public
 
 static func position(record: Dictionary) -> Vector2:

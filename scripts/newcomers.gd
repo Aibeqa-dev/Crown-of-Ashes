@@ -311,7 +311,7 @@ func _practise(sim: RefCounted, seconds: float) -> void:
 			continue
 		match npc.get("craft", ""):
 			"medic":
-				if npc.get("job_status") != "sheltered":
+				if not sim.Workers.Routine.is_indoors(npc):
 					sim.raid.heal_allies(sim, npc, HEALING_PER_SECOND * seconds)
 			"hunter":
 				if gifts:

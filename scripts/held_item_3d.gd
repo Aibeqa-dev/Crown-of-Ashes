@@ -3,17 +3,19 @@ extends Node3D
 ## loads take both hands and a shot needs an arrow and a bent string.
 
 const MODEL := "res://art/ash/tools/%s.glb"
-const LEFT := ["bow", "iron_shield", "shield", "raid_shield", "basket"]
+const LEFT := ["bow", "bowl", "iron_shield", "shield", "raid_shield", "basket"]
 const POLES := ["spear", "fork", "rod", "seer_staff"]
 const MODELS := {"iron_shield": "shield"}
-const WORK := {&"Build": "hammer", &"Chop": "axe", &"Mine": "pickaxe", &"Shoot": "bow", &"Carry": "crate", &"snow/Dig": "shovel"}
+const WORK := {&"Build": "hammer", &"Chop": "axe", &"Mine": "pickaxe", &"Shoot": "bow", &"Carry": "crate", &"snow/Dig": "shovel", &"snow/Eat": "bowl"}
 const CALM := [&"Idle", &"Walk", &"Run"]
 ## In these clips the shield covers the front, whatever the wrist does. Otherwise it follows the hand.
 const COVERED := [&"Idle", &"Walk", &"Run", &"Block", &"Attack"]
 # Where the face of the shield looks, in the axes of the body: x to the left, z ahead. The fingers stay behind the boards.
 const COVER_FACE := Vector3(0.14, 0.10, 1.0)
 const COVER_AHEAD := 0.035
-const EMPTY := [&"Death", &"water/Swim", &"water/Tread"]
+const EMPTY := [&"Death", &"water/Swim", &"water/Tread", &"snow/Sit", &"snow/Talk"]
+const BOWL := "res://art/ash/loot/camp_meal.glb"
+const BOWL_SCALE := 0.5
 # A tool points along +Y with the edge at +Z. In the hand it leaves on the thumb side, edge to the knuckles.
 const GRIP := Basis(Vector3.RIGHT, Vector3.BACK, Vector3.DOWN)
 const GRIP_POINT := Vector3(0.0, -0.055, 0.0)
@@ -150,6 +152,11 @@ func _place(delta: float) -> void:
 	if shown == "crate":
 		_carry_crate()
 		return
+	if shown == "bowl":
+		# It stays level whatever the wrist does.
+		var palm := _hands["L"].transform
+		_model.transform = palm.affine_inverse() * Transform3D(Basis.from_scale(Vector3.ONE * BOWL_SCALE), palm * GRIP_POINT)
+		return
 	if MODELS.get(shown, shown) == "shield":
 		# At rest the shield hangs on the forearm and faces outward.
 		grip = Basis(Vector3.BACK, PI * 0.5 * ease) * grip
@@ -257,6 +264,6 @@ func _clip() -> StringName:
 
 static func _scene(name_: String) -> PackedScene:
 	if not _scenes.has(name_):
-		var path := MODEL % name_
+		var path := BOWL if name_ == "bowl" else MODEL % name_
 		_scenes[name_] = load(path) as PackedScene if ResourceLoader.exists(path, "PackedScene") else null
 	return _scenes[name_]

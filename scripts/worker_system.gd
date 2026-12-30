@@ -10,6 +10,7 @@ const ResidentJobs = preload("res://scripts/resident_jobs.gd")
 const ResidentPriorities = preload("res://scripts/resident_priorities.gd")
 const Village = preload("res://scripts/lost_village.gd")
 const TrenchHelpers = preload("res://scripts/trench_helpers.gd")
+const Routine = preload("res://scripts/resident_routine.gd")
 const UPDATE_STEP := 0.25
 ## Whoever is on the way from one village to the other looks for a new way no more often than this.
 const TREK_RETRY := 4.0
@@ -40,6 +41,7 @@ var priorities := ResidentPriorities.new()
 var construction_sites: Dictionary[String, bool] = {}
 var next_construction_dispatch := 0.0
 var trench_helpers := TrenchHelpers.new()
+var routine := Routine.new()
 
 func _init(owner: RefCounted) -> void:
 	simulation = weakref(owner)
@@ -233,10 +235,14 @@ func tick_resident(sim: RefCounted, id: String, npc: Dictionary, interval: float
 		tick_worker(sim, id, npc, interval)
 		return
 	if priorities.tick(sim, id, npc, interval):
+		routine.leave(id, npc)
 		enter_override(sim, id, npc, "needs_or_shelter")
 		return
 	# Cold and hungry residents walk and work slower.
 	interval *= Winter.pace(npc)
+	if routine.tick(sim, self, id, npc, interval):
+		enter_override(sim, id, npc, "rest")
+		return
 	if overrides.erase(id):
 		routes.erase(id)
 		if npc.get("job_status") in ["defending", "recovering_guard"]:
@@ -258,9 +264,19 @@ func settlement_under_attack(sim: RefCounted, owner: String) -> bool:
 
 func assign_task(owner: String, id: String, payload: Dictionary) -> String:
 	var result := jobs.assign(simulation.get_ref(), owner, id, payload)
+	if result in ["task_assigned", "task_pending"]:
+		_call_to_work(id)
 	if result in ["task_assigned", "task_pending"] and int(simulation.get_ref().data.npcs[id].carried) == 0:
 		routes.erase(id)
 	return result
+
+## Whoever gets an order leaves the fire or the bed.
+func _call_to_work(id: String) -> void:
+	var sim: RefCounted = simulation.get_ref()
+	if overrides.get(id) == "rest":
+		overrides.erase(id)
+		routes.erase(id)
+	routine.call_to_work(sim, id, sim.data.npcs[id])
 
 func clear_task(owner: String, id: String) -> String:
 	var result := jobs.cancel(simulation.get_ref(), owner, id)
@@ -462,8 +478,11 @@ func choose_idle_activity(sim: RefCounted, id: String, npc: Dictionary, from: Ve
 	rng.seed = hash([id, int(sim.clock), sim.data.seed])
 	var returning := from.distance_squared_to(center) > radius_squared
 	if returning or rng.randi_range(0, 2) != 0:
-		for _attempt in 6:
+		for attempt in 6:
 			var goal := center + Vector2i(rng.randi_range(-radius, radius), rng.randi_range(-radius, radius))
+			if attempt < 2 and not returning:
+				# People have somewhere to go: the well, the store, a neighbor.
+				goal = _place_to_visit(sim, npc, rng, goal)
 			if goal == from or goal.distance_squared_to(center) > radius_squared or sim.is_obstacle(goal):
 				continue
 			if set_route(sim, id, npc, from, goal, "wandering", goal, rng.randf_range(1.5, 3.5)):
@@ -476,6 +495,16 @@ func choose_idle_activity(sim: RefCounted, id: String, npc: Dictionary, from: Ve
 	if npc.get("job_status") == "wandering":
 		npc.job_status = "idle"
 	idle(id, npc, "idle")
+
+func _place_to_visit(sim: RefCounted, npc: Dictionary, rng: RandomNumberGenerator, otherwise: Vector2i) -> Vector2i:
+	var owned: Array = sim.by_owner.get(npc.owner, [])
+	for _attempt in 4:
+		if owned.is_empty():
+			break
+		var building: Dictionary = sim.data.buildings[owned[rng.randi() % owned.size()]]
+		if float(building.progress) >= 100.0 and not Placement.is_open_sided(building.type) and not Placement.is_trap(building.type):
+			return sim.entrance_of(building)
+	return otherwise
 
 static func is_guard(npc: Dictionary) -> bool:
 	return npc.get("role") == "guard" or npc.get("task", {}).get("kind") == "guard"
@@ -573,6 +602,7 @@ func assign_job(owner: String, id: String, role: String) -> String:
 		release_construction_helper(id, npc)
 	npc.state = "idle"
 	routes.erase(id)
+	_call_to_work(id)
 	return "job_assigned"
 
 func order(owner: String, id: String, target: Vector2i) -> String:
@@ -592,6 +622,7 @@ func order(owner: String, id: String, target: Vector2i) -> String:
 		return "no_path"
 	if routes.get(id, {}).get("task") in ["auto_build", TrenchHelpers.TASK]:
 		release_construction_helper(id, npc)
+	_call_to_work(id)
 	npc.state = "ordered"
 	routes[id] = {"task": "order", "path": path, "remaining": 2.0}
 	return "ordered"
