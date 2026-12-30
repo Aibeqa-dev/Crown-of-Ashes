@@ -22,6 +22,7 @@ const GameOverScreen = preload("res://scripts/game_over_screen.gd")
 const FallenUI = preload("res://scripts/fallen_ui.gd")
 const Fallen = preload("res://scripts/fallen_heroes.gd")
 const MapEvents = preload("res://scripts/map_events.gd")
+const Newcomers = preload("res://scripts/newcomers.gd")
 const MapChart = preload("res://scripts/map_chart.gd")
 const EVENT_NEWS := {
 	"caravan": {
@@ -32,7 +33,8 @@ const EVENT_NEWS := {
 	"trader": {
 		"start": ["Раненый коробейник ждёт помощи %s от деревни. Возьмите бинт, у вас один день. Метка на карте (%s).",
 			"A wounded peddler waits for help to the %s of the village. Bring a bandage within a day. See the map (%s)."],
-		"won": ["Коробейник спасён. Все герои получили опыт.", "The peddler is saved. All heroes gain experience."],
+		"won": ["Коробейник спасён, все герои получили опыт. Есть свободный дом? Подойдите к нему ещё раз и позовите жить в деревню.",
+			"The peddler is saved, all heroes gain experience. Is there a free house? Go up to him again and invite him to live in the village."],
 		"lost": ["Коробейник не дождался помощи.", "Nobody came in time to help the peddler."]},
 	"wolves": {
 		"start": ["Стая с пустошей устроила логово %s от деревни. Через два дня она уйдёт. Метка на карте (%s).",
@@ -248,6 +250,13 @@ const RESULTS := {
 	"chest_no_room": ["На земле слишком много вещей. Соберите что-нибудь и откройте сундук снова.", "Too many things lie on the ground. Pick some up and open the chest again."],
 	"trader_tended": ["Коробейник спасён. Он отдал вам товары и украшение, подберите их с земли.", "The peddler is saved. Pick up the goods and the trinket he gave you."],
 	"trader_needs_bandage": ["Коробейнику нужен бинт или снадобье. Бинт делается в инвентаре: 2 волокна и 1 трава.", "The peddler needs a bandage or a remedy. Craft a bandage in the inventory: 2 fiber and 1 herb."],
+	"trader_joined": ["Коробейник идёт жить в деревню. Каждое утро он будет приносить товар на общий склад.", "The peddler is on his way to live in the village. He will bring goods to the shared warehouse every morning."],
+	"refugee_welcomed": ["Беженец принят и идёт к своему дому. Он появится в книге у алтаря.", "The refugee is taken in and walks to the new home. You will find them in the altar ledger."],
+	"refugee_gone": ["Беженцы уже уходят.", "The refugees are already leaving."],
+	"guest_beds": ["Нет свободной избы. Достройте избу поселенца и позовите снова.", "There is no free cottage. Finish a settler’s cottage and ask again."],
+	"guest_limit": ["Деревня больше никого не вместит.", "The village cannot hold any more people."],
+	"guest_no_yard": ["Сначала достройте вечевой двор.", "Finish the council yard first."],
+	"guest_no_path": ["К свободной избе не пройти. Откройте ворота или освободите проход.", "There is no way to the free cottage. Open the gate or clear a passage."],
 	"trader_gone": ["Помощь здесь уже не нужна.", "Nobody needs help here any more."],
 	"rescue_found_first": ["Человек свободен. Он ждёт, когда вы достроите вечевой двор.", "The person is free and will wait for your council yard to be completed."],
 	"rescue_needs_home": ["Человек свободен. Достройте избу поселенца, чтобы он смог поселиться.", "The person is free. Finish a settler’s cottage to give them a home."],
@@ -428,6 +437,7 @@ var clan_offered := false
 var clan_from_book := false
 var raid_warned := ""
 var known_captive_camps: Array[String] = []
+var known_refugees := {}
 var known_places := {}
 var known_village := {}
 var known_boons := {}
@@ -767,6 +777,7 @@ func show_menu(reason := "") -> void:
 	observed_engines.clear()
 	raid_warned = ""
 	known_captive_camps.clear()
+	known_refugees = {}
 	known_places = {}
 	known_village = {}
 	known_boons = {}
@@ -1468,6 +1479,7 @@ func _snapshot(next: Dictionary) -> void:
 	_observe_season()
 	_observe_ice(current)
 	_observe_captives(initial)
+	_observe_refugees()
 	_observe_events(initial)
 	hud.set_map(world, frame, own_id, view.fog)
 	inventory_view.refresh(frame, own_id)
@@ -1702,15 +1714,39 @@ func _captive_camps() -> Array:
 	var camps: Dictionary = frame.get("camps", {})
 	return camps.keys().filter(func(id: String) -> bool: return int(camps[id].captives) > 0)
 
-## A new captive appears every ten days, so the hero hears of a camp that was not there before.
+## A new captive appears every four days, so the hero hears of a camp that was not there before.
 func _observe_captives(initial: bool) -> void:
 	for id: String in _captive_camps():
 		if id in known_captive_camps:
 			continue
 		known_captive_camps.append(id)
 		if not initial and int(frame.camps[id].remaining) > 0:
-			hud.notify(loc("Серые Плащи держат пленного неподалёку. Лагерь отмечен на карте (%s).",
-				"Greycloaks hold a captive nearby. The camp is marked on the map (%s).") % OS.get_keycode_string(settings.key("map")))
+			var craft: Dictionary = Newcomers.CRAFTS.get(frame.camps[id].get("craft", ""), {})
+			var key := OS.get_keycode_string(settings.key("map"))
+			if craft.is_empty():
+				hud.notify(loc("Серые Плащи держат пленного неподалёку. Лагерь отмечен на карте (%s).",
+					"Greycloaks hold a captive nearby. The camp is marked on the map (%s).") % key)
+			else:
+				hud.notify(loc("Серые Плащи держат пленного с ремеслом: %s. %s Лагерь отмечен на карте (%s).",
+					"Greycloaks hold a captive who knows a craft: %s. %s The camp is marked on the map (%s).")
+					% [loc(craft.ru, craft.en).to_lower(), loc(craft.about_ru, craft.about_en), key])
+
+## Everybody hears when refugees come to the gate and when they give up.
+func _observe_refugees() -> void:
+	var refugees: Dictionary = frame.get("refugees", {})
+	if refugees.is_empty():
+		known_refugees = {}
+		return
+	if known_refugees.is_empty() and not refugees.leaving:
+		var news := loc("К деревне пришли беженцы: %d. Подойдите и примите их, они ждут до вечера. Метка на карте (%s).",
+			"Refugees have come to the village: %d. Go and take them in, they wait until the evening. See the map (%s).") \
+			% [int(refugees.count), OS.get_keycode_string(settings.key("map"))]
+		if int(refugees.room) < int(refugees.count):
+			news += " " + loc("Свободных изб: %d.", "Free cottages: %d.") % int(refugees.room)
+		hud.notify(news)
+	elif refugees.leaving and not known_refugees.get("leaving", true):
+		hud.notify(loc("Беженцам не нашлось места, они уходят.", "There was no place for the refugees, and they are leaving."))
+	known_refugees = refugees
 
 ## Everybody hears what one of the heroes has found in a rare place.
 func _observe_places(initial: bool) -> void:
@@ -2656,7 +2692,7 @@ func gather() -> void:
 func _act_on(target: Dictionary) -> void:
 	var id := str(target.get("id", ""))
 	match target.action:
-		"rescue", "open_chest", "tend", "pickup", "lift", "talk": session.send_action(target.action, [id])
+		"rescue", "open_chest", "tend", "welcome", "pickup", "lift", "talk": session.send_action(target.action, [id])
 		"light_brazier":
 			view.face_target(target.at)
 			session.send_action("light_brazier", target.brazier)
@@ -2693,9 +2729,15 @@ func _interaction_target() -> Dictionary:
 	var chest_camp: Dictionary = frame.get("camps", {}).get(chest_id, {})
 	if not chest_camp.is_empty() and int(chest_camp.remaining) == 0:
 		return {"action": "open_chest", "id": chest_id}
+	var refugee: String = view.get_nearby_refugee_id()
+	if not refugee.is_empty():
+		return {"action": "welcome", "id": refugee}
 	var stranger: String = view.get_nearby_stranger_id()
 	if not stranger.is_empty():
-		return {"action": "tend", "id": stranger}
+		if not frame.events[stranger].has("invite"):
+			return {"action": "tend", "id": stranger}
+		if view.get_nearby_drop_id().is_empty():
+			return {"action": "welcome", "id": stranger}
 	var sitter := _sitter_at_pointer()
 	if not sitter.is_empty():
 		return {"action": "talk", "id": sitter}
@@ -3059,7 +3101,7 @@ func _building_needs_repair(building: Dictionary) -> bool:
 
 func _can_pay_repair(building: Dictionary) -> bool:
 	var materials: Dictionary = frame.get("available_materials", {})
-	var price := RepairCost.price(building, minf(1.0, RepairCost.missing(building)))
+	var price := RepairCost.price(building, minf(1.0, RepairCost.missing(building)), float(frame.get("repair_share", 1.0)))
 	return price.keys().all(func(item: String) -> bool: return int(materials.get(item, 0)) >= int(price[item]))
 
 func _is_center_rebuild_site(id: String, building: Dictionary) -> bool:
@@ -3230,7 +3272,7 @@ func _refresh_building_use() -> void:
 			var repair := _rearm_label(kind) if building.has("sprung") else loc("Ремонтировать", "Repair")
 			actions.append([loc("Остановить ремонт", "Stop repair") if working else repair, "work_stop" if working else "work",
 				not working and not _can_pay_repair(building)])
-			var price := RepairCost.full_price(building)
+			var price := RepairCost.full_price(building, float(frame.get("repair_share", 1.0)))
 			if not price.is_empty():
 				detail += "\n" + loc("Ремонт · есть / нужно\n%s", "Repair · have / need\n%s") % hud.cost_text(price, frame.get("available_materials", {}))
 		match function_id:

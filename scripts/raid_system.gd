@@ -947,6 +947,7 @@ func finish_raid(sim: RefCounted, raid: Dictionary, repelled: bool) -> void:
 		sim.data.raids_repelled[raid.owner] = int(sim.data.raids_repelled.get(raid.owner, 0)) + 1
 		sim.grant_settlement_xp(raid.owner, sim.Heroes.XP.raid + sim.Heroes.XP.raid_wave * int(raid.get("wave", 1)), true)
 		sim.RaidRewards.award(sim, raid)
+		sim.newcomers.raid_repelled(raid)
 	raid.completed_at = sim.clock
 	sim.RaidStats.finish(sim, raid, repelled)
 	raid.erase("stones")

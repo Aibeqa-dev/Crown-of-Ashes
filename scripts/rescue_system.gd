@@ -12,7 +12,9 @@ const Spirits = preload("res://scripts/shrine_spirits.gd")
 const Village = preload("res://scripts/lost_village.gd")
 const Elshibek = preload("res://scripts/elshibek.gd")
 ## The first captive waits from the first day, then one more may appear every so many days.
-const CAPTIVE_DAYS := 10
+const CAPTIVE_DAYS := 4
+## Worlds without the field `captive_days` counted by ten.
+const OLD_CAPTIVE_DAYS := 10
 const CAPTIVE_WALK := 60
 const CAPTIVE_RETRY := 60.0
 ## Camps without captives: how many stand near the start and far from it, and how long the walk there may be.
@@ -71,6 +73,10 @@ func _init(sim: RefCounted) -> void:
 			sim.data[key] = {}
 	if not sim.data.has("captive_round"):
 		_adopt_older_camps(sim)
+	elif int(sim.data.captive_round) > 0 and not sim.data.has("captive_days"):
+		@warning_ignore("integer_division")
+		sim.data.captive_round = int(sim.data.captive_round) * OLD_CAPTIVE_DAYS / CAPTIVE_DAYS
+	sim.data.captive_days = CAPTIVE_DAYS
 
 ## Older worlds held two captives in every camp. The one nearest to the village stays, the other camps get a chest instead.
 func _adopt_older_camps(sim: RefCounted) -> void:
@@ -98,7 +104,7 @@ func _adopt_older_camps(sim: RefCounted) -> void:
 static func held(sim: RefCounted) -> Array:
 	return sim.data.captives.keys().filter(func(id: String) -> bool: return sim.data.captives[id].owner.is_empty())
 
-## Counts the days on which a captive appears: 0 from the first day, 1 from the eleventh and so on.
+## Counts the days on which a captive appears: 0 from the first day, 1 from the fifth and so on.
 static func captive_round(sim: RefCounted) -> int:
 	return floori(float(Calendar.minutes(sim.calendar_time())) / Calendar.MINUTES_PER_DAY / CAPTIVE_DAYS)
 
@@ -258,6 +264,9 @@ func _place_camp(sim: RefCounted, cell: Vector2i, crew: Array, wealth: String, s
 		camp.captives.append(captive_id)
 		sim.data.captives[captive_id] = {"x": cell.x, "y": cell.y, "camp_id": camp_id, "owner": "",
 			"name": RESCUE_NAMES[posmod(int(sim.data.seed) + captive_round(sim), RESCUE_NAMES.size())]}
+		if captive_round(sim) > 0:
+			# Whoever comes after the first one knows a craft.
+			sim.data.captives[captive_id].craft = sim.Newcomers.next_craft(sim, captive_round(sim))
 	else:
 		camp.chest = _new_chest(Vector2(cell), wealth)
 	for index in crew.size():
@@ -384,7 +393,9 @@ func release(owner: String, player: Dictionary, id: String) -> String:
 	return WAITING_FEEDBACK.get(result, result)
 
 func admit(sim: RefCounted, id: String, captive: Dictionary) -> String:
-	var result: String = sim.accept_rescued_resident(captive.owner, captive)
+	var person := captive.duplicate()
+	person.look = id
+	var result: String = sim.accept_rescued_resident(captive.owner, person)
 	if result == "rescued":
 		sim.data.rescue_camps[captive.camp_id].captives.erase(id)
 		sim.data.captives.erase(id)
@@ -460,8 +471,11 @@ func advance_enemy(sim: RefCounted, id: String, enemy: Dictionary, center: Vecto
 func public_captive(captive: Dictionary) -> Dictionary:
 	var sim: RefCounted = _simulation.get_ref()
 	var camp: Dictionary = sim.data.rescue_camps[captive.camp_id]
-	return {"x": captive.x, "y": captive.y, "camp_id": captive.camp_id, "name": captive.name,
+	var public := {"x": captive.x, "y": captive.y, "camp_id": captive.camp_id, "name": captive.name,
 		"owner": captive.owner, "remaining": camp.guards.size()}
+	if captive.has("craft"):
+		public.craft = captive.craft
+	return public
 
 ## Whether anything is left to see: a captive, a chest or the barbarians of a village.
 static func stands(camp: Dictionary) -> bool:
@@ -477,6 +491,8 @@ func overview(origin: Vector2, mark_range := CAMP_MARK_RANGE) -> Dictionary:
 		if not stands(camp) or point(camp).distance_squared_to(origin) > mark_range * mark_range:
 			continue
 		camps[id] = {"x": camp.x, "y": camp.y, "remaining": camp.guards.size(), "captives": camp.captives.size()}
+		if not camp.captives.is_empty() and sim.data.captives.get(camp.captives[0], {}).has("craft"):
+			camps[id].craft = sim.data.captives[camp.captives[0]].craft
 		if camp.has("place"):
 			camps[id].place = camp.place
 		if camp.has("village"):

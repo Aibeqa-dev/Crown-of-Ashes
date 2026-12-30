@@ -16,6 +16,7 @@ const Resources = preload("res://scripts/resource_rules.gd")
 const Wildlife = preload("res://scripts/wildlife_catalog.gd")
 const Royal = preload("res://art/royal/royal.gd")
 const Clans = preload("res://scripts/clans.gd")
+const Newcomers = preload("res://scripts/newcomers.gd")
 const ClanUI = preload("res://scripts/clan_ui.gd")
 const GOLD := Royal.GOLD
 const BONE := Royal.BONE
@@ -227,7 +228,7 @@ func refresh(snapshot: Dictionary, visible_drops: Dictionary) -> void:
 	drops = visible_drops
 	var entries := {}
 	for id: String in _residents():
-		entries[id] = str(_residents()[id].get("name", id)) + (_t(" · Вороний пост", " · Crow outpost") if _residents()[id].get("post", false) else "")
+		entries[id] = Newcomers.full_name(_residents()[id], language) + (_t(" · Вороний пост", " · Crow outpost") if _residents()[id].get("post", false) else "")
 	_options(resident_picker, entries)
 	if _selected(resident_picker) != last_resident:
 		_resident_changed()
@@ -477,10 +478,12 @@ func _render_resident() -> void:
 	submit.text = _t("Назначить", "Assign") if cancel.disabled else _t("Сменить поручение", "Change assignment")
 	if npc.is_empty():
 		progress.hide()
-		details.text = _t("Спасите людей из лагерей Серых Плащей. В книге они появятся, когда доберутся до поселения.", "Rescue people from Greycloak camps. They will appear here when they reach the settlement.")
+		details.text = _t("Спасите людей из лагерей Серых Плащей. После отбитого набега наутро придут и беженцы. Каждому нужна своя изба поселенца.", "Rescue people from Greycloak camps. Refugees also come on the morning after a repelled raid. Everyone needs a settler’s cottage.")
 		return
 	gear_toggle.set_pressed_no_signal(bool(npc.get("auto_gear", false)))
 	var lines := PackedStringArray()
+	if npc.has("craft"):
+		lines.append(_t("Ремесло · %s. %s", "Craft · %s. %s") % [Newcomers.craft_title(npc.craft, language), Newcomers.craft_about(npc.craft, language)])
 	var tool := str(npc.get("tool", ""))
 	var tool_label := _item(tool)
 	var maximum := Items.weapon_max_uses(tool)

@@ -17,7 +17,8 @@ static func missing(building: Dictionary) -> float:
 
 ## The materials for the next points of strength. A whole piece is taken when its first point is mended,
 ## and the building remembers how far it lasts, so many small repairs cost as much as a single big one.
-static func price(building: Dictionary, points: float) -> Dictionary:
+## `part` is less than one while a smith lives in the village, see newcomers.gd.
+static func price(building: Dictionary, points: float, part := 1.0) -> Dictionary:
 	var result := {}
 	if building.get("type") == "log_trap" and building.has("sprung"):
 		return {"wood": 2} if float(building.hp) <= 1.0 and points > 0.0 else {}
@@ -28,14 +29,14 @@ static func price(building: Dictionary, points: float) -> Dictionary:
 	var after := before + points / capacity
 	var worth: Dictionary = Demolition.worth(building)
 	for item: String in worth:
-		var share := int(worth[item]) * Demolition.RETURNED_SHARE * (1.0 - float(building.get("raid_repair_cut", 0.0)))
+		var share := int(worth[item]) * Demolition.RETURNED_SHARE * part * (1.0 - float(building.get("raid_repair_cut", 0.0)))
 		var amount := _pieces(share * after) - _pieces(share * before)
 		if amount > 0:
 			result[item] = amount
 	return result
 
-static func full_price(building: Dictionary) -> Dictionary:
-	return price(building, missing(building))
+static func full_price(building: Dictionary, part := 1.0) -> Dictionary:
+	return price(building, missing(building), part)
 
 static func mend(building: Dictionary, points: float) -> void:
 	var capacity := strength(building)

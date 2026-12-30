@@ -103,6 +103,7 @@ const NIGHT_EXPOSURE := 1.45
 ## How far an old building leans, in radians, and how dark it is.
 const LEAN := 0.13
 const MOSS := 0.5
+const Newcomers = preload("res://scripts/newcomers.gd")
 const GROUPS := ["players", "npcs", "bandits", "animals", "buildings", "drops", "settlements", "camps", "chests", "captives", "sites", "places", "strangers"]
 const PLACE_MODELS := {"smithy": "old_smithy", "mine": "lost_mine", "shrine": "shrine", "den": "bear_den"}
 const PLACE_WIDTH := 3.0
@@ -1391,6 +1392,18 @@ func _places() -> Dictionary:
 			places[id] = {"x": where.x, "y": where.y, "kind": camps[id].place, "opened": camps[id].get("opened", false)}
 	return places
 
+## People who wait at the gate. They come among the residents of a snapshot.
+func _refugees() -> Dictionary:
+	var refugees := {}
+	var people: Dictionary = _frame.get("npcs", {})
+	for id: String in people:
+		if people[id].get("refugee", false) and people[id].state != "leaving":
+			refugees[id] = people[id]
+	return refugees
+
+func get_nearby_refugee_id() -> String:
+	return _nearby_id("refugees")
+
 func get_nearby_stranger_id() -> String:
 	return _nearby_id("strangers")
 
@@ -1399,8 +1412,9 @@ func _strangers() -> Dictionary:
 	var strangers := {}
 	var events: Dictionary = _frame.get("events", {})
 	for id: String in events:
-		if events[id].kind == "trader" and events[id].result != "lost":
-			strangers[id] = {"x": events[id].x, "y": events[id].y, "opened": events[id].result == "won"}
+		if events[id].kind == "trader" and events[id].result != "lost" and not events[id].has("joined"):
+			strangers[id] = {"x": events[id].x, "y": events[id].y, "healed": events[id].result == "won",
+				"opened": events[id].result == "won" and not events[id].has("invite")}
 	return strangers
 
 func _records(group: String) -> Dictionary:
@@ -1408,6 +1422,7 @@ func _records(group: String) -> Dictionary:
 		"chests": return _chests()
 		"places": return _places()
 		"strangers": return _strangers()
+		"refugees": return _refugees()
 	return _frame.get(group, {})
 
 ## An unlit brazier of a haunted shrine within reach: its camp and number, or nothing.
@@ -1930,7 +1945,7 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {}), at_once :
 				entity.node.position = _ground(target)
 			elif group == "strangers":
 				entity.node.position = _ground(target)
-				if data.opened and not entity.get("on_feet", false):
+				if data.healed and not entity.get("on_feet", false):
 					entity.on_feet = true
 					Motion.play(entity.animation, &"Idle", true, 0.0 if spawned else 0.6)
 			elif group == "chests":
@@ -2061,7 +2076,11 @@ func _entity_spec(group: String, id: String, data: Dictionary) -> String:
 		"npcs":
 			if data.has("fighter"):
 				return str(Clans.FIGHTERS[data.fighter].body)
-			return _models.resident_model(str(data.get("role", "")))
+			var role := str(data.get("role", ""))
+			# The clothes of a craft are worn until the hero gives another duty.
+			if role in ["", "idle"] and data.has("craft"):
+				return str(Newcomers.CRAFTS[data.craft].body)
+			return _models.resident_model(role)
 		"bandits":
 			if _is_named(data.get("variant", "")) or Engines.is_engine(data.get("variant", "")) or Warriors.is_special(data.get("variant", "")):
 				return str(data.variant)
@@ -2249,7 +2268,7 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 	var nameplate: Label3D
 	if group in ["players", "npcs", "bandits", "captives"] and (group != "players" or id != _own_id or _show_own_name):
 		var hostile := group == "bandits"
-		var text := _barbarian_name(str(data.get("variant", ""))) if hostile else str(data.get("name", ""))
+		var text := _barbarian_name(str(data.get("variant", ""))) if hostile else Newcomers.full_name(data, _language)
 		if data.has("fighter"):
 			text = "%s · %s" % [text, Clans.fighter_title(data.fighter, _language)]
 		if not text.is_empty():
@@ -2488,7 +2507,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 			role = str(data.variant)
 		elif entity.group == "bandits" and data.get("variant") == "brute":
 			role = "enforcer"
-		var appearance: Dictionary = data.get("appearance", {}) if player else data.get("appearance", BOSS_LOOK if boss else _resident_look(entity.id))
+		var appearance: Dictionary = data.get("appearance", {}) if player else data.get("appearance", BOSS_LOOK if boss else _resident_look(str(data.get("look", entity.id))))
 		var livery := ""
 		var gear: Dictionary = data.get("gear", {}) if player else {}
 		if entity.group == "npcs" and data.get("role") == "guard":
@@ -3232,7 +3251,11 @@ func _update_hint() -> void:
 	var captive: Dictionary = _frame.get("captives", {}).get(get_nearby_captive_id(), {})
 	var chest: Dictionary = _chests().get(get_nearby_chest_id(), {})
 	var stranger: Dictionary = _strangers().get(get_nearby_stranger_id(), {})
+	var refugee: Dictionary = _refugees().get(get_nearby_refugee_id(), {})
 	var drop_id := get_nearby_drop_id()
+	if stranger.get("healed", false) and not drop_id.is_empty():
+		# His goods lie around him. They come first.
+		stranger = {}
 	if _target_known:
 		drop_id = _target[1] if _target[0] == "drops" else ""
 	if drop_id.is_empty() and _target[0].is_empty():
@@ -3256,9 +3279,15 @@ func _update_hint() -> void:
 		if chest.place == "den":
 			message = "Забрать мех" if _language == "ru" else "Take the furs"
 		anchor = _ground(_point(chest)) + Vector3.UP * 0.9
+	elif not refugee.is_empty():
+		message = ("Принять в деревню · %s" if _language == "ru" else "Take in · %s") % refugee.name
+		anchor = _ground(_point(refugee)) + Vector3.UP * 1.66
 	elif not stranger.is_empty():
+		var healed: bool = stranger.healed
 		message = "Перевязать торговца" if _language == "ru" else "Dress the trader’s wounds"
-		anchor = _ground(_point(stranger)) + Vector3.UP * 0.9
+		if healed:
+			message = "Позвать жить в деревню" if _language == "ru" else "Invite him to live in the village"
+		anchor = _ground(_point(stranger)) + Vector3.UP * (1.66 if healed else 0.9)
 	elif not drop.is_empty():
 		var item := str(drop.get("item", ""))
 		if _is_foreign_pack(drop):

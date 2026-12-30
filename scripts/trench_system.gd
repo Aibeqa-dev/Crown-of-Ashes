@@ -125,7 +125,7 @@ static func plan_cells(list: PackedInt32Array) -> Dictionary[Vector2i, bool]:
 	return cells
 
 static func _is_taken(frame: Dictionary, cell: Vector2i) -> bool:
-	return ["players", "npcs", "animals", "captives"].any(func(group: String) -> bool:
+	return ["players", "npcs", "animals", "captives", "refugees"].any(func(group: String) -> bool:
 		return frame.get(group, {}).values().any(func(actor: Dictionary) -> bool:
 			return actor.get("state") != "dead" and Vector2i(Placement.point(actor).round()) == cell))
 
@@ -339,4 +339,4 @@ static func _frame(sim: RefCounted) -> Dictionary:
 	var online := {}
 	for id: String in sim.sessions.values():
 		online[id] = sim.data.players[id]
-	return {"players": online, "npcs": sim.data.npcs, "animals": sim.data.animals, "captives": sim.data.captives, "buildings": sim.data.buildings}
+	return {"players": online, "npcs": sim.data.npcs, "animals": sim.data.animals, "captives": sim.data.captives, "refugees": sim.data.refugees, "buildings": sim.data.buildings}

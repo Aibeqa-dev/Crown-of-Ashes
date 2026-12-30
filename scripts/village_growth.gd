@@ -327,7 +327,7 @@ func _clear_away(changed: Array[String]) -> void:
 				_sim.data.deposits[Placement.cell_key(cell)] = {"x": cell.x, "y": cell.y, "kind": source, "left": 0, "regrow_at": _sim.clock}
 		if float(building.progress) < 100.0:
 			continue
-		for group: String in ["players", "npcs", "bandits", "animals", "captives", "drops", "death_packs"]:
+		for group: String in ["players", "npcs", "bandits", "animals", "captives", "refugees", "drops", "death_packs"]:
 			for thing: Dictionary in _sim.data.get(group, {}).values():
 				if _sim.footprint.get(Vector2i(Placement.point(thing).round()), "") == id:
 					thing.x = door.x
