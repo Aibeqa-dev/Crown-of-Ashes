@@ -4,6 +4,7 @@ const WorldModels = preload("res://scripts/world_models_3d.gd")
 const Motion = preload("res://scripts/asset_motion_3d.gd")
 const Line = preload("res://scripts/fence_line.gd")
 const Bridge = preload("res://scripts/drawbridge_3d.gd")
+const DeckFade = preload("res://scripts/deck_fade_3d.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const Gatehouse = preload("res://scripts/gatehouse_3d.gd")
 const OPEN_CLIP := &"Open"
@@ -15,6 +16,7 @@ var _open := false
 var _approaches: Array[int] = []
 var _links: Dictionary[int, NavigationLink3D] = {}
 var _bridges: Array[Bridge] = []
+var _deck_fades: Array[DeckFade] = []
 var _bridge_plan: Array[Dictionary] = []
 
 @onready var barrier: CollisionShape3D = $Barrier/CollisionShape3D
@@ -64,6 +66,7 @@ func set_bridges(plan: Array[Dictionary], inside := 1) -> bool:
 		bridge.queue_free()
 		remove_child(bridge)
 	_bridges.clear()
+	_deck_fades.clear()
 	# The wings open away from the bridge, which stands right in front of them.
 	_model.rotation.y = turn
 	var box := barrier.shape as BoxShape3D
@@ -75,6 +78,7 @@ func set_bridges(plan: Array[Dictionary], inside := 1) -> bool:
 		add_child(bridge)
 		bridge.set_lowered(_open, false)
 		_bridges.append(bridge)
+		_deck_fades.append(DeckFade.new(bridge, box.size.x, deck.length + 1.0))
 	return true
 
 ## A bridge that stands upright hides people like the gate does. One that lies over the water hides nobody.
@@ -83,6 +87,12 @@ func fading_parts(parts: Array[MeshInstance3D]) -> Array[MeshInstance3D]:
 		return parts
 	return parts.filter(func(part: MeshInstance3D) -> bool:
 		return not _bridges.any(func(bridge: Bridge) -> bool: return bridge.is_ancestor_of(part)))
+
+## Makes the lowered bridges over these swimmers see-through.
+func reveal(swimmers: Array[Vector3], toward_camera: Vector3, delta: float, immediate: bool) -> void:
+	if _open:
+		for fade in _deck_fades:
+			fade.advance(swimmers, toward_camera, delta, immediate)
 
 ## The gate and its bridge are made of the same wood and iron.
 func _material(kind: String) -> Material:
@@ -105,6 +115,9 @@ func set_open(open: bool, animate: bool = true) -> void:
 	var blend := _initialized and animate
 	_initialized = true
 	_open = open
+	# A raised bridge fades together with the gate.
+	for fade in _deck_fades:
+		fade.restore()
 	barrier.set_deferred("disabled", open)
 	_update_links()
 	for bridge in _bridges:

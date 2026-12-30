@@ -88,7 +88,7 @@ func _below() -> void:
 	sim.river._lay(sim)
 	var middle: Vector2i = site.from + site.along * ((site.length + 1) / 2)
 	var across := Vector2i(absi(site.along.y), absi(site.along.x))
-	await _go(host, Vector2(middle))
+	await _go(host, Vector2(middle - site.along))
 	await _go(guest, Vector2(middle + across * 3))
 	await _shoot("b-beside")
 	for shot: int in 3:
@@ -103,8 +103,13 @@ func _below() -> void:
 			var seen: Dictionary = game.client.view._entities["players:" + guest.client.own_id]
 			_check(seen.swim_pose and is_equal_approx(seen.node.position.y, World.WATER_SURFACE_Y), "the swimmer is in the water, not on the deck, at %.2f" % seen.node.position.y)
 		var above: Node3D = guest.client.view._entities["players:" + host.client.own_id].node
+		# Beside the bridge on the side of the camera nothing hides the swimmer.
+		for game in [host, guest] if shot > 0 else []:
+			_check(not game.client.view.river._fades[id].is_solid(), "the planks are see-through")
 		_check(above.position.y > World.WATER_SURFACE_Y + 0.05, "the other hero stays on the planks")
 		await _shoot("%s-below" % "cde"[shot])
+	await _go(guest, Vector2(site.near - site.along * 3))
+	await _until(func() -> bool: return host.client.view.river._fades[id].is_solid(), "the bridge is solid again without swimmers")
 
 func _dam() -> void:
 	var id := _nearest(Sites.DAM)

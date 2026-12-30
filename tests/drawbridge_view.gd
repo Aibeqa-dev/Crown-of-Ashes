@@ -105,6 +105,7 @@ func _run() -> void:
 	print("lowest step %.2f, farthest from the host's place %.2f" % [lowest, apart])
 	_check(Sim.position(sim.data.players[id]).distance_to(goal) < 1.0, "the guest walks over: %s" % Sim.position(sim.data.players[id]))
 	_check(not swam and lowest > World.WATER_SURFACE_Y + 0.05 and lowest < INF, "on the planks, not in the water")
+	await _swim_below(goal)
 	await _pass(20)
 	guest.client._open_building_use(gate)
 	await _pass(6)
@@ -114,6 +115,22 @@ func _run() -> void:
 	await _pass(60)
 	await _shoot("5-up-again")
 	_finish()
+
+## The guest is in the moat below the bridge, then back on the bank.
+func _swim_below(bank: Vector2) -> void:
+	var player: Dictionary = sim.data.players[guest.client.own_id]
+	_place(guest, Vector2(middle + out))
+	player.below_deck = true
+	for game in [host, guest]:
+		var entity: Dictionary = game.client.view._entities["buildings:" + gate]
+		await _until(func() -> bool: return entity.visual._deck_fades.any(func(fade: RefCounted) -> bool: return not fade.is_solid()), "the planks over the swimmer are see-through")
+	await _pass(20)
+	await _shoot("6-below")
+	player.erase("below_deck")
+	_place(guest, bank)
+	for game in [host, guest]:
+		var entity: Dictionary = game.client.view._entities["buildings:" + gate]
+		await _until(func() -> bool: return entity.visual._deck_fades.all(func(fade: RefCounted) -> bool: return fade.is_solid()), "and solid again")
 
 ## Sends the guest's steps in place of the keyboard.
 func _walk(direction: Vector2, step: int) -> void:
