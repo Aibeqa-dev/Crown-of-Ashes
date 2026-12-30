@@ -185,7 +185,7 @@ func _lead_over(raids: RefCounted, sim: RefCounted, way: Dictionary, steps: Dict
 		head += 1
 		for side: Vector2i in World.DIRECTIONS:
 			var next := cell + side
-			if not lead.has(next) and (next in site.cells or land.has(next)) and raids.dry_cell(sim, next):
+			if not lead.has(next) and (next in site.cells or land.has(next)) and raids.dry_cell(sim, next) and not sim.world.is_deck_edge(cell, next):
 				lead[next] = int(lead.get(cell, LEAD)) + 1
 				queue.append(next)
 	steps.merge(lead, true)
@@ -375,7 +375,7 @@ func _spread(raids: RefCounted, sim: RefCounted, anchor: Vector2i, root: Vector2
 		for side: Vector2i in World.DIRECTIONS:
 			var next := cell + side
 			if steps.has(next) or not area.has_point(next) or not (raids.dry_cell(sim, next) or breaches.has(next)) \
-					or (not through_trees and sim.is_obstacle(next)):
+					or (not through_trees and sim.is_obstacle(next)) or sim.world.is_deck_edge(cell, next):
 				continue
 			steps[next] = step + 1
 			queue.append(next)
@@ -397,6 +397,8 @@ func _next(raids: RefCounted, sim: RefCounted, cell: Vector2i, wades := true, id
 			# Nobody cuts the corner of a tree, of the water or of a wall that has just risen.
 			if x != 0 and y != 0 and not [cell + Vector2i(x, 0), cell + Vector2i(0, y)].all(func(side: Vector2i) -> bool:
 					return _steps.has(side) and raids.dry_cell(sim, side) and not sim.is_obstacle(side)):
+				continue
+			if sim.world.is_deck_edge(cell, next):
 				continue
 			var fit := Vector2(x, y).normalized().dot(ahead)
 			if not id.is_empty() and raids.formation.occupied(next, id):

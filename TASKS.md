@@ -1,5 +1,11 @@
 # Crown of Ashes — задачи и статус
 
+## BRIDGE-030 · С воды нельзя подняться на мост
+
+- На проверке. Ветка claude/bridge-from-water от claude/reward-vote (d0fda7d). Затронуты simulation, world_system, river_ice, river_works, player_prediction, world_view_3d, raid_march и тесты.
+- Критерии: из воды и со льда герой попадает под настил, а не на него; под мостом можно проплыть насквозь и выйти на берег; варвары не залезают на мост сбоку; пловца под настилом видно; гость видит то же, что хозяин. Протокол 83, сохранения JSON v16.
+- bridge_water_smoke проходит, на прежнем коде падает.
+
 ## REWARD-030 · Выбор награды за волну
 
 - На проверке. Ветка claude/reward-vote от claude/hero-before-world (3719ae3). Затронуты network_system, raid_rewards_smoke, CHANGELOG и BUGS.

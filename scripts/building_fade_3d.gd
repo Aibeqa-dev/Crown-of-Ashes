@@ -7,9 +7,12 @@ const BODY_HEIGHTS := [0.32, 0.68, 1.04]
 var _meshes: Array[MeshInstance3D]
 var _materials: Array[Dictionary] = []
 var _opacity := 1.0
+## Above 0 for what is see-through over the water, which would be drawn on top of it otherwise.
+var _priority := 0
 
-func _init(meshes: Array[MeshInstance3D], prepare := false) -> void:
+func _init(meshes: Array[MeshInstance3D], prepare := false, priority := 0) -> void:
 	_meshes = meshes
+	_priority = priority
 	# Prepare the alpha variants while the building loads. Long walls can have
 	# hundreds of segments, so they keep the lazy path.
 	if prepare:
@@ -84,6 +87,7 @@ func _prepare_material(mesh: MeshInstance3D, surface: int, active: Material, ori
 	# Back faces would add a second layer of opacity over the player.
 	fading.cull_mode = BaseMaterial3D.CULL_BACK
 	fading.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	fading.render_priority += _priority
 	_materials.append({"mesh": mesh, "surface": surface, "original": original, "fading": fading, "color": fading.albedo_color})
 
 static func _set_material(mesh: MeshInstance3D, surface: int, material: Material) -> void:

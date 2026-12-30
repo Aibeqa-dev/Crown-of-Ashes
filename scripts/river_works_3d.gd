@@ -5,6 +5,7 @@ const Sites = preload("res://scripts/river_sites.gd")
 const Works = preload("res://scripts/river_works.gd")
 const World = preload("res://scripts/world_system.gd")
 const Bridge3D = preload("res://scripts/drawbridge_3d.gd")
+const DeckFade = preload("res://scripts/deck_fade_3d.gd")
 const GroundFx = preload("res://scripts/ground_fx_3d.gd")
 const FLOOD_SHADER = preload("res://art/nature/flood.gdshader")
 const WAVES = preload("res://art/nature/water_waves.png")
@@ -41,6 +42,7 @@ var _shown: Dictionary[String, Dictionary] = {}
 var _ages: Dictionary[String, float] = {}
 var _doors: Dictionary[String, Node3D] = {}
 var _waters: Dictionary[String, MeshInstance3D] = {}
+var _fades: Dictionary[String, DeckFade] = {}
 var _calm := false
 var _froth := 0.0
 
@@ -102,6 +104,8 @@ func survey(center: Vector2, revision: int, reduced_motion: bool) -> void:
 		if _shown.get(id, {}).get("look") != look:
 			_drop(id)
 			_shown[id] = {"look": look, "node": _build(id, site, state)}
+			if site.kind == Sites.BRIDGE and not state.get("broken", false):
+				_fades[id] = DeckFade.new(_shown[id].node, DECK_WIDTH, site.length + 1.0)
 		if site.kind == Sites.DAM:
 			_fill(id, site, state, center)
 
@@ -113,6 +117,7 @@ func _drop(id: String) -> void:
 		_shown[id].node.queue_free()
 		_shown.erase(id)
 	_doors.erase(id)
+	_fades.erase(id)
 	if _waters.has(id):
 		_waters[id].queue_free()
 		_waters.erase(id)
@@ -130,6 +135,11 @@ func advance(delta: float) -> void:
 				_spray(sites[id], _ages[id])
 	if _froth <= 0.0:
 		_froth = 0.05
+
+## The bridges over these swimmers are see-through.
+func reveal(swimmers: Array[Vector3], toward_camera: Vector3, delta: float) -> void:
+	for fade: DeckFade in _fades.values():
+		fade.advance(swimmers, toward_camera, delta, _calm)
 
 func _spray(site: Dictionary, age: float) -> void:
 	var bed: Dictionary = site.flood.bed

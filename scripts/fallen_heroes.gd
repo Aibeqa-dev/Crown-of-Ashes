@@ -48,7 +48,7 @@ func can_crawl(id: String, now: float) -> bool:
 ## True when the hero lies and waits for help. False when nobody can come, so the hero dies at once.
 func fall(sim: RefCounted, id: String) -> bool:
 	var player: Dictionary = sim.data.players[id]
-	if sim.afloat(sim.position(player)) or not _friend_near(sim, id):
+	if sim.is_swimming(player) or not _friend_near(sim, id):
 		return false
 	let_go(id)
 	_rising.erase(id)
@@ -67,7 +67,7 @@ func lift(sim: RefCounted, helper: String, target: String) -> String:
 		return "lift_late"
 	if not _in_reach(sim, helper, target):
 		return "lift_far"
-	if sim.afloat(sim.position(sim.data.players[helper])):
+	if sim.is_swimming(sim.data.players[helper]):
 		return "in_water"
 	var intent: Dictionary = sim.intents[helper]
 	for busy: String in ["work_on", "work_line", "bow_draw"]:
@@ -95,7 +95,7 @@ func advance(sim: RefCounted, delta: float) -> void:
 	for helper: String in _helping.keys():
 		var help: Dictionary = _helping[helper]
 		if not _in_reach(sim, helper, help.target) or _walks_away(sim, helper, help) or sim.active_block(helper) \
-				or sim.is_prone(helper) or sim.afloat(sim.position(sim.data.players[helper])):
+				or sim.is_prone(helper) or sim.is_swimming(sim.data.players[helper]):
 			_helping.erase(helper)
 		else:
 			hands[help.target] = hands.get(help.target, 0) + 1
@@ -109,7 +109,7 @@ func advance(sim: RefCounted, delta: float) -> void:
 			continue
 		state.lifted = 0.0
 		state.left = float(state.left) - delta
-		if float(state.left) <= 0.0 or sim.afloat(sim.position(sim.data.players[id])) or not _friend_near(sim, id, INF):
+		if float(state.left) <= 0.0 or sim.is_swimming(sim.data.players[id]) or not _friend_near(sim, id, INF):
 			sim.respawn(id, sim.data.players[id])
 
 ## What everyone sees of a fallen hero.
