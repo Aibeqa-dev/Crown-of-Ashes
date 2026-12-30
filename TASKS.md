@@ -1,5 +1,11 @@
 # Crown of Ashes — задачи и статус
 
+## ROUTINE-035 · Распорядок дня жителей
+
+- На проверке. Ветка claude/resident-routine от claude/village-newcomers (PEOPLE-034). Новые resident_routine.gd и fireside_talk.gd, затронуты worker_system, simulation, trap_system, storm_system, newcomers, resident_book_ui, snow_motion_3d, held_item_3d, hero_lines, world_voices, world_view_3d и документы.
+- Критерии: с 20:00 ужин у костра, около 23:00 сон в избах, около шести утра выход на работу; поручение ночью выполняется сразу; стража не уходит; в набег спящие бегут в укрытие; дождь, нет костра и нет избы не ломают вечер; прежние миры открываются. Протокол 86 и JSON v16 прежние, новой озвучки нет.
+- resident_routine_smoke проверяет сутки, поручения, стражу, набег, потерю изб, сохранение, прежний мир, бурю и деревню без костра; resident_routine_view — хозяина и гостя по ENet с отрисовкой.
+
 ## PEOPLE-034 · Как люди приходят в деревню
 
 - На проверке. Ветка claude/village-newcomers от claude/straight-bridges (6031b3d). Новый newcomers.gd, затронуты rescue_system, map_events, simulation, raid_system, repair_cost, client, world_view_3d, game_ui, map_marks, resident_book_ui, network_system и документы. Распорядок дня жителей в отдельной задаче.
