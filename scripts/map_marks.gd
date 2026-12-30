@@ -110,6 +110,10 @@ static func event(canvas: CanvasItem, at: Vector2, kind: String) -> void:
 		"trader":
 			canvas.draw_line(at + Vector2(-5, 0), at + Vector2(5, 0), tint, 3.4)
 			canvas.draw_line(at + Vector2(0, -5), at + Vector2(0, 5), tint, 3.4)
+		"refugees":
+			for side: float in [-3.2, 3.2]:
+				canvas.draw_circle(at + Vector2(side, -2.6), 2.0, tint, true, -1.0, true)
+				canvas.draw_line(at + Vector2(side, 0.6), at + Vector2(side, 5.0), tint, 3.4)
 		"wolves":
 			canvas.draw_circle(at + Vector2(0, 2.4), 2.9, tint, true, -1.0, true)
 			for toe: Vector2 in [Vector2(-4.2, -0.8), Vector2(-1.6, -3.9), Vector2(1.6, -3.9), Vector2(4.2, -0.8)]:
@@ -169,6 +173,7 @@ static func legend(language: String, font: Font) -> Array[Array]:
 		[[warning], "Опасность" if ru else "Danger"],
 		[[event.bind("caravan")], MapEvents.title("caravan", language)],
 		[[event.bind("trader")], MapEvents.title("trader", language)],
+		[[event.bind("refugees")], "Беженцы" if ru else "Refugees"],
 		[[event.bind("wolves")], MapEvents.title("wolves", language)],
 		[[iron], InventoryUI.item_name("iron_ore", language)],
 		[[site.bind("ruins", false)], Sites.TITLES.ruins[0 if ru else 1]],

@@ -467,6 +467,14 @@ class TerrainMap extends Control:
 				@warning_ignore("integer_division")
 				entry.title = "%s · %d:%02d" % [MapEvents.title(event.kind, language), left / 60, left % 60]
 			open[id] = entry
+		var refugees: Dictionary = frame.get("refugees", {})
+		if not refugees.is_empty() and not refugees.leaving:
+			var gate := {"kind": "refugees", "at": Placement.point(refugees)}
+			if show_world:
+				var left := maxi(0, ceili(float(refugees.until) - float(frame.get("game_time", 0.0))))
+				@warning_ignore("integer_division")
+				gate.title = "%s · %d:%02d" % ["Беженцы" if language == "ru" else "Refugees", left / 60, left % 60]
+			open.refugees = gate
 		return open
 
 	## Everybody knows of an event, so its mark lies above the fog. Out of the window it waits on the rim.
@@ -1407,7 +1415,7 @@ func _build_panels() -> void:
 	settlement_status = _label("", 15, DIM)
 	settlement_controls.add_child(settlement_status)
 	rescue_option = _button(_t("Найти пленных на карте", "Find captives on the map"), "panel", "map")
-	rescue_option.tooltip_text = _t("Освободите человека в лагере Серых Плащей. Новый пленный появляется раз в 10 дней, для него нужен свободный дом.", "Free the person in a Greycloak camp. A new captive appears every 10 days and needs a spare home.")
+	rescue_option.tooltip_text = _t("Освободите человека в лагере Серых Плащей. Новый пленный появляется раз в 4 дня и знает ремесло. Ему нужна свободная изба.", "Free the person in a Greycloak camp. A new captive with a craft appears every 4 days and needs a spare cottage.")
 	settlement_controls.add_child(rescue_option)
 	ledger_option = _button(_t("Открыть книгу поселения", "Open the settlement ledger"), "resident_book", "")
 	ledger_option.tooltip_text = _t("Книга находится у алтаря на вечевом дворе.", "The ledger is at the village altar.")

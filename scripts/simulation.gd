@@ -21,6 +21,7 @@ const Appearance = preload("res://art/character_sprites.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
 const MapEvents = preload("res://scripts/map_events.gd")
+const Newcomers = preload("res://scripts/newcomers.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Drifts = preload("res://scripts/snow_drifts.gd")
 const RiverIce = preload("res://scripts/river_ice.gd")
@@ -99,7 +100,7 @@ const VICTORY_MORALE := 15.0
 const COMMAND_INTERVALS := {
 	"choose_raid_reward": 0.25,
 	"gather": 0.30, "mine": 0.50, "attack": 0.64, "found": 0.40, "build": 0.30,
-	"rescue": 0.35, "open_chest": 0.35, "light_brazier": 0.35, "tend": 0.35, "talk": 0.35, "transfer": 0.16, "order": 0.22, "slot_move": 0.10,
+	"rescue": 0.35, "open_chest": 0.35, "light_brazier": 0.35, "tend": 0.35, "welcome": 0.35, "talk": 0.35, "transfer": 0.16, "order": 0.22, "slot_move": 0.10,
 	"stock_move": 0.10, "home_store": 0.16, "resident_item_move": 0.10,
 	"slot_split": 0.16, "slot_drop": 0.20, "craft": 0.25, "equip": 0.08,
 	"pickup": 0.20, "dig": 0.35, "dig_line": 0.40, "dig_cancel": 0.3, "river": 0.35, "plant": 0.3, "harvest_crop": 0.3, "use_item": 0.3,
@@ -126,6 +127,7 @@ var wildlife: RefCounted
 var raid: RefCounted
 var rescue: RefCounted
 var map_events: MapEvents
+var newcomers: Newcomers
 var save_path: String
 var data: Dictionary
 var sessions := {}
@@ -285,6 +287,7 @@ func open(seed: int, path: String) -> String:
 	rescue = Rescues.new(self)
 	Growth.grow(self)
 	map_events = MapEvents.new(self)
+	newcomers = Newcomers.new(self)
 	storms = Storms.new()
 	storms.setup(self)
 	tree_falls = TreeFalls.new()
@@ -753,7 +756,7 @@ func _free_join_cell(arrival: Vector2i, start: Vector2i) -> Vector2i:
 	var occupied := {}
 	for id: String in sessions.values():
 		occupied[Vector2i(position(data.players[id]).round())] = true
-	for group: String in ["npcs", "bandits", "captives", "animals"]:
+	for group: String in ["npcs", "bandits", "captives", "refugees", "animals"]:
 		for actor: Dictionary in data[group].values():
 			occupied[Vector2i(position(actor).round())] = true
 	var origins: Array[Vector2i] = [arrival]
@@ -933,6 +936,7 @@ func advance(delta: float) -> void:
 	ballistas.advance(self)
 	rescue.advance(delta)
 	map_events.advance()
+	newcomers.advance(delta)
 	worker_system.advance(delta)
 	_retry_siege_loot()
 	services_elapsed += delta
@@ -1354,6 +1358,9 @@ func command(peer: int, action: String, args: Array) -> String:
 		"tend":
 			if args.size() == 1 and args[0] is String and args[0].length() <= 24:
 				return map_events.tend(player, args[0])
+		"welcome":
+			if args.size() == 1 and args[0] is String and args[0].length() <= 24:
+				return newcomers.welcome(owner, player, args[0])
 		"talk":
 			if args.size() == 1 and args[0] is String and args[0].length() <= 24:
 				return rescue.Elshibek.talk(self, player, args[0])
@@ -2088,7 +2095,7 @@ func _placement_frame(owner: String, player: Dictionary) -> Dictionary:
 	for online in sessions.values():
 		online_players[online] = data.players[online]
 	var status := building_counts(owner)
-	return {"players": online_players, "npcs": data.npcs, "bandits": data.bandits, "captives": data.captives, "buildings": data.buildings,
+	return {"players": online_players, "npcs": data.npcs, "bandits": data.bandits, "captives": data.captives, "refugees": data.refugees, "buildings": data.buildings,
 		"camps": rescue.overview(position(player)),
 		"known_settlements": data.settlements, "own_settlement": data.settlements.get(owner, {}), "settlement_owner": owner,
 		"center_rebuild_required": center_rebuild_required(owner), "center_rebuild_placed": center_rebuild_placed(owner),
@@ -2114,11 +2121,11 @@ func building_needs_repair(building: Dictionary) -> bool:
 
 ## Whether there is enough to mend at least the next point of strength.
 func can_pay_repair(building: Dictionary, player := {}) -> bool:
-	var price := RepairCost.price(building, minf(1.0, RepairCost.missing(building)))
+	var price := RepairCost.price(building, minf(1.0, RepairCost.missing(building)), newcomers.repair_share(building.owner))
 	return price.is_empty() or not prepare_payment(building.owner, player if not player.is_empty() else {"bag": []}, price).is_empty()
 
 func pay_repair(building: Dictionary, points: float, player: Dictionary) -> bool:
-	var price := RepairCost.price(building, points)
+	var price := RepairCost.price(building, points, newcomers.repair_share(building.owner))
 	if price.is_empty():
 		return true
 	var payer := player if not player.is_empty() else {"bag": []}
@@ -2515,7 +2522,7 @@ func crossings_changed(gone: Dictionary) -> void:
 func _send_ashore(gone: Dictionary) -> void:
 	if gone.is_empty():
 		return
-	for group: String in ["npcs", "animals", "captives"]:
+	for group: String in ["npcs", "animals", "captives", "refugees"]:
 		for actor: Dictionary in data[group].values():
 			var cell := Vector2i(position(actor).round())
 			if gone.has(cell):
@@ -2528,7 +2535,7 @@ func _bridge_occupied(decks: Array) -> bool:
 		for id: String in sessions.values():
 			if Vector2i(position(data.players[id]).round()) in deck.cells and not data.players[id].get("below_deck", false):
 				return true
-		for group: String in ["npcs", "animals", "bandits", "captives"]:
+		for group: String in ["npcs", "animals", "bandits", "captives", "refugees"]:
 			for actor: Dictionary in data[group].values():
 				if float(actor.get("health", actor.get("hp", 100.0))) > 0.0 and Vector2i(position(actor).round()) in deck.cells:
 					return true
@@ -2550,7 +2557,7 @@ func _gate_occupied(building: Dictionary) -> bool:
 	for id: String in sessions.values():
 		if _actor_in_gate(data.players[id], center, extent):
 			return true
-	for group in ["npcs", "animals", "bandits", "captives"]:
+	for group in ["npcs", "animals", "bandits", "captives", "refugees"]:
 		for actor: Dictionary in data.get(group, {}).values():
 			if _actor_in_gate(actor, center, extent):
 				return true
@@ -2844,19 +2851,23 @@ func accept_rescued_resident(owner: String, captive: Dictionary) -> String:
 		if navigation_blockers().has(destination) or not can_move(Vector2(destination)):
 			status = "no_path"
 			continue
-		if start != destination and world.find_path(start, destination, navigation_blockers()).is_empty():
+		if start != destination and world.find_path(start, destination, navigation_blockers(), Village.LONG_WAY if captive.get("far", false) else 400).is_empty():
 			status = "no_path"
 			continue
 		return send_rescued_resident(owner, captive, home, start, destination)
 	return status
 
 func send_rescued_resident(owner: String, captive: Dictionary, home: String, start: Vector2i, destination: Vector2i) -> String:
-	var npc_id := next_id("n")
+	var npc_id: String = captive.id if captive.has("id") else next_id("n")
 	data.npcs[npc_id] = {
 		"owner": owner, "name": captive.name,
 		"x": start.x, "y": start.y, "health": 100.0, "role": "idle", "home": home,
 		"state": "idle", "carried": 0, "worked": 0, "delivered": 0, "bag": Pack.new_bag(),
 	}
+	# `look` names the record whose face this person had before.
+	for field: String in ["craft", "look"]:
+		if captive.has(field):
+			data.npcs[npc_id][field] = captive[field]
 	if Village.is_near(self, Vector2(destination)):
 		data.npcs[npc_id].post = true
 	if start != destination and not worker_system.send_to(npc_id, destination):
@@ -3742,6 +3753,8 @@ func refresh_moving() -> void:
 			if kind == "captives":
 				record = rescue.public_captive(record)
 			index_snapshot(spatial, kind, id, record)
+	for id: String in data.refugees:
+		index_snapshot(spatial, "npcs", id, Newcomers.public(data.refugees[id], data.newcomers.get("leaving", false)))
 	for id: String in data.bandits:
 		var bandit: Dictionary = data.bandits[id]
 		if float(bandit.health) <= 0.0 and not rescue.Elshibek.rests(bandit):
@@ -3894,6 +3907,11 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 	var events := map_events.overview()
 	if not events.is_empty():
 		result.events = events
+	var refugees := newcomers.overview()
+	if not refugees.is_empty():
+		result.refugees = refugees
+	if newcomers.repair_share(owner) < 1.0:
+		result.repair_share = newcomers.repair_share(owner)
 	var draw := _active_bow_draw(player, intents[id])
 	if not draw.is_empty():
 		result.bow_draw = {"id": draw.id, "ready_at": draw.ready_at}
@@ -4032,7 +4050,7 @@ func resident_inventory(npc: Dictionary) -> Dictionary:
 func spatial_npc(npc: Dictionary) -> Dictionary:
 	var public := {}
 	for field in ["owner", "name", "x", "y", "health", "max_health", "role", "state", "job_status", "carried", "worked", "delivered",
-			"home", "tool", "clothing", "working", "swing", "fighter", "fort_height", "fort_stand", "fort_order"]:
+			"home", "tool", "clothing", "working", "swing", "fighter", "craft", "look", "fort_height", "fort_stand", "fort_order"]:
 		if npc.has(field):
 			public[field] = npc[field]
 	if npc.has("fighter"):

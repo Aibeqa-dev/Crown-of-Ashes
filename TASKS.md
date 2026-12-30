@@ -1,5 +1,11 @@
 # Crown of Ashes — задачи и статус
 
+## PEOPLE-034 · Как люди приходят в деревню
+
+- На проверке. Ветка claude/village-newcomers от claude/straight-bridges (6031b3d). Новый newcomers.gd, затронуты rescue_system, map_events, simulation, raid_system, repair_cost, client, world_view_3d, game_ui, map_marks, resident_book_ui, network_system и документы. Распорядок дня жителей в отдельной задаче.
+- Критерии: наутро после отбитого набега 1–2 беженца у ворот до 20:00, приём при свободной избе; пленный с ремеслом раз в 4 дня; вылеченный торговец может поселиться; прежние миры открываются. Протокол 86, JSON v16.
+- newcomers_smoke проверяет приход, закрытые ворота, ремёсла, торговца, перезагрузку и мир прежней версии; newcomers_view — хозяина и гостя по ENet с отрисовкой. Проходят rescue, map_events, map_legend, lost_village, clan, repair_cost и тесты жителей.
+
 ## BRIDGE-033 · Ровные мосты
 
 - На проверке. Ветка claude/straight-bridges от claude/build-0.1.31 (9459fee). Затронуты river_works_3d, world_view_3d, hills, новый bridge_shape_view и CHANGELOG. Меняется только картинка: клетки, пути, протокол 85 и сохранения прежние.

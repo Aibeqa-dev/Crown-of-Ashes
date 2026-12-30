@@ -163,7 +163,9 @@ func check_trader() -> void:
 	check(active(sim).has(id), "he stays while the hero looks")
 	put(sim, Vector2(Rescues._home(sim)))
 	wait(sim, 2.0)
-	check(active(sim).is_empty(), "then he goes on")
+	check(active(sim).has(id), "he waits for an invitation")
+	wait(sim, float(event.stays_until) - sim.clock + 2.0)
+	check(not active(sim).has(id), "then he goes on")
 
 func check_wolves() -> void:
 	var sim := start()

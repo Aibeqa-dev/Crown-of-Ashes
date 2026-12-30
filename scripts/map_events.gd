@@ -44,6 +44,9 @@ const TITLES := {
 	"caravan": ["Обоз Серых Плащей", "Greycloak convoy"], "trader": ["Раненый коробейник", "Wounded peddler"],
 	"wolves": ["Стая с пустошей", "Wasteland pack"],
 }
+## The healed peddler waits at least this long for an invitation to live in the village.
+const TRADER_STAYS := 0.5 * DAY
+const TRADER_NAMES := ["Лукьян", "Пахом", "Ермил", "Савва", "Фрол"]
 const SIDES := [["к востоку", "east"], ["к юго-востоку", "south-east"], ["к югу", "south"], ["к юго-западу", "south-west"],
 	["к западу", "west"], ["к северо-западу", "north-west"], ["к северу", "north"], ["к северо-востоку", "north-east"]]
 
@@ -269,7 +272,8 @@ func _clear_away(sim: RefCounted, event: Dictionary) -> bool:
 	var eyes := _eyes(sim)
 	match event.kind:
 		"trader":
-			return event.result == "lost" or not _seen(eyes, Rescues.point(event))
+			return event.result == "lost" or event.get("joined", false) \
+				or (sim.clock >= float(event.get("stays_until", 0.0)) and not _seen(eyes, Rescues.point(event)))
 		"wolves":
 			_bury(sim, event)
 			for wolf: String in event.pack.duplicate():
@@ -297,8 +301,27 @@ func tend(player: Dictionary, id: String) -> String:
 			return "chest_no_room"
 		Pack.remove(player.bag, item, 1)
 		_finish(sim, event, "won")
+		event.stays_until = maxf(float(event.until), sim.clock + TRADER_STAYS)
 		return "trader_tended"
 	return "trader_needs_bandage"
+
+## The healed peddler moves into the village when it has a free house.
+func invite(owner: String, player: Dictionary, id: String) -> String:
+	var sim: RefCounted = _simulation.get_ref()
+	var event: Dictionary = sim.data.map_events.active.get(id, {})
+	if not can_invite(event):
+		return "trader_gone"
+	if not sim.can_reach_resource(player, Vector2i(Rescues.point(event))):
+		return "too_far"
+	var result: String = sim.accept_rescued_resident(owner, {"name": TRADER_NAMES[posmod(hash([int(sim.data.seed), id]), TRADER_NAMES.size())],
+		"x": event.x, "y": event.y, "craft": "trader", "look": id, "far": true})
+	if result != "rescued":
+		return sim.Newcomers.refusal(sim, owner, result)
+	event.joined = true
+	return "trader_joined"
+
+static func can_invite(event: Dictionary) -> bool:
+	return event.get("kind") == "trader" and event.get("result") == "won" and event.has("stays_until") and not event.get("joined", false)
 
 ## What everybody knows. The times are absolute, so an event changes nothing in the snapshots while it lasts.
 func overview() -> Dictionary:
@@ -310,4 +333,8 @@ func overview() -> Dictionary:
 			"side_from": Vector2(float(event.home_x), float(event.home_y))}
 		if event.kind == "wolves" and is_open(event):
 			events[id].left = event.pack.size()
+		if event.get("joined", false):
+			events[id].joined = true
+		elif can_invite(event):
+			events[id].invite = true
 	return events

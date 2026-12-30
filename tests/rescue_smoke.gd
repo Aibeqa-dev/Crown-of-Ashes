@@ -29,7 +29,7 @@ func _run() -> void:
 	for suffix in [".json", "-days.json", "-chests.json", "-crowded.json", "-legacy.json", "-compact.json", "-fire.json", "-net.json"]:
 		for backup in ["", ".bak"]:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(base + suffix + backup))
-	print("RESCUE_SMOKE_OK large world, reachable camps, guard loot, rescue, one captive every ten days, chests, older camps, saved claim, ledger, campfire, old map boundaries and ENet")
+	print("RESCUE_SMOKE_OK large world, reachable camps, guard loot, rescue, one captive every four days, chests, older camps, saved claim, ledger, campfire, old map boundaries and ENet")
 	quit(0)
 
 func check_rescue(path: String) -> bool:
@@ -147,18 +147,20 @@ func check_schedule(path: String) -> bool:
 		if not check(sim.data.captives.size() == 1 and chests >= 4, "seed %d: one captive and %d camps with chests on the first day" % [seed_value, chests]):
 			return false
 		var first: String = sim.data.captives.keys()[0]
-		to_day(sim, 10)
-		if not check(sim.data.captives.keys() == [first], "nobody new before the eleventh day"):
+		if not check(not sim.data.captives[first].has("craft"), "the first captive has no craft"):
 			return false
-		to_day(sim, 11)
+		to_day(sim, 4)
+		if not check(sim.data.captives.keys() == [first], "nobody new before the fifth day"):
+			return false
+		to_day(sim, 5)
 		if not check(sim.data.captives.keys() == [first], "a second captive does not join one who still waits"):
 			return false
 		free_all(sim)
-		to_day(sim, 20)
+		to_day(sim, 8)
 		if not check(sim.data.captives.is_empty(), "the missed turn passes"):
 			return false
-		to_day(sim, 21)
-		if not check(sim.data.captives.size() == 1, "seed %d: the next captive appears on the twenty-first day" % seed_value):
+		to_day(sim, 9)
+		if not check(sim.data.captives.size() == 1 and sim.data.captives.values()[0].craft in sim.Newcomers.RESCUED_CRAFTS, "seed %d: the next captive with a craft appears on the ninth day" % seed_value):
 			return false
 		var captive: Dictionary = sim.data.captives.values()[0]
 		var spot := Sim.position(captive)

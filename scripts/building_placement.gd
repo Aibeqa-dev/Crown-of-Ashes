@@ -96,7 +96,7 @@ static func preview(world: RefCounted, frame: Dictionary, owner: String, kind: S
 			var left := int(live_resource.call(cell, source)) if live_resource.is_valid() else int(deposits.get(cell_key(cell), {}).get("left", 1))
 			if left > 0:
 				return "resource_occupied"
-		for group in ["players", "npcs", "bandits", "captives"]:
+		for group in ["players", "npcs", "bandits", "captives", "refugees"]:
 			for actor in frame.get(group, {}).values():
 				if Vector2i(point(actor).round()) == cell:
 					return "occupied"
