@@ -724,7 +724,8 @@ func show_menu(reason := "") -> void:
 		menu = LaunchMenu.new()
 		menu.setup(language)
 		layer.add_child(menu)
-		menu.character_requested.connect(_open_game_mode)
+		menu.character_requested.connect(_start_game_mode)
+		menu.network_page_requested.connect(_show_network_setup)
 		menu.character_edit_requested.connect(_edit_character)
 		menu.character_confirmed.connect(_character_confirmed)
 		menu.world_requested.connect(_world_requested)
@@ -781,6 +782,10 @@ func show_menu(reason := "") -> void:
 	trench_drag_start = Vector2i.MAX
 	strategy = false
 	starter_hint_active = true
+
+## A new game starts with the hero. The world is chosen after that.
+func _start_game_mode(mode: String) -> void:
+	_edit_character(mode, _open_game_mode.bind(mode))
 
 func _open_game_mode(mode: String) -> void:
 	if joining:
