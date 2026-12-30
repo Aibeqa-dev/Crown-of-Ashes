@@ -379,6 +379,8 @@ var resident_inventory_view: Control
 var clan_view: Control
 var hero_view: Control
 var clan_offered := false
+## The clan is being chosen from the ledger, which opens again afterwards.
+var clan_from_book := false
 var raid_warned := ""
 var known_captive_camps: Array[String] = []
 var known_places := {}
@@ -1282,6 +1284,10 @@ func _build_hud() -> void:
 	resident_book.action_requested.connect(_resident_action)
 	resident_book.close_requested.connect(func() -> void: toggle_panel(""))
 	resident_book.zone_requested.connect(_start_resident_zone)
+	resident_book.fighter_requested.connect(_resident_action.bind("hire_fighter", []))
+	resident_book.clan_requested.connect(func() -> void:
+		toggle_panel("clan")
+		clan_from_book = true)
 	resident_inventory_view = ResidentInventoryUI.new()
 	hud.add_child(resident_inventory_view)
 	resident_inventory_view.setup(language)
@@ -1301,10 +1307,9 @@ func _build_hud() -> void:
 	hud.add_child(clan_view)
 	clan_view.setup(language)
 	clan_view.chosen.connect(func(clan: String) -> void: session.send_action("choose_clan", [clan]))
-	clan_view.fighter_requested.connect(func() -> void: session.send_action("hire_fighter"))
 	clan_view.close_requested.connect(func() -> void:
 		if panel == "clan":
-			toggle_panel(""))
+			_close_clan())
 	if not frame.is_empty():
 		clan_view.refresh(frame)
 		clan_view.visible = panel == "clan"
@@ -1854,6 +1859,8 @@ func _feedback(code: String) -> void:
 			resident_inventory_view.set_message(text)
 		else:
 			hud.notify(text)
+		if action == "clan_joined" and panel == "clan" and clan_from_book:
+			_close_clan()
 		if panel == "resident_book" and is_instance_valid(resident_book):
 			resident_book.show_message(text)
 		if code.get_slice(":", 0) in ["placed", "fence_placed"] and not selected_build.is_empty():
@@ -3271,6 +3278,7 @@ func toggle_panel(which: String) -> void:
 		active_resident_id = ""
 		if was_inspecting_resident:
 			get_viewport().gui_release_focus()
+	clan_from_book = false
 	if panel in ["inventory", "resident_book", "storage", "resident_inventory"] and _pointer_builds():
 		clear_build()
 	hud.show_panel(panel)
@@ -3320,6 +3328,13 @@ func _book_available() -> bool:
 
 func _refresh_resident_book() -> void:
 	resident_book.refresh(frame.get("resident_book", {}), frame.get("drops", {}))
+	resident_book.refresh_clan(frame.get("clan", {}), frame.get("available_materials", {}))
+
+func _close_clan() -> void:
+	if clan_from_book and _book_available():
+		_open_resident_book()
+	else:
+		toggle_panel("")
 
 func _open_resident_book() -> void:
 	if not _book_available():

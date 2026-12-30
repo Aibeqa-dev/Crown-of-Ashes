@@ -3,6 +3,8 @@ extends SceneTree
 const Client = preload("res://Client.tscn")
 const Network = preload("res://scripts/network_system.gd")
 const World = preload("res://scripts/world_system.gd")
+const Clans = preload("res://scripts/clans.gd")
+const Pack = preload("res://scripts/pack_inventory.gd")
 const KEY := "abababababababababababababababababababababababab"
 const CAMP := Vector2i(3, 4)
 const BRANCH := Vector2i(-1, 4)
@@ -60,10 +62,10 @@ func _run() -> void:
 	_position(Vector2(entry))
 	var stand: Vector3 = client.view._book.global_position
 	var book_position := Vector2(stand.x, stand.z)
-	if not _check_building_priority(book_position, camp) or not _check_book(book_position) or not _check_resource_priority(book_position):
+	if not _check_building_priority(book_position, camp) or not _check_book(book_position) or not _check_fighter(book_position) or not _check_resource_priority(book_position):
 		return
 	session.close(false)
-	print("LEDGER_REACH_SMOKE_OK book reach, aimed building and resource, server commands and panel closing")
+	print("LEDGER_REACH_SMOKE_OK book reach, aimed building and resource, server commands, panel closing, choosing a clan and calling a fighter")
 	quit(0)
 
 func _check_building_priority(book_position: Vector2, camp: String) -> bool:
@@ -92,6 +94,44 @@ func _check_book(book_position: Vector2) -> bool:
 		return false
 	_position(book_position + Vector2(1.35, 0.0))
 	return _expect(client.panel != "resident_book", "the book closes after moving out of reach")
+
+## A village without a clan gets one from the ledger and calls its fighter there; the settlement menu does not offer it.
+func _check_fighter(book_position: Vector2) -> bool:
+	_position(book_position)
+	client._play_key(client.settings.key("settlement"))
+	var book: Control = client.resident_book
+	if not _expect(client.panel == "resident_book" and book.fighter_button.text == "Выбрать клан" and not book.fighter_button.disabled,
+			"the ledger offers to choose a clan first"):
+		return false
+	book.fighter_button.pressed.emit()
+	if not _expect(client.panel == "clan", "the ledger opens the clan choice"):
+		return false
+	client.clan_view.close_requested.emit()
+	if not _expect(client.panel == "resident_book", "choosing later returns to the ledger"):
+		return false
+	book.fighter_button.pressed.emit()
+	client.clan_view.join_buttons.emberforge.pressed.emit()
+	_position(book_position)
+	if not _expect(client.panel == "resident_book" and sim.clan_of(sim.settlement_owner(owner)) == "emberforge",
+			"joining returns to the ledger (%s, %s)" % [client.panel, feedback]):
+		return false
+	if not _expect(book.fighter_button.text == "Призвать бойца" and book.fighter_button.disabled, "no materials, no fighter"):
+		return false
+	for item: String in Clans.FIGHTER_COST:
+		Pack.add(player.bag, item, Clans.FIGHTER_COST[item])
+	_position(book_position)
+	if not _expect(not book.fighter_button.disabled, "materials unlock the call"):
+		return false
+	book.fighter_button.pressed.emit()
+	_position(book_position)
+	if not _expect(feedback == "fighter_hired" and sim.fighter_ids(sim.settlement_owner(owner)).size() == 1 and book.fighter_button.disabled
+			and book.fighter_status.text.contains("после 2 отбитых набегов"), "the ledger calls one fighter (%s)" % feedback):
+		return false
+	client.toggle_panel("")
+	client._ui_action("panel", "clan")
+	var offers: Array = client.clan_view.find_children("*", "Button", true, false).filter(func(button: Button) -> bool: return button.text.contains("Призвать"))
+	client.clan_view.close_requested.emit()
+	return _expect(offers.is_empty() and client.panel.is_empty(), "the clan window opened from the settlement menu only informs")
 
 func _check_resource_priority(book_position: Vector2) -> bool:
 	_position(book_position)
