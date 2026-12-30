@@ -1,6 +1,7 @@
 extends MeshInstance3D
 ## A small arrow over the ground beside the tree that the hero is about to chop. It points where the trunk will fall
-## and turns red when the hero stands anywhere in the way of the whole trunk.
+## and turns red when the hero stands anywhere in the way of the whole trunk. Where a slope or low branches cover it,
+## it shows through them.
 
 const Falls = preload("res://scripts/tree_falls.gd")
 const SAFE := Color("e0a23a")
@@ -13,6 +14,8 @@ const HEAD_WIDTH := 0.19
 const LIFT := 0.3
 const THICKNESS := 0.06
 const PARTS := 3
+## How strongly the covered part shows.
+const THROUGH := 0.75
 
 ## Returns the place on the ground under a point of the map.
 var ground: Callable
@@ -26,6 +29,11 @@ func _init() -> void:
 	_paint.vertex_color_use_as_albedo = true
 	_paint.vertex_color_is_srgb = true
 	_paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var through := _paint.duplicate() as StandardMaterial3D
+	through.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	through.albedo_color.a = THROUGH
+	through.no_depth_test = true
+	_paint.next_pass = through
 	material_override = _paint
 	hide()
 
@@ -74,6 +82,8 @@ func _shape(cell: Vector2, way: Vector2, tint: Color) -> void:
 	for index in rows.size() - 1:
 		_quad(sheet, left[index], left[index + 1], left[index] + down, left[index + 1] + down, shade)
 		_quad(sheet, right[index], right[index + 1], right[index] + down, right[index + 1] + down, shade)
+	# The covered part is drawn without depth, so the top has to come after the sides.
+	for index in rows.size() - 1:
 		_quad(sheet, left[index], left[index + 1], right[index], right[index + 1], tint)
 	sheet.surface_end()
 
