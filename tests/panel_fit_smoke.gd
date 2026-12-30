@@ -32,28 +32,27 @@ func _settle() -> void:
 
 func _close() -> void:
 	hud.show_panel("")
-	hud.close_interaction()
 	await _settle()
 
 func _reopen_building() -> void:
 	for attempt in 3:
 		hud.show_panel("building_use")
-		hud.update_interaction("smith", "Состояние 155 / 155", [RECIPES], {"wood": 5})
+		hud.update_interaction("smith", "Состояние 155 / 155", [RECIPES])
 		await _settle()
 		_check(hud.panel_views.building_use, "building opened %d" % attempt, true)
 		await _close()
 
 func _change_building() -> void:
-	for storage: Variant in [{}, null, {}]:
+	for attempt in 2:
 		for count in [1, 4, 2]:
 			for detail: String in ["Уровень 1", LONG]:
 				var actions := []
 				actions.resize(count)
 				actions.fill(RECIPES)
 				hud.show_panel("building_use")
-				hud.update_interaction("smith", detail, actions, storage)
+				hud.update_interaction("smith", detail, actions)
 				await _settle()
-				_check(hud.panel_views.building_use, "building %s %d" % [storage, count], true)
+				_check(hud.panel_views.building_use, "building %d %d" % [attempt, count], true)
 				if count != 4:
 					await _close()
 

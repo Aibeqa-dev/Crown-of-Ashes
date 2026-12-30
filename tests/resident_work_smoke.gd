@@ -116,15 +116,17 @@ func _run() -> void:
 		return
 	if not check(sim.data.npcs[hunter].tool == "stone_sword", "the hunter equipped a weapon drawn from stock"):
 		return
-	if not check(task(worker, {"kind": "transfer", "item": "raw_meat", "source": chest, "destination": kitchen, "amount": 2}) == "task_assigned", "assign a supply transfer"):
-		return
-	if not until(func() -> bool: return int(sim.data.buildings[kitchen].stock.get("raw_meat", 0)) == 2, 35, "deliver exactly two meat to the kitchen"):
+	if not check(task(worker, {"kind": "transfer", "item": "raw_meat", "source": chest, "destination": kitchen, "amount": 2}) != "task_assigned",
+			"a workshop keeps nothing, so nobody carries supplies there"):
 		return
 	stand(kitchen)
 	Pack.add(player.bag, "herbs", 1)
-	if not check(action("craft", ["roast_meat", kitchen]) == "crafted:roast_meat" and int(sim.data.buildings[kitchen].stock.raw_meat) == 0,
-			"use delivered meat from kitchen stock with the player recipe"):
+	var meat := int(stock.raw_meat)
+	if not check(action("craft", ["roast_meat", kitchen]) == "crafted:roast_meat"
+			and int(sim.data.buildings[chest].stock.raw_meat) == meat - int(Pack.RECIPES.roast_meat.raw_meat),
+			"cook in the kitchen with meat from the warehouse"):
 		return
+	stock = sim.data.buildings[chest].stock
 	stand(altar)
 	if not check(task(worker, {"kind": "craft", "item": "leather", "source": tailor, "destination": chest}) == "task_assigned", "order the processing of hunted hide"):
 		return

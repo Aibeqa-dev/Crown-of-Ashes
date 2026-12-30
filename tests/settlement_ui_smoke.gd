@@ -143,8 +143,6 @@ func place_first_center() -> bool:
 		return false
 	if not await work_gui(id):
 		return false
-	if not await site_materials(id):
-		return false
 	if not check(float(sim.data.buildings[id].progress) < 100.0 and not sim.data.settlements.has(sim.settlement_owner(owner)), "unfinished center stays locked"):
 		return false
 	if not check(sim.save() == OK, "save partly completed center"):
@@ -166,23 +164,6 @@ func place_first_center() -> bool:
 	return check(rows.house.visible and rows.player_house.visible and rows.warehouse.visible and rows.wood_fence.visible
 		and rows.campfire.visible and rows.shelter.visible and not rows.carpenter.visible,
 		"the completed center opens both houses, the warehouse and the fence while leaving later workshops locked")
-
-func site_materials(id: String) -> bool:
-	var site: Dictionary = sim.data.buildings[id]
-	var paid: Dictionary = site.paid.duplicate()
-	Pack.add(player.bag, "stone", 1)
-	var picker: OptionButton = client.hud.stock_picker
-	for index in picker.item_count:
-		if picker.get_item_metadata(index) == "stone":
-			picker.select(index)
-			break
-	var controls: Node = client.hud.interaction_stock.get_child(1)
-	await press_button(controls.get_child(1))
-	if not check(int(site.stock.get("stone", 0)) > 0 and site.paid == paid, "site accepts stored stone separately from its paid cost"):
-		return false
-	sim.clock += 0.4
-	await press_button(controls.get_child(2))
-	return check(int(site.stock.get("stone", 0)) == 0, "stored stone can be withdrawn from the site")
 
 func advance_village() -> bool:
 	if not await fund("house") or not await construct("house", spawn + Vector2i(0, -3)):

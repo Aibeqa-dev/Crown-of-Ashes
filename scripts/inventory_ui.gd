@@ -375,10 +375,6 @@ func refresh(frame: Dictionary, own_id := "") -> void:
 	var definition: Resource = Economy.BUILDINGS.get(station_kind)
 	recipe_title.text = _t("Ручной крафт", "Hand crafting") if definition == null else _t(definition.name_ru, definition.name_en)
 	var materials: Dictionary = frame.get("available_materials", frame.get("inventory", {}))
-	var totals := materials.duplicate()
-	var stock: Dictionary = station.get("stock", {})
-	for ingredient in stock:
-		totals[ingredient] = int(totals.get(ingredient, 0)) + int(stock[ingredient])
 	for item in PACK.RECIPES:
 		var button: Button = recipe_buttons[item]
 		var choices := PACK.recipe_stations(item)
@@ -387,7 +383,7 @@ func refresh(frame: Dictionary, own_id := "") -> void:
 		if not visible_here:
 			button.disabled = true
 			continue
-		var ingredients := PACK.ingredients_for(item, totals)
+		var ingredients := PACK.ingredients_for(item, materials)
 		var output := PACK.output_amount(item)
 		var unavailable := ""
 		if ingredients.is_empty():

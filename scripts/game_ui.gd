@@ -13,7 +13,6 @@ const DIM := Royal.DIM
 const DEFAULT_SIZE := 16
 const Economy = preload("res://scripts/economy_catalog.gd")
 const InventoryUI = preload("res://scripts/inventory_ui.gd")
-const Items = preload("res://scripts/inventory_system.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Simulation = preload("res://scripts/simulation.gd")
@@ -740,16 +739,12 @@ var xp_bar: ProgressBar
 var skill_bar: SkillBar
 var seen_xp := -1
 var ledger_option: Button
-var stock_picker: OptionButton
-var stock_amount: Label
-var stock_values: Dictionary = {}
 var nearby_storage_id := ""
 var open_storage_button: Button
 var interaction_panel: VBoxContainer
 var interaction_title: Label
 var interaction_status: Label
 var interaction_actions: VBoxContainer
-var interaction_stock: VBoxContainer
 var interaction_keys: Array = []
 var bindings := {}
 var map_summary: Label
@@ -1483,10 +1478,6 @@ func _build_panels() -> void:
 	interaction_panel.add_child(interaction_status)
 	interaction_actions = _column(7)
 	interaction_panel.add_child(interaction_actions)
-	interaction_stock = _column(6)
-	interaction_panel.add_child(interaction_stock)
-	_build_stock_selector(interaction_stock)
-	interaction_stock.hide()
 
 	var chart := _menu("map", _t("Карта региона", "Regional map"), Rect2(-450, 82, 900, 778), true)
 	var summary_row := _row(6)
@@ -1600,7 +1591,7 @@ func _near_storage(frame: Dictionary, player: Dictionary) -> String:
 			target = id
 	return target
 
-func update_interaction(kind: String, detail: String, actions: Array, storage: Variant = null, title := "") -> void:
+func update_interaction(kind: String, detail: String, actions: Array, title := "") -> void:
 	interaction_title.text = _building_name(kind) if title.is_empty() else title
 	interaction_status.text = detail
 	if actions != interaction_keys:
@@ -1612,14 +1603,6 @@ func update_interaction(kind: String, detail: String, actions: Array, storage: V
 			var button := _button(action[0], "building_action", action[1])
 			button.disabled = action.size() > 2 and bool(action[2])
 			interaction_actions.add_child(button)
-	var show_storage := storage is Dictionary
-	if show_storage:
-		stock_values = storage
-		_update_stock_selection()
-	interaction_stock.visible = show_storage
-
-func close_interaction() -> void:
-	interaction_stock.hide()
 
 func _menu(key: String, title: String, box: Rect2, centered := false) -> VBoxContainer:
 	var pane := _plate(INK, EDGE, Vector4(20, 16, 20, 18))
@@ -1642,33 +1625,6 @@ func _menu(key: String, title: String, box: Rect2, centered := false) -> VBoxCon
 	panel_views[key] = pane
 	pane.hide()
 	return contents
-
-func _build_stock_selector(parent: VBoxContainer) -> void:
-	stock_picker = OptionButton.new()
-	stock_picker.custom_minimum_size.y = 32.0
-	for kind: String in Items.STORABLE:
-		stock_picker.add_item(InventoryUI.item_name(kind, language))
-		stock_picker.set_item_metadata(stock_picker.item_count - 1, kind)
-	stock_picker.select(0)
-	stock_picker.item_selected.connect(func(_index: int) -> void: _update_stock_selection())
-	parent.add_child(stock_picker)
-	var row := _row(6)
-	parent.add_child(row)
-	stock_amount = _label("", 15, DIM)
-	stock_amount.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(stock_amount)
-	for action: String in ["deposit", "withdraw"]:
-		var label := _t("Внести", "Deposit") if action == "deposit" else _t("Забрать", "Take")
-		var button := _button(label, "", "")
-		button.pressed.connect(func() -> void: ui_action.emit(action, _selected_stock_kind()))
-		row.add_child(button)
-
-func _selected_stock_kind() -> String:
-	return str(stock_picker.get_item_metadata(stock_picker.selected))
-
-func _update_stock_selection() -> void:
-	var kind := _selected_stock_kind()
-	stock_amount.text = _t("На складе  %d", "Stored  %d") % int(stock_values.get(kind, 0))
 
 func _pin(control: Control, horizontal: float, vertical: float, box: Rect2) -> void:
 	add_child(control)

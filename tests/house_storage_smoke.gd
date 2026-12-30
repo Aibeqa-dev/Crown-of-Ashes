@@ -18,8 +18,8 @@ func _initialize() -> void:
 
 func _run() -> void:
 	if new_world() and private_house() and residents_keep_out() and early_warehouse() and hunters_deliver() \
-			and destroyed_house() and old_worlds():
-		print("HOUSE_STORAGE_OK private houses, early warehouse, deliveries and migration of old chests")
+			and destroyed_house() and old_worlds() and workshops_hold_nothing():
+		print("HOUSE_STORAGE_OK private houses, early warehouse, deliveries, migration of old chests and empty workshops")
 		quit(0)
 	for suffix in ["", ".bak", "-old", "-old.bak"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
@@ -195,6 +195,68 @@ func old_worlds() -> bool:
 				and sim.data.buildings[spare].keeper == ids[2], "the first player without a house gets it"):
 			return false
 		if not check(sim.save() == OK and Sim.new().open(0, path + "-old").is_empty(), "the converted world loads again"):
+			return false
+	return true
+
+## Workshops and building sites used to have a store of their own. An older world must not lose what lies there.
+func workshops_hold_nothing() -> bool:
+	for with_store in [true, false]:
+		if not new_world():
+			return false
+		var owner: String = sim.settlement_owner(ids[0])
+		var forge := built("smith", Vector2i(7, 0))
+		var kitchen := built("kitchen", Vector2i(-7, 0))
+		var site := built("tailor", Vector2i(0, -8))
+		sim.data.buildings[site].progress = 40.0
+		var store := built("warehouse", Vector2i(0, 7)) if with_store else ""
+		sim.data.buildings[forge].stock = {"stone": 30, "axe@12": 2}
+		sim.data.buildings[kitchen].stock = {"raw_meat": 3}
+		sim.data.buildings[site].stock = {"stone": 5}
+		# Kind, source, destination and what must be left of the order: with a warehouse, without one.
+		var orders := {"n1": ["craft", forge, "", true, true], "n2": ["craft", kitchen, kitchen, true, false],
+			"n3": ["transfer", forge, kitchen, false, false]}
+		for npc_id: String in orders:
+			var order: Array = orders[npc_id]
+			sim.data.npcs[npc_id] = {"owner": owner, "name": npc_id, "x": 1, "y": 4, "health": 100.0, "role": "idle", "carried": 0, "worked": 0,
+				"delivered": 0, "bag": Pack.new_bag(), "tool": "", "clothing": "", "state": "idle", "pending_task": {}, "cargo": {},
+				"task": {"kind": order[0], "item": "nails", "mode": "quota", "source": order[1], "destination": order[2], "target": "",
+					"cell": [0, 0], "radius": 6, "auto_destination": false, "amount": 5, "done": 0}}
+		if not check(Saves.write_world(path + "-old", sim.data) == OK, "write a world with goods in workshops"):
+			return false
+		sim = Sim.new()
+		if not check(sim.open(0, path + "-old").is_empty(), "load the world with goods in workshops"):
+			return false
+		var found := {}
+		if with_store:
+			found = sim.data.buildings[store].stock
+		else:
+			for drop: Dictionary in sim.data.drops.values():
+				var key: String = drop.item + ("@%d" % int(drop.durabilities[0]) if drop.has("durabilities") else "")
+				found[key] = int(found.get(key, 0)) + int(drop.qty)
+		if not check(int(found.get("stone", 0)) == 35 and int(found.get("axe@12", 0)) == 2 and int(found.get("raw_meat", 0)) == 3,
+				"everything from the workshops is kept (%s): %s" % ["warehouse" if with_store else "ground", found]):
+			return false
+		for id: String in [forge, kitchen, site]:
+			if not check(sim.data.buildings[id].stock.is_empty() and Jobs.storage(sim, owner, id).is_empty(), "%s is no store" % sim.data.buildings[id].type):
+				return false
+		for npc_id: String in orders:
+			var order: Array = orders[npc_id]
+			var task: Dictionary = sim.data.npcs[npc_id].task
+			var kept: bool = order[3] if with_store else order[4]
+			if not check(task.is_empty() != kept and (not kept or (task.source == order[1] and task.destination == (store if order[2] == kitchen else ""))),
+					"order %s after loading: %s" % [npc_id, task]):
+				return false
+		for peer in 3:
+			sim.login(peer + 1, "house-qa-%d" % peer, "Игрок %d" % (peer + 1))
+		stand(0, forge)
+		give(0, "clay", 2)
+		if not check(command(1, "transfer", ["clay", true, forge]) == "denied"
+				and command(1, "stock_move", [forge, [slot_of(0, "clay"), "clay"], 1]) == "denied", "nobody can put things into a workshop"):
+			return false
+		sim.refresh_spatial()
+		if not check(not sim.snapshot(ids[0]).storages.has(forge) and sim.snapshot(ids[0]).craft_stations.has(forge), "the forge offers only its recipes"):
+			return false
+		if not check(sim.save() == OK and Sim.new().open(0, path + "-old").is_empty(), "the world with empty workshops loads again"):
 			return false
 	return true
 

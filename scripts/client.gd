@@ -3062,7 +3062,6 @@ func _refresh_building_use() -> void:
 	var function_id: String = definition.function_id
 	var actions := []
 	var detail := ""
-	var storage: Variant = frame.get("storages", {}).get(active_building, {}).get("stock", null)
 	var progress := float(building.get("progress", 100.0))
 	var working := str(frame.get("manual_work", "")) == active_building
 	var upgrade_to := str(building.get("upgrade_to", ""))
@@ -3083,8 +3082,6 @@ func _refresh_building_use() -> void:
 		if _is_center_rebuild_site(active_building, building):
 			detail = loc("Восстановление центра · %d%%. Достройте его у входа.", "Rebuilding the center · %d%%. Work at the entrance to finish it.") % roundi(progress)
 			work_label = loc("Достроить центр", "Finish the center")
-		if storage is Dictionary:
-			detail += "\n" + loc("Материалы для хранения на стройплощадке", "Materials stored at the construction site")
 		actions.append([loc("Остановить строительство", "Stop building") if working else work_label, "work_stop" if working else "work"])
 	else:
 		var max_hp := float(building.get("max_hp", definition.hit_points))
@@ -3104,7 +3101,6 @@ func _refresh_building_use() -> void:
 			"builder": actions.append([loc("Поселение", "Settlement"), "settlement"])
 			"storage":
 				actions.append([loc("Открыть склад", "Open warehouse"), "open_storage"])
-				storage = null
 			"rest", "housing", "home":
 				var own_house := _opens_house(building)
 				actions.append([loc("Отдохнуть и закрепить кровать", "Rest and claim bed") if own_house else loc("Отдохнуть", "Rest"), "rest"])
@@ -3112,7 +3108,6 @@ func _refresh_building_use() -> void:
 					actions.push_front([loc("Открыть свои вещи", "Open your belongings"), "open_storage"])
 				elif function_id == "home":
 					detail += "\n" + message("not_your_house")
-				storage = null
 			"water": actions.append([loc("Набрать воду", "Draw water"), "draw_water"])
 			"hygiene": actions.append([loc("Помыться", "Wash"), "wash"])
 			"hearth", "light":
@@ -3209,7 +3204,6 @@ func _refresh_building_use() -> void:
 		if not across:
 			detail += "\n" + (loc("Подойдите к секции забора.", "Approach the fence segment.") if fence
 				else loc("Подойдите ко входу.", "Approach the entrance."))
-		storage = null
 		for action: Array in actions:
 			if across and action[1] == "gate_toggle":
 				continue
@@ -3217,7 +3211,7 @@ func _refresh_building_use() -> void:
 				action.append(true)
 			else:
 				action[2] = true
-	hud.update_interaction(kind, detail, actions, storage, title)
+	hud.update_interaction(kind, detail, actions, title)
 
 func _too_wide_for_bridge() -> String:
 	return loc("Мост не достанет до другого берега: он длиной до %d клеток.",
@@ -3361,7 +3355,6 @@ func toggle_panel(which: String) -> void:
 	if panel != "building_use" and not active_building.is_empty():
 		active_building = ""
 		view.set_building_selected("")
-		hud.close_interaction()
 	if panel != "storage":
 		active_storage_id = ""
 	if panel != "resident_inventory":
@@ -3488,9 +3481,6 @@ func _ui_action(action: String, value: String) -> void:
 			if parts.size() == 2:
 				session.send_action("job", [parts[0], parts[1]])
 		"building_action": _building_action(value)
-		"deposit", "withdraw":
-			if not active_building.is_empty():
-				session.send_action("transfer", [value, action == "deposit", active_building])
 		"pause_menu":
 			_cancel_strategy_drag()
 			_end_bow_draw()
