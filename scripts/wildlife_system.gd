@@ -141,6 +141,7 @@ func hit(id: String, damage: float, attacker_pos: Vector2) -> String:
 	var rule: Dictionary = Catalog.SPECIES[animal.species]
 	_calm(id, animal)
 	animal.state = "dead"
+	sim.mark_slain(id, _position(animal))
 	var cycle := int(animal.get("cycle", 0))
 	var salt := id.hash() + cycle
 	animal.respawn_at = sim.clock + Catalog.DAY_SECONDS * _pick_range(_home(animal), salt, rule.respawn_days)

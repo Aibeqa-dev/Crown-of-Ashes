@@ -918,6 +918,7 @@ func hit(id: String, damage: float, attacker_position: Vector2, ranged := false,
 		var pending: Dictionary = raid.get("loot_pending", {})
 		pending[id] = {"x": where.x, "y": where.y, "items": loot}
 		raid.loot_pending = pending
+	sim.mark_slain(id, where)
 	sim.data.bandits.erase(id)
 	forget_actor_route(id)
 	if Bosses.is_boss(variant):

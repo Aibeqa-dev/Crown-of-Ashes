@@ -362,6 +362,7 @@ func hit(id: String, damage: float, attacker_position: Vector2, ranged := false)
 	if not sim.drop_materials(where, loot, id):
 		camp.loot_pending[id] = {"x": where.x, "y": where.y, "items": loot}
 	camp.guards.erase(id)
+	sim.mark_slain(id, where)
 	sim.data.bandits.erase(id)
 	sim.raid.forget_actor_route(id)
 	return "bandit_defeated"

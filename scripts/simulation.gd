@@ -63,6 +63,8 @@ const CROUCH_NOTICE := 0.5
 const SNAPSHOT_RANGE := 50
 const WORLD_SOUND_RADIUS := 14.0
 const WORLD_SOUND_LIFETIME := 1.5
+# Long enough for a guest to hear of a death even when a few snapshots are lost.
+const SLAIN_LIFETIME := 2.0
 const MAX_WORLD_SOUNDS := 64
 const SAVE_PERIOD := 5.0
 const GAME_DAY_SECONDS := Calendar.DAY_SECONDS
@@ -161,6 +163,8 @@ var _deposits_known := 0
 var _last_sight: Dictionary = {}
 var world_sounds: Array[Dictionary] = []
 var world_sound_serial := 0
+# Raiders and animals killed a moment ago: id, place and time. Loot alone does not tell a death from a departure.
+var slain: Dictionary[String, Dictionary] = {}
 var clock := 0.0
 var calendar_offset := 0.0
 var last_save := 0.0
@@ -183,6 +187,7 @@ func open(seed: int, path: String) -> String:
 	if loaded.has("error"):
 		return loaded.error
 	world_sounds.clear()
+	slain.clear()
 	combat_until.clear()
 	fallen = Fallen.new()
 	trenches = Trenches.new()
@@ -1681,6 +1686,19 @@ func emit_world_sound(cue: String, point: Vector2, cooldown := 0.0) -> void:
 	world_sounds.append({"id": world_sound_serial, "cue": cue, "position": point, "at": clock})
 	if world_sounds.size() > MAX_WORLD_SOUNDS:
 		world_sounds.pop_front()
+
+func mark_slain(id: String, point: Vector2) -> void:
+	for old: String in slain.keys():
+		if clock - float(slain[old].at) >= SLAIN_LIFETIME:
+			slain.erase(old)
+	slain[id] = {"position": point, "at": clock}
+
+func nearby_slain(point: Vector2) -> Array[String]:
+	var ids: Array[String] = []
+	for id: String in slain:
+		if clock - float(slain[id].at) < SLAIN_LIFETIME and point.distance_squared_to(slain[id].position) <= SNAPSHOT_RANGE * SNAPSHOT_RANGE:
+			ids.append(id)
+	return ids
 
 func nearby_world_sounds(point: Vector2) -> Array[Dictionary]:
 	var nearby: Array[Dictionary] = []
@@ -3853,6 +3871,9 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 	var friends := _friends_of(id)
 	if not friends.is_empty():
 		result.friends = friends
+	var killed := nearby_slain(point)
+	if not killed.is_empty():
+		result.slain = killed
 	var lying := fallen.overview(self)
 	if not lying.is_empty():
 		result.fallen = lying
