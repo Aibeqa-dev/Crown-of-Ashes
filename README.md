@@ -4,7 +4,8 @@ Windows x64. Нажми на ссылку, скачай файл и запуст
 
 | Версия | Дата | Размер | Скачать |
 |---|---|---|---|
-| **0.1.29** | 31.12.2026 | 296 МБ | [Setup.exe](https://github.com/Aibeqa-dev/Crown-of-Ashes/raw/builds/Crown-of-Ashes-0.1.29-Setup.exe) |
+| **0.1.31** | 31.12.2026 | 301 МБ | [Setup.exe](https://github.com/Aibeqa-dev/Crown-of-Ashes/raw/builds/Crown-of-Ashes-0.1.31-Setup.exe) |
+| 0.1.29 | 31.12.2026 | 296 МБ | [Setup.exe](https://github.com/Aibeqa-dev/Crown-of-Ashes/raw/builds/Crown-of-Ashes-0.1.29-Setup.exe) |
 | 0.1.28 | 30.12.2026 | 296 МБ | [Setup.exe](https://github.com/Aibeqa-dev/Crown-of-Ashes/raw/builds/Crown-of-Ashes-0.1.28-Setup.exe) |
 | 0.1.23 | 28.12.2026 | 296 МБ | [Setup.exe](https://github.com/Aibeqa-dev/Crown-of-Ashes/raw/builds/Crown-of-Ashes-0.1.23-Setup.exe) |
 | 0.1.22 | 27.12.2026 | 289 МБ | [Setup.exe](https://github.com/Aibeqa-dev/Crown-of-Ashes/raw/builds/Crown-of-Ashes-0.1.22-Setup.exe) |
