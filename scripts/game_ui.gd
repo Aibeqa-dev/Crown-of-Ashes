@@ -65,9 +65,7 @@ const XP_SHOWN := 3.0
 const BUTTON_MARGINS := Vector4(13, 4, 13, 4)
 
 ## Cuts the map to a circle on the screen corner or to rounded corners in the map window, and draws the rim over it.
-class MapLens extends Control
-
-const RaidScenarios = preload("res://scripts/raid_scenarios.gd"):
+class MapLens extends Control:
 	const RIM := Color("c39f69")
 	var round := false
 	var map: TerrainMap
@@ -112,9 +110,7 @@ const RaidScenarios = preload("res://scripts/raid_scenarios.gd"):
 		var top := Vector2(size.x * 0.5, map.board_rect.position.y + 1.0)
 		rim.draw_colored_polygon(PackedVector2Array([top + Vector2(-8, 3), top + Vector2(0, -9), top + Vector2(8, 3), top + Vector2(0, 0)]), Color("ecc88c"))
 
-class TerrainMap extends Control
-
-const RaidScenarios = preload("res://scripts/raid_scenarios.gd"):
+class TerrainMap extends Control:
 	signal board_changed
 	const MAX_ZOOM := 8.0
 	const CLICK_ZOOM := 1.8

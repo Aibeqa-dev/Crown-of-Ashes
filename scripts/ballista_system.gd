@@ -35,6 +35,7 @@ func advance(sim: RefCounted) -> void:
 			continue
 		var aim: Vector2 = sim.position(sim.data.bandits[target])
 		_ready_at[id] = sim.clock + maxf(1.6, (RELOAD - (tier - 1) * 0.54) / sim.RaidRewards.factor(sim.data, building.owner, "reload_speed"))
+		sim.RaidStats.fired(raid, id, KIND, "ballista")
 		Warriors.launch(sim, raid, id, "bolt", origin, aim, origin.distance_to(aim) / SPEED, {"victim": target, "power": DAMAGE * (1.0 + (tier - 1) * 0.12), "high": true, "height": Fortifications.deck_height(building)})
 		sim.emit_world_sound("catapult-shot", origin)
 
@@ -59,7 +60,8 @@ static func land(raids: RefCounted, sim: RefCounted, missile: Dictionary) -> voi
 	if bandit.is_empty() or sim.position(bandit).distance_to(Vector2(missile.to[0], missile.to[1])) > HIT_RADIUS:
 		return
 	var variant := str(bandit.get("variant", ""))
-	var result: String = raids.hit(missile.victim, float(missile.power), Vector2(missile.from[0], missile.from[1]), true)
+	var result: String = raids.hit(missile.victim, float(missile.power), Vector2(missile.from[0], missile.from[1]), true,
+		"", "ballista", str(missile.id).get_slice("@", 0))
 	if result in ["bandit_hit", "bandit_blocked"]:
 		sim.combat_until[missile.victim] = sim.clock + sim.COMBAT_DISPLAY_TIME
 	elif result == "bandit_defeated" and Engines.is_engine(variant):

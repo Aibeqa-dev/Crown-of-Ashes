@@ -46,6 +46,7 @@ const Ballistas = preload("res://scripts/ballista_system.gd")
 const Fortifications = preload("res://scripts/fortifications.gd")
 const GateDefenses = preload("res://scripts/gate_defenses.gd")
 const RaidRewards = preload("res://scripts/raid_rewards.gd")
+const RaidStats = preload("res://scripts/raid_statistics.gd")
 const BUILDINGS := Economy.BUILDINGS
 const REACH := 2.25
 const TERRITORY := Placement.TERRITORY
@@ -407,20 +408,36 @@ func grant_xp(id: String, amount: int) -> void:
 		emit_world_sound("level-up", position(hero))
 
 ## Online heroes of a settlement, for experience that the whole village earns.
-func grant_settlement_xp(owner: String, amount: int) -> void:
+func grant_settlement_xp(owner: String, amount: int, from_raid := false) -> void:
 	for id: String in sessions.values():
 		if settlement_owner(id) == owner:
-			grant_xp(id, amount)
+			grant_combat_xp(id, amount, from_raid)
 
-func _grant_kill(actor: Dictionary, amount: int) -> void:
+func grant_combat_xp(id: String, amount: int, from_raid: bool) -> void:
+	var old := int(data.players.get(id, {}).get("xp", 0))
+	grant_xp(id, amount)
+	if not from_raid or not data.players.has(id):
+		return
+	var actual := int(data.players[id].get("xp", 0)) - old
+	if actual <= 0:
+		return
+	var active: Dictionary = data.first_raid
+	if active.has("td_stats"):
+		RaidStats.xp(active, actual)
+	else:
+		var report: Dictionary = data.get("td_reports", {}).get(active.owner, {})
+		if report.get("id") == active.id:
+			report.experience = int(report.experience) + actual
+
+func _grant_kill(actor: Dictionary, amount: int, from_raid := false) -> void:
 	var slayer := hero_id(actor)
 	if slayer.is_empty():
 		return
-	grant_xp(slayer, amount)
+	grant_combat_xp(slayer, amount, from_raid)
 	for id: String in sessions.values():
 		if id != slayer and settlement_owner(id) == settlement_owner(slayer) \
 				and position(data.players[id]).distance_to(position(actor)) <= Heroes.SHARE_RADIUS:
-			grant_xp(id, roundi(amount * Heroes.SHARE))
+			grant_combat_xp(id, roundi(amount * Heroes.SHARE), from_raid)
 
 func learn_skill(player: Dictionary, skill: String) -> String:
 	var problem := Heroes.learn_problem(player, skill)
@@ -1942,7 +1959,7 @@ func demolish(id: String, player: Dictionary, building_id: String) -> String:
 		if left > 0:
 			building.stock[item] = int(building.stock.get(item, 0)) + left
 	var spilled := Items.count(building.stock) > 0
-	_destroy_building(building_id, building)
+	_destroy_building(building_id, building, false)
 	return "demolished_spilled" if spilled else "demolished"
 
 func _placement_frame(owner: String, player: Dictionary) -> Dictionary:
@@ -2961,11 +2978,14 @@ func _damage_building(id: String, damage: float) -> String:
 		damage /= Places.BLESSED_STRENGTH
 	building.hp = maxf(0.0, float(building.hp) - damage)
 	if float(building.hp) > 0.0:
+		RaidStats.building_hit(data.first_raid, id, building, false)
 		return "building_hit"
 	_destroy_building(id, building)
 	return "building_destroyed"
 
-func _destroy_building(id: String, building: Dictionary) -> void:
+func _destroy_building(id: String, building: Dictionary, count_loss := true) -> void:
+	if count_loss:
+		RaidStats.building_hit(data.first_raid, id, building, true)
 	for cell: Vector2i in Placement.building_cells(building):
 		if footprint.get(cell) == id:
 			footprint.erase(cell)
@@ -3332,14 +3352,15 @@ func attack_bandit(actor: Dictionary, bandit_id: String, direction: Vector2, too
 
 func _hit_bandit(actor: Dictionary, bandit_id: String, damage: float, origin: Vector2, ranged := false, weapon := "") -> String:
 	var variant := str(data.bandits[bandit_id].get("variant", ""))
-	var result: String = rescue.hit(bandit_id, damage, origin, ranged) if data.bandits[bandit_id].has("camp_id") \
-		else raid.hit(bandit_id, damage, origin, ranged, weapon)
+	var camp: bool = data.bandits[bandit_id].has("camp_id")
+	var result: String = rescue.hit(bandit_id, damage, origin, ranged) if camp \
+		else raid.hit(bandit_id, damage, origin, ranged, weapon, "hero")
 	if result in ["bandit_hit", "bandit_blocked"]:
 		combat_until[bandit_id] = clock + COMBAT_DISPLAY_TIME
 	elif result == "bandit_defeated":
 		var kind := "leader" if Raids.Bosses.is_boss(variant) else ("brute" if variant in ["brute", "enforcer", "shieldman"] else "warrior")
 		var engine: bool = Raids.Engines.is_engine(variant)
-		_grant_kill(actor, Heroes.XP["engine" if engine else kind])
+		_grant_kill(actor, Heroes.XP["engine" if engine else kind], not camp)
 		if engine:
 			return "engine_broken"
 	return "engine_hit" if result == "bandit_hit" and Raids.Engines.is_engine(variant) else result
@@ -3572,7 +3593,8 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 	var result := {
 		"game_time": clock, "calendar_time": calendar_time(), "players": {}, "npcs": {}, "buildings": {}, "deposits": {}, "drops": {}, "animals": {},
 		"bandits": {}, "raid": raid.summary(), "clans": data.clans, "clan": _clan_summary(owner), "winter": Winter.summary(self, owner),
-		"raid_reward": RaidRewards.offer(self, owner), "construction_discount": RaidRewards.rank(data, owner, "build_price") / 100.0,
+		"raid_reward": RaidRewards.offer(self, owner), "raid_report": data.get("td_reports", {}).get(owner, {}),
+		"construction_discount": RaidRewards.rank(data, owner, "build_price") / 100.0,
 		"captives": {}, "camps": rescue.overview(point), "fog": fog,
 		"sound_events": nearby_world_sounds(point),
 		"settlements": {}, "known_settlements": settlements,

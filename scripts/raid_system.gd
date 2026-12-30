@@ -67,6 +67,8 @@ func _init(sim: RefCounted) -> void:
 		sim.data.bandits = {}
 	if sim.data.first_raid.get("state") == "active":
 		siege_origin(sim, sim.data.first_raid)
+		if not sim.data.first_raid.has("td_stats"):
+			sim.RaidStats.begin(sim, sim.data.first_raid, true)
 
 func summary() -> Dictionary:
 	var sim: RefCounted = _simulation.get_ref()
@@ -235,6 +237,7 @@ func start_raid(sim: RefCounted, raid: Dictionary, minute: int) -> void:
 	raid.spawned_at = sim.clock
 	raid.spawned_minute = minute
 	raid.state = "active"
+	sim.RaidStats.begin(sim, raid)
 	if not str(raid.get("scenario", "")).is_empty():
 		sim.emit_world_sound("raid-drum", Vector2(approach))
 	Engines.arrive(self, sim, raid)
@@ -764,7 +767,7 @@ func tick_guard(id: String, npc: Dictionary, interval: float) -> bool:
 				var tool: String = npc.get("tool", "")
 				var damage: float = sim.strike_damage(npc, float(sim.MELEE_DAMAGE.get(tool, Rules.GUARD_DAMAGE)))
 				damage *= Engines.factor(sim.data.bandits[target].get("variant", ""), tool)
-				if hit(target, damage, origin) != "miss" and Items.is_weapon(tool):
+				if hit(target, damage, origin, false, tool, "guard") != "miss" and Items.is_weapon(tool):
 					jobs.wear_tool(sim, id, npc)
 					npc.state = "guard"
 			return true
@@ -793,11 +796,11 @@ func fighter_strike(sim: RefCounted, npc: Dictionary, fighter: Dictionary, targe
 	var where := point(sim.data.bandits[target])
 	var ranged := fighter.has("reach")
 	damage *= Engines.factor(sim.data.bandits[target].get("variant", ""), "", ranged)
-	hit(target, damage, origin, ranged)
+	hit(target, damage, origin, ranged, str(fighter.get("weapon", "")), "guard")
 	if fighter.has("splash"):
 		for other in living_ids(sim, sim.data.first_raid.id):
 			if other != target and point(sim.data.bandits[other]).distance_to(where) <= Clans.SPLASH_RADIUS:
-				hit(other, damage * float(fighter.splash), origin, true)
+				hit(other, damage * float(fighter.splash), origin, true, "", "guard")
 
 func heal_allies(sim: RefCounted, healer: Dictionary, amount: float) -> void:
 	amount *= sim.RaidRewards.factor(sim.data, healer.owner, "healing")
@@ -818,12 +821,14 @@ func damage_guard(sim: RefCounted, npc: Dictionary, damage: float) -> void:
 	damage *= float(Clans.FIGHTERS.get(npc.get("fighter", ""), {}).get("armor", 1.0))
 	npc.health = maxf(0.0, health - damage)
 	if npc.health <= 0.0:
+		var id := str(sim.data.npcs.find_key(npc))
+		sim.RaidStats.defender(sim.data.first_raid, id, npc, false)
 		npc.raid_recover_at = sim.clock + Rules.GUARD_RECOVERY
 		npc.state = "downed"
 		npc.working = false
 		npc.swing = false
 
-func hit(id: String, damage: float, attacker_position: Vector2, ranged := false, weapon := "") -> String:
+func hit(id: String, damage: float, attacker_position: Vector2, ranged := false, weapon := "", source := "", device := "") -> String:
 	var sim: RefCounted = _simulation.get_ref()
 	var raid: Dictionary = sim.data.first_raid
 	var bandit: Dictionary = sim.data.bandits.get(id, {})
@@ -840,13 +845,15 @@ func hit(id: String, damage: float, attacker_position: Vector2, ranged := false,
 		damage *= Warriors.SHIELD_SHARE
 		bandit.blocked_at = sim.clock
 		sim.emit_world_sound("shield-block", where)
-	damage = Tactics.incoming_damage(sim, bandit, damage, weapon)
-	bandit.health = maxf(0.0, float(bandit.health) - damage)
+	damage = minf(float(bandit.health), Tactics.incoming_damage(sim, bandit, damage, weapon))
+	bandit.health = float(bandit.health) - damage
 	if bandit.health > 0.0:
+		sim.RaidStats.damage(raid, damage, source, device, false, false, false, {})
 		Warriors.hurt(sim, bandit)
 		return "bandit_blocked" if blocked else "bandit_hit"
 	var variant := str(bandit.get("variant", ""))
 	var loot := Rules.loot(int(sim.data.seed), id, variant)
+	sim.RaidStats.damage(raid, damage, source, device, true, Bosses.is_boss(variant), Engines.is_engine(variant), loot)
 	if not sim.drop_materials(where, loot, id):
 		var pending: Dictionary = raid.get("loot_pending", {})
 		pending[id] = {"x": where.x, "y": where.y, "items": loot}
@@ -870,14 +877,17 @@ func retry_loot(sim: RefCounted, raid: Dictionary) -> void:
 			pending.erase(id)
 
 func finish_raid(sim: RefCounted, raid: Dictionary, repelled: bool) -> void:
+	if raid.state == "completed":
+		return
 	_next_strike.clear()
 	raid.state = "completed"
 	raid.repelled = repelled
 	if repelled:
 		sim.data.raids_repelled[raid.owner] = int(sim.data.raids_repelled.get(raid.owner, 0)) + 1
-		sim.grant_settlement_xp(raid.owner, sim.Heroes.XP.raid + sim.Heroes.XP.raid_wave * int(raid.get("wave", 1)))
+		sim.grant_settlement_xp(raid.owner, sim.Heroes.XP.raid + sim.Heroes.XP.raid_wave * int(raid.get("wave", 1)), true)
 		sim.RaidRewards.award(sim, raid)
 	raid.completed_at = sim.clock
+	sim.RaidStats.finish(sim, raid, repelled)
 	raid.erase("stones")
 	raid.erase("missiles")
 	raid.erase("ladders")

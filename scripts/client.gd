@@ -1321,7 +1321,7 @@ func _build_hud() -> void:
 	raid_reward_view.setup(language)
 	raid_reward_view.selected.connect(func(id: String, perk: String) -> void: session.send_action("choose_raid_reward", [id, perk]))
 	if not frame.is_empty():
-		raid_reward_view.refresh(frame.get("raid_reward", {}), own_id)
+		raid_reward_view.refresh(frame.get("raid_reward", {}), own_id, frame.get("raid_report", {}))
 	clan_view = ClanUI.new()
 	hud.add_child(clan_view)
 	clan_view.setup(language)
@@ -1413,7 +1413,7 @@ func _snapshot(next: Dictionary) -> void:
 	hud.warn_of_raid(_raid_countdown(raid) if _raid_nears(raid) else -1.0, raid.get("post", false))
 	_observe_raid(raid)
 	if is_instance_valid(raid_reward_view):
-		raid_reward_view.refresh(frame.get("raid_reward", {}), own_id)
+		raid_reward_view.refresh(frame.get("raid_reward", {}), own_id, frame.get("raid_report", {}))
 	_observe_season()
 	_observe_ice(current)
 	_observe_captives(initial)
