@@ -20,6 +20,10 @@ const SLEEP := &"snow/Sleep"
 const WAKE := &"snow/Wake"
 const DIG := &"snow/Dig"
 const SIT := &"snow/Sit"
+## At the fire in the evening, see resident_routine.gd.
+const EAT := &"snow/Eat"
+const TALK := &"snow/Talk"
+const SEATED := [SIT, EAT, TALK]
 const WADE_SECONDS := 0.88
 const CRAWL_SECONDS := 1.20
 const REST_SECONDS := 3.6
@@ -28,6 +32,8 @@ const TEND_SECONDS := 1.5
 const SLEEP_SECONDS := 4.0
 const DIG_SECONDS := 1.6
 const SIT_SECONDS := 4.0
+const EAT_SECONDS := 2.6
+const TALK_SECONDS := 3.2
 # When the blade enters the ground.
 const DIG_BITE := 0.55
 # From the hand on the shaft to the hand on the end of the handle, and from the wrist to the middle of the fist.
@@ -74,6 +80,8 @@ static func install(model: Node3D, player: AnimationPlayer) -> void:
 		library.add_animation(&"Sleep", _clip(path, rig, SLEEP_SECONDS, true, _sleep))
 		library.add_animation(&"Wake", _clip(path, rig, Drifts.WAKE_SECONDS, false, _along.bind(_wake_keys())))
 		library.add_animation(&"Sit", _clip(path, rig, SIT_SECONDS, true, _sit))
+		library.add_animation(&"Eat", _clip(path, rig, EAT_SECONDS, true, _eat))
+		library.add_animation(&"Talk", _clip(path, rig, TALK_SECONDS, true, _talk))
 		library.add_animation(&"Dig", _clip(path, rig, DIG_SECONDS, true, _dig))
 		_libraries[path] = library
 	player.add_animation_library(LIBRARY, _libraries[path])
@@ -338,6 +346,31 @@ static func _sit(phase: float) -> Dictionary:
 		places["sole" + side] = Vector3(0.0, 10.0 * out, 0.0)
 		places["hand" + side] = Vector3(out * 0.15, 0.40 + 0.006 * breath, 0.33)
 		places["elbow" + side] = Vector3(out, -0.3, -0.5)
+	return places
+
+# The bowl stays in the left hand over the lap, and the right hand goes from it to the mouth.
+static func _eat(phase: float) -> Dictionary:
+	var places := _sit(phase)
+	var lift := smoothstep(0.12, 0.34, phase) * (1.0 - smoothstep(0.52, 0.74, phase))
+	places["spine"] = Vector3(16.0, 0.0, 0.0)
+	places["chest"] = Vector3(12.0 + 3.0 * lift, 0.0, 0.0)
+	places["head"] = Vector3(6.0 - 6.0 * lift, 0.0, 0.0)
+	places["handL"] = Vector3(0.05, 0.42, 0.30)
+	places["elbowL"] = Vector3(1.0, -0.6, -0.4)
+	places["handR"] = Vector3(-0.08, 0.50, 0.30).lerp(Vector3(-0.07, 0.72, 0.24), lift)
+	places["elbowR"] = Vector3(-1.0, -0.5 + 0.3 * lift, -0.3)
+	return places
+
+# One hand tells the story, the other rests on the knee.
+static func _talk(phase: float) -> Dictionary:
+	var places := _sit(phase)
+	var wave := sin(TAU * phase)
+	var beat := sin(2.0 * TAU * phase + 0.6)
+	places["spine"] = Vector3(12.0, 4.0 * wave, 0.0)
+	places["chest"] = Vector3(9.0, 6.0 * wave, 0.0)
+	places["head"] = Vector3(-5.0 + 4.0 * beat, 16.0 * wave, 0.0)
+	places["handR"] = Vector3(-0.26 - 0.05 * wave, 0.58 + 0.05 * beat, 0.34 + 0.04 * wave)
+	places["elbowR"] = Vector3(-1.0, -0.6, -0.4)
 	return places
 
 # The blade goes down, the handle prises the soil loose, and the load flies to the left.

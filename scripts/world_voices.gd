@@ -83,6 +83,13 @@ func complain(entity: Dictionary, kind: String) -> bool:
 	_say(entity, kind)
 	return true
 
+## A resident sits down at the fire and says hello to the others. Everybody does it once in an evening.
+func hail(entity: Dictionary) -> void:
+	if _language != "ru" or _raid or _quiet > 0.0 or _clock - float(entity.get("greeted_at", -INF)) < GREETING_AGAIN:
+		return
+	entity.greeted_at = _clock
+	_say(entity, "greet")
+
 ## The same as in the world, for those who write the words over the head.
 func voice_for(entity: Dictionary) -> String:
 	return _voice(entity)

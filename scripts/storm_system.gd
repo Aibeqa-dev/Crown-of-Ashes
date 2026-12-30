@@ -282,7 +282,7 @@ func harm_others(sim: RefCounted, within: Callable, damage: float) -> void:
 	for id: String in sim.data.npcs:
 		var npc: Dictionary = sim.data.npcs[id]
 		var health := float(npc.get("health", 100.0))
-		if health > SPARED_HEALTH and npc.get("job_status") != "sheltered" and within.call(id, sim.position(npc)):
+		if health > SPARED_HEALTH and not sim.Workers.Routine.is_indoors(npc) and within.call(id, sim.position(npc)):
 			npc.health = maxf(SPARED_HEALTH, health - damage)
 	for id: String in sim.data.bandits.keys():
 		var bandit: Dictionary = sim.data.bandits[id]
