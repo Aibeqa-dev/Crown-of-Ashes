@@ -1,5 +1,5 @@
 extends SceneTree
-## The size of a raid follows the number of heroes, and after the twentieth day armies come.
+## Raid size follows the wave and number of heroes, while the calendar controls the army label.
 ## godot --headless --path . -s tests/raid_size_smoke.gd
 
 const Sim = preload("res://scripts/simulation.gd")
@@ -22,14 +22,14 @@ func _run() -> void:
 	for suffix in ["", ".bak"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
 	if failed == 0:
-		print("RAID_SIZE_SMOKE_OK four for a hero, one more every raid, two days between raids, armies after day 20, a friend who joins, reload")
+		print("RAID_SIZE_SMOKE_OK expanding headcounts, two days between raids, reinforcements, a friend who joins, reload")
 	quit(mini(failed, 1))
 
 func _check_numbers() -> void:
 	for heroes in range(1, 6):
 		_check(Rules.group_size(1, 4, heroes) == 4 * heroes, "The first raid brings 4 for each of %d" % heroes)
-		_check(Rules.group_size(2, 6, heroes) == 5 * heroes and Rules.group_size(9, 20, heroes) == 12 * heroes, "One more for each of %d" % heroes)
-		_check(Rules.group_size(1, 21, heroes) == 15 * heroes and Rules.group_size(30, 80, heroes) == 15 * heroes, "An army has 15 for each of %d" % heroes)
+		_check(Rules.group_size(2, 6, heroes) == 5 * heroes and Rules.group_size(10, 20, heroes) == 20 * heroes, "Early waves scale for %d" % heroes)
+		_check(Rules.group_size(1, 21, heroes) == 4 * heroes and Rules.group_size(30, 80, heroes) == 65 * heroes, "Size follows successes for %d" % heroes)
 	_check(Rules.group_size(1, 4, 0) == 4, "An empty world still plans a raid")
 
 func _check_schedule() -> void:
@@ -63,16 +63,22 @@ func _check_waves() -> void:
 		sim.raid.advance(0.0)
 		var day := int(raid.day)
 		_check(day == (turn + 1) * 2, "Wave %d arrives on an even day" % (turn + 1))
-		var each := 15 if day > 20 else 4 + turn
+		var expected := Rules.group_size(turn + 1, day, heroes)
 		armies += int(day > 20)
-		var walkers: Array = sim.raid.living_ids(sim, raid.id)
-		var engines: int = sim.raid.summary().engines.size()
-		_check(raid.state == "active" and walkers.size() - engines == each * heroes and planned == each * heroes,
-			"Raid %d on day %d: %d raiders, %d planned, %d wanted" % [turn + 1, day, walkers.size() - engines, planned, each * heroes])
+		var active: Dictionary = sim.raid.summary()
+		var engines: int = active.get("engines", []).size()
+		_check(raid.state == "active" and int(active.remaining) == expected and planned == expected,
+			"Raid %d on day %d plans %d raiders" % [turn + 1, day, expected])
+		_check(int(active.active_count) + engines <= sim.raid.MAX_ACTIVE, "Raid %d respects the live limit" % (turn + 1))
 		_check(engines == Rules.Engines.train(turn + 1).size(), "All engines of raid %d" % (turn + 1))
 		_check(line.begins_with("Армия") == (day > 20) and line.ends_with(str(planned)), "The ledger tells about it: " + line)
-		for id: String in walkers:
-			sim.raid.hit(id, 100000.0, Sim.position(sim.data.bandits.get(id, {"x": 0, "y": 0})), true)
+		for group in 12:
+			for id: String in sim.raid.living_ids(sim, raid.id):
+				sim.raid.hit(id, 100000.0, Sim.position(sim.data.bandits[id]), true)
+			if raid.state == "completed":
+				break
+			sim.clock += sim.raid.REINFORCEMENT_SECONDS + 0.1
+			sim.raid.advance(Rules.SIM_STEP)
 		_check(raid.state == "completed", "Raid %d is over" % (turn + 1))
 		sim.clock += Rules.AFTERMATH + 0.1
 		sim.raid.advance(0.0)

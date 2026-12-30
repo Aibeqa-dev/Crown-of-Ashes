@@ -27,6 +27,11 @@ const SEARCHES_AT_ONCE := 3
 const SPARE_PACE := 1.25
 ## Give a defender at least two simulation steps between incoming melee blows.
 const STRIKE_GAP := 2.0 * Rules.SIM_STEP
+const MIN_ACTIVE := 20
+const MAX_ACTIVE := 30
+const REINFORCEMENT_SECONDS := 18.0
+const SPAWN_BLOCKED_SECONDS := 60.0
+const TURN_BUDGET_USEC := 6000
 
 var _simulation: WeakRef
 var formation := Formation.new()
@@ -47,6 +52,9 @@ var _searches := 0
 var march := March.new()
 var _retry_spawn_at := 0.0
 var _retry_loot_at := 0.0
+var _active_limit := MAX_ACTIVE
+var _turn_cost := 0.0
+var _retune_at := 0.0
 
 func _init(sim: RefCounted) -> void:
 	_simulation = weakref(sim)
@@ -74,7 +82,11 @@ func summary() -> Dictionary:
 		public.engines = Engines.summary(self, sim, living)
 		public.stones = raid.get("stones", [])
 		public.missiles = raid.get("missiles", [])
-		public.remaining = living.size() - public.engines.size()
+		public.active_count = living.size() - public.engines.size()
+		public.reinforcements = pending(raid)
+		public.remaining = int(public.active_count) + int(public.reinforcements)
+		if int(public.reinforcements) > 0:
+			public.reinforcement_in = maxf(0.0, float(raid.get("reinforcement_at", 0.0)) - sim.clock)
 		public.engaged = raid.get("engaged", false)
 		public.bosses = []
 		for id in living:
@@ -111,13 +123,34 @@ func advance(delta: float) -> void:
 			return
 	# A little faster than needed, to make up for the ticks with long searches.
 	var share := ceili(_turns_in_step * SPARE_PACE * maxf(delta, 0.0) / Rules.SIM_STEP)
+	var started := Time.get_ticks_usec()
 	_take_turns(sim, raid, maxi(AT_ONCE, share), delta + 0.000001 < Rules.SIM_STEP)
+	_update_budget(sim.clock, Time.get_ticks_usec() - started)
+
+func _update_budget(clock: float, elapsed_usec: int) -> void:
+	_turn_cost = lerpf(_turn_cost, float(elapsed_usec), 0.10)
+	if clock < _retune_at:
+		return
+	_retune_at = clock + 3.0
+	if _turn_cost > TURN_BUDGET_USEC:
+		_active_limit = maxi(MIN_ACTIVE, _active_limit - 2)
+	elif _turn_cost < TURN_BUDGET_USEC * 0.5:
+		_active_limit = mini(MAX_ACTIVE, _active_limit + 1)
+
+static func pending(raid: Dictionary) -> int:
+	return maxi(0, int(raid.size) - int(raid.get("spawned_count", raid.size)))
 
 ## What happens once in a step. Returns false when the raid is over.
 func _begin_step(sim: RefCounted, raid: Dictionary) -> bool:
 	var attackers := living_ids(sim, raid.id)
+	if pending(raid) > 0 and sim.clock >= float(raid.get("reinforcement_at", 0.0)):
+		_reinforce(sim, raid, attackers.size())
+		if raid.state != "active":
+			return false
+		attackers = living_ids(sim, raid.id)
 	if attackers.is_empty():
-		finish_raid(sim, raid, true)
+		if pending(raid) == 0:
+			finish_raid(sim, raid, true)
 		return false
 	if Engines.abandon(self, sim, raid, attackers):
 		return false
@@ -173,19 +206,15 @@ func start_raid(sim: RefCounted, raid: Dictionary, minute: int) -> void:
 	if raid.get("way_target", altar) != altar:
 		raid.way = {}
 	raid.size = _group_size(sim, raid)
-	var cells: Array[Vector2i] = march.gather(self, sim, raid.id, center, approach, int(raid.size), siege_blockers(sim, center.owner, point(center), altar), raid.get("way", {}))
-	if cells.size() != int(raid.size):
+	var engine_count := Engines.train(int(raid.wave)).size()
+	var first_count := mini(int(raid.size), _active_limit - engine_count)
+	var cells: Array[Vector2i] = march.gather(self, sim, raid.id, center, approach, first_count, siege_blockers(sim, center.owner, point(center), altar), raid.get("way", {}))
+	if cells.size() != first_count:
 		raid.state = "awaiting_settlement"
 		_retry_spawn_at = sim.clock + Rules.SPAWN_RETRY
 		return
-	for index in cells.size():
-		var cell: Vector2i = cells[index]
-		var facing := Vector2(approach - cell).normalized()
-		var serial := int(raid.get("serial", 1))
-		var id := ("bandit_first_%02d" % (index + 1)) if serial == 1 else "bandit_%d_%02d" % [serial, index + 1]
-		sim.data.bandits[id] = Rules.warrior(int(raid.get("wave", 1)), index, int(raid.size))
-		sim.data.bandits[id].merge({"raid_id": raid.id, "x": cell.x, "y": cell.y, "state": "advance", "swing_until": 0.0, "attack_at": sim.clock + float(index) * 0.16,
-			"facing_x": facing.x, "facing_y": facing.y})
+	raid.spawned_count = 0
+	_spawn_group(sim, raid, cells, approach)
 	raid.owner = center.owner
 	raid.target = altar
 	raid.post = altar == Village.hall(sim)
@@ -194,6 +223,52 @@ func start_raid(sim: RefCounted, raid: Dictionary, minute: int) -> void:
 	raid.spawned_minute = minute
 	raid.state = "active"
 	Engines.arrive(self, sim, raid)
+
+func _spawn_group(sim: RefCounted, raid: Dictionary, cells: Array[Vector2i], approach: Vector2i) -> void:
+	var start := int(raid.spawned_count)
+	var serial := int(raid.serial)
+	for offset in cells.size():
+		var cell := cells[offset]
+		var facing := Vector2(approach - cell).normalized()
+		var index := start + offset
+		var id := ("bandit_first_%02d" % (index + 1)) if serial == 1 else "bandit_%d_%02d" % [serial, index + 1]
+		sim.data.bandits[id] = Rules.warrior(int(raid.wave), index, int(raid.size))
+		sim.data.bandits[id].merge({"raid_id": raid.id, "x": cell.x, "y": cell.y, "state": "advance",
+			"swing_until": 0.0, "attack_at": sim.clock + float(offset) * 0.16, "facing_x": facing.x, "facing_y": facing.y})
+	raid.spawned_count = start + cells.size()
+	raid.reinforcement_at = sim.clock + REINFORCEMENT_SECONDS
+	raid.erase("reinforcements_blocked_at")
+
+func _reinforce(sim: RefCounted, raid: Dictionary, living: int) -> void:
+	var left := pending(raid)
+	var count := mini(left, _active_limit - living)
+	if count < mini(left, 5):
+		return
+	var anchor := siege_origin(sim, raid)
+	var center: Dictionary = sim.data.buildings.get(raid.target, {})
+	if not local_structure(sim, raid.owner, anchor, center):
+		if living > 0:
+			return
+		var alternatives := siege_objectives(sim, raid.owner, anchor, anchor)
+		if alternatives.is_empty():
+			finish_raid(sim, raid, false)
+			return
+		raid.target = alternatives[0]
+		center = sim.data.buildings[raid.target]
+	var approach: Vector2i = sim.entrance_of(center)
+	var blockers := siege_blockers(sim, raid.owner, anchor, raid.target)
+	var ways: Dictionary = raid.get("way", {}).duplicate()
+	var cells: Array[Vector2i] = march.gather(self, sim, raid.id, center, approach, count, blockers, ways)
+	if cells.is_empty() and count > 4:
+		cells = march.gather(self, sim, raid.id, center, approach, 4, blockers, ways)
+	if not cells.is_empty():
+		_spawn_group(sim, raid, cells, approach)
+		return
+	if not raid.has("reinforcements_blocked_at"):
+		raid.reinforcements_blocked_at = sim.clock
+	raid.reinforcement_at = sim.clock + Rules.SPAWN_RETRY
+	if living == 0 and sim.clock - float(raid.reinforcements_blocked_at) >= SPAWN_BLOCKED_SECONDS:
+		finish_raid(sim, raid, false)
 
 ## Everybody who plays right now brings raiders of his own.
 static func _group_size(sim: RefCounted, raid: Dictionary) -> int:
@@ -666,7 +741,7 @@ func hit(id: String, damage: float, attacker_position: Vector2, ranged := false)
 	forget_actor_route(id)
 	if Bosses.is_boss(variant):
 		Bosses.fallen(self, sim, raid)
-	if living_ids(sim, raid.id).is_empty():
+	if pending(raid) == 0 and living_ids(sim, raid.id).is_empty():
 		finish_raid(sim, raid, true)
 	return "bandit_defeated"
 

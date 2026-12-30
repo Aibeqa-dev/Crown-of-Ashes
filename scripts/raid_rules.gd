@@ -1,18 +1,15 @@
 extends RefCounted
 
 const Calendar = preload("res://scripts/game_calendar.gd")
+const Difficulty = preload("res://scripts/raid_difficulty.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const Engines = preload("res://scripts/siege_engines.gd")
 const Warriors = preload("res://scripts/raid_warriors.gd")
 const ID := "first_raid"
 const FIRST_DAY := 2
 const INTERVAL_DAYS := 2
-## Raiders for every hero in the world: the first raid, and one more after each repelled one.
-const FIRST_GROUP := 4
-const WAVE_GROWTH := 1
-## Whoever has held out for so many days meets armies.
+## After this day the UI describes a raid as an army.
 const ARMY_AFTER_DAY := 20
-const ARMY_GROUP := 15
 const BANDIT_HEALTH := 42.0
 const BANDIT_WEAPON := "stone_knife"
 const BANDIT_DAMAGE := 9.0
@@ -30,10 +27,6 @@ const SIM_STEP := 0.125
 const WARNING := 125.0
 const AFTERMATH := 6.0
 const BRUTE_WAVE := 2
-# Every repelled raid makes the next one stronger, up to a limit.
-const HEALTH_GROWTH := 0.06
-const DAMAGE_GROWTH := 0.04
-const LAST_GROWING_WAVE := 10
 const WARRIORS := {
 	"": {"health": BANDIT_HEALTH, "damage": BANDIT_DAMAGE, "weapon": BANDIT_WEAPON, "structure": 1.0},
 	"brute": {"health": 68.0, "damage": 12.0, "weapon": "axe", "structure": 1.75},
@@ -81,10 +74,9 @@ static func schedule_next(previous: Dictionary, now_minute: int, world_id := "")
 	var earliest := maxi(now_minute, int(previous.get("due_minute", 0))) + 1
 	return _schedule_at(raid, int(previous.get("minute", 0)), earliest)
 
-## Raiders against so many heroes. The plan holds the number for one hero, the raid counts everybody when it starts.
-static func group_size(wave: int, day: int, heroes: int) -> int:
-	var each := ARMY_GROUP if is_army(day) else mini(ARMY_GROUP, FIRST_GROUP + (wave - 1) * WAVE_GROWTH)
-	return each * maxi(1, heroes)
+## The number of raiders planned across every group. The date separately controls the army label.
+static func group_size(wave: int, _day: int, heroes: int) -> int:
+	return Difficulty.headcount(wave, heroes)
 
 static func is_army(day: int) -> bool:
 	return day > ARMY_AFTER_DAY
@@ -101,15 +93,14 @@ static func warrior(wave: int, index: int, size := 1 << 30) -> Dictionary:
 		variant = party[index - leaders.size()]
 	elif wave >= BRUTE_WAVE and (index - leaders.size() - party.size()) % 4 == 0:
 		variant = "brute"
-	var growth := mini(wave, LAST_GROWING_WAVE) - 1
 	var kind: Dictionary
 	if Bosses.is_boss(variant):
 		kind = Bosses.BOSSES[variant]
 	else:
 		kind = Warriors.KINDS[variant] if Warriors.is_special(variant) else WARRIORS[variant]
-	var health := roundf(float(kind.health) * (1.0 + HEALTH_GROWTH * growth))
+	var health := roundf(float(kind.health) * Difficulty.health_multiplier(wave))
 	return {"variant": variant, "health": health, "max_health": health, "held_item": kind.weapon,
-		"damage": float(kind.damage) * (1.0 + DAMAGE_GROWTH * growth), "structure": kind.structure}
+		"damage": float(kind.damage) * Difficulty.damage_multiplier(wave), "structure": kind.structure}
 
 static func loot(seed_value: int, bandit_id: String, variant := "") -> Dictionary:
 	if Engines.is_engine(variant):

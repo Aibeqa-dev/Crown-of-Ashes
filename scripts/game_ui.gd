@@ -1711,6 +1711,12 @@ func _refresh_raid(raid: Dictionary) -> void:
 	if not raid_badge.visible:
 		return
 	raid_count.text = _t("Серых Плащей осталось %d из %d", "Greycloaks remaining %d of %d") % [int(raid.get("remaining", 0)), int(raid.get("size", 0))]
+	var queued := int(raid.get("reinforcements", 0))
+	if queued > 0:
+		raid_count.text += _t("  ·  В бою %d  ·  В пути %d", "  ·  Fighting %d  ·  Incoming %d") % [int(raid.active_count), queued]
+		var arrival := ceili(float(raid.get("reinforcement_in", 0.0)))
+		if arrival > 0:
+			raid_count.text += _t(" (%d с)", " (%d s)") % arrival
 	if raid.get("post", false):
 		raid_count.text = _t("Вороний пост", "Crow outpost") + "  ·  " + raid_count.text
 	for engine: Dictionary in raid.get("engines", []):

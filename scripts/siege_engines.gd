@@ -84,7 +84,7 @@ static func factor(variant: Variant, tool: String, ranged := false) -> float:
 ## Brings the engines along with a raid that has just spawned. Its last warriors push them.
 static func arrive(raids: RefCounted, sim: RefCounted, raid: Dictionary) -> void:
 	var wave := int(raid.get("wave", 1))
-	var growth := 1.0 + float(raids.Rules.HEALTH_GROWTH) * (mini(wave, int(raids.Rules.LAST_GROWING_WAVE)) - 1)
+	var growth: float = raids.Rules.Difficulty.health_multiplier(wave)
 	var hands := warriors(raids, sim, raid)
 	var serial := int(raid.get("serial", 1))
 	var kinds := train(wave)
