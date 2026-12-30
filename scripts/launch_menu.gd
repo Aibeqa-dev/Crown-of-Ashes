@@ -1,6 +1,7 @@
 extends Control
 
 signal character_requested(mode: String)
+signal network_page_requested
 signal character_edit_requested(mode: String)
 signal character_confirmed(mode: String, profile: Dictionary)
 signal world_requested(mode: String, world_id: String, world_title: String)
@@ -519,8 +520,8 @@ func set_status(text: String, connecting: bool) -> void:
 func show_network_page() -> void:
 	if page == "network" or page == "lobby":
 		_set_page("network")
-	else:
-		_start_mode("network")
+	elif not busy:
+		network_page_requested.emit()
 
 func show_title_screen() -> void:
 	set_status("", false)

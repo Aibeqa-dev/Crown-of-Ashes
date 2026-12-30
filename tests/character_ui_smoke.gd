@@ -40,10 +40,7 @@ func _run() -> void:
 	if not _check(client.menu.page == "title", "a new client displays the title screen"):
 		return
 	client.menu.play_button.pressed.emit()
-	if not _check(client.menu.page == "worlds" and client.own_id.is_empty(), "Play goes directly to the saved worlds"):
-		return
-	client.menu.solo_character_button.pressed.emit()
-	if not _check(client.menu.page == "character" and client.menu.active_mode == "solo", "open the character editor on request"):
+	if not _check(client.menu.page == "character" and client.menu.active_mode == "solo" and client.own_id.is_empty(), "Play starts with the character"):
 		return
 	var editor: Control = client.menu.editor
 	editor.name_field.text = " \u00a0\u2003 "
@@ -51,11 +48,16 @@ func _run() -> void:
 	if not _check(client.menu.page == "character" and not editor.error_label.text.is_empty(), "reject an all-whitespace name"):
 		return
 	editor.back_button.pressed.emit()
-	if not _check(client.menu.page == "worlds", "Back returns from the solo character editor to the list"):
+	if not _check(client.menu.page == "title", "Back returns from the first step to the title"):
 		return
-	client.menu._back_from_worlds()
 	client.menu.network_button.pressed.emit()
-	if not _check(client.menu.page == "network" and client.own_id.is_empty(), "Multiplayer opens the server list directly"):
+	if not _check(client.menu.page == "character" and client.menu.active_mode == "network" and client.own_id.is_empty(), "Multiplayer starts with the character"):
+		return
+	client.menu.editor.back_button.pressed.emit()
+	if not _check(client.menu.page == "title", "Back returns to the title from the multiplayer character"):
+		return
+	client.menu.show_network_page()
+	if not _check(client.menu.page == "network", "a Steam invite opens the server list without the editor"):
 		return
 	if not _press(client.menu.network_page, "Персонаж для нового мира"):
 		return
@@ -63,7 +65,7 @@ func _run() -> void:
 	if not _check(client.menu.page == "network", "Back returns to the server list"):
 		return
 	client.menu._back_from_network()
-	if not await _new_solo_world(client, first_title, FIRST, true):
+	if not await _new_solo_world(client, first_title, FIRST):
 		return
 	var first_id: String = _world_id(client, "solo", first_title)
 	if not _check(not first_id.is_empty(), "save the new world's profile and record"):
@@ -76,9 +78,12 @@ func _run() -> void:
 		return
 	client._ui_action("exit", "")
 	client.menu.play_button.pressed.emit()
+	if not _check(client.menu.page == "character" and client.menu.editor.draft() == SECOND, "Play offers the previous character first"):
+		return
+	client.menu.editor.create_button.pressed.emit()
 	client.menu.world_title.text_submitted.emit(client.menu.world_title.text)
 	if not await _wait_for(func() -> bool: return _matches(client, client.own_id, SECOND),
-			"creating another world reuses the saved character without opening the editor"):
+			"creating another world reuses the confirmed character"):
 		return
 	client._ui_action("exit", "")
 	client.get_parent().queue_free()
@@ -101,8 +106,6 @@ func _run() -> void:
 	client.menu._back_from_worlds()
 
 	client.menu.network_button.pressed.emit()
-	if not _press(client.menu.network_page, "Персонаж для нового мира"):
-		return
 	if not _confirm_character(client, HOST, "network"):
 		return
 	if not _check(int(client.menu.host_port.value) == Network.default_port() and client.menu.host_address.selected == 0, "the host form defaults to the configured port and automatic IP"):
@@ -139,8 +142,8 @@ func _run() -> void:
 
 	var guest := _client("Гость")
 	guest.profiles = GuestProfiles.new()
-	guest.menu.network_button.pressed.emit()
-	if not _check(guest.menu.page == "network" and guest.own_id.is_empty(), "the guest opens the server list without an editor"):
+	guest.menu.show_network_page()
+	if not _check(guest.menu.page == "network" and guest.own_id.is_empty(), "an invited guest opens the server list without an editor"):
 		return
 	guest.menu.address.text = endpoint
 	guest.menu.address.text_submitted.emit(endpoint)
@@ -176,8 +179,6 @@ func _run() -> void:
 	guest._ui_action("exit", "")
 	client._ui_action("exit", "")
 	client.menu.network_button.pressed.emit()
-	if not _press(client.menu.network_page, "Персонаж для нового мира"):
-		return
 	if not _confirm_character(client, SECOND, "network"):
 		return
 	client.menu.host_name.text = next_server_name
@@ -206,7 +207,7 @@ func _run() -> void:
 		return
 	if not await _wait_for(func() -> bool: return _matches(client, client.own_id, HOST), "restore the host's own character"):
 		return
-	guest.menu.network_button.pressed.emit()
+	guest.menu.show_network_page()
 	guest.profiles.has_draft = false
 	guest.menu.address.text = endpoint
 	guest.menu.address.text_submitted.emit(endpoint)
@@ -242,17 +243,12 @@ func _client(label: String) -> Node:
 	branch.add_child(client)
 	return client
 
-func _new_solo_world(client: Node, title: String, character: Dictionary, ask_on_create := false) -> bool:
+func _new_solo_world(client: Node, title: String, character: Dictionary) -> bool:
 	client.menu.play_button.pressed.emit()
-	client.menu.world_title.text = title
-	if ask_on_create:
-		client.menu.world_title.text_submitted.emit(title)
-	else:
-		client.menu.solo_character_button.pressed.emit()
 	if not _confirm_character(client, character, "solo"):
 		return false
-	if not ask_on_create:
-		client.menu.world_title.text_submitted.emit(title)
+	client.menu.world_title.text = title
+	client.menu.world_title.text_submitted.emit(title)
 	return await _wait_for(func() -> bool: return _matches(client, client.own_id, character), "create a solo world with the chosen profile")
 
 func _confirm_character(client: Node, character: Dictionary, mode: String) -> bool:
@@ -278,6 +274,7 @@ func _confirm_character(client: Node, character: Dictionary, mode: String) -> bo
 
 func _delete_solo_world(client: Node, id: String, keep: String) -> bool:
 	client.menu.play_button.pressed.emit()
+	client.menu.editor.create_button.pressed.emit()
 	for index: int in client.menu.worlds.size():
 		if client.menu.worlds[index].id != id:
 			continue
