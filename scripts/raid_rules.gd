@@ -2,6 +2,7 @@ extends RefCounted
 
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Difficulty = preload("res://scripts/raid_difficulty.gd")
+const Scenarios = preload("res://scripts/raid_scenarios.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const Engines = preload("res://scripts/siege_engines.gd")
 const Warriors = preload("res://scripts/raid_warriors.gd")
@@ -46,12 +47,15 @@ static func schedule(seed_value: int, world_id := "", now_minute := Calendar.STA
 ## Keep a fixed hour on days 2, 4, 6, ... even if a fight ends on the following day.
 ## Skip slots missed during a long siege instead of sending several waves at once.
 static func _schedule_at(raid: Dictionary, minute: int, earliest: int) -> Dictionary:
-	var first := (FIRST_DAY - 1) * Calendar.MINUTES_PER_DAY + minute
+	var wave := int(raid.get("wave", 1))
+	var due_hour := Scenarios.minute(wave, minute)
+	var first := (FIRST_DAY - 1) * Calendar.MINUTES_PER_DAY + due_hour
 	var interval := INTERVAL_DAYS * Calendar.MINUTES_PER_DAY
 	var due := first + maxi(0, ceili(float(earliest - first) / interval)) * interval
 	var day := floori(float(due) / Calendar.MINUTES_PER_DAY) + 1
 	raid.merge({
-		"fixed_days": true, "day": day, "minute": minute, "size": group_size(int(raid.get("wave", 1)), day, 1),
+		"fixed_days": true, "day": day, "minute": due_hour, "slot_minute": minute, "scenario": Scenarios.kind(wave),
+		"size": group_size(wave, day, 1),
 		"due_minute": due, "due_at": (due - Calendar.START_MINUTE) * Calendar.DAY_SECONDS / Calendar.MINUTES_PER_DAY,
 	}, true)
 	return raid
@@ -71,8 +75,10 @@ static func schedule_next(previous: Dictionary, now_minute: int, world_id := "")
 		"state": "scheduled", "owner": "", "target": "", "loot_pending": previous.get("loot_pending", {}),
 		"serial": serial, "wave": wave,
 	}
-	var earliest := maxi(now_minute, int(previous.get("due_minute", 0))) + 1
-	return _schedule_at(raid, int(previous.get("minute", 0)), earliest)
+	var day_index := floori(float(previous.get("due_minute", 0)) / Calendar.MINUTES_PER_DAY)
+	var next_day := (day_index + INTERVAL_DAYS) * Calendar.MINUTES_PER_DAY
+	var earliest := maxi(now_minute + 1, next_day)
+	return _schedule_at(raid, int(previous.get("slot_minute", previous.get("minute", 0))), earliest)
 
 ## The number of raiders planned across every group. The date separately controls the army label.
 static func group_size(wave: int, _day: int, heroes: int) -> int:
@@ -82,7 +88,7 @@ static func is_army(day: int) -> bool:
 	return day > ARMY_AFTER_DAY
 
 static func front_count(wave: int) -> int:
-	if wave >= 31:
+	if wave >= 31 or Scenarios.kind(wave) == "army":
 		return 4
 	if wave >= 16:
 		return 3
@@ -90,16 +96,28 @@ static func front_count(wave: int) -> int:
 
 ## The first places belong to the leaders, the next ones to raiders with a trade of their own. The first and then every fourth warrior behind them is a brute from the second raid on.
 ## A small group leaves at least one raider for every engine.
-static func warrior(wave: int, index: int, size := 1 << 30) -> Dictionary:
+static func warrior(wave: int, index: int, size := 1 << 30, first_batch := 0) -> Dictionary:
 	var leaders := Bosses.leaders(wave)
 	var variant := ""
-	var party := Warriors.party(wave, size - leaders.size() - Engines.train(wave).size())
+	var engines := Engines.train(wave).size()
+	var party := Warriors.party(wave, size - leaders.size() - engines)
+	var batch := first_batch if first_batch > 0 else size
+	var needed := engines * Engines.CREW if batch < size else engines
+	var crew := mini(needed, maxi(0, batch - leaders.size()))
+	var order := index - leaders.size() - (crew if index >= batch else 0)
 	if index < leaders.size():
 		variant = leaders[index]
-	elif index < leaders.size() + party.size():
-		variant = party[index - leaders.size()]
-	elif wave >= BRUTE_WAVE and (index - leaders.size() - party.size()) % 4 == 0:
-		variant = "brute"
+	elif crew > 0 and index >= batch - crew and index < batch:
+		variant = ""
+	elif order < party.size():
+		variant = party[order]
+	else:
+		var reserve_index := order - party.size()
+		var featured := str(Scenarios.SPECIALISTS.get(Scenarios.kind(wave), ""))
+		if not featured.is_empty() and reserve_index % 3 != 2:
+			variant = featured
+		elif wave >= BRUTE_WAVE and reserve_index % 4 == 0:
+			variant = "brute"
 	var kind: Dictionary
 	if Bosses.is_boss(variant):
 		kind = Bosses.BOSSES[variant]

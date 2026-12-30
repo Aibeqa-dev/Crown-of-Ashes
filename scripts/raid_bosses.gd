@@ -3,6 +3,7 @@ extends RefCounted
 ## Every move is announced: the leader stops, the ground shows where it lands, and whoever leaves the mark is safe.
 
 const Clans = preload("res://scripts/clans.gd")
+const Scenarios = preload("res://scripts/raid_scenarios.gd")
 const FIRST_WAVE := 2
 ## From this raid on two leaders come together.
 const PAIR_WAVE := 8
@@ -68,6 +69,8 @@ static func leaders(wave: int) -> Array[String]:
 		found.append(ORDER[(wave - FIRST_WAVE) % ORDER.size()])
 	if wave >= PAIR_WAVE:
 		found.append(ORDER[(wave - FIRST_WAVE + 2) % ORDER.size()])
+	if Scenarios.kind(wave) in ["marshal", "bosses"]:
+		found.append(ORDER[(wave - FIRST_WAVE + 1) % ORDER.size()])
 	return found
 
 static func title(variant: String, language: String) -> String:

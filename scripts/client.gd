@@ -1561,6 +1561,11 @@ func _observe_raid(raid: Dictionary) -> void:
 		raid_warned = id
 		audio.play_cue("war-horn")
 		var omens := PackedStringArray([loc("Дозорные видят дым чужих костров: Серые Плащи близко.", "Smoke of strange campfires on the horizon: Greycloaks are near.")])
+		var scenario := str(raid.get("scenario", ""))
+		if not scenario.is_empty():
+			var name := RaidRules.Scenarios.title(scenario, language)
+			hud.notify(name)
+			omens.append(name + ". " + RaidRules.Scenarios.warning(scenario, language))
 		if raid.get("post", false):
 			omens.append(loc("Они идут на Вороний пост.", "They march on the Crow outpost."))
 		if RaidRules.is_army(int(raid.get("day", 1))):

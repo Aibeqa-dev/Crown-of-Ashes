@@ -173,6 +173,8 @@ var _terrain: Terrain
 var _models := Models.new()
 var fog := Fog.new()
 var weather := Weather.new()
+var raid_mist := false
+var _base_raid_fog: Array = []
 var motion := WorldMotion.new()
 var _boss_marks := BossMarks.new()
 var _siege_stones := SiegeStones.new()
@@ -1474,6 +1476,8 @@ func _update_daylight(delta := 0.0) -> void:
 	# Snow already brightens the ground, so a snowy night needs less exposure to stay dark.
 	_environment.tonemap_exposure = lerpf(NIGHT_EXPOSURE, DAY_EXPOSURE, sun) * (1.0 - 0.32 * weather.snow * (1.0 - sun))
 	_hearths.update(sun, cloud, _entities, fog)
+	if not has_node("AirOverhaul"):
+		_update_raid_fog()
 	if _look != null:
 		# Noon falls between sunrise and sunset. The night keeps the moon where it is.
 		var hour := fposmod(Calendar.minutes(_calendar), Calendar.MINUTES_PER_DAY) / 60.0
@@ -1483,6 +1487,26 @@ func _update_daylight(delta := 0.0) -> void:
 			var fire: OmniLight3D = entity.get("fire")
 			if is_instance_valid(fire) and fire.visible:
 				_look.flicker(fire, sun)
+
+func _update_raid_fog() -> void:
+	if raid_mist:
+		if _base_raid_fog.is_empty():
+			_base_raid_fog = [_environment.fog_enabled, _environment.fog_mode, _environment.fog_density,
+				_environment.fog_depth_begin, _environment.fog_depth_end, _environment.fog_light_color]
+		_environment.fog_enabled = true
+		_environment.fog_mode = Environment.FOG_MODE_DEPTH
+		_environment.fog_density = 0.62
+		_environment.fog_depth_begin = CAMERA_OFFSET.length() - 3.0
+		_environment.fog_depth_end = CAMERA_OFFSET.length() + 9.0
+		_environment.fog_light_color = Color("46586d")
+	elif not _base_raid_fog.is_empty():
+		_environment.fog_enabled = _base_raid_fog[0]
+		_environment.fog_mode = _base_raid_fog[1]
+		_environment.fog_density = _base_raid_fog[2]
+		_environment.fog_depth_begin = _base_raid_fog[3]
+		_environment.fog_depth_end = _base_raid_fog[4]
+		_environment.fog_light_color = _base_raid_fog[5]
+		_base_raid_fog.clear()
 
 func _recenter(refresh_entities := true) -> void:
 	var size := get_viewport().get_visible_rect().size
@@ -2509,6 +2533,7 @@ func _observe_casts(snapshot: Dictionary) -> void:
 		if angry != entity.get("angry", false) and is_instance_valid(entity.nameplate):
 			entity.angry = angry
 			entity.nameplate.modulate = Color("ff4b35") if angry else (BOSS_NAME if Bosses.is_boss(entity.spec) else Color("f69c83"))
+	raid_mist = bool(snapshot.get("raid", {}).get("mist", false))
 	_observe_ladders(snapshot.get("raid", {}).get("ladders", {}))
 	# Stones are known to everybody, even when their catapult is too far away to be seen.
 	var stones: Array = snapshot.get("raid", {}).get("stones", [])

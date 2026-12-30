@@ -1,5 +1,7 @@
 extends Control
 
+const RaidScenarios = preload("res://scripts/raid_scenarios.gd")
+
 signal ui_action(action: String, value: String)
 
 const Models = preload("res://scripts/world_models_3d.gd")
@@ -63,7 +65,9 @@ const XP_SHOWN := 3.0
 const BUTTON_MARGINS := Vector4(13, 4, 13, 4)
 
 ## Cuts the map to a circle on the screen corner or to rounded corners in the map window, and draws the rim over it.
-class MapLens extends Control:
+class MapLens extends Control
+
+const RaidScenarios = preload("res://scripts/raid_scenarios.gd"):
 	const RIM := Color("c39f69")
 	var round := false
 	var map: TerrainMap
@@ -108,7 +112,9 @@ class MapLens extends Control:
 		var top := Vector2(size.x * 0.5, map.board_rect.position.y + 1.0)
 		rim.draw_colored_polygon(PackedVector2Array([top + Vector2(-8, 3), top + Vector2(0, -9), top + Vector2(8, 3), top + Vector2(0, 0)]), Color("ecc88c"))
 
-class TerrainMap extends Control:
+class TerrainMap extends Control
+
+const RaidScenarios = preload("res://scripts/raid_scenarios.gd"):
 	signal board_changed
 	const MAX_ZOOM := 8.0
 	const CLICK_ZOOM := 1.8
@@ -1726,6 +1732,9 @@ func _refresh_raid(raid: Dictionary) -> void:
 	if not raid_badge.visible:
 		return
 	raid_count.text = _t("Серых Плащей осталось %d из %d", "Greycloaks remaining %d of %d") % [int(raid.get("remaining", 0)), int(raid.get("size", 0))]
+	var special := str(raid.get("scenario", ""))
+	if not special.is_empty():
+		raid_count.text = RaidScenarios.title(special, language) + "  ·  " + raid_count.text
 	var queued := int(raid.get("reinforcements", 0))
 	if queued > 0:
 		raid_count.text += _t("  ·  В бою %d  ·  В пути %d", "  ·  Fighting %d  ·  Incoming %d") % [int(raid.active_count), queued]

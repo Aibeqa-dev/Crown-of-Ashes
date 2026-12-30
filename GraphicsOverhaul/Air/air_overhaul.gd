@@ -71,6 +71,10 @@ func _process(delta: float) -> void:
 	_environment.fog_light_color = haze
 	# Rain and storms already bring their own haze.
 	_environment.fog_density = HAZE * wide * lerpf(0.4, 1.0, risen) * (1.0 - 0.6 * cloud) * (1.0 - 0.5 * weather.gale)
+	if _view.raid_mist:
+		_environment.fog_density = maxf(_environment.fog_density, 0.60)
+		_environment.fog_depth_begin = middle - reach * 0.32
+		_environment.fog_light_color = Color("46586d")
 	_shine(delta, low_sun * (1.0 - weather.snow * 0.5))
 
 func _prepare_beams() -> void:

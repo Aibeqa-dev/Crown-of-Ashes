@@ -31,7 +31,7 @@ func _initialize() -> void:
 	_check(raid.day == 2 and raid.wave == 1, "First raid is on day 2")
 	for wave in range(2, 1001):
 		var next := Rules.schedule_next(raid, int(raid.due_minute))
-		_check(next.wave == wave and next.day == wave * 2 and next.minute == raid.minute,
+		_check(next.wave == wave and next.day == wave * 2 and next.minute == Rules.Scenarios.minute(wave, int(raid.slot_minute)),
 			"Two-day schedule on wave %d" % wave)
 		raid = next
 	raid.repelled = false

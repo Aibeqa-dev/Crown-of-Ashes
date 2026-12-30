@@ -76,6 +76,8 @@ func summary() -> Dictionary:
 		"owner": raid.owner, "target": raid.target, "wave": int(raid.get("wave", 1)),
 		"post": bool(raid.get("post", false)) if raid.state in ["active", "completed"] else not Village.raid_target(sim, int(raid.get("serial", 1))).is_empty()}
 	public.front_count = Rules.front_count(int(public.wave))
+	public.scenario = str(raid.get("scenario", ""))
+	public.mist = raid.state == "active" and public.scenario == "mist"
 	for field in ["spawned_at", "spawned_minute", "completed_at", "repelled", "way", "fronts"]:
 		if raid.has(field):
 			public[field] = raid[field]
@@ -222,6 +224,9 @@ func start_raid(sim: RefCounted, raid: Dictionary, minute: int) -> void:
 		_retry_spawn_at = sim.clock + Rules.SPAWN_RETRY
 		return
 	raid.spawned_count = 0
+	raid.first_batch_size = 0
+	for group in fronts:
+		raid.first_batch_size += group.cells.size()
 	_spawn_fronts(sim, raid, fronts, Vector2i(point(center).round()), approach)
 	raid.owner = center.owner
 	raid.target = altar
@@ -230,6 +235,8 @@ func start_raid(sim: RefCounted, raid: Dictionary, minute: int) -> void:
 	raid.spawned_at = sim.clock
 	raid.spawned_minute = minute
 	raid.state = "active"
+	if not str(raid.get("scenario", "")).is_empty():
+		sim.emit_world_sound("raid-drum", Vector2(approach))
 	Engines.arrive(self, sim, raid)
 
 func _gather_fronts(sim: RefCounted, raid: Dictionary, center: Dictionary, target: String, count: int,
@@ -289,7 +296,7 @@ func _spawn_group(sim: RefCounted, raid: Dictionary, cells: Array[Vector2i], app
 		var facing := Vector2(approach - cell).normalized()
 		var index := start + offset
 		var id := ("bandit_first_%02d" % (index + 1)) if serial == 1 else "bandit_%d_%02d" % [serial, index + 1]
-		sim.data.bandits[id] = Rules.warrior(int(raid.wave), index, int(raid.size))
+		sim.data.bandits[id] = Rules.warrior(int(raid.wave), index, int(raid.size), int(raid.get("first_batch_size", 0)))
 		sim.data.bandits[id].merge({"raid_id": raid.id, "x": cell.x, "y": cell.y, "state": "advance",
 			"swing_until": 0.0, "attack_at": sim.clock + float(offset) * 0.16, "facing_x": facing.x, "facing_y": facing.y,
 			"front_x": direction.x, "front_y": direction.y})

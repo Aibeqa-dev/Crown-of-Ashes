@@ -4,6 +4,7 @@ extends RefCounted
 ## The server runs the engines and the stones in the air, the client reads names, looks and tips.
 
 const Clans = preload("res://scripts/clans.gd")
+const Scenarios = preload("res://scripts/raid_scenarios.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const KINDS := {
 	"ram": {
@@ -71,6 +72,7 @@ static func train(wave: int) -> Array[String]:
 		for from: String in ["from", "second"]:
 			if wave >= int(KINDS[kind][from]):
 				found.append(kind)
+	found.append_array(Scenarios.extra_engines(wave))
 	return found
 
 ## Axes cut the wood quickly, arrows only stick in it.
