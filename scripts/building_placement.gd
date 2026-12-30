@@ -10,6 +10,7 @@ const MAX_DISTANCE := 12.0
 const COVERED_SOURCES := ["branch", "loose_stone", "fiber", "reed", "cotton", "seeds", "herbs"]
 const MAX_FENCE_SECTIONS := 16
 const FENCE_KINDS := ["wood_fence", "stone_fence"]
+const CORNERS: Array[Vector2i] = [Vector2i(1, 1), Vector2i(-1, 1), Vector2i(-1, -1), Vector2i(1, -1)]
 const TRAP_KINDS := ["spike_pit", "jaw_trap", "tar_patch", "log_trap", "stake_trench"]
 const GATE_COSTS := {"wood_fence": {"wood": 4, "rope": 1}, "stone_fence": {"stone": 4, "wood": 2}}
 const WIDE_GATE_SPAN := 3
@@ -114,7 +115,7 @@ static func preview(world: RefCounted, frame: Dictionary, owner: String, kind: S
 					and not open_neighbor(world, door, blocked):
 				return "blocked_entrance"
 	if fence:
-		if fence_neighbors(world, anchor, blocked).is_empty():
+		if fence_neighbors(world, anchor, blocked).is_empty() and fence_corners(world, anchor, blocked).is_empty():
 			return "fence_no_side"
 	elif trap:
 		var reachable := fence_neighbors(world, anchor, blocked).any(func(side: Vector2i) -> bool:
@@ -301,6 +302,15 @@ static func fence_neighbors(world: RefCounted, anchor: Vector2i, blocked: Dictio
 		var side := anchor + offset
 		if safe_cell(side) and not blocked.has(side) and world.is_walkable(side):
 			result.append(side)
+	return result
+
+## The outer sides of a corner may be water or lie beyond the wall. Then people work on it from the inner corner.
+static func fence_corners(world: RefCounted, anchor: Vector2i, blocked: Dictionary) -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	for offset: Vector2i in CORNERS:
+		var spot := anchor + offset
+		if safe_cell(spot) and not blocked.has(spot) and world.is_walkable(spot):
+			result.append(spot)
 	return result
 
 static func path_to(world: RefCounted, origin: Vector2i, goal: Vector2i, blocked: Dictionary) -> bool:

@@ -65,10 +65,72 @@ func _run() -> void:
 		return
 	if not check(act("build", ["wood_fence", end]) == "terrain", "a single section in the water is refused"):
 		return
+	if not check_corner():
+		return
 	for suffix in ["", ".bak"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path + suffix))
-	print("SHORE_BUILD_SMOKE_OK marsh, fence ends at the water, price on land, open water refused")
+	print("SHORE_BUILD_SMOKE_OK marsh, fence ends at the water, price on land, open water refused, a corner by the water built from inside by the hero and by a resident")
 	quit(0)
+
+## Water on two sides and finished walls on the other two leave only the inner corner to stand on.
+func check_corner() -> bool:
+	var corner := NONE
+	var inward := Vector2i.ZERO
+	var bounds: Rect2i = sim.world.map_bounds()
+	for y in range(bounds.position.y + 4, bounds.end.y - 4):
+		for x in range(bounds.position.x + 4, bounds.end.x - 4):
+			for side: Vector2i in Placement.CORNERS:
+				if corner == NONE and is_shore_corner(Vector2i(x, y), side):
+					corner = Vector2i(x, y)
+					inward = side
+	if not check(corner != NONE, "find a corner by the water"):
+		return false
+	var beside: Array[Vector2i] = [corner + Vector2i(inward.x, 0), corner + Vector2i(0, inward.y)]
+	Pack.add(player.bag, "wood", 40)
+	Pack.add(player.bag, "log", 20)
+	for by_resident: bool in [false, true]:
+		stand(corner + inward)
+		var sections: Array[String] = []
+		# The corner goes last the second time: the walls beside it already stand.
+		for cell: Vector2i in ([corner] + beside if not by_resident else beside + [corner]):
+			if not check(act("build", ["wood_fence", cell]) == "placed", "place a section of the corner"):
+				return false
+			sections.append(sim.footprint[cell])
+			if cell != corner:
+				sim.data.buildings[sim.footprint[cell]].progress = 100.0
+		var id: String = sim.footprint[corner]
+		# Off the middle of the cell, so the straight line to the corner section clips a wall.
+		player.x += inward.x * 0.45
+		player.y -= inward.y * 0.3
+		if by_resident:
+			var npc := {"owner": sim.settlement_owner(owner), "name": "Житель", "x": corner.x + inward.x * 2, "y": corner.y + inward.y * 2,
+				"health": 100.0, "role": "idle", "state": "idle", "carried": 0, "worked": 0, "delivered": 0, "bag": Pack.new_bag()}
+			sim.data.npcs[sim.next_id("n")] = npc
+		elif not check(act("work", [id]) == "working", "the hero works on the corner from inside"):
+			return false
+		for _step in 160:
+			player.health = 100.0
+			sim.advance(0.25)
+		if not check(float(sim.data.buildings[id].progress) >= 100.0, "the corner is finished by the %s" % ("resident" if by_resident else "hero")):
+			return false
+		stand(corner + inward * 3)
+		if not check(act("work", [id]) == "near_entrance", "the corner is out of reach from further away"):
+			return false
+		stand(corner + inward)
+		for section in sections:
+			if not check(act("demolish", [section]).begins_with("demolished"), "clear the corner again"):
+				return false
+	return true
+
+func is_shore_corner(cell: Vector2i, inward: Vector2i) -> bool:
+	if not sim.world.is_swimmable(cell - Vector2i(inward.x, 0)) or not sim.world.is_swimmable(cell - Vector2i(0, inward.y)):
+		return false
+	for x in 4:
+		for y in 4:
+			var spot := cell + Vector2i(inward.x * x, inward.y * y)
+			if not sim.can_build_at(spot, false) or sim.is_obstacle(spot):
+				return false
+	return true
 
 func free_line(cell: Vector2i, length: int) -> bool:
 	if not sim.can_move(Vector2(cell + Vector2i.LEFT)):
