@@ -16,6 +16,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_check_numbers()
+	_check_schedule()
 	_check_waves()
 	_check_reload()
 	for suffix in ["", ".bak"]:
@@ -31,11 +32,24 @@ func _check_numbers() -> void:
 		_check(Rules.group_size(1, 21, heroes) == 15 * heroes and Rules.group_size(30, 80, heroes) == 15 * heroes, "An army has 15 for each of %d" % heroes)
 	_check(Rules.group_size(1, 4, 0) == 4, "An empty world still plans a raid")
 
+func _check_schedule() -> void:
+	var first := Rules.schedule(1848)
+	var late := Rules.schedule_next(first, int(first.due_minute) + Calendar.MINUTES_PER_DAY)
+	_check(first.day == 2 and late.day == 4 and late.minute == first.minute, "Fighting into the next day does not delay the next raid")
+	var missed := Rules.schedule_next(first, int(late.due_minute) + 1)
+	_check(missed.day == 6 and missed.wave == 2 and missed.serial == 2, "A siege spanning two slots skips the missed slot once")
+	var warned := first.duplicate()
+	warned.erase("fixed_days")
+	warned.way = {"side": "east"}
+	var due := float(warned.due_at)
+	Rules.restore_schedule(warned, due - 20.0)
+	_check(warned.due_at == due and warned.way.side == "east", "Loading during a warning preserves the attack")
+
 ## The whole run of raids for two heroes, and a third one who joins before the last raid.
 func _check_waves() -> void:
 	var sim := _begin(2)
+	sim.data.first_raid = Rules.schedule(int(sim.data.seed))
 	var raid: Dictionary = sim.data.first_raid
-	raid.merge({"wave": 1, "serial": 1}, true)
 	var armies := 0
 	for turn in 12:
 		raid = sim.data.first_raid
@@ -48,6 +62,7 @@ func _check_waves() -> void:
 		sim.calendar_offset += float(raid.due_at) - sim.calendar_time() + 0.1
 		sim.raid.advance(0.0)
 		var day := int(raid.day)
+		_check(day == (turn + 1) * 2, "Wave %d arrives on an even day" % (turn + 1))
 		var each := 15 if day > 20 else 4 + turn
 		armies += int(day > 20)
 		var walkers: Array = sim.raid.living_ids(sim, raid.id)
@@ -60,19 +75,26 @@ func _check_waves() -> void:
 			sim.raid.hit(id, 100000.0, Sim.position(sim.data.bandits.get(id, {"x": 0, "y": 0})), true)
 		_check(raid.state == "completed", "Raid %d is over" % (turn + 1))
 		sim.clock += Rules.AFTERMATH + 0.1
-		var ended: float = sim.calendar_time()
 		sim.raid.advance(0.0)
-		_check(absf(float(sim.data.first_raid.due_at) - ended - 2.0 * Calendar.DAY_SECONDS) < 1.0, "The next raid comes in two days")
+		_check(is_equal_approx(float(sim.data.first_raid.due_at) - float(raid.due_at), 2.0 * Calendar.DAY_SECONDS), "The next raid comes in two days")
 	_check(armies >= 2, "Armies came")
 
 func _check_reload() -> void:
 	var sim := _begin(1)
-	# A save of an older version planned a larger group.
-	sim.data.first_raid.size = 20
+	# A save of an older version planned a larger group on day five.
+	var raid: Dictionary = sim.data.first_raid
+	raid.erase("fixed_days")
+	raid.size = 20
+	raid.day = 5
+	raid.due_minute = 4 * Calendar.MINUTES_PER_DAY + int(raid.minute)
+	raid.due_at = (int(raid.due_minute) - Calendar.START_MINUTE) * Calendar.DAY_SECONDS / Calendar.MINUTES_PER_DAY
 	sim.save()
 	var again := Sim.new()
 	_check(again.open(0, path).is_empty(), "The world opens again")
 	_login(again, 1)
+	var migrated: Dictionary = again.data.first_raid
+	_check(migrated.day == 2 and migrated.minute == raid.minute and migrated.id == raid.id and Calendar.minutes(float(migrated.due_at) + 0.001) == migrated.due_minute,
+		"An unannounced older first raid moves to day two with the same hour and identity")
 	_check(int(again.raid.summary().size) == Rules.group_size(int(again.data.first_raid.wave), int(again.data.first_raid.day), 1), "An older plan gets the new size")
 
 func _begin(heroes: int) -> Sim:

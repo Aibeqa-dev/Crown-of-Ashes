@@ -10,7 +10,7 @@ const Engines = preload("res://scripts/siege_engines.gd")
 const KNIFE := "stone_knife"
 const KINDS := {
 	"shieldman": {
-		"ru": "Щитоносец", "en": "Shieldman",
+		"ru": "Железный заслон", "en": "Iron Bulwark",
 		"omen_ru": "Дозорные заметили большие щиты.", "omen_en": "The lookouts have spotted large shields.",
 		"tip_ru": "Спереди его закрывает щит, бейте в спину", "tip_en": "The shield covers his front, strike him from behind",
 		# The first raid that brings one, how many raids until the next joins, and the most of them.
@@ -19,7 +19,7 @@ const KINDS := {
 		"loot": {"plank": 2, "iron_ingot": 1},
 	},
 	"arsonist": {
-		"ru": "Поджигатель", "en": "Arsonist",
+		"ru": "Сеятель искр", "en": "Sparkbearer",
 		"omen_ru": "В темноте мелькают факелы.", "omen_en": "Torches flicker in the dark.",
 		"tip_ru": "Бежит к домам с факелом, перехватите его первым", "tip_en": "Runs for the houses with a torch, stop him first",
 		"from": 3, "every": 4, "most": 2,
@@ -27,7 +27,7 @@ const KINDS := {
 		"loot": {"animal_fat": 1, "cloth": 1},
 	},
 	"bowman": {
-		"ru": "Лучник", "en": "Bowman",
+		"ru": "Стрелок с кряжа", "en": "Ridge Archer",
 		"omen_ru": "На опушке нашли чужие стрелы.", "omen_en": "Strange arrows were found at the edge of the forest.",
 		"tip_ru": "Стреляет через забор: уходите с линии выстрела или выйдите к нему", "tip_en": "Shoots over the fence: step out of the line or go out to him",
 		"from": 4, "every": 3, "most": 3,

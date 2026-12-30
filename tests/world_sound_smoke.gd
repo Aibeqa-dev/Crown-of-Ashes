@@ -58,10 +58,10 @@ func check_resource(cell: Vector2i, action: String, tool: String, hit_result: St
 		return false
 	if not check(float(player.stamina) == before, "an attempt without the required tool is free"):
 		return false
-	var axe_uses := 4 + posmod(hash(cell), 2) if tool == "axe" else 0
-	if not check(Pack.add_with_durability(player.bag, tool, axe_uses) == 1, "put the required tool in the inventory"):
+	var tool_uses := 4 + posmod(hash(cell), 2)
+	if not check(Pack.add_with_durability(player.bag, tool, tool_uses) == 1, "put the required tool in the inventory"):
 		return false
-	if tool == "axe" and not check(Pack.add(player.bag, tool, 1) == 1, "keep a pristine replacement behind the worn axe"):
+	if not check(Pack.add(player.bag, tool, 1) == 1, "keep a pristine replacement behind the worn tool"):
 		return false
 	for slot in Pack.HOTBAR_COUNT:
 		if player.bag[slot].get("item") == tool:
@@ -74,7 +74,7 @@ func check_resource(cell: Vector2i, action: String, tool: String, hit_result: St
 	player.stamina = too_little
 	if not check(sim.command(1, action, [cell]) == "tired" and float(player.stamina) == too_little
 			and not sim.data.deposits.has(key) and new_events().is_empty()
-			and Pack.remaining_durability(player.bag[player.equipped]) == axe_uses
+			and Pack.remaining_durability(player.bag[player.equipped]) == tool_uses
 			and sim.intents[owner].get("swing_until", 0.0) == swing_before,
 			"an exhausted player cannot damage a source, swing, spend stamina, or make a work sound"):
 		return false
@@ -99,21 +99,20 @@ func check_resource(cell: Vector2i, action: String, tool: String, hit_result: St
 			return false
 		last_id = int(events[0].id)
 		hits += 1
-		if tool == "axe":
-			var slot: Dictionary = player.bag[player.equipped]
-			var remaining := axe_uses - hits
-			var expected := remaining if remaining > 0 else Items.weapon_max_uses(tool)
-			if not check(Pack.remaining_durability(slot) == expected and int(slot.qty) == (2 if remaining > 0 else 1),
-					"each real chop wears the axe, and the final chop breaks it after felling the tree"):
-				return false
+		var slot: Dictionary = player.bag[player.equipped]
+		var remaining := tool_uses - hits
+		var expected := remaining if remaining > 0 else Items.weapon_max_uses(tool)
+		if not check(Pack.remaining_durability(slot) == expected and int(slot.qty) == (2 if remaining > 0 else 1),
+				"each successful strike wears the %s and the final use breaks it after harvesting" % tool):
+			return false
 		if result == break_result:
 			if not check(hits in [4, 5] and sim.resource_left(cell, kind) == 0,
 					"the final cue coincides with depletion on the normal last hit"):
 				return false
 			sim.clock += 0.60
 			before = float(player.stamina)
-			return check(sim.command(1, action, [cell]) == "depleted" and player.stamina == before and new_events().is_empty(),
-				"a depleted source costs no stamina")
+			return check(sim.command(1, action, [cell]) == "depleted" and player.stamina == before and new_events().is_empty()
+				and Pack.remaining_durability(slot) == expected, "a depleted source costs no stamina or durability")
 	return check(false, "the source breaks within the allowed strikes")
 
 func check_proximity(source: Vector2i) -> bool:

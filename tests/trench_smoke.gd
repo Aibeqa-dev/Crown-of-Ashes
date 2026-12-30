@@ -56,7 +56,7 @@ func _check_digging() -> void:
 	var second := line + Vector2i.RIGHT
 	_stand(second)
 	_check(_dig(first) == "tool_required", "no trench without a shovel")
-	Pack.add(player.bag, "shovel", 1)
+	Pack.add_with_durability(player.bag, "shovel", 4)
 	for slot in player.bag.size():
 		if player.bag[slot].get("item", "") == "shovel":
 			player.equipped = slot
@@ -76,6 +76,7 @@ func _check_digging() -> void:
 	_wait(0.5)
 	sim.input_for(1, Vector2.ZERO, false, false)
 	_check(not _look().players[hero].has("digging"), "walking away stops the work")
+	_check(Pack.remaining_durability(player.bag[player.equipped]) == 4, "refused and interrupted digs do not wear the shovel")
 	_wait(3.0)
 	_stand(second)
 	_dig(first)
@@ -83,6 +84,7 @@ func _check_digging() -> void:
 	_check(not sim.world.is_trench(first), "a cell takes the full 30 seconds")
 	_wait(3.0)
 	_check(sim.world.is_trench(first) and sim.world.is_swimmable(first), "then water comes in")
+	_check(Pack.remaining_durability(player.bag[player.equipped]) == 3, "one finished cell wears the shovel once")
 	_check(_look().get("trenches") == PackedInt32Array([first.x, first.y]), "the snapshot carries the trench")
 	_stand(line + Vector2i.RIGHT * 2)
 	_check(_dig(second) == "trench_started", "the next cell starts at the trench")
@@ -109,6 +111,7 @@ func _check_digging() -> void:
 	_check(sim.save() == OK, "save")
 	var again := Sim.new()
 	_check(again.open(1848, _path).is_empty(), "load")
+	_check(Pack.remaining_durability(again.data.players[hero].bag[player.equipped]) == 1, "the last use survives a reload")
 	_check(again.world.is_trench(first) and again.world.is_trench(third) and again.world.trench_list().size() == 6, "the trenches are back")
 	_check(absf(float(again.data.excavations[Sim.cell_key(line + Vector2i.RIGHT * 3)].seconds) - 20.0) < 0.5, "with the unfinished cell")
 	# Filling in.
@@ -116,6 +119,7 @@ func _check_digging() -> void:
 	_check(_dig(third) == "trench_filling", "dig on a trench fills it in")
 	_wait(31.0)
 	_check(not sim.world.is_trench(third) and sim.world.is_walkable(third) and sim.world.is_trench(second), "land is back")
+	_check(player.bag[player.equipped].is_empty(), "the last use fills in a trench, then the shovel breaks")
 	_check(_look().trenches.size() == 4, "and the snapshot follows")
 	# The map of a guest goes the same way through set_trenches.
 	var guest: World = World.new(int(sim.data.seed), int(sim.data.layout))
@@ -133,7 +137,7 @@ func _check_pair() -> void:
 	var friend := sim.login(2, "trench-mate-trench-mate-trench-mate", "Лада")
 	var mate: Dictionary = sim.data.players[friend]
 	for digger: Dictionary in [player, mate]:
-		Pack.add(digger.bag, "shovel", 1)
+		Pack.add_with_durability(digger.bag, "shovel", 2)
 		for slot in digger.bag.size():
 			if digger.bag[slot].get("item", "") == "shovel":
 				digger.equipped = slot
@@ -149,6 +153,8 @@ func _check_pair() -> void:
 		_check(sim.world.is_trench(first) == before, "two do not finish before 15 seconds: " + answer)
 		_wait(1.0)
 		_check(sim.world.is_trench(first) != before, "two finish in 15 seconds: " + answer)
+		for digger: Dictionary in [player, mate]:
+			_check(Pack.remaining_durability(digger.bag[digger.equipped]) == (0 if before else 1), "each participant spends one use")
 
 ## Residents without work come to help the hero and leave with them.
 func _check_helpers() -> void:

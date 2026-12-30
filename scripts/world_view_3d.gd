@@ -1253,7 +1253,7 @@ func _places() -> Dictionary:
 func get_nearby_stranger_id() -> String:
 	return _nearby_id("strangers")
 
-## Wounded traders. They come with the events of the map in a snapshot.
+## Wounded peddlers. They come with the events of the map in a snapshot.
 func _strangers() -> Dictionary:
 	var strangers := {}
 	var events: Dictionary = _frame.get("events", {})
@@ -2075,7 +2075,7 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 			entity.trail.reset(target)
 	return entity
 
-## Nobody lights a hearth in a house of the abandoned village.
+## Nobody lights a hearth in a house of the Vale of Crows.
 static func _is_deserted(data: Dictionary) -> bool:
 	return data.has("old") and str(data.get("owner", "")).is_empty()
 
@@ -2119,9 +2119,9 @@ func _barbarian_name(variant: String) -> String:
 	if Warriors.is_special(variant):
 		return Warriors.text(variant, "", _language)
 	match variant:
-		"chief": return "Вождь варваров" if _language == "ru" else "Barbarian Chief"
-		"brute": return "Громила" if _language == "ru" else "Brute"
-	return "Варвар" if _language == "ru" else "Barbarian"
+		"chief": return "Маршал Серых Плащей" if _language == "ru" else "Greycloak Marshal"
+		"brute": return "Ломщик" if _language == "ru" else "Breaker"
+	return "Серый Плащ" if _language == "ru" else "Greycloak"
 
 ## Flags of the settlement and cloth on its town hall and watchtowers take the color of the clan.
 func _paint_clan(entity: Dictionary, owner: String) -> void:

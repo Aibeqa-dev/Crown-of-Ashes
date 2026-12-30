@@ -77,5 +77,5 @@ func _check_badge() -> void:
 	root.add_child(hud)
 	await process_frame
 	hud._refresh_raid({"state": "active", "remaining": 5, "size": 9, "engines": [{"variant": "ram", "health": 50.0, "max_health": 200.0}]})
-	_check(hud.raid_badge.visible and "Таран 25%" in hud.raid_count.text, "the badge tells the health of the ram: " + hud.raid_count.text)
+	_check(hud.raid_badge.visible and (Engines.text("ram", "", "ru") + " 25%") in hud.raid_count.text, "the badge tells the health of the ram: " + hud.raid_count.text)
 	hud.queue_free()

@@ -258,6 +258,9 @@ func set_ice(amount: float, damage: Dictionary, center: Vector2) -> void:
 	if damage == _ice_damage:
 		return
 	_ice_damage = damage.duplicate()
+	_water_material.set_shader_parameter("has_ice_damage", not damage.is_empty())
+	if damage.is_empty():
+		return
 	var origin := Vector2i(center.round()) - Vector2i.ONE * (ICE_SIDE >> 1)
 	var marks := Image.create_empty(ICE_SIDE, ICE_SIDE, false, Image.FORMAT_RG8)
 	for cell: Vector2i in damage:
@@ -1133,6 +1136,8 @@ func _tuft() -> ArrayMesh:
 		_blade(surface, [foot - side, foot + side, middle + side * 0.7], [0.0, 0.0, 0.6], tone)
 		_blade(surface, [foot - side, middle + side * 0.7, middle - side * 0.7], [0.0, 0.6, 0.6], tone)
 		_blade(surface, [middle - side * 0.7, middle + side * 0.7, tip], [0.6, 0.6, 1.0], tone)
+	# Adjacent triangles of each bent blade share positions, normals and UVs.
+	surface.index()
 	surface.set_material(_grass_material)
 	_grass_mesh = surface.commit()
 	return _grass_mesh

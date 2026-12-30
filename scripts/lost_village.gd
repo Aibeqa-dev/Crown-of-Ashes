@@ -1,5 +1,5 @@
 extends RefCounted
-## An abandoned village that barbarians hold. When its guards are dead, it belongs to the heroes: a second post with
+## An abandoned village that barbarians hold. When its guards are dead, it belongs to the heroes: a Crow outpost with
 ## houses, a warehouse and a watchtower, where residents live and work apart from the main village.
 ## Every third raid goes there. Without its hall the post is lost, and the barbarians settle in again.
 ##
@@ -12,8 +12,8 @@ const Economy = preload("res://scripts/economy_catalog.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
 const ID := "lost_village"
-const TITLE := ["Заброшенная деревня", "Abandoned village"]
-const POST_TITLE := ["Второй пост", "Second post"]
+const TITLE := ["Воронья слобода", "Vale of Crows"]
+const POST_TITLE := ["Вороний пост", "Crow outpost"]
 const LETTER := ["В", "V"]
 const HALL := "hall"
 ## Where the middle of the front wall of each building stands, seen from the square. A building may be larger than
@@ -50,7 +50,7 @@ const FROM_HOME := 28.0
 const SITE_SPACING := 11.0
 ## So many people come back to their village when it is free.
 const SETTLERS := 2
-const NAMES := ["Стоян", "Велена", "Гордей", "Зоря"]
+const NAMES := ["Боривой", "Лесана", "Белогор", "Огнея"]
 ## One raid of so many goes to the post.
 const RAID_TURN := 3
 const LONG_WAY := 20000

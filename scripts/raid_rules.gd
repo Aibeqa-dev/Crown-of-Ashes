@@ -5,8 +5,8 @@ const Bosses = preload("res://scripts/raid_bosses.gd")
 const Engines = preload("res://scripts/siege_engines.gd")
 const Warriors = preload("res://scripts/raid_warriors.gd")
 const ID := "first_raid"
-const FIRST_DAY := 4
-const LAST_DAY := 5
+const FIRST_DAY := 2
+const INTERVAL_DAYS := 2
 ## Raiders for every hero in the world: the first raid, and one more after each repelled one.
 const FIRST_GROUP := 4
 const WAVE_GROWTH := 1
@@ -26,7 +26,6 @@ const PURSUIT_RADIUS := 8.5
 const PURSUIT_FROM_ALTAR := 23.0
 const SPAWN_RETRY := 2.0
 const SIM_STEP := 0.125
-const REST_DAYS := 2
 ## So many seconds before the raid the lookouts see where the raiders gather.
 const WARNING := 125.0
 const AFTERMATH := 6.0
@@ -41,33 +40,46 @@ const WARRIORS := {
 }
 const LOOT := ["stone", "wood", "rope", "camp_meal"]
 
-static func schedule(seed_value: int, world_id := "") -> Dictionary:
+static func schedule(seed_value: int, world_id := "", now_minute := Calendar.START_MINUTE) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
-	var day := rng.randi_range(FIRST_DAY, LAST_DAY)
 	var minute := rng.randi_range(0, Calendar.MINUTES_PER_DAY - 1)
-	var due_minute := (day - 1) * Calendar.MINUTES_PER_DAY + minute
-	return {
+	var raid := {
 		"id": "first-" + world_id if not world_id.is_empty() else ID,
-		"day": day, "minute": minute, "size": group_size(1, day, 1),
-		"due_minute": due_minute, "due_at": (due_minute - Calendar.START_MINUTE) * Calendar.DAY_SECONDS / Calendar.MINUTES_PER_DAY,
 		"state": "scheduled", "owner": "", "target": "", "loot_pending": {}, "serial": 1, "wave": 1,
 	}
+	return _schedule_at(raid, minute, now_minute)
+
+## Keep a fixed hour on days 2, 4, 6, ... even if a fight ends on the following day.
+## Skip slots missed during a long siege instead of sending several waves at once.
+static func _schedule_at(raid: Dictionary, minute: int, earliest: int) -> Dictionary:
+	var first := (FIRST_DAY - 1) * Calendar.MINUTES_PER_DAY + minute
+	var interval := INTERVAL_DAYS * Calendar.MINUTES_PER_DAY
+	var due := first + maxi(0, ceili(float(earliest - first) / interval)) * interval
+	var day := floori(float(due) / Calendar.MINUTES_PER_DAY) + 1
+	raid.merge({
+		"fixed_days": true, "day": day, "minute": minute, "size": group_size(int(raid.get("wave", 1)), day, 1),
+		"due_minute": due, "due_at": (due - Calendar.START_MINUTE) * Calendar.DAY_SECONDS / Calendar.MINUTES_PER_DAY,
+	}, true)
+	return raid
+
+## Old worlds keep their wave, loot and any attack already announced or waiting for a settlement.
+static func restore_schedule(raid: Dictionary, now: float) -> void:
+	if raid.state != "scheduled" or raid.get("fixed_days", false) or now >= float(raid.due_at) - WARNING:
+		return
+	_schedule_at(raid, int(raid.minute), Calendar.minutes(now + WARNING) + 1)
 
 ## Plans the raid after `previous`. Only a repelled raid makes the next group larger.
 static func schedule_next(previous: Dictionary, now_minute: int, world_id := "") -> Dictionary:
 	var serial := int(previous.get("serial", 1)) + 1
 	var wave := int(previous.get("wave", 1)) + int(previous.get("repelled", true))
-	var due_minute := now_minute + REST_DAYS * Calendar.MINUTES_PER_DAY
-	var day := floori(float(due_minute) / Calendar.MINUTES_PER_DAY) + 1
-	return {
-		"id": "raid-%d-%s" % [serial, world_id], "day": day,
-		"minute": due_minute % Calendar.MINUTES_PER_DAY,
-		"size": group_size(wave, day, 1),
-		"due_minute": due_minute, "due_at": (due_minute - Calendar.START_MINUTE) * Calendar.DAY_SECONDS / Calendar.MINUTES_PER_DAY,
+	var raid := {
+		"id": "raid-%d-%s" % [serial, world_id],
 		"state": "scheduled", "owner": "", "target": "", "loot_pending": previous.get("loot_pending", {}),
 		"serial": serial, "wave": wave,
 	}
+	var earliest := maxi(now_minute, int(previous.get("due_minute", 0))) + 1
+	return _schedule_at(raid, int(previous.get("minute", 0)), earliest)
 
 ## Raiders against so many heroes. The plan holds the number for one hero, the raid counts everybody when it starts.
 static func group_size(wave: int, day: int, heroes: int) -> int:

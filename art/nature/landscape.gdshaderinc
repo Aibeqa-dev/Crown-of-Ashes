@@ -26,7 +26,7 @@ float trodden_at(vec2 tile) {
 
 // Drifting cloud shadows. An overcast sky has none.
 float cloud_light(vec2 tile, float time) {
-	if (!detail) {
+	if (!detail || max(rain, snow) == 1.0) {
 		return 1.0;
 	}
 	float cover = textureLod(fields, tile * 0.0115 - 0.12 * wind_flow.zw * wind, 2.0).r;

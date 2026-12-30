@@ -67,7 +67,6 @@ const STATION_SEARCH := 8.0
 const UNLIMITED_STORAGE_TYPES := ["warehouse", "player_house"]
 const UNLIMITED_STOCK_CAPACITY := 1 << 40
 const MAX_STOCK_MOVE := Pack.STACK_LIMIT
-const LEGACY_RESIDENT_AXE_USES := 36
 const STARTER_OFFSETS := {"branch": Vector2(-0.9, 0.8), "stone": Vector2(0.9, 0.5)}
 const STARTER_STONE := Pack.RECIPES.axe.stone + Pack.RECIPES.pickaxe.stone
 const STARTER_STONE_REFILL_TIME := 30.0
@@ -93,7 +92,7 @@ const VICTORY_MORALE := 15.0
 const COMMAND_INTERVALS := {
 	"gather": 0.30, "mine": 0.50, "attack": 0.64, "found": 0.40, "build": 0.30,
 	"rescue": 0.35, "open_chest": 0.35, "light_brazier": 0.35, "tend": 0.35, "transfer": 0.16, "order": 0.22, "slot_move": 0.10,
-	"stock_move": 0.10, "resident_item_move": 0.10,
+	"stock_move": 0.10, "home_store": 0.16, "resident_item_move": 0.10,
 	"slot_split": 0.16, "slot_drop": 0.20, "craft": 0.25, "equip": 0.08,
 	"pickup": 0.20, "dig": 0.35, "dig_line": 0.40, "dig_cancel": 0.3, "river": 0.35, "plant": 0.3, "harvest_crop": 0.3, "use_item": 0.3,
 	"work": 0.30, "job": 0.25, "use_building": 0.25, "fence_line": 0.40,
@@ -1230,6 +1229,9 @@ func command(peer: int, action: String, args: Array) -> String:
 		"stock_move":
 			if args.size() == 3 and args[0] is String and args[0].length() <= 24 and args[1] is Array and args[2] is int:
 				return stock_move(id, player, args[0], args[1], args[2])
+		"home_store":
+			if args.size() == 2 and args[0] is String and args[0].length() <= 24 and args[1] is String and args[1] in ["all", "top_up"]:
+				return Homes.store_backpack(self, id, args[0], args[1] == "top_up")
 		"attack":
 			if args.size() == 1 and args[0] is Vector2 and args[0].is_finite():
 				return attack(id, player, args[0].limit_length())
@@ -1391,15 +1393,7 @@ func resident_in_reach(player: Dictionary, npc: Dictionary) -> bool:
 	return true
 
 func resident_tool_durability(npc: Dictionary) -> int:
-	var item: String = npc.get("tool", "")
-	var maximum := Items.weapon_max_uses(item)
-	if maximum <= 0:
-		return 0
-	var legacy_wear: Dictionary = npc.get("tool_wear", {})
-	var fallback := maximum
-	if item == "axe" and legacy_wear.has(item):
-		fallback = LEGACY_RESIDENT_AXE_USES - int(legacy_wear[item])
-	return clampi(int(npc.get("tool_durability", fallback)), 0, maximum)
+	return maxi(0, Workers.ResidentJobs.weapon_remaining(npc))
 
 func gather(id: String, player: Dictionary, cell: Vector2i) -> String:
 	var kind: String = world.resource_at(cell)
@@ -1413,6 +1407,8 @@ func gather(id: String, player: Dictionary, cell: Vector2i) -> String:
 		intents[id].swing_until = clock + 0.38
 		if result.begins_with("tree_felled:"):
 			grant_xp(id, Heroes.XP.tree)
+	elif not rule.tool.is_empty() and result.begins_with("harvested:"):
+		Pack.wear_weapon(player.bag, int(player.equipped))
 	return result
 
 func mine_stone(id: String, player: Dictionary, cell: Vector2i) -> String:
@@ -1427,6 +1423,7 @@ func mine_stone(id: String, player: Dictionary, cell: Vector2i) -> String:
 		return "pickaxe_required"
 	var result := harvest_at(player, cell, kind, tool, true)
 	if result.begins_with("rock_hit:") or result.begins_with("rock_broken:"):
+		Pack.wear_weapon(player.bag, int(player.equipped))
 		intents[id].swing_until = clock + 0.38
 		if result.begins_with("rock_broken:"):
 			grant_xp(id, Heroes.XP.rock)
@@ -2844,11 +2841,11 @@ func attack(id: String, player: Dictionary, direction: Vector2, target_id := "")
 		return "spirit_unharmed"
 	match result:
 		"bandit_hit", "bandit_blocked", "animal_hit", "engine_hit":
-			if not ranged:
+			if not ranged and Items.is_weapon(tool):
 				Pack.wear_weapon(player.bag, index)
 			_adjust_morale(player, HIT_MORALE)
 		"bandit_defeated", "animal_killed", "engine_broken":
-			if not ranged:
+			if not ranged and Items.is_weapon(tool):
 				Pack.wear_weapon(player.bag, index)
 			_adjust_morale(player, VICTORY_MORALE)
 	return result
@@ -3200,7 +3197,10 @@ func damage_player(id: String, damage: float) -> String:
 	combat_until[id] = clock + COMBAT_DISPLAY_TIME
 	var blocked := active_block(id)
 	if blocked:
-		var damage_fraction := 0.15 if equipped_item(victim) == "iron_shield" else 0.25
+		var shield := equipped_item(victim) == "iron_shield"
+		var damage_fraction := 0.15 if shield else 0.25
+		if shield:
+			Pack.wear_weapon(victim.bag, int(victim.equipped))
 		damage = maxf(1.0, floorf(damage * damage_fraction))
 		victim.stamina = maxf(0.0, float(victim.stamina) - 15.0)
 	damage = maxf(minf(damage, 1.0), damage * Gear.exposure(victim))
@@ -3629,6 +3629,10 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 		if capacity > 0:
 			result.storages[bid] = {"type": building.type, "stock": stock, "near": near_entrance(player, building),
 				"capacity": capacity, "unlimited": capacity == UNLIMITED_STOCK_CAPACITY, "progress": building.progress}
+			if result.storages[bid].near and building.type in UNLIMITED_STORAGE_TYPES and float(building.progress) >= 100.0:
+				var next_uses := Items.next_stock_uses(building.stock)
+				if not next_uses.is_empty():
+					result.storages[bid].next_uses = next_uses
 			if not private:
 				for kind: String in stock:
 					result.stock[kind] += int(stock[kind])

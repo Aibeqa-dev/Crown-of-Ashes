@@ -9,58 +9,58 @@ const FIGHTER_REST_HEALING := 3.0
 
 const CLANS := {
 	"oakwood": {
-		"ru": "Дубрава", "en": "Oakwood", "color": Color("5f8f45"), "crest": "oak",
-		"motto_ru": "Лес кормит, лес и укроет.", "motto_en": "The forest feeds us and hides us.",
+		"ru": "Дети Кроны", "en": "Kin of the Bough", "color": Color("5f8f45"), "crest": "oak",
+		"motto_ru": "Наш кров там, где сплелись ветви.", "motto_en": "Our roof is where the branches meet.",
 		"perks_ru": ["Срубленное дерево даёт в полтора раза больше брёвен", "Стройка идёт на четверть быстрее"],
 		"perks_en": ["Felled trees give half again as many logs", "Construction is a quarter faster"],
 		"logs": 1.5, "building": 1.25,
 	},
 	"emberforge": {
-		"ru": "Горнило", "en": "Emberforge", "color": Color("b9482c"), "crest": "hammer",
-		"motto_ru": "Что не гнётся, то куётся.", "motto_en": "What will not bend can be forged.",
+		"ru": "Братство Искры", "en": "Ember Brethren", "color": Color("b9482c"), "crest": "hammer",
+		"motto_ru": "От угля к клинку, от клинка к победе.", "motto_en": "From coal to blade, from blade to victory.",
 		"perks_ru": ["Оружие героя и охраны бьёт на пятую часть сильнее", "Улучшение оружия требует вдвое меньше камня"],
 		"perks_en": ["Weapons of heroes and guards hit a fifth harder", "Weapon upgrades need half the stone"],
 		"damage": 1.2, "upgrade_stone": 0.5,
 	},
 	"stillford": {
-		"ru": "Тихий Брод", "en": "Stillford", "color": Color("3f87a0"), "crest": "river",
-		"motto_ru": "Вода найдёт дорогу.", "motto_en": "Water finds its way.",
+		"ru": "Речной Союз", "en": "River Pact", "color": Color("3f87a0"), "crest": "river",
+		"motto_ru": "Два берега, одна дорога.", "motto_en": "Two banks, one road.",
 		"perks_ru": ["Герой голодает на треть медленнее", "Грядка даёт на одно растение больше", "В поселении могут жить 10 человек вместо 8"],
 		"perks_en": ["Heroes get hungry a third slower", "Gardens yield one more plant", "The settlement can house 10 people instead of 8"],
 		"hunger": 0.67, "crop": 1, "residents": 10,
 	},
 	"greycliff": {
-		"ru": "Седой Утёс", "en": "Greycliff", "color": Color("c79a3c"), "crest": "cliff",
-		"motto_ru": "Стоим, пока стоит камень.", "motto_en": "We stand while the stone stands.",
-		"perks_ru": ["Варвары ломают постройки на треть медленнее", "Герой и охрана получают от варваров на пятую часть меньше урона"],
-		"perks_en": ["Barbarians wreck buildings a third slower", "Heroes and guards take a fifth less damage from barbarians"],
+		"ru": "Стражи Кряжа", "en": "Ridge Wardens", "color": Color("c79a3c"), "crest": "cliff",
+		"motto_ru": "Здесь кончается путь врага.", "motto_en": "Here our enemy’s road ends.",
+		"perks_ru": ["Серые Плащи ломают постройки на треть медленнее", "Герой и охрана получают от Серых Плащей на пятую часть меньше урона"],
+		"perks_en": ["Greycloaks wreck buildings a third slower", "Heroes and guards take a fifth less damage from Greycloaks"],
 		"structure_damage": 0.67, "raid_damage": 0.8,
 	},
 }
 ## `body` names a model in art/ash/people, `weapon` is what the fighter carries.
 const FIGHTERS := {
 	"oakwood": {
-		"ru": "Лесной стрелок", "en": "Forest Archer", "body": "archer", "weapon": "bow",
+		"ru": "Дозорный кроны", "en": "Bough Sentinel", "body": "archer", "weapon": "bow",
 		"about_ru": "Бьёт из лука издалека.", "about_en": "Shoots from a distance.",
 		"health": 110.0, "damage": 15.0, "interval": 1.5, "reach": 8.0, "speed": 3.4,
 	},
 	"emberforge": {
-		"ru": "Молотобоец", "en": "Hammerer", "body": "smith", "weapon": "hammer",
+		"ru": "Кузнец искры", "en": "Ember Smith", "body": "smith", "weapon": "hammer",
 		"about_ru": "Тяжёлый удар задевает и тех, кто стоит рядом с целью.", "about_en": "Heavy blows also catch foes beside the target.",
 		"health": 150.0, "damage": 30.0, "interval": 1.7, "speed": 2.9, "splash": 0.5,
 	},
 	"stillford": {
-		"ru": "Копейщик-лекарь", "en": "Spear Healer", "body": "medic", "weapon": "spear",
+		"ru": "Лекарь переправы", "en": "Ford Healer", "body": "medic", "weapon": "spear",
 		"about_ru": "Сражается копьём и лечит своих вокруг себя.", "about_en": "Fights with a spear and heals allies nearby.",
 		"health": 130.0, "damage": 14.0, "interval": 1.0, "speed": 3.2, "healing": 4.0,
 	},
 	"greycliff": {
-		"ru": "Страж утёса", "en": "Cliff Warden", "body": "swordsman", "weapon": "iron_sword",
-		"about_ru": "Отвлекает варваров на себя и держит удар дольше всех.", "about_en": "Draws barbarians away from others and outlasts everyone.",
+		"ru": "Клятвенный щит", "en": "Oathshield", "body": "swordsman", "weapon": "iron_sword",
+		"about_ru": "Отвлекает Серых Плащей на себя и держит удар дольше всех.", "about_en": "Draws Greycloaks away from others and outlasts everyone.",
 		"health": 220.0, "damage": 18.0, "interval": 1.1, "speed": 3.0, "armor": 0.6, "taunt": true,
 	},
 }
-const FIGHTER_NAMES := ["Яромир", "Веслав", "Горд", "Стоян", "Ратмир", "Богуслав"]
+const FIGHTER_NAMES := ["Ветран", "Острен", "Витослав", "Лютобор", "Бурей", "Северин"]
 const HEALING_RADIUS := 5.0
 const SPLASH_RADIUS := 1.7
 ## How far a fighter leaves their place to meet a raid. Ordinary guards stay closer.

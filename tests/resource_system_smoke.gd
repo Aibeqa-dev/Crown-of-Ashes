@@ -333,8 +333,13 @@ func collect(kind: String, target: int, radius := World.STARTER_REACH) -> bool:
 				var drop := break_rock(cell, kind)
 				if drop.is_empty() or not expect("pickup", [drop], "picked_up:%d" % available):
 					return false
-			elif not expect("gather", [cell], "harvested:%s:%d" % [rule.item, available]):
-				return false
+			else:
+				var uses := Pack.remaining_durability(player.bag[player.equipped])
+				if not expect("gather", [cell], "harvested:%s:%d" % [rule.item, available]):
+					return false
+				if not check(Pack.remaining_durability(player.bag[player.equipped]) == uses - int(rule.tool == "shovel"),
+						"clay wears the shovel once, hand gathering leaves held tools intact"):
+					return false
 	return check(amount(rule.item) >= target, "collect starter %s" % kind)
 
 func break_rock(cell: Vector2i, kind: String, reload_path := "") -> String:
@@ -342,6 +347,7 @@ func break_rock(cell: Vector2i, kind: String, reload_path := "") -> String:
 	var item: String = Rules.RULES[kind].item
 	var deposit_amount: int = sim.resource_left(cell, kind)
 	var pocket_amount := amount(item)
+	var uses := Pack.remaining_durability(player.bag[player.equipped])
 	rest_if_needed()
 	sim.clock += 0.6
 	var first: String = sim.command(PEER, "mine", [cell])
@@ -359,7 +365,9 @@ func break_rock(cell: Vector2i, kind: String, reload_path := "") -> String:
 			return ""
 		owner = sim.login(PEER, "resource-smoke-profile", "Resource Test")
 		player = sim.data.players[owner]
-		if not check(int(sim.data.deposits[key].mine_hits_left) == remaining, "the saved stone retains the remaining blows"):
+		if not check(int(sim.data.deposits[key].mine_hits_left) == remaining
+				and Pack.remaining_durability(player.bag[player.equipped]) == uses - 1,
+				"the saved stone and pickaxe retain their remaining blows after login"):
 			return ""
 	for left in range(remaining - 1, 0, -1):
 		if not expect("mine", [cell], "rock_hit:%d" % left):

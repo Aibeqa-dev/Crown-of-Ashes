@@ -18,8 +18,8 @@ func _initialize() -> void:
 
 func _run() -> void:
 	if new_world() and private_house() and residents_keep_out() and early_warehouse() and hunters_deliver() \
-			and destroyed_house() and old_worlds() and workshops_hold_nothing():
-		print("HOUSE_STORAGE_OK private houses, early warehouse, deliveries, migration of old chests and empty workshops")
+			and home_deposits() and destroyed_house() and old_worlds() and workshops_hold_nothing():
+		print("HOUSE_STORAGE_OK home deposits, private houses, early warehouse, deliveries, migration of old chests and empty workshops")
 		quit(0)
 	for suffix in ["", ".bak", "-old", "-old.bak"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
@@ -131,6 +131,73 @@ func hunters_deliver() -> bool:
 	stand(2, store)
 	return check(command(2, "stock_move", [store, ["raw_venison", -1], 1]) == "withdrawn:1"
 		and command(3, "stock_move", [store, ["raw_venison", -1], 1]) == "withdrawn:1", "everyone shares the warehouse")
+
+func home_deposits() -> bool:
+	var id := Homes.house_of(sim, ids[0])
+	var home: Dictionary = sim.data.buildings[id]
+	var player: Dictionary = sim.data.players[ids[0]]
+	home.stock = {"stone": 188, "wood": 99, "axe@7": 98}
+	player.gear = {"head": "leather_helmet"}
+	player.bag = Pack.new_bag()
+	player.bag[0] = {"item": "axe", "qty": 1, "durabilities": [9]}
+	player.bag[7] = {"item": "stone", "qty": 6}
+	player.bag[8] = {"item": "stone", "qty": 7}
+	player.bag[9] = {"item": "stone", "qty": 5}
+	player.bag[10] = {"item": "wood", "qty": 4}
+	player.bag[11] = {"item": "axe", "qty": 3, "durabilities": [11, 12, 13]}
+	player.bag[12] = {"item": "pickaxe", "qty": 3, "durabilities": [15, 20]}
+	player.bag[-1] = {"item": "clay", "qty": 2}
+	var before: Array = player.bag.duplicate(true)
+	stand(0, id)
+	stand(1, id)
+	for args in [[], [id], [id, false], [id, "bad"], [id, "all", 1], [sim.altar_id(home.owner), "all"]]:
+		if not check(command(1, "home_store", args) == "denied", "invalid home transfer rejected"):
+			return false
+	player.x += 50
+	if not check(command(1, "home_store", [id, "all"]) == "near_warehouse"
+			and command(2, "home_store", [id, "all"]) == "not_your_house" and player.bag == before,
+			"only the keeper at the entrance can move a backpack"):
+		return false
+	stand(0, id)
+	home.progress = 90.0
+	if not check(command(1, "home_store", [id, "all"]) == "denied" and player.bag == before, "house must be complete"):
+		return false
+	home.progress = 100.0
+	if not check(command(1, "home_store", [id, "top_up"]) == "stored:11" and home.stock.stone == 198
+			and player.bag[8].is_empty() and player.bag[9].qty == 2 and home.stock.wood == 99 and not home.stock.has("clay")
+			and home.stock.get("axe@11") == 1 and player.bag[11].durabilities == [12, 13],
+			"only existing partial stacks fill, including worn copies"):
+		return false
+	if not check(sim.command(1, "home_store", [id, "all"]).is_empty()
+			and command(1, "home_store", [id, "top_up"]) == "nothing_moved", "cooldown and repeated top-up"):
+		return false
+	if not check(command(1, "home_store", [id, "all"]) == "stored:13" and home.stock.stone == 200
+			and home.stock.wood == 103 and home.stock.clay == 2 and home.stock.get("axe@12") == 1 and home.stock.get("axe@13") == 1
+			and player.bag.slice(0, Pack.HOTBAR_COUNT) == before.slice(0, Pack.HOTBAR_COUNT)
+			and player.gear == {"head": "leather_helmet"} and command(1, "home_store", [id, "all"]) == "nothing_moved",
+			"store all keeps hotbar and gear, including on repeat"):
+		return false
+	sim.refresh_spatial()
+	var storage: Dictionary = sim.snapshot(ids[0]).storages[id]
+	if not check(storage.get("next_uses") == {"axe": 7, "pickaxe": 15} and storage.stock.pickaxe == 3
+			and not sim.snapshot(ids[1]).storages.has(id), "only the keeper sees the next worn copies"):
+		return false
+	player.x += 50
+	if not check(not sim.snapshot(ids[0]).storages[id].has("next_uses"), "no extra durability data far from storage"):
+		return false
+	stand(0, id)
+	if not check(command(1, "stock_move", [id, ["pickaxe", 1], 1]) == "withdrawn:1"
+			and Pack.remaining_durability(player.bag[1]) == 15 and sim.snapshot(ids[0]).storages[id].next_uses.pickaxe == 20
+			and command(1, "stock_move", [id, ["pickaxe", 1], 2]) == "withdrawn:2"
+			and player.bag[1].durabilities == [15, 20] and player.bag[1].qty == 3,
+			"the preview follows withdrawal order, including a pristine copy"):
+		return false
+	home.stock = {"clay": Sim.UNLIMITED_STOCK_CAPACITY - 1}
+	player.bag[8] = {"item": "clay", "qty": 3}
+	var limited: bool = command(1, "home_store", [id, "all"]) == "stored:1" and home.stock.clay == Sim.UNLIMITED_STOCK_CAPACITY \
+		and command(1, "home_store", [id, "all"]) == "nothing_moved" and player.bag[8].qty == 2
+	home.stock = {}
+	return check(limited, "no space leaves the remainder in the bag")
 
 func destroyed_house() -> bool:
 	var id: String = Homes.house_of(sim, ids[1])

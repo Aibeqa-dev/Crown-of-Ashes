@@ -2,6 +2,8 @@ extends RefCounted
 ## A player house holds the belongings of its keeper, and nobody else can open it.
 ## The shared warehouse is the place for residents. The server applies the rules.
 
+const Pack = preload("res://scripts/pack_inventory.gd")
+const Items = preload("res://scripts/inventory_system.gd")
 const HOUSE := "player_house"
 const RETIRED_CHEST := "chest"
 
@@ -28,6 +30,51 @@ static func enter(sim: RefCounted, building: Dictionary, player_id: String) -> b
 		return false
 	building.keeper = player_id
 	return true
+
+## The chest groups worn and pristine copies into the same visible stacks.
+static func deposit_limit(slot: Dictionary, stock: Dictionary, top_up: bool) -> int:
+	if slot.is_empty():
+		return 0
+	var item: String = slot.get("item", "")
+	var size := Pack.stack_limit(item)
+	if size <= 0:
+		return 0
+	var quantity := mini(size, int(slot.qty))
+	if not top_up:
+		return quantity
+	var partial := Items.stock_quantity(stock, item) % size
+	return mini(quantity, size - partial) if partial > 0 else 0
+
+static func store_backpack(sim: RefCounted, player_id: String, house_id: String, top_up: bool) -> String:
+	var house: Dictionary = sim.data.buildings.get(house_id, {})
+	if not is_house(house) or house.get("owner") != sim.settlement_owner(player_id):
+		return "denied"
+	var capacity: int = sim.storage_capacity(house)
+	if capacity <= 0:
+		return "denied"
+	var player: Dictionary = sim.data.players[player_id]
+	if not sim.near_entrance(player, house):
+		return "near_warehouse"
+	if not opens_for(sim, house, player_id):
+		return "not_your_house"
+	var room := capacity - Items.count(house.stock)
+	var moved := 0
+	for index in range(Pack.HOTBAR_COUNT, Pack.SLOT_COUNT):
+		if room <= 0:
+			break
+		if index == player.equipped:
+			continue
+		var limit := mini(room, deposit_limit(player.bag[index], house.stock, top_up))
+		if limit <= 0:
+			continue
+		var amount: int = sim.store_stack(player.bag, house.stock, index, limit)
+		moved += amount
+		room -= amount
+	if moved == 0:
+		return "nothing_moved"
+	# Claim an unassigned legacy house only after a successful transfer.
+	house.keeper = player_id
+	return "stored:%d" % moved
 
 ## Takes the chests of older worlds off the map before the buildings are indexed.
 static func retire_chests(data: Dictionary) -> Dictionary:

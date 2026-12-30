@@ -49,12 +49,20 @@ func _run() -> void:
 	var foreign := building("player_house", Vector2i(3, 0), "friend")
 	var store := building("warehouse", Vector2i(0, 3))
 	sim.data.buildings[own].stock = {"iron_sword": 1, "bow": 1, "arrow": 40, "bandage": 6, "roast_venison": 3, "leather": 4}
+	sim.data.buildings[own].stock["bow@9"] = 1
 	sim.data.buildings[foreign].stock = {"iron_ore": 9}
 	sim.data.buildings[store].stock = {"log": 60, "firewood": 120, "stone": 85, "raw_venison": 12, "eggs": 7, "raw_meat": 5}
 	Pack.add(player.bag, "stone", 12)
 	Pack.add(player.bag, "wood", 30)
+	Pack.add(player.bag, "bandage", 94)
 	if not await use(own, "own") or not check(client.panel == "storage" and client.active_storage_id == own
-			and client.chest_view._rest.visible and client.chest_view._title.text == "Мой дом", "E opens the belongings in the own house"):
+			and client.chest_view._rest.visible and client.chest_view._title.text == client.hud.building_name("player_house")
+			and client.chest_view._home_actions.visible and not client.chest_view._top_up.disabled
+			and not client.chest_view._store_all.disabled, "E opens the belongings in the own house"):
+		return
+	if not check(client.chest_view._stock_slots.any(func(slot: Button) -> bool:
+			return slot.entry.get("item") == "bow" and slot.entry.get("durability") == 9),
+			"the house previews the next worn bow before the pristine one"):
 		return
 	await picture("dom")
 	client.chest_view._selected = client.chest_view._stock_slots[0].entry
@@ -62,18 +70,29 @@ func _run() -> void:
 	await settle()
 	if not check(int(Pack.summary(player.bag).get("arrow", 0)) == 40, "take arrows from the house (%s)" % feedback):
 		return
+	client.chest_view._top_up.pressed.emit()
+	await settle()
+	var stock: Dictionary = sim.data.buildings[own].stock
+	if not check(stock.bandage == 99 and int(Pack.summary(player.bag).get("bandage", 0)) == 1
+			and client.chest_view._top_up.disabled and not client.chest_view._store_all.disabled, "top up existing stacks (%s)" % feedback):
+		return
+	client.chest_view._store_all.pressed.emit()
+	await settle()
+	if not check(stock.bandage == 100 and stock.stone == 12 and stock.wood == 30 and stock.arrow == 40
+			and client.chest_view._store_all.disabled, "store the rest in one click (%s)" % feedback):
+		return
 	client.chest_view._rest.pressed.emit()
 	await settle()
 	if not check(player.get("home_building") == own, "rest from the same window (%s)" % feedback):
 		return
 	client.toggle_panel("")
 	if not await use(foreign, "foreign") or not check(client.panel == "building_use" and not client.frame.storages.has(foreign)
-			and client.hud.interaction_title.text == "Дом · Мирон", "a friend's house stays closed"):
+			and client.hud.interaction_title.text == "Дом хранителя · Мирон", "a friend's house stays closed"):
 		return
 	await picture("chuzhoy-dom")
 	client.toggle_panel("")
 	if not await use(store, "store") or not check(client.panel == "storage" and client.active_storage_id == store
-			and not client.chest_view._rest.visible, "E opens the warehouse"):
+			and not client.chest_view._rest.visible and not client.chest_view._home_actions.visible, "E opens the warehouse"):
 		return
 	await picture("sklad")
 	client.toggle_panel("")

@@ -88,8 +88,8 @@ func refresh(record: Dictionary) -> void:
 	points_line.text = _t("Очки умений: %d", "Skill points: %d") % points
 	progress_bar.max_value = maxi(1, progress.y)
 	progress_bar.value = progress.x if progress.y > 0 else 1
-	var sources := _t("Опыт дают победы над варварами и дичью, рубка деревьев, добыча камня, урожай, стройка, находки и спасение пленных.",
-		"Experience comes from beating barbarians and game, felling trees, breaking rocks, harvests, building, discoveries and rescues.")
+	var sources := _t("Опыт дают победы над Серыми Плащами и дичью, рубка деревьев, добыча камня, урожай, стройка, находки и спасение пленных.",
+		"Experience comes from beating Greycloaks and game, felling trees, breaking rocks, harvests, building, discoveries and rescues.")
 	progress_line.text = (_t("Опыт %d из %d. ", "Experience %d of %d. ") % [progress.x, progress.y] if progress.y > 0
 		else _t("Высший уровень. ", "Highest level. ")) + sources
 	forget_button.disabled = hero.get("skills", {}).is_empty()

@@ -7,6 +7,7 @@ extends RefCounted
 const World = preload("res://scripts/world_system.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const Resources = preload("res://scripts/resource_rules.gd")
+const Pack = preload("res://scripts/pack_inventory.gd")
 
 # The work of one hero. Everybody who digs the same cell adds to it, so two need half the time.
 # Residents help as well, see trench_helpers.gd.
@@ -254,7 +255,11 @@ func advance(sim: RefCounted, delta: float) -> void:
 		if _is_interrupted(sim, id):
 			stop(id)
 			continue
-		add_work(sim, _digging[id].cell, delta)
+		var target: Vector2i = _digging[id].cell
+		var entry: Dictionary = sim.data.excavations.get(sim.cell_key(target), {})
+		if delta > 0.0 and float(entry.get("seconds", 0.0)) < DIG_SECONDS:
+			_digging[id].worked = true
+		add_work(sim, target, delta)
 	for cell: Vector2i in _worked.keys():
 		if float(sim.data.excavations.get(sim.cell_key(cell), {}).get("seconds", 0.0)) < DIG_SECONDS:
 			_worked.erase(cell)
@@ -288,6 +293,10 @@ func _pick_up_marked_work(sim: RefCounted) -> void:
 func _finish(sim: RefCounted, cell: Vector2i) -> void:
 	var heroes := _digging.keys().filter(func(id: String) -> bool: return _digging[id].cell == cell)
 	for id: String in heroes:
+		# Only heroes who actually dug spend one use. Residents can finish a line alone.
+		if _digging[id].get("worked", false) and not _is_interrupted(sim, id):
+			var player: Dictionary = sim.data.players[id]
+			Pack.wear_weapon(player.bag, int(player.equipped))
 		stop(id)
 	if _plan.erase(cell):
 		_list_plan()

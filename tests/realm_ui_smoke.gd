@@ -72,6 +72,21 @@ func _check_language(language: String, viewport_size: Vector2) -> void:
 		"needs": {"hunger": true, "cold_damage": true},
 	}
 	hud.refresh(frame, "a")
+	frame.equipped = 0
+	bag[0].durabilities = [2]
+	inv.refresh(frame, "a")
+	check(inv.quick_slots[0].durability == 2 and inv.held_slot.durability == 2, "a worn bow in both views " + language)
+	Pack.wear_weapon(bag, 0)
+	inv.refresh(frame, "a")
+	inv.select_slot(0)
+	check(inv.quick_slots[0].durability == 1 and inv.inventory_quick_slots[0].durability == 1
+		and inv.held_slot.durability == 1 and inv.quick_slots[0].tooltip_text.contains("1 / 75"),
+		"a change in wear alone updates the hotbar, inventory, hand and tooltip " + language)
+	inv.select_slot(11)
+	check(inv.bag_slots[3].durability == Pack.remaining_durability(bag[11]) and inv.inventory_quick_slots[0].durability == 1
+		and inv.bag_slots[0].durability == 0, "selection preserves weapon bars and leaves stone unmarked " + language)
+	inv.select_slot(-1)
+	frame.equipped = 7
 	inv.refresh(frame, "a")
 	check(inv.capacity_label.text.contains("6 / 24"), "occupied slots count only the backpack " + language)
 	check(hud.build_buttons.settlement_center.icon != null, "town hall thumbnail " + language)
@@ -142,7 +157,7 @@ func _check_center_rebuilding(hud: Control, initial_frame: Dictionary, language:
 	hud.show_panel("build")
 	check(hud.placement_hint.is_visible_in_tree() and hud.placement_hint.text.contains(paused)
 		and hud.build_rows.settlement_center.is_visible_in_tree() and not hud.build_buttons.settlement_center.disabled,
-		"the catalog explains the lock and offers a replacement center " + language)
+		"the catalog explains the lock and offers a new council yard " + language)
 	for kind: String in hud.build_rows:
 		if kind != "settlement_center":
 			check(not hud.build_rows[kind].visible and hud.build_buttons[kind].disabled,
@@ -160,7 +175,7 @@ func _check_center_rebuilding(hud: Control, initial_frame: Dictionary, language:
 	frame.center_rebuild_placed = true
 	hud.set_bindings({"interact": "F"})
 	hud.refresh(frame, "a")
-	var finish := "Достройте центр" if language == "ru" else "Finish rebuilding the center"
+	var finish := "Достройте вечевой двор" if language == "ru" else "Finish rebuilding the council yard"
 	var shortcut := "нажмите F" if language == "ru" else "press F"
 	check(hud.placement_hint.text.contains(paused) and hud.placement_hint.text.contains(finish)
 		and hud.founding_hint.text.contains(finish) and hud.founding_hint.text.contains(shortcut),

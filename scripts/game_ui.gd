@@ -773,23 +773,23 @@ func refresh(frame: Dictionary, own_id: String) -> void:
 	_refresh_bosses(raid)
 	_refresh_raid(raid)
 	coords.text = "%d, %d" % [roundi(float(player.get("x", 0))), roundi(float(player.get("y", 0)))]
-	var default_name := _t("Восстановление центра", "Rebuilding the center") if rebuild_required else _t("Поселение не основано", "No settlement founded")
+	var default_name := _t("Восстановление вечевого двора", "Rebuilding the council yard") if rebuild_required else _t("Поселение не основано", "No settlement founded")
 	settled_name.text = str(settlement.get("name", default_name))
 	settlement_status.text = _t("Жители %d · Доставлено %d\nСанитария %d%%", "Residents %d · Delivered %d\nSanitation %d%%") % [population, int(frame.get("delivered", 0)), roundi(float(settlement.get("sanitation", 75.0)))]
-	settlement_stock.text = _t("Склад   %d древесины  /  %d камня", "Warehouse   %d timber  /  %d stone") % [int(stock.get("wood", 0)), int(stock.get("stone", 0))]
+	settlement_stock.text = _t("Амбар   %d древесины  /  %d камня", "Storehouse   %d timber  /  %d stone") % [int(stock.get("wood", 0)), int(stock.get("stone", 0))]
 	found_option.visible = not center_placed
-	found_option.text = _t("Разместить новый центр", "Place a replacement center") if rebuild_required else _t("Разместить центр деревни", "Place the village center")
+	found_option.text = _t("Заложить новый двор", "Place a new council yard") if rebuild_required else _t("Разместить вечевой двор", "Place the council yard")
 	founding_hint.visible = not center_ready
 	if rebuild_required:
 		founding_hint.text = rebuild_hint
 	elif center_placed:
-		founding_hint.text = _t("Подойдите ко входу и достройте центр.", "Approach the entrance and finish the center.")
+		founding_hint.text = _t("Подойдите ко входу и достройте вечевой двор.", "Approach the entrance and finish the council yard.")
 	else:
-		founding_hint.text = _t("Разместите центр на свободном участке.", "Place the center on an open footprint.")
+		founding_hint.text = _t("Разместите вечевой двор на свободном участке.", "Place the council yard on an open footprint.")
 	founding_cost.visible = not center_placed
 	if not center_placed:
 		var center_cost := cost_text(Economy.BUILDINGS.settlement_center.cost(), available_materials, "\n")
-		founding_cost.text = _t("Центр деревни · есть / нужно", "Village center · have / need") + "\n" + center_cost
+		founding_cost.text = _t("Вечевой двор · есть / нужно", "Council yard · have / need") + "\n" + center_cost
 		found_option.tooltip_text = center_cost
 	settlement_controls.visible = center_ready
 	ledger_option.disabled = not bool(frame.get("resident_book", {}).get("available", false))
@@ -798,7 +798,7 @@ func refresh(frame: Dictionary, own_id: String) -> void:
 	nearby_storage_id = _near_storage(frame, player)
 	open_storage_button.visible = not nearby_storage_id.is_empty()
 	if open_storage_button.visible:
-		open_storage_button.text = _t("Открыть склад", "Open warehouse") if frame.storages[nearby_storage_id].type == "warehouse" else _t("Открыть свой дом", "Open your house")
+		open_storage_button.text = _t("Открыть амбар", "Open storehouse") if frame.storages[nearby_storage_id].type == "warehouse" else _t("Открыть свой дом", "Open your house")
 	map_summary.text = _t("Позиция  %s  ·  Поселения  %d", "Position  %s  ·  Settlements  %d") % [coords.text, frame.get("known_settlements", {}).size()]
 
 func _refresh_winter_stores(frame: Dictionary, elapsed: float) -> void:
@@ -807,7 +807,7 @@ func _refresh_winter_stores(frame: Dictionary, elapsed: float) -> void:
 	if settlement_winter.visible:
 		var lasting: bool = Calendar.is_winter(elapsed) and not winter.get("mild", false)
 		var lead := _t("До весны жителям нужно", "Until spring the residents need") if lasting else _t("На зиму жителям нужно", "For winter the residents need")
-		settlement_winter.text = lead + _t("\nДрова %d / %d · Еда %d / %d\nОни берут их с общего склада.", "\nFirewood %d / %d · Food %d / %d\nThey take them from the shared warehouse.") % [
+		settlement_winter.text = lead + _t("\nДрова %d / %d · Еда %d / %d\nОни берут их из мирского амбара.", "\nFirewood %d / %d · Food %d / %d\nThey take them from the village storehouse.") % [
 			int(winter.firewood), int(winter.firewood_need), int(winter.food), int(winter.food_need)]
 
 func _refresh_hero(player: Dictionary, frame: Dictionary) -> void:
@@ -841,13 +841,13 @@ func _refresh_needs_alerts(state: Dictionary) -> void:
 	needs_alerts_plate.visible = any_visible
 
 func _rebuild_hint(placed: bool) -> String:
-	var reason := _t("Строительство приостановлено. Главный центр разрушен.",
-		"Construction is paused because the main center was destroyed.")
+	var reason := _t("Строительство приостановлено. Вечевой двор разрушен.",
+		"Construction is paused because the council yard was destroyed.")
 	if not placed:
-		return reason + "\n" + _t("Разместите новый центр деревни.", "Place a replacement center.")
+		return reason + "\n" + _t("Разместите новый вечевой двор.", "Place a new council yard.")
 	var key := str(bindings.get("interact", "E"))
-	return reason + "\n" + _t("Подойдите ко входу на стройплощадку и нажмите %s. Достройте центр.",
-		"Approach the site entrance and press %s. Finish rebuilding the center.") % key
+	return reason + "\n" + _t("Подойдите ко входу на стройплощадку и нажмите %s. Достройте вечевой двор.",
+		"Approach the site entrance and press %s. Finish rebuilding the council yard.") % key
 
 func _refresh_buildings(frame: Dictionary, pocket: Dictionary, settled: bool, center_placed: bool, rebuild_hint: String) -> void:
 	demolish_option.visible = not frame.get("build_counts", {}).is_empty()
@@ -880,7 +880,7 @@ func _refresh_buildings(frame: Dictionary, pocket: Dictionary, settled: bool, ce
 		var tab: Button = build_tabs[category]
 		var tab_name := _t(BUILD_CATEGORIES[category][0], BUILD_CATEGORIES[category][1])
 		tab.disabled = not open_categories.has(category)
-		tab.tooltip_text = tab_name if not tab.disabled else tab_name + "\n" + _t("Откроется, когда будет достроен центр деревни.", "Opens when the village center is finished.")
+		tab.tooltip_text = tab_name if not tab.disabled else tab_name + "\n" + _t("Откроется, когда будет достроен вечевой двор.", "Opens when the council yard is finished.")
 	if build_tabs[build_tab].disabled and not open_categories.is_empty():
 		for category: String in build_tabs:
 			if open_categories.has(category):
@@ -894,9 +894,9 @@ func _refresh_buildings(frame: Dictionary, pocket: Dictionary, settled: bool, ce
 	elif settled:
 		placement_hint.text = ""
 	elif center_placed:
-		placement_hint.text = _t("Достройте центр деревни, чтобы открыть дома и другие постройки.", "Finish the village center to unlock houses and other buildings.")
+		placement_hint.text = _t("Достройте вечевой двор, чтобы открыть дома и другие постройки.", "Finish the council yard to unlock houses and other buildings.")
 	else:
-		placement_hint.text = _t("Сначала постройте центр деревни. Под каждой постройкой указано, сколько материалов есть и сколько нужно.", "Build a village center first. Material counts show what you have and need.")
+		placement_hint.text = _t("Сначала постройте вечевой двор. Под каждой постройкой указано, сколько материалов есть и сколько нужно.", "Build a council yard first. Material counts show what you have and need.")
 
 func open_build_tab(category: String) -> void:
 	if category == build_tab or build_tabs[category].disabled:
@@ -962,7 +962,7 @@ func building_name(kind: String) -> String:
 func _building_name(kind: String) -> String:
 	var definition: Resource = Economy.BUILDINGS.get(kind)
 	if kind == "ballista_plan":
-		return _t("чертёж баллисты из старой кузницы", "the ballista drawing from the old smithy")
+		return _t("чертёж из Кузни Первой искры", "the drawing from Sparkfall smithy")
 	if definition == null:
 		return kind
 	return _t(definition.name_ru, definition.name_en)
@@ -1375,7 +1375,7 @@ func _build_panels() -> void:
 	village.add_child(founding_hint)
 	founding_cost = _label("", 15, BONE)
 	village.add_child(founding_cost)
-	found_option = _button(_t("Разместить центр деревни", "Place the village center"), "select_build", "settlement_center")
+	found_option = _button(_t("Разместить вечевой двор", "Place the council yard"), "select_build", "settlement_center")
 	Royal.button(found_option, true)
 	village.add_child(found_option)
 	settlement_controls = _column(10)
@@ -1383,10 +1383,10 @@ func _build_panels() -> void:
 	settlement_status = _label("", 15, DIM)
 	settlement_controls.add_child(settlement_status)
 	rescue_option = _button(_t("Найти пленных на карте", "Find captives on the map"), "panel", "map")
-	rescue_option.tooltip_text = _t("Освободите человека в лагере варваров. Новый пленный появляется раз в 10 дней, для него нужен свободный дом.", "Free the person in a barbarian camp. A new captive appears every 10 days and needs a spare home.")
+	rescue_option.tooltip_text = _t("Освободите человека в лагере Серых Плащей. Новый пленный появляется раз в 10 дней, для него нужен свободный дом.", "Free the person in a Greycloak camp. A new captive appears every 10 days and needs a spare home.")
 	settlement_controls.add_child(rescue_option)
 	ledger_option = _button(_t("Открыть книгу поселения", "Open the settlement ledger"), "resident_book", "")
-	ledger_option.tooltip_text = _t("Книга находится у алтаря в центре деревни.", "The ledger is at the village altar.")
+	ledger_option.tooltip_text = _t("Книга находится у алтаря на вечевом дворе.", "The ledger is at the village altar.")
 	settlement_controls.add_child(ledger_option)
 	settlement_controls.add_child(HSeparator.new())
 	settlement_stock = _label("", 15, BONE)
@@ -1396,7 +1396,7 @@ func _build_panels() -> void:
 	settlement_controls.add_child(settlement_winter)
 	open_storage_button = _button(_t("Открыть хранилище", "Open storage"), "open_storage", "")
 	settlement_controls.add_child(open_storage_button)
-	settlement_controls.add_child(_label(_t("Подойдите ко входу склада или своего дома.", "Approach the entrance of a warehouse or your house."), 14, DIM))
+	settlement_controls.add_child(_label(_t("Подойдите ко входу в амбар или своего дома.", "Approach the entrance of a storehouse or your house."), 14, DIM))
 
 	interaction_panel = _menu("building_use", _t("Постройка", "Building"), Rect2(20, 40, 413, 0))
 	interaction_title = _label("", 21, GOLD, true)
@@ -1590,9 +1590,9 @@ func _refresh_raid(raid: Dictionary) -> void:
 	raid_badge.visible = raid.get("state") == "active"
 	if not raid_badge.visible:
 		return
-	raid_count.text = _t("Варваров осталось %d из %d", "Barbarians remaining %d of %d") % [int(raid.get("remaining", 0)), int(raid.get("size", 0))]
+	raid_count.text = _t("Серых Плащей осталось %d из %d", "Greycloaks remaining %d of %d") % [int(raid.get("remaining", 0)), int(raid.get("size", 0))]
 	if raid.get("post", false):
-		raid_count.text = _t("Второй пост", "Second post") + "  ·  " + raid_count.text
+		raid_count.text = _t("Вороний пост", "Crow outpost") + "  ·  " + raid_count.text
 	for engine: Dictionary in raid.get("engines", []):
 		raid_count.text += "  ·  %s %d%%" % [Engines.text(str(engine.variant), "", language), ceili(100.0 * float(engine.health) / float(engine.max_health))]
 
@@ -1602,7 +1602,7 @@ func warn_of_raid(seconds: float, on_post := false) -> void:
 	if raid_alarm.visible:
 		var left := ceili(seconds)
 		@warning_ignore("integer_division")
-		raid_alarm_time.text = (_t("Нападут на второй пост через %d:%02d", "They attack the second post in %d:%02d") if on_post \
+		raid_alarm_time.text = (_t("Нападут на Вороний пост через %d:%02d", "They attack the Crow outpost in %d:%02d") if on_post \
 			else _t("До нападения %d:%02d", "They attack in %d:%02d")) % [left / 60, left % 60]
 
 ## Health of the leaders who came with the raid.
