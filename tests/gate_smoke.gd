@@ -7,6 +7,7 @@ const Placement = preload("res://scripts/building_placement.gd")
 const Models = preload("res://scripts/world_models_3d.gd")
 const Navigation = preload("res://scripts/gate_navigation_3d.gd")
 const Gate = preload("res://GateSegment.tscn")
+const Gatehouse = preload("res://scripts/gatehouse_3d.gd")
 const View = preload("res://scripts/world_view_3d.gd")
 const NONE := Vector2i.MAX
 
@@ -71,8 +72,17 @@ func _run() -> void:
 	if not await wait_for(func() -> bool: return client.view._entities.has(key), "render the finished fence"):
 		return
 	var fence: Node3D = client.view._entities[key].node
-	var before := fence.transform
 	client.view.snap_focus(Vector2(center))
+	# The new fence has just requested a terrain rebuild on a worker. Compare
+	# both transforms on the same ground, including its vertical coordinate.
+	var terrain = client.view._terrain
+	var chunk: Vector2i = terrain._chunk_at(Vector2(center))
+	if not await wait_for(func() -> bool:
+		return terrain.has_ground(Vector2(center)) and chunk not in terrain._stale \
+			and (terrain._job_id < 0 or terrain._job.at != chunk),
+		"finish grading the ground under the three original fence bays"):
+		return
+	var before := fence.transform
 	client.pointer_position = client.view.camera.unproject_position(fence.position + Vector3.UP * 1.1)
 	client.primary()
 	if not check(client.active_building == gate_id and client.view._building_selection.visible,
@@ -101,8 +111,9 @@ func _run() -> void:
 		# The gate leans with the slope, so measure it in its own axes.
 		var box: AABB = gate.get_node("Visual").global_transform.affine_inverse() * mesh.global_transform * mesh.get_aabb()
 		gate_bounds = gate_bounds.merge(box) if gate_bounds.has_volume() else box
-	if not check(gate_bounds.size.x >= 2.85 and is_equal_approx(gate_bounds.size.y, View.FENCE_HEIGHT),
-			"the visible gate spans three sections at the supplied model height (%s)" % gate_bounds.size):
+	if not check(absf(gate_bounds.size.x - 3.0) < 0.02 and is_equal_approx(gate_bounds.size.z, Gatehouse.DEPTH)
+			and is_equal_approx(gate_bounds.end.y, View.FENCE_HEIGHT + Gatehouse.EXTRA_HEIGHT),
+			"the gate spans three sections under a pitched roof (%s)" % gate_bounds):
 		return
 	var wing := center + Vector2i.RIGHT
 	if not check(sim.convert_gate(sim.settlement_owner(owner), player, gate_id) == "denied" and not sim.can_move(Vector2(center))
@@ -190,6 +201,14 @@ func verify_native_navigation() -> bool:
 	var gate := Gate.instantiate()
 	viewport.add_child(gate)
 	gate.setup(Models.new(), View.WIDE_GATE_HEIGHT, 3)
+	var gallery: MeshInstance3D = gate._model.get_node("Gallery")
+	var triangles := gallery.mesh.generate_triangle_mesh()
+	for plank in 18:
+		var foot := Vector3((plank + 0.5) / 6.0 - 1.5, View.FENCE_HEIGHT, 0.0)
+		var hit := triangles.intersect_segment(foot + Vector3.UP * 0.92, foot + Vector3.DOWN * 0.2)
+		if not check(not hit.is_empty() and foot.distance_to(hit.position) < 0.002,
+				"the clear gallery meets the wall walk at plank %s" % plank):
+			return false
 	var lanes: Array[int] = [1]
 	gate.set_approaches(lanes)
 	gate.set_open(false)
@@ -210,6 +229,13 @@ func verify_native_navigation() -> bool:
 	var animation: AnimationPlayer = gate._animation
 	if not check(animation != null and animation.current_animation == &"Open", "play the gate leaf clip"):
 		return false
+	animation.advance(1.0)
+	for side: String in ["Left", "Right"]:
+		var door: MeshInstance3D = gate._model.get_node(side + "/Door")
+		var bounds := door.global_transform * door.get_aabb()
+		if not check(bounds.end.z > 1.2 and (bounds.end.x < -1.17 or bounds.position.x > 1.17),
+				side + " leaf swings clear of the outer lane"):
+			return false
 	if not await wait_for(func() -> bool:
 		var path := NavigationServer3D.map_get_path(map, from, target, true)
 		return not path.is_empty() and path[-1].distance_to(target) < 0.1,
@@ -220,6 +246,18 @@ func verify_native_navigation() -> bool:
 		var path := NavigationServer3D.map_get_path(map, from, target, true)
 		return path.is_empty() or path[-1].distance_to(target) > 1.0,
 		"disabling the link breaks the native path again"):
+		return false
+	animation.advance(1.0)
+	var plan: Array[Dictionary] = [{"side": 1, "length": 4, "near": 0.0, "far": 0.0}]
+	if not check(gate.set_bridges(plan) and gate._material("timber") != null and gate._material("metal") != null,
+			"the drawbridge takes its wood and iron from the gallery"):
+		return false
+	var deck: Node3D = gate._bridges[0]._deck
+	var edge := deck.transform * Vector3(0.0, 0.07, 1.5)
+	if not check(edge.y > 1.4 and edge.z > Gatehouse.DEPTH * 0.5, "raised bridge clears the projecting gallery"):
+		return false
+	gate.set_open(true, false)
+	if not check(is_zero_approx(deck.rotation.x), "the open gate lowers the bridge to the opposite bank"):
 		return false
 	viewport.queue_free()
 	return true

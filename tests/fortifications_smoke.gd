@@ -12,6 +12,8 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_check_switchbacks()
+	_check_walkway()
+	_check_gallery()
 	var sim := Sim.new()
 	var path := "user://td-forts-%d.json" % Time.get_ticks_usec()
 	_check(sim.open(1848, path).is_empty(), "Test world")
@@ -122,9 +124,99 @@ func _run() -> void:
 		and not again.data.buildings.has(wall), "Destroying the wall releases the climber")
 	var legacy := {"type": "stone_fence", "progress": 100.0, "hp": 101.0}
 	_check(Forts.level(legacy) == 3 and float(legacy.hp) == 101.0, "Legacy stone wall maps to tier 3 without resetting damage")
+	_check_garrison(again, hero, path, structures[1])
 	if failed == 0:
-		print("FORTIFICATIONS_SMOKE_OK upgrades, ladder payments, ascent, descent, save and destruction")
+		print("FORTIFICATIONS_SMOKE_OK six archers, deck edges, junctions, upgrades, ladder payments, ascent, descent, save and destruction")
 	quit(mini(failed, 1))
+
+func _check_garrison(sim: Sim, hero: String, path: String, tower: String) -> void:
+	var owner := sim.settlement_owner(hero)
+	var player: Dictionary = sim.data.players[hero]
+	_near(sim, player, sim.altar_id(owner))
+	var rewards := Sim.RaidRewards.state(sim.data, owner)
+	rewards.perks.recruit = 5
+	rewards.vouchers = 5
+	for i in 5:
+		_check(sim.hire_fighter(owner, player) == "fighter_hired", "Recruit an archer")
+	var ids := sim.fighter_ids(owner)
+	_check(ids.size() == 6, "The garrison has six archers")
+	if ids.size() != 6:
+		return
+	var mid := Worlds.build(sim, owner, "stone_fence", Vector2i(Sim.position(player)))
+	var center := Vector2i(Sim.position(sim.data.buildings[mid]))
+	var walls := [mid]
+	for side: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT]:
+		var id := sim.place_building(owner, "stone_fence", center + side, {})
+		sim.data.buildings[id].progress = 100.0
+		sim.building_finished(sim.data.buildings[id])
+		walls.append(id)
+	for wall: String in walls:
+		sim.data.buildings[wall].fort_level = Forts.WALK_LEVEL
+	_check(sim.post_wall_guard("outsider", mid) == "denied", "Only the owner may give orders")
+	var section: Dictionary = sim.data.buildings[mid]
+	section.gate_axis = "x"
+	_check(sim.post_wall_guard(owner, mid) == "denied", "Gates cannot receive archers")
+	section.erase("gate_axis")
+	section.fort_project = {"mount": true}
+	_check(sim.post_wall_guard(owner, mid) == "fort_guard_armed", "Reserve a ballista in construction")
+	section.erase("fort_project")
+	section.mounted_ballista = true
+	_check(sim.post_wall_guard(owner, mid) == "fort_guard_armed", "Do not overlap a mounted ballista")
+	section.erase("mounted_ballista")
+	for wall: String in walls:
+		_near(sim, player, wall)
+		for i in 2:
+			_check(sim.use_building(hero, player, wall, "post_wall_guard") == "fort_guard_order", "Post one archer")
+		_check(sim.use_building(hero, player, wall, "post_wall_guard") == "fort_guard_full", "Reserve both pending orders")
+		_check(sim.use_building(hero, player, wall, "mount_ballista") == "fort_guard_busy", "Pending orders block the mount")
+	_check(sim.post_wall_guard(owner, mid, true) == "fort_guard_recalled" and Forts.guards_at(sim.data.npcs, owner, mid).size() == 1,
+		"Cancel only one pending order")
+	_check(sim.post_wall_guard(owner, mid) == "fort_guard_order", "Reuse the cancelled place")
+	var positions := {}
+	for id: String in ids:
+		var guard: Dictionary = sim.data.npcs[id]
+		var wall := str(guard.get("fort_order", ""))
+		_check(wall in walls, "Each fighter has an order")
+		if wall not in walls:
+			return
+		_near(sim, guard, wall)
+		sim.raid.tick_guard(id, guard, 0.1)
+		var at := Sim.position(guard)
+		var delta := at - Sim.position(sim.data.buildings[wall])
+		_check(guard.get("fort_stand") == wall and is_equal_approx(delta.x, delta.y) and absf(absf(delta.x) - 0.23) < 0.001,
+			"Arrive at a diagonal spot clear of the centre")
+		_check(at not in positions.values(), "Every guard has a separate spot")
+		positions[id] = at
+	_check(sim.save() == OK, "Save six stationed guards")
+	var again := Sim.new()
+	_check(again.open(1848, path).is_empty(), "Restore the garrison")
+	for id: String in ids:
+		_check(Sim.position(again.data.npcs[id]).is_equal_approx(positions[id]), "Remember each occupied slot")
+	player = again.data.players[hero]
+	_near(again, player, mid)
+	_check(again.use_building(hero, player, mid, "recall_wall_guard") == "fort_guard_recalled", "Recall one of two archers")
+	var remaining := Forts.guards_at(again.data.npcs, owner, mid)
+	_check(remaining.size() == 1, "One guard stays on the wall")
+	_check(again.use_building(hero, player, mid, "post_wall_guard") == "fort_guard_order", "Replace the recalled guard")
+	for id: String in ids:
+		var guard: Dictionary = again.data.npcs[id]
+		if not guard.has("fort_stand"):
+			_near(again, guard, mid)
+			again.raid.tick_guard(id, guard, 0.1)
+		_check(Sim.position(guard).is_equal_approx(positions[id]), "Replace the missing archer without moving the other")
+	for wall: String in walls:
+		_near(again, player, wall)
+		for i in 2:
+			_check(again.use_building(hero, player, wall, "recall_wall_guard") == "fort_guard_recalled", "Recall one guard at a time")
+		_check(again.use_building(hero, player, wall, "recall_wall_guard") == "fort_guard_empty", "An empty recall never posts a guard")
+	var landings := {}
+	for id: String in ids:
+		var guard: Dictionary = again.data.npcs[id]
+		_check(not guard.has("fort_order") and not guard.has("fort_stand"), "Release all six orders")
+		landings[Sim.position(guard)] = true
+	_check(landings.size() == 6, "Give recalled archers distinct landing cells")
+	_check(again.post_wall_guard(owner, tower) == "fort_guard_order" and again.post_wall_guard(owner, tower) == "fort_descended",
+		"Towers keep their single-guard toggle")
 
 func _check_last_exit(sim: Sim, player: Dictionary, wall: String, side: Vector2i) -> void:
 	var other := sim.login(2, "c".repeat(48), "Builder")
@@ -159,6 +251,61 @@ func _near(sim: Sim, player: Dictionary, building: String) -> void:
 	var point := sim.entrance_of(sim.data.buildings[building])
 	player.x = float(point.x)
 	player.y = float(point.y)
+
+func _check_walkway() -> void:
+	var sim := Sim.new()
+	var center := Vector2i(-4, 6)
+	var section := {"type": "stone_fence", "owner": "team", "progress": 100.0, "fort_level": 4}
+	var middle := Vector2(center)
+	var limit := Forts.WALK_MARGIN
+	_check(is_equal_approx(limit, 0.40), "Allow a wide walkway without stepping into the parapets")
+	for side: Vector2i in Forts.SIDES:
+		var turn := Vector2i(-side.y, side.x)
+		var along := Vector2(side)
+		var across := Vector2(turn)
+		var hero := {"x": middle.x, "y": middle.y, "fort_stand": "centre"}
+		sim.data = {"buildings": {"centre": section, "end": section, "bend": section}}
+		sim.footprint = {center: "centre"}
+		Forts.walk(sim, hero, "team", along * 0.45)
+		_check(Sim.position(hero).is_equal_approx(middle + along * limit), "Stop at the lip of a single wall")
+		sim.footprint[center + side] = "end"
+		sim.footprint[center + turn] = "bend"
+		Forts.walk(sim, hero, "team", along * (0.45 - limit))
+		Forts.walk(sim, hero, "team", across * 0.48)
+		_check(Sim.position(hero).is_equal_approx(middle + along * 0.45 + across * limit), "Do not cut across an open corner")
+		for i in 5:
+			Forts.walk(sim, hero, "team", along * 0.11)
+		_check(hero.fort_stand == "end" and Sim.position(hero).is_equal_approx(middle + along + across * limit),
+			"Follow the edge over a seam")
+		Forts.walk(sim, hero, "team", -along)
+		Forts.walk(sim, hero, "team", across * (1.0 - limit))
+		_check(hero.fort_stand == "bend" and Sim.position(hero).is_equal_approx(middle + across), "Turn onto the perpendicular deck")
+		sim.data.buildings.centre = section.merged({"gate_axis": "x"})
+		Forts.walk(sim, hero, "team", -across)
+		_check(hero.fort_stand == "bend" and Sim.position(hero).is_equal_approx(middle + across * (1.0 - limit)),
+			"An old single gate does not extend the walkway")
+
+func _check_gallery() -> void:
+	var sim := Sim.new()
+	for along: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN]:
+		var axis := "x" if along.x else "z"
+		var across := Vector2i(-along.y, along.x)
+		var wall := {"type": "stone_fence", "owner": "team", "progress": 100.0, "fort_level": 4}
+		var gate := wall.merged({"gate_axis": axis, "gate_span": 3, "x": 0, "y": 0})
+		sim.data = {"buildings": {"left": wall, "span": gate, "right": wall, "outside": wall}}
+		sim.footprint = {-2 * along: "left", -along: "span", Vector2i.ZERO: "span", along: "span", 2 * along: "right", across: "outside"}
+		for opened: bool in [true, false]:
+			gate.gate_open = opened
+			var hero := {"x": -2 * along.x, "y": -2 * along.y, "fort_stand": "left", "fort_height": 1.8}
+			for i in 20:
+				Forts.walk(sim, hero, "team", Vector2(along) * 0.1)
+			_check(hero.fort_stand == "span" and not Sim._actor_in_gate(hero, Vector2.ZERO, Vector2.ONE),
+				"Walk above the gate independently of the doors")
+			Forts.walk(sim, hero, "team", Vector2(across) * 0.9)
+			_check(hero.fort_stand == "span" and Sim.position(hero).length() < 0.3, "The posts block lateral movement")
+			for i in 20:
+				Forts.walk(sim, hero, "team", Vector2(along) * 0.1)
+			_check(hero.fort_stand == "right", "Reach the wall across all three gate lanes")
 
 func _check_switchbacks() -> void:
 	var center := Vector2(-3, 5)

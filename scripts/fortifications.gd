@@ -8,6 +8,10 @@ const LADDER_COST := {"wood": 3, "rope": 1}
 const MAX_LEVEL := 5
 const WALK_LEVEL := 4
 const WALK_HEIGHT := 1.80
+## Reserve room for the hero's feet between the walk line and the parapet.
+const WALK_MARGIN := minf(0.40, WallLadder.HALF_WIDTH - 0.22)
+const GALLERY_MARGIN := 0.28
+const WALL_GUARD_OFFSETS := [Vector2(-0.23, -0.23), Vector2(0.23, 0.23)]
 const TOWER_HEIGHT := 3.87
 const SIDES := [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 const WALL_STRENGTH := [95.0, 156.0, 260.0, 365.0, 510.0]
@@ -102,6 +106,48 @@ static func is_wall_deck(building: Dictionary) -> bool:
 	return (building.get("type") in Placement.FENCE_KINDS and not Placement.is_gate(building)
 		and deck_height(building) > 0.0)
 
+## The covered span is accessible from a wall, never from the road below.
+## It carries no ladders, firing posts or mounted equipment of its own.
+static func has_gallery(building: Dictionary) -> bool:
+	return Placement.gate_span(building) > 1 and float(building.get("progress", 0.0)) >= 100.0
+
+static func _opens_toward(building: Dictionary, axis: Vector2i) -> bool:
+	if has_gallery(building):
+		return Placement.gate_along(building.gate_axis) == axis.abs()
+	return is_wall_deck(building)
+
+static func wall_armed(building: Dictionary) -> bool:
+	return building.get("mounted_ballista", false) or building.get("fort_project", {}).get("mount", false)
+
+## An order reserves a place immediately and remains on the NPC after arrival.
+## Keep pending orders at the back so a recall cancels a journey first.
+static func guards_at(npcs: Dictionary, owner: String, id: String) -> Array[Dictionary]:
+	var guards: Array[Dictionary] = []
+	for npc: Dictionary in npcs.values():
+		if npc.get("owner") != owner:
+			continue
+		if npc.get("fort_stand") == id:
+			guards.push_front(npc)
+		elif npc.get("fort_order") == id:
+			guards.append(npc)
+	return guards
+
+## Keep the surviving archer's spot when another one is recalled and replaced.
+## A guard from a legacy save standing in the middle takes the first free spot.
+static func place_wall_guard(sim: RefCounted, actor: Dictionary, building: Dictionary, id: String) -> bool:
+	var center: Vector2 = sim.position(building)
+	var free := WALL_GUARD_OFFSETS.duplicate()
+	for other: Dictionary in guards_at(sim.data.npcs, building.owner, id):
+		if other.get("fort_stand") == id and not is_same(other, actor):
+			free.erase(WALL_GUARD_OFFSETS[int(other.x > center.x)])
+	if free.is_empty():
+		return false
+	var preferred: Vector2 = WALL_GUARD_OFFSETS[int(actor.has("fort_stand") and actor.x > center.x)]
+	var spot: Vector2 = center + (preferred if free.has(preferred) else free[0])
+	actor.x = spot.x
+	actor.y = spot.y
+	return true
+
 static func install_ladder(sim: RefCounted, owner: String, player: Dictionary, building: Dictionary) -> String:
 	if not is_wall_deck(building) or player.has("fort_stand") or building.owner != owner or building.has("fort_ladder"):
 		return "denied"
@@ -131,8 +177,7 @@ static func install_ladder(sim: RefCounted, owner: String, player: Dictionary, b
 	sim.emit_world_sound("construction-complete", Vector2(center + chosen))
 	return "fort_ladder_installed"
 
-## Only a removal request needs this search. A hero can walk around a corner
-## to another ladder, but cannot cross a gate, a low wall or a different deck.
+## The last usable stair must stay on an occupied connected walk.
 static func _last_exit_in_use(sim: RefCounted, id: String) -> bool:
 	var occupied := {}
 	for online: String in sim.sessions.values():
@@ -143,26 +188,34 @@ static func _last_exit_in_use(sim: RefCounted, id: String) -> bool:
 			occupied[guest.fort_stand] = true
 	if occupied.is_empty():
 		return false
+	return not has_exit(sim, id, id, occupied)
+
+## A wide gate counts as a single node with two ends, three tiles apart.
+## During removal, an unoccupied stretch needs no alternative stair.
+static func has_exit(sim: RefCounted, id: String, removing := "", occupied := {}) -> bool:
 	var pending: Array[String] = [id]
 	var seen := {id: true}
-	var needed := false
+	var needed := removing.is_empty()
 	while not pending.is_empty():
 		var current: String = pending.pop_back()
 		var wall: Dictionary = sim.data.buildings[current]
 		var cell := Vector2i(sim.position(wall).round())
 		var side := WallLadder.direction(wall)
-		if current != id and side != Vector2i.ZERO and _ladder_landing(sim, cell + side):
-			return false
+		if current != removing and side != Vector2i.ZERO and _ladder_landing(sim, cell + side):
+			return true
 		needed = needed or occupied.has(current)
 		for step: Vector2i in SIDES:
-			var neighbor: String = sim.footprint.get(cell + step, "")
+			if not _opens_toward(wall, step):
+				continue
+			var edge := cell + step * (2 if has_gallery(wall) else 1)
+			var neighbor: String = sim.footprint.get(edge, "")
 			if neighbor.is_empty() or seen.has(neighbor):
 				continue
 			var next: Dictionary = sim.data.buildings.get(neighbor, {})
-			if next.get("owner") == wall.owner and is_wall_deck(next):
+			if next.get("owner") == wall.owner and _opens_toward(next, step):
 				seen[neighbor] = true
 				pending.append(neighbor)
-	return needed
+	return not needed
 
 static func remove_ladder(sim: RefCounted, player: Dictionary, id: String, building: Dictionary) -> String:
 	var side := WallLadder.direction(building)
@@ -264,8 +317,12 @@ static func ascend(sim: RefCounted, actor: Dictionary, owner: String, id: String
 	var height := deck_height(building)
 	if height <= 0.0 or building.owner != owner or sim.position(actor).distance_to(sim.position(building)) > 2.0:
 		return "denied"
-	actor.x = float(building.x)
-	actor.y = float(building.y)
+	if actor.has("fort_order") and is_wall_deck(building):
+		if actor.fort_order != id or actor.get("owner") != owner or wall_armed(building) or not place_wall_guard(sim, actor, building, id):
+			return "denied"
+	else:
+		actor.x = float(building.x)
+		actor.y = float(building.y)
 	actor.fort_stand = id
 	actor.fort_height = height
 	return "fort_climbed"
@@ -277,10 +334,15 @@ static func descend(sim: RefCounted, actor: Dictionary, preferred := Vector2.INF
 	var cell := Vector2i(at.round())
 	var best := Vector2.INF
 	var distance := INF
+	var occupied := {}
+	if actor.has("fort_order") and is_wall_deck(sim.data.buildings.get(actor.fort_stand, {})):
+		for npc: Dictionary in sim.data.npcs.values():
+			if not npc.has("fort_stand"):
+				occupied[Vector2i(sim.position(npc).round())] = true
 	for range_step in range(1, 4):
 		for side: Vector2i in SIDES:
 			var foot := cell + side * range_step
-			if not sim.can_cross(Vector2(foot)) or sim.is_obstacle(foot):
+			if occupied.has(foot) or not sim.can_cross(Vector2(foot)) or sim.is_obstacle(foot):
 				continue
 			var score: float = Vector2(foot).distance_squared_to(preferred) if preferred.is_finite() else range_step
 			if score < distance:
@@ -300,18 +362,57 @@ static func descend(sim: RefCounted, actor: Dictionary, preferred := Vector2.INF
 static func walk(sim: RefCounted, player: Dictionary, owner: String, step: Vector2) -> void:
 	var at: Vector2 = sim.position(player)
 	var current: Dictionary = sim.data.buildings.get(player.fort_stand, {})
-	if deck_height(current) <= 0.0 or current.get("owner") != owner:
+	if (deck_height(current) <= 0.0 and not has_gallery(current)) or current.get("owner") != owner:
 		descend(sim, player)
 		return
-	for offset: Vector2 in [Vector2(step.x, 0.0), Vector2(0.0, step.y)]:
-		var next := at + offset
-		var id: String = sim.footprint.get(Vector2i(next.round()), "")
-		var building: Dictionary = sim.data.buildings.get(id, {})
-		if building.get("owner") == owner and deck_height(building) > 0.0 and deck_height(building) == deck_height(current):
-			at = next
-			player.fort_stand = id
+	if is_wall_deck(current) or has_gallery(current):
+		at = _walk_wall(sim, player, owner, at, step)
+	else:
+		for offset: Vector2 in [Vector2(step.x, 0.0), Vector2(0.0, step.y)]:
+			var next := at + offset
+			var id: String = sim.footprint.get(Vector2i(next.round()), "")
+			var building: Dictionary = sim.data.buildings.get(id, {})
+			if building.get("owner") == owner and deck_height(building) == deck_height(current):
+				at = next
+				player.fort_stand = id
 	player.x = at.x
 	player.y = at.y
+
+## A square at the centre of each tile opens only toward adjoining decks.
+## Test each axis separately so a diagonal step slides along the parapet.
+static func _walk_wall(sim: RefCounted, player: Dictionary, owner: String, at: Vector2, step: Vector2) -> Vector2:
+	var cell := Vector2i(at.round())
+	for axis in 2:
+		if absf(step[axis]) > 1.0:
+			continue
+		var current: Dictionary = sim.data.buildings[player.fort_stand]
+		var margin := Vector2.ONE * WALK_MARGIN
+		if has_gallery(current):
+			# Keep shoulders clear of the two rows of roof posts.
+			margin[1 if current.gate_axis == "x" else 0] = GALLERY_MARGIN
+		var low := Vector2(cell) - margin
+		var high := Vector2(cell) + margin
+		var target := at[axis] + step[axis]
+		var other := 1 - axis
+		var edge := clampf(target, low[axis], high[axis])
+		if target == edge or at[other] < low[other] or at[other] > high[other]:
+			at[axis] = edge
+			continue
+		var neighbor := cell
+		neighbor[axis] += 1 if target > edge else -1
+		var id: String = sim.footprint.get(neighbor, "")
+		var section: Dictionary = sim.data.buildings.get(id, {})
+		var along := neighbor - cell
+		if section.get("owner") != owner or not _opens_toward(current, along) or not _opens_toward(section, along):
+			at[axis] = edge
+			continue
+		at[axis] = clampf(target, low[axis] - 1.0, high[axis] + 1.0)
+		if roundi(at[axis]) == neighbor[axis]:
+			if has_gallery(section):
+				at[other] = clampf(at[other], cell[other] - GALLERY_MARGIN, cell[other] + GALLERY_MARGIN)
+			cell = neighbor
+			player.fort_stand = id
+	return at
 
 static func below_damage(building: Dictionary) -> float:
 	return 0.60 if level(building) >= 5 else 0.85

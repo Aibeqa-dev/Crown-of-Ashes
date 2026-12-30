@@ -6,7 +6,7 @@ extends RefCounted
 const Terrain = preload("res://scripts/world_terrain_3d.gd")
 const STEP := 0.125
 ## A fence is this thick on each side of its line, and neither side may hang over the ground.
-const HALF_WIDTH := 0.09
+const HALF_WIDTH := preload("res://scripts/fort_ladder_path.gd").FOOTING
 const CELL := 1.0
 
 var _terrain: Terrain
@@ -49,6 +49,9 @@ func joint(edge: Vector2, direction: Vector2, behind := CELL, ahead := CELL) -> 
 func corner(center: Vector2, directions: Array[Vector2i]) -> float:
 	var lowest := INF
 	var hollow := 0.0
+	# The turning area is flat even where the ground drops diagonally.
+	for x: float in [-HALF_WIDTH, 0.0, HALF_WIDTH]:
+		lowest = minf(lowest, ground(center + Vector2.RIGHT * x, Vector2.DOWN))
 	for direction in directions:
 		var along := Vector2(direction)
 		lowest = minf(lowest, ground(center, along.orthogonal().abs()))

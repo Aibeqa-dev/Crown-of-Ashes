@@ -20,6 +20,8 @@ const Economy = preload("res://scripts/economy_catalog.gd")
 const Inventory = preload("res://scripts/inventory_ui.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Character = preload("res://art/character_sprites.gd")
+const Gatehouse = preload("res://scripts/gatehouse_3d.gd")
+const Rampart = preload("res://scripts/rampart_mesh_3d.gd")
 const FenceLine = preload("res://scripts/fence_line.gd")
 const FENCE_SCENE = preload("res://FenceSegment.tscn")
 const GATE_SCENE = preload("res://GateSegment.tscn")
@@ -782,7 +784,8 @@ func _settle_bridges(entity: Dictionary, building: Dictionary) -> void:
 		var banks := _bridge_banks(from, Vector2(Placement.gate_across(building.gate_axis)) * deck.side, deck.length)
 		plan.append({"side": deck.side, "length": deck.length,
 			"near": banks.x - entity.node.position.y, "far": banks.y - entity.node.position.y})
-	if entity.visual.set_bridges(plan) or (not plan.is_empty() and entity.get("bridge_down") != Placement.gate_open(building)):
+	var inside := -_outer_edge(entity.node, Vector2i(from.round()), entity.owner) if entity.gate_span > 1 else 1
+	if entity.visual.set_bridges(plan, inside) or (not plan.is_empty() and entity.get("bridge_down") != Placement.gate_open(building)):
 		entity.bridge_down = Placement.gate_open(building)
 		_renew_fade(entity)
 
@@ -938,13 +941,22 @@ func fence_at_point(cursor: Vector2, owner: String) -> String:
 
 func _fence_pick_extent(entity: Dictionary) -> Vector3:
 	if entity.spec == "gate":
+		if entity.gate_span > 1:
+			var size: Vector3 = entity.extent
+			size.y = FENCE_HEIGHT + Gatehouse.EXTRA_HEIGHT
+			if size.x > size.z:
+				size.z = Gatehouse.DEPTH
+			else:
+				size.x = Gatehouse.DEPTH
+			return size
 		return entity.extent
+	var high := FENCE_HEIGHT + Rampart.PARAPET
 	if entity.visual.has_junction():
-		return Vector3(1.0, FENCE_HEIGHT, 1.0)
+		return Vector3(Rampart.DEPTH, high, Rampart.DEPTH)
 	var holder: Node3D = entity.node
 	if absf(holder.rotation.y) > 1.0:
-		return Vector3(0.36, FENCE_HEIGHT, 1.0)
-	return Vector3(1.0, FENCE_HEIGHT, 0.36)
+		return Vector3(Rampart.DEPTH, high, 1.0)
+	return Vector3(1.0, high, Rampart.DEPTH)
 
 func _update_building_selection() -> void:
 	var entity: Dictionary = _entities.get("buildings:" + _selected_building, {})
@@ -997,8 +1009,8 @@ func set_preview(cell: Vector2i, kind: String, valid: bool, turns: int = 0) -> v
 		ghost = FENCE_SCENE.instantiate()
 		holder.add_child(ghost)
 		ghost.setup(_models, model_id, FENCE_HEIGHT, false, false)
-		ghost.set_connections(connections)
 		holder.rotation.y = _fence_yaw(connections, turns)
+		ghost.set_connections(connections, _outer_edge(holder, cell))
 		_lay_fence(ghost, holder, cell, connections)
 	else:
 		var entrance := Vector2(cell + Placement.rotated_offset(definition.entrance, original_size, turns))
@@ -1088,7 +1100,7 @@ func set_fence_preview(path: Array[Vector2i], kind: String, valid: bool) -> void
 		ghost.rotation.y = _fence_yaw(connections, 0)
 		_preview.add_child(ghost)
 		ghost.setup(_models, model_id, FENCE_HEIGHT, false, false)
-		ghost.set_connections(connections)
+		ghost.set_connections(connections, _outer_edge(ghost, cell))
 		_lay_fence(ghost, ghost, cell, connections)
 		for mesh in _meshes(ghost):
 			mesh.material_override = material
@@ -1833,9 +1845,11 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {}), at_once :
 				elif Placement.is_fence(str(data.get("type", ""))):
 					var connections := _fence_connections(cell)
 					entity.node.rotation.y = _fence_yaw(connections, Placement.turns_of(data))
-					if spec != "site" and entity.visual.set_connections(connections):
-						_renew_fade(entity)
 					if spec != "site":
+						var stairs := WallLadder.direction(data)
+						var outside := _outer_edge(entity.node, cell, entity.owner, stairs)
+						if entity.visual.set_connections(connections, outside, stairs, (cell.x + cell.y) % 2 != 0):
+							_renew_fade(entity)
 						_settle_fence(entity, cell, connections)
 				_sync_fort_attachments(entity, data)
 	for key: String in _entities.keys():
@@ -2275,11 +2289,12 @@ func _sync_fort_attachments(entity: Dictionary, data: Dictionary) -> void:
 	var armed := bool(data.get("mounted_ballista", false))
 	var oil := bool(data.get("oil_cauldron", false))
 	var ladder_side := WallLadder.direction(data)
-	var holder: Node3D = entity.node
 	if ladder_side != Vector2i.ZERO or entity.has("fort_ladder_mesh"):
 		_sync_wall_ladder(entity, _point(data), ladder_side, forts.deck_height(data))
-	var local_side := roundi(Vector2(holder.basis.z.x, holder.basis.z.z).dot(Vector2(ladder_side)))
-	var tag := str(tier) + str(armed) + str(oil) + str(ladder_side) + str(local_side)
+	var reinforced: bool = data.get("type") in ["watchtower", "ballista"]
+	if not reinforced and not armed and not oil and not entity.has("fort_additions"):
+		return
+	var tag := str(tier) + str(armed) + str(oil)
 	if entity.get("fort_look", "") == tag:
 		return
 	entity.fort_look = tag
@@ -2289,19 +2304,12 @@ func _sync_fort_attachments(entity: Dictionary, data: Dictionary) -> void:
 	entity.node.add_child(trim)
 	entity.fort_additions = trim
 	var height := float(entity.extent.y)
-	if tier > 1:
+	if reinforced and tier > 1:
 		for side in [-1.0, 1.0]:
-			if side == local_side:
-				continue
 			var high := height * (0.58 + (tier - 2) * 0.045)
 			RaidEquipment._box(trim, Vector3(float(entity.extent.x) * 0.85, 0.045 + tier * 0.014, tier * 0.035),
 				Vector3(0, high, float(entity.extent.z) * 0.47 * side), Color("534b3e").lightened(tier * 0.045))
-		if tier >= 4 and forts.deck_height(data) > 0.0:
-			for column in [-1.0, 0.0, 1.0]:
-				if local_side == 1 and column == 0.0:
-					continue
-				RaidEquipment._box(trim, Vector3(0.16, 0.18 + (tier - 4) * 0.08, 0.14),
-					Vector3(column * 0.32, height + 0.06, 0.26), Color("82796c"))
+
 	if oil:
 		var cauldron := RaidEquipment.cauldron()
 		cauldron.position = Vector3(0, height + 0.15, 0)
@@ -2324,7 +2332,7 @@ func _sync_wall_ladder(entity: Dictionary, center: Vector2, side: Vector2i, deck
 		entity.erase("fort_ladder_mesh")
 		return
 	var bottom := _ground(center + Vector2(side)).y
-	var rise := snappedf(_ground(center).y + deck - bottom, 0.01)
+	var rise := snappedf(_deck_y(WallLadder.landing(center, Vector2(side)), deck) - bottom, 0.01)
 	if ladder == null or entity.get("fort_ladder_rise") != rise:
 		if ladder != null:
 			ladder.hide()
@@ -2686,12 +2694,14 @@ func _observe_ladders(ladders: Dictionary) -> void:
 		if _raid_ladders.has(wall):
 			continue
 		var stand := Node3D.new()
-		var rungs := RaidEquipment.ladder(FENCE_HEIGHT + 0.24)
+		var end := Vector2(float(ladder.in_x), float(ladder.in_y))
+		var rise := _deck_y((at + end) * 0.5, FENCE_HEIGHT + Rampart.PARAPET) - _ground(at).y
+		var reach := 1.0 - WallLadder.HALF_WIDTH
+		var rungs := RaidEquipment.ladder(Vector2(reach, rise).length())
 		stand.add_child(rungs)
-		rungs.rotation.x = -0.38
+		rungs.rotation.x = -atan2(reach, rise)
 		add_child(stand)
 		stand.position = _ground(at)
-		var end := Vector2(float(ladder.in_x), float(ladder.in_y))
 		stand.look_at(stand.position + Vector3(end.x - at.x, 0.0, end.y - at.y))
 		_raid_ladders[wall] = stand
 	for wall: String in _raid_ladders.keys():
@@ -2823,12 +2833,16 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 		entity.travel_elapsed = minf(float(entity.travel_elapsed) + delta, float(entity.travel_length))
 		var origin: Vector3 = entity.travel_from
 		point = Vector2(origin.x, origin.z).lerp(entity.target, float(entity.travel_elapsed) / float(entity.travel_length))
-	node.position = _ground(point) + Vector3.UP * float(entity.get("fort_height", 0.0))
+	var fort_height := float(entity.get("fort_height", 0.0))
+	node.position = Vector3(point.x, _deck_y(point, fort_height), point.y) if fort_height > 0.0 else _ground(point)
 	var climb: Dictionary = entity.get("raid_climb", {})
 	if not climb.is_empty():
 		climb.phase = minf(1.0, float(climb.phase) + delta / 1.6)
 		var crossing: Vector2 = climb.from.lerp(climb.to, float(climb.phase))
-		node.position = _ground(crossing) + Vector3.UP * (sin(float(climb.phase) * PI) * FENCE_HEIGHT)
+		var top := _deck_y((climb.from + climb.to) * 0.5, FENCE_HEIGHT + Rampart.PARAPET)
+		var ramp := (1.0 - WallLadder.HALF_WIDTH) * 0.5
+		var height := clampf(minf(climb.phase, 1.0 - climb.phase) / ramp, 0.0, 1.0)
+		node.position = Vector3(crossing.x, lerpf(_ground(crossing).y, top, height), crossing.y)
 		motion.aim(entity, climb.to - climb.from)
 		if is_instance_valid(entity.animation):
 			if not Motion.play(entity.animation, &"Climb", true, 0.10):
@@ -2899,7 +2913,7 @@ func _move_ladder_climber(entity: Dictionary, delta: float) -> void:
 	var center := WallLadder.point(climb, "center_x", "center_y")
 	var foot := WallLadder.point(climb, "foot_x", "foot_y")
 	var bottom := _ground(foot).y
-	var deck := _ground(center).y + float(climb.height)
+	var deck := _deck_y(WallLadder.landing(center, foot - center), climb.height)
 	var rise := deck - bottom
 	var sample := WallLadder.sample(climb, share)
 	var down := bool(climb.down)
@@ -2909,8 +2923,8 @@ func _move_ladder_climber(entity: Dictionary, delta: float) -> void:
 	if phase < WallLadder.MOUNT_PHASE:
 		var landing := _ground(WallLadder.exit_point(center, foot) if down else began).y
 		y = lerpf(landing, bottom, smoothstep(0.0, WallLadder.MOUNT_PHASE, phase))
-	elif down and phase > WallLadder.DISMOUNT_PHASE:
-		y = lerpf(deck, _ground(began).y + float(climb.height), smoothstep(WallLadder.DISMOUNT_PHASE, 1.0, phase))
+	elif phase > WallLadder.DISMOUNT_PHASE:
+		y = lerpf(deck, _deck_y(began if down else center, climb.height), smoothstep(WallLadder.DISMOUNT_PHASE, 1.0, phase))
 	var node: Node3D = entity.node
 	node.position = Vector3(sample.x, y, sample.z)
 	LadderMotion.walk(entity, climb, share, rise)
@@ -3199,6 +3213,33 @@ func _nearest_swinger(point: Vector2) -> Vector2:
 
 func _site_title(spec: String) -> String:
 	return "%s · %s" % [Sites.MARKERS[spec], Sites.TITLES[spec][0 if _language == "ru" else 1]]
+
+## Put the defended edge away from the settlement. An installed stair
+## always takes priority so its landing opens onto the walkway.
+func _outer_edge(holder: Node3D, cell: Vector2i, owner := "", stairs := Vector2i.ZERO) -> int:
+	var across := Vector2(holder.basis.z.x, holder.basis.z.z).round()
+	var inside := across.dot(Vector2(stairs))
+	if inside == 0.0 and stairs != Vector2i.ZERO:
+		# Stairs at the very end of a run land on the left of its centre.
+		inside = across.dot(Vector2(-stairs.y, stairs.x))
+	if inside == 0.0:
+		var home: Dictionary = _frame.get("settlements", {}).get(owner, _frame.get("own_settlement", {}))
+		if not home.is_empty():
+			inside = across.dot(_point(home) - Vector2(cell))
+	return 1 if inside < 0.0 else -1
+
+## Use the actual inclined deck instead of interpolating the terrain below it.
+func _deck_y(at: Vector2, height: float) -> float:
+	var wall: Dictionary = _entities.get("buildings:" + str(_occupied.get(Vector2i(at.round()), "")), {})
+	if wall.get("spec", "") in ["stone_wall", "palisade", "gate"]:
+		var holder: Node3D = wall.node
+		var offset := Vector3(at.x, holder.position.y, at.y) - holder.position
+		var local := holder.basis.inverse() * offset
+		if wall.spec == "gate":
+			var deck: Node3D = wall.visual.get_node("Visual")
+			return holder.position.y + height + deck.position.y + deck.basis.x.y * local.x
+		return holder.position.y + height + wall.visual.surface_offset(local)
+	return _ground(at).y + height
 
 func _fence_connections(cell: Vector2i) -> Array[Vector2i]:
 	return Placement.fence_connections(cell, _frame.get("buildings", {}), _occupied)

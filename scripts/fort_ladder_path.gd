@@ -2,21 +2,24 @@ extends RefCounted
 ## Local +Z faces away from the wall. Two runs share a level turning platform.
 ## All positions are relative to the wall centre, in tiles, in both client and server.
 
+## Project the deck past its supporting wall without blocking neighbouring tiles.
+const HALF_WIDTH := 0.62
+const FOOTING := 0.46
 const DURATION := 3.0
 const FOOT_REACH := 0.64
-const MOUNT_PHASE := 0.13
+const MOUNT_PHASE := 0.165
 const TURN_START := 0.41
 const TURN_END := 1.0 - TURN_START
 const DISMOUNT_PHASE := 1.0 - MOUNT_PHASE
-const LOWER := 0.86
-const UPPER := 0.40
-const WIDTH := 0.45
+const WIDTH := 0.385
+const UPPER := HALF_WIDTH + WIDTH * 0.5 + 0.005
+const LOWER := UPPER + WIDTH + 0.01
 const START_X := -0.415
 const END_X := 0.205
 const TURN_RADIUS := 0.145
 const STEPS := 5
 const TREAD := (END_X - START_X) / STEPS
-const EXIT_OFFSET := 1.28
+const EXIT_OFFSET := 1.47
 
 static func direction(building: Dictionary) -> Vector2i:
 	var axis: Array = building.get("fort_ladder", [])
@@ -30,6 +33,9 @@ static func point(change: Dictionary, x: String, y: String) -> Vector2:
 
 static func progress(change: Dictionary, clock: float) -> float:
 	return clampf((clock - float(change.started_at)) / DURATION, 0.0, 1.0)
+
+static func landing(center: Vector2, side: Vector2) -> Vector2:
+	return center + Vector2(side.y, -side.x) * (START_X + 0.10)
 
 ## A small approach leaves the hero clear of the bottom step on the same tile.
 static func exit_point(center: Vector2, foot: Vector2) -> Vector2:
@@ -70,6 +76,6 @@ static func sample(change: Dictionary, progress_value: float) -> Vector3:
 		var t := inverse_lerp(DISMOUNT_PHASE, 1.0, travel)
 		var exit := center + right * START_X + out * UPPER
 		var corner := center + right * START_X
-		pos = exit.bezier_interpolate(corner, corner.lerp(deck, 0.2), deck, t)
+		pos = exit.bezier_interpolate(exit.lerp(corner, 0.54), corner.lerp(deck, 0.2), deck, t)
 		h = 1.0
 	return Vector3(pos.x, h, pos.y)

@@ -255,6 +255,11 @@ func open(seed: int, path: String) -> String:
 	for id in data.buildings:
 		index_building(id)
 	_widen_saved_gates()
+	for guard: Dictionary in data.npcs.values():
+		if guard.has("fort_stand"):
+			var post: Dictionary = data.buildings.get(guard.fort_stand, {})
+			if post.get("owner") == guard.owner and Fortifications.is_wall_deck(post):
+				Fortifications.place_wall_guard(self, guard, post, guard.fort_stand)
 	river.open(self)
 	_lay_bridges()
 	for id in data.buildings:
@@ -673,10 +678,11 @@ func login(peer: int, token: String, display_name: String, appearance: Dictionar
 		var fallback := Vector2i(int(player.spawn_x), int(player.spawn_y))
 		var cell := Vector2i(position(player).round())
 		var building: Dictionary = data.buildings.get(footprint.get(cell, ""), {})
-		var on_deck: bool = player.get("fort_stand") == footprint.get(cell, "") and Fortifications.deck_height(building) > 0.0
-		# Saved wall positions can predate ladders or refer to a section with no descent.
-		var exit_wall: bool = on_deck and Fortifications.is_wall_deck(building) and not building.has("fort_ladder")
-		if not player.has("fort_climb") and (not on_deck or exit_wall) and not building.is_empty() and not can_move(position(player), true):
+		var walkway := Fortifications.is_wall_deck(building) or Fortifications.has_gallery(building)
+		var on_deck: bool = player.get("fort_stand") == footprint.get(cell, "") and (walkway or Fortifications.deck_height(building) > 0.0)
+		# A saved position on a gate or wall needs a reachable way down.
+		var exit_wall: bool = on_deck and walkway and not Fortifications.has_exit(self, player.fort_stand)
+		if not player.has("fort_climb") and (exit_wall or (not on_deck and not building.is_empty() and not can_move(position(player), true))):
 			var exit_point := _clear_standing_cell(cell, fallback)
 			player.x = exit_point.x
 			player.y = exit_point.y
@@ -2282,6 +2288,8 @@ func convert_gate(owner: String, player: Dictionary, id: String) -> String:
 	var axis := Placement.gate_axis(building, data.buildings, footprint)
 	if axis.is_empty():
 		return "gate_straight_required"
+	if _gate_has_guards(building, axis):
+		return "fort_guard_busy"
 	if Placement.is_gate(building):
 		_widen_gate(id, axis)
 		return "gate_widened"
@@ -2293,6 +2301,15 @@ func convert_gate(owner: String, player: Dictionary, id: String) -> String:
 	_widen_gate(id, axis)
 	return "gate_converted"
 
+func _gate_has_guards(building: Dictionary, axis: String) -> bool:
+	var center := Vector2i(position(building))
+	var along := Placement.gate_along(axis)
+	for cell: Vector2i in [center - along, center, center + along]:
+		var section: String = footprint.get(cell, "")
+		if not section.is_empty() and not Fortifications.guards_at(data.npcs, building.owner, section).is_empty():
+			return true
+	return false
+
 func _widen_saved_gates() -> void:
 	for id: String in data.buildings.keys():
 		var building: Dictionary = data.buildings.get(id, {})
@@ -2300,7 +2317,7 @@ func _widen_saved_gates() -> void:
 				or float(building.get("progress", 0.0)) < 100.0 or building.has("upgrade_to"):
 			continue
 		var axis := Placement.gate_axis(building, data.buildings, footprint)
-		if not axis.is_empty():
+		if not axis.is_empty() and not _gate_has_guards(building, axis):
 			_widen_gate(id, axis)
 
 func _widen_gate(id: String, axis: String) -> void:
@@ -2412,6 +2429,8 @@ func _gate_occupied(building: Dictionary) -> bool:
 	return false
 
 static func _actor_in_gate(actor: Dictionary, center: Vector2, extent: Vector2) -> bool:
+	if actor.has("fort_stand"):
+		return false
 	var offset := (position(actor) - center).abs()
 	return offset.x <= extent.x and offset.y <= extent.y and float(actor.get("health", actor.get("hp", 100.0))) > 0.0
 
@@ -2463,26 +2482,38 @@ func use_building(actor: String, player: Dictionary, id: String, verb: String) -
 	if verb in ["install_oil", "oil_guard", "pour_oil"]:
 		return GateDefenses.use(self, owner, player, building, verb)
 	if verb in ["fortify", "mount_ballista"]:
+		if verb == "mount_ballista" and Fortifications.is_wall_deck(building) and not Fortifications.guards_at(data.npcs, owner, id).is_empty():
+			return "fort_guard_busy"
 		return Fortifications.begin(self, owner, player, building, verb == "mount_ballista")
-	if verb == "post_wall_guard":
-		return post_wall_guard(owner, id)
+	if verb in ["post_wall_guard", "recall_wall_guard"]:
+		return post_wall_guard(owner, id, verb == "recall_wall_guard")
 	if Homes.is_house(building):
 		Homes.enter(self, building, actor)
 	return Services.use(self, owner, player, id, verb)
 
-func post_wall_guard(owner: String, id: String) -> String:
-	var building: Dictionary = data.buildings[id]
-	if Fortifications.deck_height(building) <= 0.0:
+func post_wall_guard(owner: String, id: String, recall := false) -> String:
+	var building: Dictionary = data.buildings.get(id, {})
+	if building.get("owner") != owner or Fortifications.deck_height(building) <= 0.0:
 		return "denied"
-	for npc: Dictionary in data.npcs.values():
-		if npc.get("fort_stand") == id or npc.get("fort_order") == id:
-			Fortifications.descend(self, npc)
-			npc.erase("fort_order")
-			return "fort_descended"
+	var wall := Fortifications.is_wall_deck(building)
+	var guards := Fortifications.guards_at(data.npcs, owner, id)
+	if recall or (not wall and not guards.is_empty()):
+		if guards.is_empty():
+			return "fort_guard_empty"
+		var guard: Dictionary = guards.back()
+		if guard.has("fort_stand") and not Fortifications.descend(self, guard):
+			return "fort_ladder_blocked"
+		guard.erase("fort_order")
+		return "fort_guard_recalled" if wall else "fort_descended"
+	if wall:
+		if Fortifications.wall_armed(building):
+			return "fort_guard_armed"
+		if guards.size() >= Fortifications.WALL_GUARD_OFFSETS.size():
+			return "fort_guard_full"
 	for resident in fighter_ids(owner):
 		var npc: Dictionary = data.npcs[resident]
 		var fighter: Dictionary = Clans.FIGHTERS.get(npc.get("fighter", ""), {})
-		if fighter.has("reach") and not npc.has("fort_order") and not npc.has("fort_stand"):
+		if fighter.has("reach") and not npc.has("fort_order") and not npc.has("fort_stand") and not npc.has("raid_recover_at"):
 			npc.fort_order = id
 			worker_system.routes.erase(resident)
 			return "fort_guard_order"
@@ -3032,6 +3063,8 @@ func _destroy_building(id: String, building: Dictionary, count_loss := true) -> 
 			elif record.get("fort_stand") == id:
 				Fortifications.descend(self, record)
 				record.health = maxf(1.0, float(record.health) - 12.0)
+			if record.get("fort_order") == id:
+				record.erase("fort_order")
 	var owner: String = building.owner
 	var owned: Array = by_owner.get(owner, [])
 	owned.erase(id)

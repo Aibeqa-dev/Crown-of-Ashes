@@ -740,8 +740,10 @@ func tick_guard(id: String, npc: Dictionary, interval: float) -> bool:
 		npc.state = "idle"
 	if npc.has("fort_order") and not npc.has("fort_stand"):
 		var post: Dictionary = sim.data.buildings.get(npc.fort_order, {})
-		if post.is_empty():
+		if post.get("owner") != npc.owner or sim.Fortifications.deck_height(post) <= 0.0 \
+				or (sim.Fortifications.is_wall_deck(post) and sim.Fortifications.wall_armed(post)):
 			npc.erase("fort_order")
+			_routes.erase(route_id)
 		else:
 			var post_id: String = npc.fort_order
 			if sim.Fortifications.ascend(sim, npc, npc.owner, post_id) != "fort_climbed":

@@ -4,6 +4,7 @@ const WorldModels = preload("res://scripts/world_models_3d.gd")
 const Motion = preload("res://scripts/asset_motion_3d.gd")
 const Line = preload("res://scripts/fence_line.gd")
 const Bridge = preload("res://scripts/drawbridge_3d.gd")
+const Gatehouse = preload("res://scripts/gatehouse_3d.gd")
 const OPEN_CLIP := &"Open"
 
 var _model: Node3D
@@ -19,8 +20,9 @@ var _bridge_plan: Array[Dictionary] = []
 @onready var passage: NavigationLink3D = $Passage
 
 func setup(models: WorldModels, height: float, span: int = 1) -> void:
-	var model := models.instantiate_model("gate_wide" if span > 1 else "gate", true)
-	models.fit_model(model, Vector2(span, 1.26 if span > 1 else 1.0), height)
+	var model := Gatehouse.create(height) if span > 1 else models.instantiate_model("gate", true)
+	if span == 1:
+		models.fit_model(model, Vector2.ONE, height)
 	$Visual.add_child(model)
 	_model = model
 	_animation = Motion.player_for(model)
@@ -43,8 +45,11 @@ func follow_ground(left: float, right: float) -> void:
 	$Visual.transform = Line.lean((barrier.shape as BoxShape3D).size.x, left, right)
 
 ## Each bridge is {"side", "length", "near", "far"} with the heights of both banks over the node. Returns whether they changed.
-func set_bridges(plan: Array[Dictionary]) -> bool:
-	if plan == _bridge_plan:
+func set_bridges(plan: Array[Dictionary], inside := 1) -> bool:
+	# Open into the courtyard unless a drawbridge decides the swing.
+	var reverse: bool = plan[0].side > 0 if plan.size() == 1 else inside < 0
+	var turn := PI if reverse else 0.0
+	if plan == _bridge_plan and is_equal_approx(absf(_model.rotation.y), turn):
 		return false
 	_bridge_plan = plan
 	for bridge in _bridges:
@@ -52,11 +57,12 @@ func set_bridges(plan: Array[Dictionary]) -> bool:
 		remove_child(bridge)
 	_bridges.clear()
 	# The wings open away from the bridge, which stands right in front of them.
-	_model.rotation.y = PI if plan.size() == 1 and plan[0].side > 0 else 0.0
+	_model.rotation.y = turn
 	var box := barrier.shape as BoxShape3D
 	for deck in plan:
 		var bridge := Bridge.new()
-		bridge.setup(deck.length, box.size.x - 0.06, box.size.y, deck.near, deck.far, _material("timber"), _material("metal"))
+		bridge.setup(deck.length, box.size.x - 0.06, box.size.y, deck.near, deck.far,
+			_material("timber"), _material("metal"), box.size.x > 1.0)
 		bridge.rotation.y = 0.0 if deck.side > 0 else PI
 		add_child(bridge)
 		bridge.set_lowered(_open, false)

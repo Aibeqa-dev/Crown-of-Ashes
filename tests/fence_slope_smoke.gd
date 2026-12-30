@@ -7,6 +7,9 @@ const WorldScene = preload("res://World3D.tscn")
 const World = preload("res://scripts/world_system.gd")
 const Hills = preload("res://GraphicsOverhaul/Terrain/hills.gd")
 const Placement = preload("res://scripts/building_placement.gd")
+const FenceLine = preload("res://scripts/fence_line.gd")
+const Forts = preload("res://scripts/fortifications.gd")
+const HALF := FenceLine.HALF_WIDTH
 const LENGTH := 14
 const SIDE := 5
 const GATE := 4
@@ -36,6 +39,8 @@ func _run() -> void:
 	hills.setup(1848)
 	view._terrain.set_hills(hills)
 	view._surface_revision += 1
+	if not check(is_equal_approx(2.0 * HALF, 0.92) and is_equal_approx(Forts.WallLadder.HALF_WIDTH * 2.0, 1.24), "a broad deck on a single-tile footing"):
+		return
 	var places := steep_places()
 	if not check(places.size() == PLACES, "find steep ground"):
 		return
@@ -64,7 +69,7 @@ func _run() -> void:
 		view.set_snapshot(frame, "")
 		if not check_preview(start, along):
 			return
-	print("FENCE_SLOPE_SMOKE_OK joints, corners, wide gates and preview over %.2f of climb and fall in one row" % places[0][0])
+	print("FENCE_SLOPE_SMOKE_OK wide walls, clear decks, joints, corners, gates and preview over %.2f of climb and fall in one row" % places[0][0])
 	quit(0)
 
 func line(start: Vector2i, along: Vector2i, kind: String) -> Dictionary:
@@ -120,8 +125,15 @@ func check_line(buildings: Dictionary, label: String) -> bool:
 
 ## Every piece of a section ends at the height at which the other piece at the same edge does, and stands in the ground.
 func check_section(section: Node3D, joints: Dictionary, span: int, label: String) -> bool:
+	var wall := section.has_method("has_junction")
+	var corner: bool = wall and section.has_junction()
+	if wall and not check_wall(section, corner, label):
+		return false
 	var pieces := []
-	if section.has_method("has_junction") and section.has_junction():
+	if corner:
+		var center := Transform3D(section.global_basis, section._full.global_position)
+		if not check_ground(center, -HALF, HALF, true, label):
+			return false
 		for arm: Node3D in section._arms:
 			pieces.append([arm.global_transform, -0.5, 0.5])
 	else:
@@ -130,20 +142,69 @@ func check_section(section: Node3D, joints: Dictionary, span: int, label: String
 		var transform: Transform3D = piece[0]
 		if not check(transform.basis.y.normalized().is_equal_approx(Vector3.UP), label + " keeps its posts upright"):
 			return false
-		for step in 17:
-			var at := transform * Vector3(lerpf(piece[1], piece[2], step / 16.0), 0.0, 0.0)
-			var under := at.y - float(view._terrain.height_at(Vector2(at.x, at.z)))
-			if not check(under < TOUCH + 0.01, label + " hangs %.3f over the ground" % under):
-				return false
-		for end in [piece[1], piece[2]]:
+		if not check_ground(transform, piece[1], piece[2], wall, label):
+			return false
+		# Only the outer end of a corner arm touches a neighbouring tile.
+		var ends := [piece[2]] if corner else [piece[1], piece[2]]
+		for end in ends:
 			var at := transform * Vector3(end, 0.0, 0.0)
 			var key := Vector2i((Vector2(at.x, at.z) * 2.0).round())
-			# Ends of the arms inside a corner overlap and make no joint.
-			if (key.x + key.y) % 2 == 0:
-				continue
 			if not check(absf(float(joints.get(key, at.y)) - at.y) < TOUCH, label + " makes a step of %.3f" % (at.y - float(joints.get(key, at.y)))):
 				return false
 			joints[key] = at.y
+	return true
+
+func check_ground(transform: Transform3D, left: float, right: float, wall: bool, label: String) -> bool:
+	var sides := [-HALF, 0.0, HALF] if wall else [0.0]
+	for side: float in sides:
+		for step in 17:
+			var at := transform * Vector3(lerpf(left, right, step / 16.0), 0.0, side)
+			var under := at.y - float(view._terrain.height_at(Vector2(at.x, at.z)))
+			if not check(under < TOUCH + 0.01, label + " hangs %.3f over the ground at %s" % [under, at]):
+				return false
+	return true
+
+func check_wall(section: Node3D, corner: bool, label: String) -> bool:
+	var full: MeshInstance3D = section._full
+	var bounds := full.transform * full.get_aabb()
+	if not check(bounds.size.x >= 2.0 * HALF - TOUCH and bounds.size.z >= 2.0 * HALF - TOUCH,
+			label + " spans the footing: " + str(bounds.size)):
+		return false
+	if not corner:
+		if not check(absf(bounds.size.z - Forts.WallLadder.HALF_WIDTH * 2.0) < TOUCH and absf(bounds.size.x - 1.0) < TOUCH,
+				label + " broad deck: " + str(bounds.size)):
+			return false
+		for side: float in [-0.4, 0.4]:
+			if not check_deck(full, Vector3(-0.5, 0, side), Vector3(0.5, 0, side), label):
+				return false
+		if not check(absf(bounds.end.y - Forts.WALK_HEIGHT - 0.26) < TOUCH, label + " has raised battlements"):
+			return false
+		return check_deck(full, Vector3.LEFT * 0.5, Vector3.RIGHT * 0.5, label)
+	for arm: Node3D in section._arms:
+		var outer := arm.global_transform * (Vector3.RIGHT * 0.5) - section.global_position
+		outer.y = 0.0
+		if not check(absf(outer.length() - 0.5) < TOUCH, label + " reaches the neighbouring tile"):
+			return false
+		var joint := full.global_position + outer.normalized() * HALF
+		var inner := arm.global_transform * (Vector3.LEFT * 0.5)
+		if not check(inner.distance_to(joint) < TOUCH, label + " joins the corner deck at " + str(joint)):
+			return false
+		if not check_deck(full, Vector3.ZERO, full.to_local(joint), label):
+			return false
+		var strip: MeshInstance3D = view._meshes(arm)[0]
+		if not check_deck(strip, strip.to_local(inner), strip.to_local(arm.global_transform * (Vector3.RIGHT * 0.5)), label):
+			return false
+	return true
+
+## Probe the actual mesh from above. A gap or a battlement across the path breaks the walk.
+func check_deck(part: MeshInstance3D, start: Vector3, finish: Vector3, label: String) -> bool:
+	var triangles := part.mesh.generate_triangle_mesh()
+	for step in range(1, 20):
+		var foot := start.lerp(finish, step / 20.0) + Vector3.UP * Forts.WALK_HEIGHT
+		var hit := triangles.intersect_segment(foot + Vector3.UP, foot + Vector3.DOWN)
+		if not check(not hit.is_empty() and foot.distance_to(hit.position) < TOUCH,
+				label + " has a clear deck at " + str(part.global_transform * foot)):
+			return false
 	return true
 
 func check_preview(start: Vector2i, along: Vector2i) -> bool:

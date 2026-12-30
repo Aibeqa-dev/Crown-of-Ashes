@@ -8,6 +8,8 @@ const HINGE := 0.44
 const REST := 0.85
 const LIFT := 0.05
 const RAISED := deg_to_rad(86.0)
+## Stop short of vertical so the raised planks clear the projecting gallery.
+const GALLERY_RAISED := deg_to_rad(73.0)
 const SWING_SECONDS := 1.5
 const CHAIN_LINK := 0.09
 ## Where the chains hold the deck, counted from the hinge, and where they leave the gate as a share of its height.
@@ -22,17 +24,19 @@ var _chains: Array[MultiMeshInstance3D] = []
 var _anchor := Vector3.ZERO
 var _hold := Vector3.ZERO
 var _slope := 0.0
+var _limit := RAISED
 var _raised := 0.0
 var _swing: Tween
 
 ## `near` and `far` are the heights of both banks over the node, `length` counts the cells to the far bank.
-func setup(length: int, width: float, height: float, near: float, far: float, timber: Material, metal: Material) -> void:
+func setup(length: int, width: float, height: float, near: float, far: float, timber: Material, metal: Material, gallery := false) -> void:
 	var reach := reach_of(length)
+	_limit = GALLERY_RAISED if gallery else RAISED
 	_slope = atan2(far - near, reach)
 	_deck.position = Vector3(0.0, near + LIFT, HINGE)
 	add_child(_deck)
 	_build_deck(reach / cos(_slope), width, timber, metal)
-	_anchor = Vector3(width * 0.5 - 0.12, height * CHAIN_TOP, HINGE - 0.12)
+	_anchor = Vector3(width * 0.5 - 0.12, height * CHAIN_TOP, HINGE if gallery else HINGE - 0.12)
 	_hold = Vector3(width * 0.5 - 0.06, 0.03, minf(CHAIN_HOLD, reach - 0.2))
 	for side: float in [-1.0, 1.0]:
 		var chain := MultiMeshInstance3D.new()
@@ -57,7 +61,7 @@ func set_lowered(lowered: bool, animate: bool) -> void:
 ## From 0, lying on the banks, to 1, standing in front of the gate.
 func _pose(raised: float) -> void:
 	_raised = raised
-	_deck.rotation.x = -lerpf(_slope, RAISED, raised)
+	_deck.rotation.x = -lerpf(_slope, _limit, raised)
 	for index in _chains.size():
 		var side := -1.0 if index == 0 else 1.0
 		var mirror := Vector3(side, 1.0, 1.0)

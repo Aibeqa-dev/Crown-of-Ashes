@@ -77,10 +77,11 @@ func _run() -> void:
 	var rig: Skeleton3D = actor.visual.get_meta(Avatar.RIG_META, null)
 	var node: Node3D = actor.node
 	var ground: float = _client.view._ground(Vector2(foot)).y
-	var deck: float = _client.view._ground(Vector2(_site)).y + Sim.Fortifications.WALK_HEIGHT
+	var deck: float = _client.view._entities["buildings:" + _wall_id].visual.get_node("Visual").global_position.y + Sim.Fortifications.WALK_HEIGHT
 	var exit := Ladder.exit_point(Vector2(_site), Vector2(foot))
 	if not _check(_feedback == "fort_ladder_installed" and rig != null and ladder.mesh.get_surface_count() == 1
-			and ladder.mesh.get_aabb().size.z > 0.95
+			and ladder.mesh.get_aabb().position.z <= Ladder.HALF_WIDTH
+			and ladder.mesh.get_aabb().end.z >= Ladder.LOWER + Ladder.WIDTH * 0.49
 			and ladder.global_position.is_equal_approx(Vector3(_site.x, ground, _site.y))
 			and _press("ascend_fort"), "render both stair flights as one mesh and ascend through the menu"):
 		return

@@ -113,6 +113,11 @@ const RESULTS := {
 	"fort_ladder_descending": ["Вы спускаетесь по лестнице.", "Walking down the stairs."],
 	"fort_descended": ["Спустились с укрепления.", "Off the fortification."],
 	"fort_guard_order": ["Лучник идёт на укрепление.", "An archer is heading to the fortification."],
+	"fort_guard_recalled": ["Лучник отозван.", "Archer recalled."],
+	"fort_guard_full": ["На эту секцию уже назначены два лучника.", "Two archers are already assigned to this section."],
+	"fort_guard_empty": ["На эту секцию никто не назначен.", "No archers are assigned to this section."],
+	"fort_guard_busy": ["Сначала отзовите лучников со стены.", "Recall the wall archers first."],
+	"fort_guard_armed": ["На этой секции место занимает баллиста.", "A ballista occupies this section."],
 	"fort_needs_guard": ["Нужен свободный лучник.", "An available archer is required."],
 	"ladder_hit": ["Лестница повреждена.", "Ladder damaged."],
 	"ladder_broken": ["Лестница сломана.", "Ladder broken."],
@@ -3227,6 +3232,7 @@ func _refresh_building_use() -> void:
 				tier, tier + 1, roundi(forts.new_strength(building, tier)), next_hp]
 			detail += "\n" + hud.cost_text(forts.upgrade_price(building), frame.get("available_materials", {}))
 			actions.append([loc("Укрепить", "Fortify"), "fortify"])
+		var archers := 0
 		if forts.deck_height(building) > 0.0:
 			var hero := player_record()
 			var aboard: bool = hero.get("fort_stand") == active_building
@@ -3245,10 +3251,22 @@ func _refresh_building_use() -> void:
 				detail += "\n" + loc("Лестница с разворотом · %s", "Switchback stairs · %s") % hud.cost_text(forts.LADDER_COST, frame.get("available_materials", {}))
 				detail += "\n" + loc("Подойдите к стене с той стороны, где нужна лестница.", "Approach the wall from the side where you want the stairs.")
 				actions.append([loc("Поставить лестницу", "Build stairs"), "install_fort_ladder", strategy or not near or hero.has("fort_stand")])
-			actions.append([loc("Назначить или отозвать лучника", "Post or recall archer"), "post_wall_guard"])
+			if forts.is_wall_deck(building):
+				archers = forts.guards_at(frame.get("npcs", {}), building.owner, active_building).size()
+				var capacity: int = forts.WALL_GUARD_OFFSETS.size()
+				if forts.wall_armed(building):
+					detail += "\n" + message("fort_guard_armed")
+				else:
+					detail += "\n" + loc("Лучников на стене · %d/%d", "Archers on the wall · %d/%d") % [archers, capacity]
+					actions.append([loc("Добавить лучника", "Post archer"), "post_wall_guard", archers >= capacity])
+				# A soldier on the way can be recalled before appearing on the wall.
+				if archers > 0 or not forts.wall_armed(building):
+					actions.append([loc("Отозвать лучника", "Recall archer"), "recall_wall_guard"])
+			else:
+				actions.append([loc("Назначить или отозвать лучника", "Post or recall archer"), "post_wall_guard"])
 		if forts.can_mount(building) and upgrade_to.is_empty():
 			detail += "\n" + loc("Крепление для баллисты · %s", "Ballista mount · %s") % hud.cost_text(forts.MOUNT_COST, frame.get("available_materials", {}))
-			actions.append([loc("Установить баллисту", "Mount ballista"), "mount_ballista"])
+			actions.append([loc("Установить баллисту", "Mount ballista"), "mount_ballista", archers > 0])
 	if fence:
 		var ladder: Dictionary = frame.get("raid", {}).get("ladders", {}).get(active_building, {})
 		if not ladder.is_empty():
