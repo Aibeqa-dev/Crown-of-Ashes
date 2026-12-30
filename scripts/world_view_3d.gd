@@ -60,6 +60,7 @@ const YardThings = preload("res://scripts/yard_things_3d.gd")
 const Wildfire = preload("res://scripts/wildfire_3d.gd")
 const TrapFires = preload("res://scripts/trap_fires_3d.gd")
 const BuildingDamage = preload("res://scripts/building_damage_3d.gd")
+const HeroLines = preload("res://scripts/hero_lines.gd")
 const Drawbridge = preload("res://scripts/drawbridge.gd")
 const Bridge3D = preload("res://scripts/drawbridge_3d.gd")
 const Lightning = preload("res://scripts/lightning_3d.gd")
@@ -291,6 +292,7 @@ var _wildfire := Wildfire.new()
 var sounds := WorldSounds.new()
 var _trap_fires := TrapFires.new()
 var _building_damage := BuildingDamage.new()
+var _hero_lines := HeroLines.new()
 var _moss: StandardMaterial3D
 var _leaves := FlyingLeaves.new()
 var _leaves_in := 0.0
@@ -339,6 +341,9 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	sounds.name = "Sounds"
 	add_child(sounds)
 	sounds.setup(world, _ground, motion, _entities, _resources, _wildfire._fires, _village.wear_at)
+	_hero_lines.name = "HeroLines"
+	_hero_lines.setup(_entities, sounds.voices)
+	add_child(_hero_lines)
 	trench_works.tile = _surface_tile
 	trench_works.ground = _ground
 	trench_works.puff = func(at: Vector3) -> void:
@@ -782,6 +787,7 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 	_building_damage.observe(snapshot, _entities, _camera_center, float(_radius))
 	_observe_lightning(snapshot.get("strikes", []), initial)
 	sounds.observe(previous, snapshot, own_id, _language)
+	_hero_lines.observe(snapshot, _language)
 	_prune_strategy_selection()
 	_update_gate_navigation()
 	_observe_world_sounds(snapshot.get("sound_events", []), initial)
@@ -1444,6 +1450,8 @@ func _process(delta: float) -> void:
 	_trap_fires.advance(delta, _camera_center, weather.wind, motion.ground_fx)
 	_building_damage.visible = not quiet
 	_building_damage.advance(delta, camera.size)
+	_hero_lines.visible = not quiet
+	_hero_lines.advance(delta, camera.size)
 	trench_works.advance()
 	river.survey(_camera_center, _surface_revision, _reduced_motion)
 	river.advance(delta)

@@ -276,7 +276,7 @@ func set_language(value: String) -> void:
 	_views[0].text = _t("Во весь рост", "Full height")
 	_views[1].text = _t("Лицо", "Face")
 	_hint.text = _t("Тяните мышью, чтобы повернуть. Колесо приближает.", "Drag to turn. The wheel zooms.")
-	_voice_hint.text = _t("Этим голосом герой кричит в бою, когда ранен и когда начинается набег. Его слышат и друзья.",
+	_voice_hint.text = _t("Этим голосом герой кричит в бою и говорит, что устал, ранен, замёрз или хочет есть. Его слышат и друзья.",
 		"The hero cries out with this voice in battle. Friends hear it too.")
 	back_button.text = _t("Назад", "Back")
 	create_button.text = _t("Создать персонажа", "Create character")
