@@ -546,7 +546,7 @@ func start_production(sim: RefCounted, id: String, npc: Dictionary, recipe: Stri
 		return
 	npc.production = {"item": recipe, "ingredients": ingredients.duplicate(true),
 		"station": station.get("id", ""), "executor": id, "recipient": id if recipient.is_empty() else recipient,
-		"started_at": sim.clock, "ready_at": sim.clock + CRAFT_SECONDS, "gear": gear}
+		"started_at": sim.clock, "ready_at": sim.clock + CRAFT_SECONDS / sim.RaidRewards.factor(sim.data, npc.owner, "industry"), "gear": gear}
 	reset(id)
 	status(npc, "working", recipe)
 

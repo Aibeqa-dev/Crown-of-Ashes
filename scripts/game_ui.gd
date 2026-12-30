@@ -1,5 +1,7 @@
 extends Control
 
+const RaidScenarios = preload("res://scripts/raid_scenarios.gd")
+
 signal ui_action(action: String, value: String)
 
 const Models = preload("res://scripts/world_models_3d.gd")
@@ -130,6 +132,7 @@ class TerrainMap extends Control:
 	var engines: Array = []
 	var river := {}
 	var raid_way := {}
+	var raid_fronts: Array = []
 	var sites: Dictionary = {}
 	var resident_positions: Dictionary = {}
 	var identity := ""
@@ -252,6 +255,7 @@ class TerrainMap extends Control:
 		for id: String in frame.get("river", {}):
 			next_river[id] = frame.river[id].get("state", "broken" if frame.river[id].get("broken", false) else "whole")
 		var next_way: Dictionary = frame.get("raid", {}).get("way", {}) if frame.get("raid", {}).get("state", "") in ["scheduled", "active"] else {}
+		var next_fronts: Array = frame.get("raid", {}).get("fronts", []) if frame.get("raid", {}).get("state") == "active" else []
 		var next_engines: Array = frame.get("raid", {}).get("engines", [])
 		var next_resident_positions := {}
 		if show_world:
@@ -281,7 +285,7 @@ class TerrainMap extends Control:
 		var next_chart_revision := chart.revision if chart != null else -1
 		if world == source and center == next_center and known == next_known and warnings == next_warnings \
 				and camps == next_camps and sites == next_sites and engines == next_engines and resident_positions == next_resident_positions \
-				and identity == settlement_owner and river == next_river and raid_way == next_way \
+				and identity == settlement_owner and river == next_river and raid_way == next_way and raid_fronts == next_fronts \
 				and fog == visibility and fog_revision == next_fog_revision and chart_revision == next_chart_revision:
 			return
 		if world != source:
@@ -294,6 +298,7 @@ class TerrainMap extends Control:
 		engines = next_engines
 		river = next_river
 		raid_way = next_way
+		raid_fronts = next_fronts
 		sites = next_sites
 		resident_positions = next_resident_positions
 		identity = settlement_owner
@@ -427,6 +432,14 @@ class TerrainMap extends Control:
 			return
 		Marks.raid_way(people, tip, ahead)
 
+	func _draw_raid_fronts() -> void:
+		if raid_fronts.size() < 2:
+			return
+		for front: Dictionary in raid_fronts:
+			var tip := _map_zero + Vector2(float(front.x), float(front.y)) * _tile_size
+			if board_rect.has_point(tip):
+				Marks.raid_way(people, tip, -Vector2(float(front.dx), float(front.dy)))
+
 	func _open_events(frame: Dictionary) -> Dictionary:
 		var open := {}
 		for id: String in frame.get("events", {}):
@@ -467,6 +480,7 @@ class TerrainMap extends Control:
 		if world == null or _tile_size <= 0.0:
 			return
 		_draw_raid_way()
+		_draw_raid_fronts()
 		var font := get_theme_default_font()
 		_draw_events(font)
 		var middle := board_rect.get_center()
@@ -1596,6 +1610,15 @@ func _refresh_raid(raid: Dictionary) -> void:
 	if not raid_badge.visible:
 		return
 	raid_count.text = _t("Серых Плащей осталось %d из %d", "Greycloaks remaining %d of %d") % [int(raid.get("remaining", 0)), int(raid.get("size", 0))]
+	var special := str(raid.get("scenario", ""))
+	if not special.is_empty():
+		raid_count.text = RaidScenarios.title(special, language) + "  ·  " + raid_count.text
+	var queued := int(raid.get("reinforcements", 0))
+	if queued > 0:
+		raid_count.text += _t("  ·  В бою %d  ·  В пути %d", "  ·  Fighting %d  ·  Incoming %d") % [int(raid.active_count), queued]
+		var arrival := ceili(float(raid.get("reinforcement_in", 0.0)))
+		if arrival > 0:
+			raid_count.text += _t(" (%d с)", " (%d s)") % arrival
 	if raid.get("post", false):
 		raid_count.text = _t("Вороний пост", "Crow outpost") + "  ·  " + raid_count.text
 	for engine: Dictionary in raid.get("engines", []):

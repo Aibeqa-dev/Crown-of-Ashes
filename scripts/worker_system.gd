@@ -488,7 +488,7 @@ func choose_building_task(sim: RefCounted, id: String, npc: Dictionary, from: Ve
 	var buildings: Array = sim.by_owner.get(npc.owner, [])
 	for bid in buildings:
 		var building: Dictionary = sim.data.buildings[bid]
-		if float(building.progress) < 100.0 and sim.construction_allowed(building) and Village.is_own_side(sim, npc, building) \
+		if (building.has("fort_project") or float(building.progress) < 100.0) and sim.construction_allowed(building) and Village.is_own_side(sim, npc, building) \
 				and route_to_building(sim, id, npc, from, "build", bid, 0.0):
 			return true
 	for bid in buildings:
@@ -594,7 +594,7 @@ func construct(sim: RefCounted, building: Dictionary, work: float) -> void:
 	if previous >= 100.0 or not sim.construction_allowed(building):
 		return
 	work *= Clans.bonus(sim.clan_of(building.owner), "building")
-	var progress := minf(100.0, previous + 100.0 * work / sim.BUILDINGS[building.type].build_seconds)
+	var progress := minf(100.0, previous + 100.0 * work * sim.RaidRewards.factor(sim.data, building.owner, "build_speed") / sim.BUILDINGS[building.type].build_seconds)
 	if progress >= 100.0 and sim.BUILDINGS[building.type].blocking:
 		var cells := Placement.building_cells(building)
 		for id in sim.sessions.values():
@@ -621,14 +621,20 @@ func work(sim: RefCounted, building: Dictionary, interval: float, player := {}) 
 	if building.has("upgrade_to") and sim.construction_allowed(building):
 		var design: Resource = sim.BUILDINGS[building.upgrade_to]
 		var previous := float(building.upgrade_progress)
-		var progress := minf(100.0, previous + interval * 100.0 * Clans.bonus(sim.clan_of(building.owner), "building") / design.build_seconds)
+		var duration := float(building.get("fort_project", {}).get("seconds", design.build_seconds))
+		var progress := minf(100.0, previous + interval * 100.0 * Clans.bonus(sim.clan_of(building.owner), "building") * sim.RaidRewards.factor(sim.data, building.owner, "build_speed") / duration)
 		building.upgrade_progress = progress
 		if progress > previous:
 			construction_sound(sim, building, progress >= 100.0)
 		if progress < 100.0:
 			return false
+		if building.has("fort_project"):
+			sim.Fortifications.complete(building)
+			return true
 		building.type = design.kind
-		building.hp = design.hit_points
+		building.hp = design.hit_points * (1.0 + float(building.get("raid_fort_bonus", 0.0)))
+		if building.has("max_hp"):
+			building.max_hp = building.hp
 		building.erase("upgrade_to")
 		building.erase("upgrade_progress")
 		building.erase("mended")
@@ -638,8 +644,8 @@ func work(sim: RefCounted, building: Dictionary, interval: float, player := {}) 
 			return true
 		construct(sim, building, interval)
 		return float(building.progress) >= 100.0
-	var target := float(sim.BUILDINGS[building.type].hit_points)
-	var points := minf(interval * 10.0, RepairCost.missing(building))
+	var target := RepairCost.strength(building)
+	var points := minf(interval * 10.0 * sim.RaidRewards.factor(sim.data, building.owner, "repair_speed"), RepairCost.missing(building))
 	if not sim.pay_repair(building, points, player):
 		# The last pieces may still do for a single point.
 		points = minf(1.0, points)

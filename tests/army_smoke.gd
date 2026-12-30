@@ -8,7 +8,8 @@ func _run() -> void:
 	_begin(RAIDS[3])
 	var raid: Dictionary = sim.data.first_raid
 	var army: Array[String] = sim.raid.living_ids(sim, raid.id)
-	_check(army.size() >= 75, "the army is there")
+	_check(int(raid.size) == Rules.group_size(int(raid.wave), int(raid.day), HEROES)
+		and army.size() <= sim.raid.MAX_ACTIVE and sim.raid.pending(raid) > 0, "the army waits in bounded groups")
 	_check_turns(raid, army)
 	await _check_arrivals()
 	print("ARMY_SMOKE_FAILED" if failed else "ARMY_SMOKE_OK turns over several ticks, everybody acts, arrivals one by one, the crowd moves in groups")
@@ -51,6 +52,14 @@ func _check_arrivals() -> void:
 	view.snap_focus(Sim.position(sim.data.players[hero]))
 	sim.refresh_spatial()
 	var full: Dictionary = sim.snapshot(hero).duplicate(true)
+	# Put a crowd near the camera to test rendering separately from the live raid cap.
+	var front := Sim.position(sim.data.players[hero])
+	full.bandits.clear()
+	for index in range(36):
+		var angle := TAU * index / 36.0
+		var at := front + Vector2.from_angle(angle) * (2.8 + 0.55 * (index % 3))
+		full.bandits["render_%02d" % index] = {"x": at.x, "y": at.y, "health": 42.0, "max_health": 42.0,
+			"raid_id": full.raid.id, "state": "advance", "facing_x": -cos(angle), "facing_y": -sin(angle), "variant": ""}
 	var empty := full.duplicate(true)
 	empty.bandits = {}
 	view.set_snapshot(empty, "")

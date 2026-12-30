@@ -6,6 +6,8 @@ const GraphicsOverhaul = preload("res://GraphicsOverhaul/graphics_overhaul.gd")
 const LaunchMenu = preload("res://scripts/launch_menu.gd")
 const PortholeTunnel = preload("res://scripts/porthole_tunnel.gd")
 const SteamLink = preload("res://scripts/steam_link.gd")
+const Fortifications = preload("res://scripts/fortifications.gd")
+const GateDefenses = preload("res://scripts/gate_defenses.gd")
 const PlayerPrediction = preload("res://scripts/player_prediction.gd")
 const PortholeSetup = preload("res://scripts/porthole_setup.gd")
 const LastServer = preload("res://scripts/last_server.gd")
@@ -44,6 +46,7 @@ const ChestUI = preload("res://scripts/chest_ui.gd")
 const ResidentBookUI = preload("res://scripts/resident_book_ui.gd")
 const ResidentInventoryUI = preload("res://scripts/resident_inventory_ui.gd")
 const ClanUI = preload("res://scripts/clan_ui.gd")
+const RaidRewardUI = preload("res://scripts/raid_reward_ui.gd")
 const Clans = preload("res://scripts/clans.gd")
 const HeroUI = preload("res://scripts/hero_ui.gd")
 const Heroes = preload("res://scripts/heroes.gd")
@@ -91,6 +94,28 @@ const DEMOLISH_PAUSE_MSEC := 350
 const SELECTION_DRAG_THRESHOLD := 6.0
 const MINE_SOURCES := ["stone", "iron_ore"]
 const RESULTS := {
+	"td_reward_chosen": ["Улучшение применено.", "Upgrade applied."],
+	"td_vote_waiting": ["Голос учтён.", "Vote counted."],
+	"oil_installed": ["Котёл установлен.", "Cauldron installed."],
+	"oil_poured": ["Масло вылито.", "Oil poured."],
+	"oil_no_targets": ["У ворот нет целей.", "No targets at the gate."],
+	"oil_reloading": ["Котёл перезаряжается.", "Cauldron is reloading."],
+	"oil_guard_set": ["Дежурный стражник будет выливать масло.", "A nearby guard will pour the oil."],
+	"oil_guard_removed": ["Котёл переведён на ручное управление.", "The cauldron is set to manual control."],
+	"fort_climbed": ["Вы на укреплении.", "On the fortification."],
+	"fort_ladder_near": ["Подойдите ближе к лестнице или стене.", "Approach the ladder or wall."],
+	"fort_ladder_missing": ["На этом участке стены нужна лестница.", "This wall section needs a ladder."],
+	"fort_ladder_blocked": ["Подход к лестнице загорожен.", "The ladder landing is blocked."],
+	"fort_ladder_busy": ["Лестница занята.", "The ladder is in use."],
+	"fort_ladder_installed": ["Лестница установлена.", "Ladder installed."],
+	"fort_ladder_removed": ["Лестница снята.", "Ladder removed."],
+	"fort_ladder_ascending": ["Вы поднимаетесь по лестнице.", "Climbing up the ladder."],
+	"fort_ladder_descending": ["Вы спускаетесь по лестнице.", "Climbing down the ladder."],
+	"fort_descended": ["Спустились с укрепления.", "Off the fortification."],
+	"fort_guard_order": ["Лучник идёт на укрепление.", "An archer is heading to the fortification."],
+	"fort_needs_guard": ["Нужен свободный лучник.", "An available archer is required."],
+	"ladder_hit": ["Лестница повреждена.", "Ladder damaged."],
+	"ladder_broken": ["Лестница сломана.", "Ladder broken."],
 	"porthole_unavailable": ["Установите Porthole для подключения через интернет.", "Install Porthole to connect over the internet."],
 	"porthole_unsupported": ["Porthole доступен в сборке Windows x64. Можно подключиться по IP.", "Porthole is available on Windows x64. You can connect by IP."],
 	"porthole_invalid_invite": ["Проверьте приглашение. Скопируйте его целиком из лобби хоста.", "Copy the entire invitation from the host's lobby."],
@@ -374,6 +399,7 @@ var frame := {}
 var world: RefCounted
 var view: Node3D
 var hud: Control
+var raid_reward_view: Control
 ## The tree with the arrow on the ground.
 var felling := Vector2i.MAX
 var inventory_view: Control
@@ -1313,6 +1339,12 @@ func _build_hud() -> void:
 	hero_view.close_requested.connect(func() -> void:
 		if panel == "hero":
 			toggle_panel(""))
+	raid_reward_view = RaidRewardUI.new()
+	hud.add_child(raid_reward_view)
+	raid_reward_view.setup(language)
+	raid_reward_view.selected.connect(func(id: String, perk: String) -> void: session.send_action("choose_raid_reward", [id, perk]))
+	if not frame.is_empty():
+		raid_reward_view.refresh(frame.get("raid_reward", {}), own_id, frame.get("raid_report", {}))
 	clan_view = ClanUI.new()
 	hud.add_child(clan_view)
 	clan_view.setup(language)
@@ -1402,6 +1434,8 @@ func _snapshot(next: Dictionary) -> void:
 	audio.observe_danger(_raid_nears(raid) or (raid_on_our_settlement and not fighting), fighting, took_hit, float(frame.get("game_time", 0.0)))
 	hud.warn_of_raid(_raid_countdown(raid) if _raid_nears(raid) else -1.0, raid.get("post", false))
 	_observe_raid(raid)
+	if is_instance_valid(raid_reward_view):
+		raid_reward_view.refresh(frame.get("raid_reward", {}), own_id, frame.get("raid_report", {}))
 	_observe_season()
 	_observe_ice(current)
 	_observe_captives(initial)
@@ -1553,10 +1587,19 @@ func _observe_raid(raid: Dictionary) -> void:
 		raid_warned = id
 		audio.play_cue("war-horn")
 		var omens := PackedStringArray([loc("Дозорные видят дым чужих костров: Серые Плащи близко.", "Smoke of strange campfires on the horizon: Greycloaks are near.")])
+		var scenario := str(raid.get("scenario", ""))
+		if not scenario.is_empty():
+			var name := RaidRules.Scenarios.title(scenario, language)
+			hud.notify(name)
+			omens.append(name + ". " + RaidRules.Scenarios.warning(scenario, language))
 		if raid.get("post", false):
 			omens.append(loc("Они идут на Вороний пост.", "They march on the Crow outpost."))
 		if RaidRules.is_army(int(raid.get("day", 1))):
 			omens.append(loc("Идёт целая армия.", "A whole army is coming."))
+		var fronts := int(raid.get("front_count", 1))
+		if fronts > 1:
+			omens.append(loc("Готовься к атаке с нескольких сторон. Направления появятся на карте.",
+				"Prepare for attacks from several sides. See the map as they arrive."))
 		match raid.get("way", {}).get("kind", ""):
 			RiverSites.BRIDGE: omens.append(loc("Они пойдут через мост. Он отмечен на карте.", "They will come over a bridge. It is marked on the map."))
 			RiverSites.FORD: omens.append(loc("Они пойдут через брод. Он отмечен на карте.", "They will come through a ford. It is marked on the map."))
@@ -1875,6 +1918,8 @@ func _feedback(code: String) -> void:
 			hud.notify(text)
 		if action == "clan_joined" and panel == "clan" and clan_from_book:
 			_close_clan()
+		if panel == "building_use" and code in ["fort_ladder_ascending", "fort_ladder_descending"]:
+			toggle_panel("")
 		if panel == "resident_book" and is_instance_valid(resident_book):
 			resident_book.show_message(text)
 		if code.get_slice(":", 0) in ["placed", "fence_placed"] and not selected_build.is_empty():
@@ -1910,7 +1955,8 @@ func _physics_process(delta: float) -> void:
 			_update_bow_reticle()
 		else:
 			_end_bow_draw()
-	var blocked := _modal_open() or panel in ["inventory", "clan", "hero"] or (panel == "resident_book" and not resident_zone_selecting)
+	var climbing := player_record().has("fort_climb")
+	var blocked := climbing or _modal_open() or panel in ["inventory", "clan", "hero"] or (panel == "resident_book" and not resident_zone_selecting)
 	var map_direction := Vector2.ZERO
 	if not blocked and not get_viewport().gui_get_focus_owner() is LineEdit:
 		map_direction = _movement_direction()
@@ -1940,7 +1986,7 @@ func _physics_process(delta: float) -> void:
 		prediction.sent(session.send_move(move[0], running, blocking, crouching), move[0], running, blocking, crouching)
 	if not session.server_mode:
 		prediction.advance(delta)
-		if prediction.active:
+		if prediction.active and not climbing and not player_record().has("fort_stand"):
 			view.lead_player(prediction.position)
 	_mark_trench(blocked)
 	if felling == Vector2i.MAX or blocked:
@@ -3051,6 +3097,19 @@ func _manual_build(id: String) -> void:
 
 func _trap_detail(building: Dictionary) -> String:
 	match str(building.type):
+		"log_trap":
+			if building.has("sprung"):
+				var wait := ceili(float(building.get("reload_at", 0.0)) - float(frame.get("game_time", 0.0)))
+				if wait > 0:
+					return loc("Перезарядка · ещё %d с", "Reloading · %d s left") % wait
+				var pocket: Dictionary = frame.get("available_materials", {})
+				if int(pocket.get("wood", 0)) < 2 and float(building.hp) <= 1.0:
+					return loc("Не хватает двух единиц древесины", "Two wood are needed to reload")
+				return loc("После срабатывания · зарядите брёвна повторно", "Triggered · reload the logs")
+			return loc("Готово · брёвна поражают группу и отбрасывают врагов", "Ready · logs damage and knock back a group")
+		"stake_trench":
+			return loc("Колья замедляют и ранят врагов. Прочность %d / %d", "Stakes slow and wound enemies. Durability %d / %d") % [
+				roundi(float(building.hp)), roundi(float(Economy.BUILDINGS.stake_trench.hit_points))]
 		"spike_pit":
 			if building.has("sprung"):
 				return loc("Яма открыта, враги её обходят. Накройте её снова.", "The pit is open and enemies walk around it. Cover it again.")
@@ -3085,8 +3144,11 @@ func _refresh_building_use() -> void:
 	var sections_left := _fence_sections_left(building)
 	var needs_repair := _building_needs_repair(building)
 	if not upgrade_to.is_empty() and not needs_repair:
-		detail = loc("Улучшение до уровня 2 · %s\nГотовность %d%%", "Upgrading to level 2 · %s\nProgress %d%%") % [
-			hud.building_name(upgrade_to), roundi(float(building.get("upgrade_progress", 0.0)))]
+		var project: Dictionary = building.get("fort_project", {})
+		var upgrade_title := loc("Установка баллисты", "Mounting a ballista") if project.get("mount", false) else (
+			loc("Улучшение до уровня %d", "Upgrading to level %d") % int(project.get("tier", 2)))
+		detail = loc("%s · %s\nГотовность %d%%", "%s · %s\nProgress %d%%") % [
+			upgrade_title, hud.building_name(upgrade_to), roundi(float(building.get("upgrade_progress", 0.0)))]
 		var label := loc("Остановить улучшение", "Stop upgrade") if working else loc("Продолжить улучшение", "Continue upgrade")
 		actions.append([label, "work_stop" if working else "work"])
 	elif sections_left > 0 and not needs_repair:
@@ -3151,22 +3213,48 @@ func _refresh_building_use() -> void:
 				actions.append([loc("Убрать отметку", "Hide marker") if building.get("marked", true) else loc("Показать отметку", "Show marker"), "mark"])
 		if Pack.is_workstation(kind):
 			actions.append([loc("Открыть грядку", "Open plot") if kind == "garden" else loc("Открыть рецепты", "Open recipes"), "recipes"])
-		if kind == "wood_fence" and upgrade_to.is_empty():
-			var stone_fence: Resource = Economy.BUILDINGS.get("stone_fence")
-			if stone_fence != null:
-				var pocket: Dictionary = frame.get("available_materials", frame.get("inventory", {}))
-				detail += "\n" + loc("Улучшение до уровня 2 · есть / нужно\n%s", "Upgrade to level 2 · have / need\n%s") % hud.cost_text(stone_fence.cost(), pocket)
-				for required: String in stone_fence.requires:
-					if not bool(frame.get("completed", {}).get(required, false)):
-						detail += "\n" + loc("Сначала достройте: %s", "Complete first: %s") % hud.building_name(required)
-				actions.append([loc("Улучшить до каменного забора", "Upgrade to stone fence"), "upgrade_fence"])
 	if progress >= 100.0 and kind in Places.BLESSED and frame.get("boons", {}).has("walls"):
 		detail += "\n" + loc("Благословение святилища: выдерживает в полтора раза больше ударов", "Blessing of the shrine: takes half again as many blows")
 	var title := ""
 	if kind == "player_house" and not str(building.get("keeper_name", "")).is_empty():
 		title = loc("Дом хранителя · %s", "Keeper’s house · %s") % building.keeper_name
+	var forts = Fortifications
+	if forts.supports(building) and progress >= 100.0:
+		var tier: int = forts.level(building)
+		if tier < forts.MAX_LEVEL and upgrade_to.is_empty():
+			var next_hp: int = roundi(forts.new_strength(building, tier + 1))
+			detail += "\n" + loc("Уровень %d → %d · прочность %d → %d", "Level %d → %d · durability %d → %d") % [
+				tier, tier + 1, roundi(forts.new_strength(building, tier)), next_hp]
+			detail += "\n" + hud.cost_text(forts.upgrade_price(building), frame.get("available_materials", {}))
+			actions.append([loc("Укрепить", "Fortify"), "fortify"])
+		if forts.deck_height(building) > 0.0:
+			var hero := player_record()
+			var aboard: bool = hero.get("fort_stand") == active_building
+			var climb_action := "descend_fort" if aboard else "ascend_fort"
+			if not forts.is_wall_deck(building):
+				actions.append([loc("Спуститься", "Descend") if aboard else loc("Подняться", "Climb"), climb_action])
+			elif building.has("fort_ladder"):
+				var at_foot: bool = player_position().distance_to(point(building) + Vector2(forts.WallLadder.direction(building))) <= forts.WallLadder.FOOT_REACH
+				var label := loc("Спуститься по лестнице", "Climb down the ladder") if aboard else loc("Подняться по лестнице", "Climb up the ladder")
+				actions.append([label, climb_action, strategy or (not aboard and (not at_foot or hero.has("fort_stand")))])
+				if near and at_foot and not hero.has("fort_stand") and not strategy:
+					actions.append([loc("Снять лестницу", "Remove ladder"), "remove_fort_ladder"])
+				elif not aboard and not strategy:
+					detail += "\n" + loc("Подойдите к основанию лестницы.", "Stand at the foot of the ladder.")
+			else:
+				detail += "\n" + loc("Лестница · %s", "Ladder · %s") % hud.cost_text(forts.LADDER_COST, frame.get("available_materials", {}))
+				detail += "\n" + loc("Подойдите к стене с той стороны, где нужна лестница.", "Approach the wall from the side where you want the ladder.")
+				actions.append([loc("Поставить лестницу", "Install ladder"), "install_fort_ladder", strategy or not near or hero.has("fort_stand")])
+			actions.append([loc("Назначить или отозвать лучника", "Post or recall archer"), "post_wall_guard"])
+		if forts.can_mount(building) and upgrade_to.is_empty():
+			detail += "\n" + loc("Крепление для баллисты · %s", "Ballista mount · %s") % hud.cost_text(forts.MOUNT_COST, frame.get("available_materials", {}))
+			actions.append([loc("Установить баллисту", "Mount ballista"), "mount_ballista"])
 	if fence:
-		var level := 1 if kind == "wood_fence" else 2
+		var ladder: Dictionary = frame.get("raid", {}).get("ladders", {}).get(active_building, {})
+		if not ladder.is_empty():
+			detail += "\n" + loc("Осадная лестница · прочность %d", "Siege ladder · durability %d") % int(ladder.hp)
+			actions.push_front([loc("Ударить по лестнице", "Strike ladder"), "break_ladder"])
+		var level: int = Fortifications.level(building)
 		detail = loc("Уровень %d", "Level %d") % level + "\n" + detail
 		if Placement.is_gate(building):
 			title = loc("Деревянные ворота", "Wooden gate") if kind == "wood_fence" else loc("Каменные ворота", "Stone gate")
@@ -3178,6 +3266,15 @@ func _refresh_building_use() -> void:
 					detail += "\n" + message("gate_straight_required")
 				else:
 					actions.push_front([loc("Расширить до трёх секций", "Widen to three sections"), "convert_gate"])
+			if building.get("oil_cauldron", false):
+				var wait := ceili(maxf(0.0, float(building.get("oil_ready_at", 0.0)) - float(frame.get("game_time", 0.0))))
+				detail += "\n" + (loc("Котёл готов", "Cauldron ready") if wait == 0 else loc("Котёл · перезарядка %d с", "Cauldron · reload %d s") % wait)
+				actions.append([loc("Вылить масло", "Pour oil"), "pour_oil", wait > 0])
+				actions.append([loc("Перейти на ручное управление", "Set manual control") if building.get("oil_guard", false)
+					else loc("Разрешить стражнику выливать масло", "Let a guard pour oil"), "oil_guard"])
+			elif GateDefenses.can_install(building):
+				detail += "\n" + hud.cost_text(GateDefenses.INSTALL, frame.get("available_materials", {}))
+				actions.append([loc("Установить котёл", "Install cauldron"), "install_oil"])
 			var open := Placement.gate_open(building)
 			if view.bridges.has(active_building):
 				detail += "\n" + (loc("Мост опущен", "The bridge is down") if open else loc("Мост поднят", "The bridge is up"))

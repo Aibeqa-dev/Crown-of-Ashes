@@ -7,6 +7,7 @@ const Clans = preload("res://scripts/clans.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const Engines = preload("res://scripts/siege_engines.gd")
+const Tactics = preload("res://scripts/raid_tactics.gd")
 const KNIFE := "stone_knife"
 const KINDS := {
 	"shieldman": {
@@ -33,6 +34,42 @@ const KINDS := {
 		"from": 4, "every": 3, "most": 3,
 		"weapon": "bow", "health": 36.0, "damage": 9.0, "structure": 0.6, "pace": 1.0,
 		"loot": {"arrow": 5, "feather": 1},
+	},
+	"berserker": {
+		"ru": "Костолом", "en": "Bonebreaker", "omen_ru": "К поселению приближается Костолом.", "omen_en": "Bonebreaker is approaching.",
+		"tip_ru": "В ярости раненый бьёт быстрее", "tip_en": "A wounded berserker attacks faster",
+		"from": 8, "every": 4, "most": 2, "weapon": "war_axe", "health": 74.0, "damage": 14.0,
+		"structure": 1.25, "pace": 1.05, "loot": {"leather": 2},
+	},
+	"sapper": {
+		"ru": "Петлерез", "en": "Snarecutter", "omen_ru": "К поселению приближается Петлерез.", "omen_en": "Snarecutter is approaching.",
+		"tip_ru": "Обезвреживает капканы и ямы. Сбейте ему работу ударом", "tip_en": "Defuses jaws and pits. Interrupt his work with a hit",
+		"from": 9, "every": 4, "most": 2, "weapon": "hammer", "health": 56.0, "damage": 8.0,
+		"structure": 0.85, "pace": 1, "loot": {"rope": 2},
+	},
+	"armored": {
+		"ru": "Стальная спина", "en": "Ironback", "omen_ru": "К поселению приближается Стальная спина.", "omen_en": "Ironback is approaching.",
+		"tip_ru": "Броня держит стрелы. Используйте тяжёлое оружие", "tip_en": "Armor stops arrows. Use heavy weapons",
+		"from": 10, "every": 4, "most": 3, "weapon": "maul", "health": 102.0, "damage": 15.0,
+		"structure": 2.4, "pace": 0.7, "loot": {"iron_ingot": 2},
+	},
+	"standard_bearer": {
+		"ru": "Страж штандарта", "en": "Standard guard", "omen_ru": "К поселению приближается Страж штандарта.", "omen_en": "Standard guard is approaching.",
+		"tip_ru": "Его знамя уменьшает урон по соседним варварам", "tip_en": "His banner reduces damage to nearby raiders",
+		"from": 11, "every": 5, "most": 1, "weapon": "iron_sword", "health": 60.0, "damage": 10.0,
+		"structure": 1, "pace": 0.9, "loot": {"cloth": 2},
+	},
+	"drummer": {
+		"ru": "Гулкий шаг", "en": "Drumstep", "omen_ru": "К поселению приближается Гулкий шаг.", "omen_en": "Drumstep is approaching.",
+		"tip_ru": "Под бой барабана соседние варвары бегут быстрее", "tip_en": "Drums quicken nearby raiders",
+		"from": 12, "every": 5, "most": 1, "weapon": "stone_knife", "health": 50.0, "damage": 8.0,
+		"structure": 0.7, "pace": 0.95, "loot": {"leather": 2},
+	},
+	"ladderman": {
+		"ru": "Стенной лазутчик", "en": "Wall climber", "omen_ru": "К поселению приближается Стенной лазутчик.", "omen_en": "Wall climber is approaching.",
+		"tip_ru": "Ставит лестницу. Сломайте её, пока варвары не перелезли", "tip_en": "Raises a ladder. Break it before raiders climb over",
+		"from": 13, "every": 4, "most": 2, "weapon": "axe", "health": 65.0, "damage": 10.0,
+		"structure": 1, "pace": 0.92, "loot": {"wood": 2},
 	},
 }
 ## The shield covers this much to both sides, and lets through only a little.
@@ -108,6 +145,7 @@ static func act(raids: RefCounted, sim: RefCounted, raid: Dictionary, anchor: Ve
 		"shieldman": return _face_foe(raids, sim, bandit, targets)
 		"arsonist": return _burn(raids, sim, raid, anchor, id, bandit)
 		"bowman": return _shoot(raids, sim, raid, id, bandit, targets)
+		"sapper": return Tactics.sap(raids, sim, raid, id, bandit)
 	return false
 
 # -- shieldman ----------------------------------------------------------------
@@ -145,6 +183,9 @@ static func blocks(sim: RefCounted, id: String, bandit: Dictionary, from: Vector
 
 ## A wounded raider loses the aim.
 static func hurt(sim: RefCounted, bandit: Dictionary) -> void:
+	if bandit.erase("disarm"):
+		bandit.sapper_retry = sim.clock + 1.5
+	bandit.erase("ladder_work")
 	if bandit.erase("aim"):
 		bandit.attack_at = maxf(float(bandit.get("attack_at", 0.0)), sim.clock + SPOILED)
 
@@ -366,6 +407,6 @@ static func _land_arrow(raids: RefCounted, sim: RefCounted, missile: Dictionary)
 			best = distance
 			guard = npc
 	if not guard.is_empty():
-		raids.damage_guard(sim, guard, float(missile.power))
+		raids.damage_guard(sim, guard, float(missile.power) * sim.fort_cover(guard))
 	elif not hero.is_empty():
-		sim.damage_player(hero, float(missile.power) * Clans.bonus(sim.clan_of(sim.settlement_owner(hero)), "raid_damage"))
+		sim.damage_player(hero, float(missile.power) * sim.fort_cover(sim.data.players[hero]) * Clans.bonus(sim.clan_of(sim.settlement_owner(hero)), "raid_damage"))

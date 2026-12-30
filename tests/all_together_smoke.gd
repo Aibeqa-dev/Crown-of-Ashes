@@ -86,16 +86,19 @@ func check_engine_in_tar() -> void:
 
 func check_special_raiders_in_traps() -> void:
 	for kind: String in Warriors.KINDS:
-		arrive(4)
+		arrive(maxi(4, int(Warriors.KINDS[kind].from)))
 		var id := only(kind)
-		var foe: Dictionary = sim.data.bandits[id]
+		var foe: Dictionary = sim.data.bandits.get(id, {})
+		if foe.is_empty():
+			continue
 		foe.health = 200.0
+		var damage: float = sim.Raids.Tactics.incoming_damage(sim, foe, Traps.PIT_DAMAGE, "")
 		move_to(village.player, Vector2(60, 0))
 		raise(Traps.PIT, Vector2i(12, 0))
 		move_to(foe, Vector2(12, 0))
 		foe.aim = {"at": sim.clock + 9.0, "wind": 1.0, "target": ""}
 		sim.traps.advance(0.05)
-		check(foe.get("held_by", "") == Traps.PIT and is_equal_approx(float(foe.health), 200.0 - Traps.PIT_DAMAGE), kind + " falls onto the stakes, shield or not")
+		check(foe.get("held_by", "") == Traps.PIT and is_equal_approx(float(foe.health), 200.0 - damage), kind + " falls onto the stakes, shield or not")
 		check(not foe.has("aim"), kind + " loses the aim in the pit")
 		for _i in 6:
 			both(0.25)

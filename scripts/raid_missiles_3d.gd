@@ -67,11 +67,11 @@ func _create(missile: Dictionary) -> Dictionary:
 			node.scale = Vector3.ONE * BOLT_SCALE
 	add_child(node)
 	return {"node": node, "torch": torch, "bolt": missile.kind == "bolt", "from": Vector2(missile.from[0], missile.from[1]), "to": Vector2(missile.to[0], missile.to[1]),
-		"at": float(missile.at), "flight": maxf(0.05, float(missile.flight)), "puff_at": 0.0,
+		"at": float(missile.at), "flight": maxf(0.05, float(missile.flight)), "puff_at": 0.0, "height": float(missile.get("height", 0.0)),
 		"lift": LIFT.torch if torch else LIFT.bolt if missile.kind == "bolt" else (LIFT.high if missile.get("high", false) else LIFT.flat)}
 
 func _spot(missile: Dictionary, share: float) -> Vector3:
-	var start: Vector3 = _ground.call(missile.from) + Vector3.UP * (BOLT_START if missile.bolt else START)
+	var start: Vector3 = _ground.call(missile.from) + Vector3.UP * ((BOLT_START if missile.bolt else START) + float(missile.height))
 	var finish: Vector3 = _ground.call(missile.to) + Vector3.UP * (HOUSE_HEIGHT if missile.torch else 0.10)
 	return start.lerp(finish, share) + Vector3.UP * float(missile.lift) * 4.0 * share * (1.0 - share)
 

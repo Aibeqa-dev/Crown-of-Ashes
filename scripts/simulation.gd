@@ -43,6 +43,10 @@ const Prologue = preload("res://scripts/prologue.gd")
 const Places = preload("res://scripts/rare_places.gd")
 const Village = preload("res://scripts/lost_village.gd")
 const Ballistas = preload("res://scripts/ballista_system.gd")
+const Fortifications = preload("res://scripts/fortifications.gd")
+const GateDefenses = preload("res://scripts/gate_defenses.gd")
+const RaidRewards = preload("res://scripts/raid_rewards.gd")
+const RaidStats = preload("res://scripts/raid_statistics.gd")
 const BUILDINGS := Economy.BUILDINGS
 const REACH := 2.25
 const TERRITORY := Placement.TERRITORY
@@ -90,6 +94,7 @@ const MORALE_PER_DAMAGE := 0.4
 const HIT_MORALE := 5.0
 const VICTORY_MORALE := 15.0
 const COMMAND_INTERVALS := {
+	"choose_raid_reward": 0.25,
 	"gather": 0.30, "mine": 0.50, "attack": 0.64, "found": 0.40, "build": 0.30,
 	"rescue": 0.35, "open_chest": 0.35, "light_brazier": 0.35, "tend": 0.35, "transfer": 0.16, "order": 0.22, "slot_move": 0.10,
 	"stock_move": 0.10, "home_store": 0.16, "resident_item_move": 0.10,
@@ -404,20 +409,36 @@ func grant_xp(id: String, amount: int) -> void:
 		emit_world_sound("level-up", position(hero))
 
 ## Online heroes of a settlement, for experience that the whole village earns.
-func grant_settlement_xp(owner: String, amount: int) -> void:
+func grant_settlement_xp(owner: String, amount: int, from_raid := false) -> void:
 	for id: String in sessions.values():
 		if settlement_owner(id) == owner:
-			grant_xp(id, amount)
+			grant_combat_xp(id, amount, from_raid)
 
-func _grant_kill(actor: Dictionary, amount: int) -> void:
+func grant_combat_xp(id: String, amount: int, from_raid: bool) -> void:
+	var old := int(data.players.get(id, {}).get("xp", 0))
+	grant_xp(id, amount)
+	if not from_raid or not data.players.has(id):
+		return
+	var actual := int(data.players[id].get("xp", 0)) - old
+	if actual <= 0:
+		return
+	var active: Dictionary = data.first_raid
+	if active.has("td_stats"):
+		RaidStats.xp(active, actual)
+	else:
+		var report: Dictionary = data.get("td_reports", {}).get(active.owner, {})
+		if report.get("id") == active.id:
+			report.experience = int(report.experience) + actual
+
+func _grant_kill(actor: Dictionary, amount: int, from_raid := false) -> void:
 	var slayer := hero_id(actor)
 	if slayer.is_empty():
 		return
-	grant_xp(slayer, amount)
+	grant_combat_xp(slayer, amount, from_raid)
 	for id: String in sessions.values():
 		if id != slayer and settlement_owner(id) == settlement_owner(slayer) \
 				and position(data.players[id]).distance_to(position(actor)) <= Heroes.SHARE_RADIUS:
-			grant_xp(id, roundi(amount * Heroes.SHARE))
+			grant_combat_xp(id, roundi(amount * Heroes.SHARE), from_raid)
 
 func learn_skill(player: Dictionary, skill: String) -> String:
 	var problem := Heroes.learn_problem(player, skill)
@@ -550,6 +571,10 @@ func fighter_ids(owner: String) -> Array[String]:
 			ids.append(id)
 	return ids
 
+func fighter_capacity(owner: String) -> int:
+	return Clans.fighter_limit(int(data.raids_repelled.get(owner, 0))) + RaidRewards.rank(data, owner, "guard_slots") \
+		+ RaidRewards.rank(data, owner, "recruit")
+
 func hire_fighter(owner: String, player: Dictionary) -> String:
 	var clan := clan_of(owner)
 	if clan.is_empty():
@@ -561,15 +586,19 @@ func hire_fighter(owner: String, player: Dictionary) -> String:
 	if not near_ledger(player, entrance):
 		return "near_altar"
 	var hired := fighter_ids(owner).size()
-	if hired >= Clans.fighter_limit(int(data.raids_repelled.get(owner, 0))):
+	if hired >= fighter_capacity(owner):
 		return "fighter_limit"
-	var payment := prepare_payment(owner, player, Clans.FIGHTER_COST)
-	if payment.is_empty():
-		return "cost"
-	commit_payment(player, payment)
+	var rewards := RaidRewards.state(data, owner)
+	if int(rewards.vouchers) > 0:
+		rewards.vouchers = int(rewards.vouchers) - 1
+	else:
+		var payment := prepare_payment(owner, player, Clans.FIGHTER_COST)
+		if payment.is_empty():
+			return "cost"
+		commit_payment(player, payment)
 	var place := _clear_standing_cell(entrance, entrance)
 	var id := next_id("n")
-	var health: float = Clans.FIGHTERS[clan].health
+	var health: float = Clans.FIGHTERS[clan].health * RaidRewards.factor(data, owner, "guard_hp")
 	data.npcs[id] = {
 		"owner": owner, "name": Clans.FIGHTER_NAMES[posmod(hash([owner, hired, int(data.seed)]), Clans.FIGHTER_NAMES.size())],
 		"fighter": clan, "x": place.x, "y": place.y, "health": health, "max_health": health, "role": "guard",
@@ -644,12 +673,20 @@ func login(peer: int, token: String, display_name: String, appearance: Dictionar
 		var fallback := Vector2i(int(player.spawn_x), int(player.spawn_y))
 		var cell := Vector2i(position(player).round())
 		var building: Dictionary = data.buildings.get(footprint.get(cell, ""), {})
-		if not building.is_empty() and not can_move(position(player), true):
+		var on_deck: bool = player.get("fort_stand") == footprint.get(cell, "") and Fortifications.deck_height(building) > 0.0
+		# Saved wall positions can predate ladders or refer to a section with no descent.
+		var exit_wall: bool = on_deck and Fortifications.is_wall_deck(building) and not building.has("fort_ladder")
+		if not player.has("fort_climb") and (not on_deck or exit_wall) and not building.is_empty() and not can_move(position(player), true):
 			var exit_point := _clear_standing_cell(cell, fallback)
 			player.x = exit_point.x
 			player.y = exit_point.y
+			player.erase("fort_stand")
+			player.erase("fort_height")
 		if int(data.layout) == World.LARGE_LAYOUT:
-			rescue.ensure_near(world.find_spawn(0))
+			var start: Vector2i = world.find_spawn(0)
+			rescue.ensure_near(start)
+			if not data.has("expedition_sites"):
+				Sites.seed_near(self, start)
 		else:
 			var altar := altar_id(settlement_owner(id))
 			rescue.ensure_near(fallback if altar.is_empty() else entrance_of(data.buildings[altar]))
@@ -779,6 +816,12 @@ func advance(delta: float) -> void:
 	for id in intents:
 		var player: Dictionary = data.players[id]
 		var intent: Dictionary = intents[id]
+		if player.has("fort_climb"):
+			if fallen.has(id):
+				Fortifications.cancel_climb(self, player)
+			else:
+				Fortifications.advance_climb(self, player)
+			continue
 		var current := clock < float(intent.get("input_until", 0.0))
 		var direction: Vector2 = intent.get("direction", Vector2.ZERO) if current else Vector2.ZERO
 		var point := position(player)
@@ -828,6 +871,12 @@ func advance(delta: float) -> void:
 		var others: Array[Vector3] = []
 		if step != Vector2.ZERO:
 			others = Obstacles.loose(point, _standing_sites(), rescue.overview(point), data.captives)
+		if player.has("fort_stand"):
+			for _index in steps:
+				Fortifications.walk(self, player, settlement_owner(id), step)
+			intent.running = false
+			player.stamina = minf(100.0, float(player.stamina) + 10.0 * delta)
+			continue
 		# Nobody crawls into deep water.
 		var swims := not dashing and not shoved and not fallen.has(id)
 		for _index in steps:
@@ -931,13 +980,14 @@ func active_block(id: String) -> bool:
 	var intent: Dictionary = intents.get(id, {})
 	var player: Dictionary = data.players[id]
 	return intent.get("block", false) and clock < float(intent.get("input_until", 0.0)) \
-		and not is_prone(id) and player.stamina > 8.0 and not afloat(position(player))
+		and not player.has("fort_climb") and not is_prone(id) and player.stamina > 8.0 and not afloat(position(player))
 
 ## Sneaking takes firm ground under the feet, so neither snow nor water allows it.
 func is_crouching(id: String) -> bool:
 	var intent: Dictionary = intents.get(id, {})
 	return intent.get("crouch", false) and clock < float(intent.get("input_until", 0.0)) \
-		and snow_stage(id).is_empty() and _dash_direction(intent) == Vector2.ZERO and not in_water(position(data.players[id]))
+		and not data.players[id].has("fort_climb") and snow_stage(id).is_empty() \
+		and _dash_direction(intent) == Vector2.ZERO and not in_water(position(data.players[id]))
 
 ## Whether somebody who sees a walking hero this far away notices this one.
 func notices(id: String, distance: float, sight: float) -> bool:
@@ -1106,6 +1156,8 @@ func command(peer: int, action: String, args: Array) -> String:
 		return "" if action in ["bow_cancel", "work_stop"] else "fallen"
 	if prologue.holds(self, id) and action != "wake_up":
 		return ""
+	if player.has("fort_climb"):
+		return "" if action in ["bow_cancel", "work_stop"] else "fort_ladder_busy"
 	if action in HAND_ACTIONS and is_prone(id):
 		return "" if fallen.is_rising(id) else "in_snow"
 	if action in HAND_ACTIONS:
@@ -1124,6 +1176,9 @@ func command(peer: int, action: String, args: Array) -> String:
 		return ""
 	intent[action] = clock + COMMAND_INTERVALS[action]
 	match action:
+		"choose_raid_reward":
+			if args.size() == 2 and args[0] is String and args[1] is String and args[0].length() <= 96 and args[1].length() <= 32:
+				return RaidRewards.vote(self, owner, id, args[0], args[1])
 		"gather":
 			if args.size() == 1 and args[0] is Vector2i and safe_cell(args[0]):
 				return gather(id, player, args[0])
@@ -1497,7 +1552,11 @@ func strike_deposit(actor: Dictionary, cell: Vector2i, kind: String, rule: Dicti
 		var quantity := mini(left, world.resource_amount(cell, kind))
 		if tree:
 			quantity = ceili(quantity * Clans.bonus(clan_of_actor(actor), "logs"))
-		var extra := quantity * Heroes.gain(actor, "bounty")
+		var yield_owner := str(actor.get("owner", ""))
+		if yield_owner.is_empty() and not data.get("raid_rewards", {}).is_empty():
+			yield_owner = settlement_owner(hero_id(actor))
+		var gain := RaidRewards.rank(data, yield_owner, "wood_yield" if tree else "stone_yield") if tree or item == "stone" else 0
+		var extra := quantity * (Heroes.gain(actor, "bounty") + gain / 100.0)
 		if extra > 0.0:
 			# The part of a piece decides how likely one more piece is, so every rank pays off.
 			quantity += floori(extra) + int(_combat_rng.randf() < fposmod(extra, 1.0))
@@ -1875,7 +1934,7 @@ func build(id: String, player: Dictionary, kind: String, cell: Vector2i, turns: 
 	var problem := Placement.preview(world, frame, id, kind, cell, resource_left, turns)
 	if not problem.is_empty():
 		return problem
-	var price: Dictionary = BUILDINGS[kind].cost()
+	var price := Placement.discounted(BUILDINGS[kind].cost(), RaidRewards.rank(data, owner, "build_price") / 100.0)
 	var payment := prepare_payment(owner, player, price)
 	if payment.is_empty():
 		return "cost"
@@ -1891,11 +1950,14 @@ func build_fence_line(actor: String, player: Dictionary, kind: String, first: Ve
 	var problem := Placement.preview_fence_line(world, frame, actor, kind, path, resource_left)
 	if not problem.is_empty():
 		return problem
-	var payment := prepare_payment(owner, player, Placement.fence_cost(kind, path.size()))
+	var unit_price := Placement.discounted(BUILDINGS[kind].cost(), RaidRewards.rank(data, owner, "build_price") / 100.0)
+	var price := {}
+	for item: String in unit_price:
+		price[item] = int(unit_price[item]) * path.size()
+	var payment := prepare_payment(owner, player, price)
 	if payment.is_empty():
 		return "cost"
 	commit_payment(player, payment)
-	var unit_price: Dictionary = BUILDINGS[kind].cost()
 	var line := ""
 	for index in path.size():
 		var id := place_building(owner, kind, path[index], unit_price, 0, actor)
@@ -1921,7 +1983,7 @@ func demolish(id: String, player: Dictionary, building_id: String) -> String:
 		if left > 0:
 			building.stock[item] = int(building.stock.get(item, 0)) + left
 	var spilled := Items.count(building.stock) > 0
-	_destroy_building(building_id, building)
+	_destroy_building(building_id, building, false)
 	return "demolished_spilled" if spilled else "demolished"
 
 func _placement_frame(owner: String, player: Dictionary) -> Dictionary:
@@ -1934,6 +1996,7 @@ func _placement_frame(owner: String, player: Dictionary) -> Dictionary:
 		"known_settlements": data.settlements, "own_settlement": data.settlements.get(owner, {}), "settlement_owner": owner,
 		"center_rebuild_required": center_rebuild_required(owner), "center_rebuild_placed": center_rebuild_placed(owner),
 		"completed": status.completed, "build_counts": status.counts,
+		"construction_discount": RaidRewards.rank(data, owner, "build_price") / 100.0,
 		"available_materials": available_materials(owner, player)}
 
 func center_rebuild_required(owner: String) -> bool:
@@ -1950,7 +2013,7 @@ func construction_allowed(building: Dictionary) -> bool:
 	return building.type == "settlement_center" and is_same(building, data.buildings.get(settlement.center_rebuild_site))
 
 func building_needs_repair(building: Dictionary) -> bool:
-	return float(building.progress) >= 100.0 and float(building.hp) < float(BUILDINGS[building.type].hit_points)
+	return float(building.progress) >= 100.0 and RepairCost.missing(building) > 0.001
 
 ## Whether there is enough to mend at least the next point of strength.
 func can_pay_repair(building: Dictionary, player := {}) -> bool:
@@ -2367,16 +2430,67 @@ func use_building(actor: String, player: Dictionary, id: String, verb: String) -
 	var building: Dictionary = data.buildings.get(id, {})
 	if building.is_empty() or building.owner != owner:
 		return "denied"
+	match verb:
+		"break_ladder":
+			return Raids.Tactics.hit_ladder(self, data.first_raid, player, id)
+		"install_fort_ladder", "remove_fort_ladder":
+			if is_prone(actor):
+				return "denied"
+			if verb == "install_fort_ladder":
+				return Fortifications.install_ladder(self, owner, player, building)
+			return Fortifications.remove_ladder(self, player, id, building)
+		"ascend_fort", "descend_fort":
+			var down := verb == "descend_fort"
+			if Fortifications.is_wall_deck(building):
+				if is_prone(actor):
+					return "denied"
+				var result := Fortifications.climb_wall(self, player, id, building, down)
+				if player.has("fort_climb"):
+					trenches.stop(actor)
+					river.stop(actor)
+					for field in ["work_on", "work_line", "bow_draw"]:
+						intents[actor].erase(field)
+					intents[actor].running = false
+					intents[actor].input_until = clock
+				return result
+			if down:
+				return "fort_descended" if player.get("fort_stand") == id and Fortifications.descend(self, player) else "denied"
+			return Fortifications.ascend(self, player, owner, id)
 	if not near_entrance(player, building):
 		return "near_entrance"
 	if float(building.progress) < 100.0:
 		return "building_incomplete"
+	if verb in ["install_oil", "oil_guard", "pour_oil"]:
+		return GateDefenses.use(self, owner, player, building, verb)
+	if verb in ["fortify", "mount_ballista"]:
+		return Fortifications.begin(self, owner, player, building, verb == "mount_ballista")
+	if verb == "post_wall_guard":
+		return post_wall_guard(owner, id)
 	if Homes.is_house(building):
 		Homes.enter(self, building, actor)
 	return Services.use(self, owner, player, id, verb)
 
+func post_wall_guard(owner: String, id: String) -> String:
+	var building: Dictionary = data.buildings[id]
+	if Fortifications.deck_height(building) <= 0.0:
+		return "denied"
+	for npc: Dictionary in data.npcs.values():
+		if npc.get("fort_stand") == id or npc.get("fort_order") == id:
+			Fortifications.descend(self, npc)
+			npc.erase("fort_order")
+			return "fort_descended"
+	for resident in fighter_ids(owner):
+		var npc: Dictionary = data.npcs[resident]
+		var fighter: Dictionary = Clans.FIGHTERS.get(npc.get("fighter", ""), {})
+		if fighter.has("reach") and not npc.has("fort_order") and not npc.has("fort_stand"):
+			npc.fort_order = id
+			worker_system.routes.erase(resident)
+			return "fort_guard_order"
+	return "fort_needs_guard"
+
 func index_building(id: String) -> void:
 	var building: Dictionary = data.buildings[id]
+	RaidRewards.apply_to_structure(data, building)
 	building.width = int(building.get("width", 1))
 	building.height = int(building.get("height", 1))
 	building.stock = building.get("stock", {})
@@ -2895,11 +3009,14 @@ func _damage_building(id: String, damage: float) -> String:
 		damage /= Places.BLESSED_STRENGTH
 	building.hp = maxf(0.0, float(building.hp) - damage)
 	if float(building.hp) > 0.0:
+		RaidStats.building_hit(data.first_raid, id, building, false)
 		return "building_hit"
 	_destroy_building(id, building)
 	return "building_destroyed"
 
-func _destroy_building(id: String, building: Dictionary) -> void:
+func _destroy_building(id: String, building: Dictionary, count_loss := true) -> void:
+	if count_loss:
+		RaidStats.building_hit(data.first_raid, id, building, true)
 	for cell: Vector2i in Placement.building_cells(building):
 		if footprint.get(cell) == id:
 			footprint.erase(cell)
@@ -2907,6 +3024,14 @@ func _destroy_building(id: String, building: Dictionary) -> void:
 	yards.touch()
 	_route_footprint_dirty = true
 	_bridges_changed = true
+	for group in [data.players, data.npcs]:
+		for record: Dictionary in group.values():
+			if record.get("fort_climb", {}).get("wall") == id:
+				Fortifications.cancel_climb(self, record)
+				record.health = maxf(1.0, float(record.health) - 12.0)
+			elif record.get("fort_stand") == id:
+				Fortifications.descend(self, record)
+				record.health = maxf(1.0, float(record.health) - 12.0)
 	var owner: String = building.owner
 	var owned: Array = by_owner.get(owner, [])
 	owned.erase(id)
@@ -3102,8 +3227,12 @@ func _attack_path_clear(origin: Vector2, target: Vector2, building_id: String, r
 			next.y += interval.y
 	return _attack_cell_clear(cell, building_id, ranged) and _attack_cell_clear(Vector2i((target + Vector2.ONE * 0.5).floor()), building_id, ranged)
 
-func can_shoot(origin: Vector2, target: Vector2) -> bool:
-	return _attack_path_clear(origin, target, "", true)
+func can_shoot(origin: Vector2, target: Vector2, fort := "") -> bool:
+	return _attack_path_clear(origin, target, fort, true)
+
+func fort_cover(actor: Dictionary) -> float:
+	var building: Dictionary = data.buildings.get(actor.get("fort_stand", ""), {})
+	return 1.0 if building.is_empty() else Fortifications.below_damage(building)
 
 func _attack_cell_clear(cell: Vector2i, building_id: String, ranged: bool) -> bool:
 	if not building_id.is_empty() and footprint.get(cell) == building_id:
@@ -3122,12 +3251,12 @@ func _bow_hit(player: Dictionary, direction: Vector2, target_id: String) -> Stri
 		return "miss"
 	if offset.length_squared() > 0.0064 and direction.normalized().dot(offset.normalized()) <= BOW_TARGET_AIM_DOT:
 		return "miss"
-	if not _attack_path_clear(origin, position(target), "", true):
+	if not _attack_path_clear(origin, position(target), str(player.get("fort_stand", "")), true):
 		return "miss"
 	if data.bandits.has(target_id):
 		var power := Items.BOW_DAMAGE * Raids.Engines.factor(target.get("variant", ""), "bow", true)
 		traps.light_with_arrow(origin, position(target))
-		return _hit_bandit(player, target_id, strike_damage(player, power), origin, true)
+		return _hit_bandit(player, target_id, strike_damage(player, power), origin, true, "bow")
 	return _hit_animal(player, target_id, strike_damage(player, Items.BOW_DAMAGE), origin)
 
 ## An arrow shot at tar burns, so that one good shot sets the whole patch on fire.
@@ -3254,18 +3383,19 @@ func attack_bandit(actor: Dictionary, bandit_id: String, direction: Vector2, too
 	if bandit.is_empty() or float(bandit.health) <= 0.0 or not in_melee_range(origin, position(bandit), direction):
 		return "miss"
 	var power := Items.melee_damage(tool) * Raids.Engines.factor(bandit.get("variant", ""), Items.base_item(tool))
-	return _hit_bandit(actor, bandit_id, strike_damage(actor, power), origin)
+	return _hit_bandit(actor, bandit_id, strike_damage(actor, power), origin, false, Items.base_item(tool))
 
-func _hit_bandit(actor: Dictionary, bandit_id: String, damage: float, origin: Vector2, ranged := false) -> String:
+func _hit_bandit(actor: Dictionary, bandit_id: String, damage: float, origin: Vector2, ranged := false, weapon := "") -> String:
 	var variant := str(data.bandits[bandit_id].get("variant", ""))
-	var system: RefCounted = rescue if data.bandits[bandit_id].has("camp_id") else raid
-	var result: String = system.hit(bandit_id, damage, origin, true) if ranged else system.hit(bandit_id, damage, origin)
+	var camp: bool = data.bandits[bandit_id].has("camp_id")
+	var result: String = rescue.hit(bandit_id, damage, origin, ranged) if camp \
+		else raid.hit(bandit_id, damage, origin, ranged, weapon, "hero")
 	if result in ["bandit_hit", "bandit_blocked"]:
 		combat_until[bandit_id] = clock + COMBAT_DISPLAY_TIME
 	elif result == "bandit_defeated":
 		var kind := "leader" if Raids.Bosses.is_boss(variant) else ("brute" if variant in ["brute", "enforcer", "shieldman"] else "warrior")
 		var engine: bool = Raids.Engines.is_engine(variant)
-		_grant_kill(actor, Heroes.XP["engine" if engine else kind])
+		_grant_kill(actor, Heroes.XP["engine" if engine else kind], not camp)
 		if engine:
 			return "engine_broken"
 	return "engine_hit" if result == "bandit_hit" and Raids.Engines.is_engine(variant) else result
@@ -3279,8 +3409,13 @@ func flood_hit(slayer: String, bandit_id: String, damage: float) -> void:
 		(rescue if data.bandits[bandit_id].has("camp_id") else raid).hit(bandit_id, damage, where, true)
 
 func respawn(id: String, player: Dictionary) -> void:
+	RaidStats.defender(data.first_raid, "%s/%d" % [id, int(player.get("respawns", 0))],
+		{"owner": settlement_owner(id)}, true)
 	fallen.forget(id)
 	prologue.forget(id)
+	player.erase("fort_climb")
+	player.erase("fort_stand")
+	player.erase("fort_height")
 	player.erase("asleep")
 	player.respawn_dropped_bag = _drop_death_pack(id, player)
 	player.equipped = 0
@@ -3419,8 +3554,11 @@ func refresh_moving() -> void:
 			public_bandit.aim = float(bandit.aim.wind)
 		if clock - float(bandit.get("blocked_at", -INF)) < Raids.Warriors.BLOCK_SHOWN:
 			public_bandit.blocked = true
-		if clock < float(bandit.get("frenzy_until", 0.0)):
+		if clock < float(bandit.get("frenzy_until", 0.0)) or Raids.Tactics.enraged(bandit):
 			public_bandit.frenzy = true
+		if bandit.has("climb_wall"):
+			public_bandit.climb_wall = bandit.climb_wall
+			public_bandit.climb_until = bandit.climb_until
 		if bandit.has("held_by"):
 			public_bandit.held = bandit.held_by
 		if bandit.has("ablaze_until"):
@@ -3463,7 +3601,7 @@ func _clan_summary(owner: String) -> Dictionary:
 	if clan.is_empty():
 		return {}
 	var repelled := int(data.raids_repelled.get(owner, 0))
-	return {"id": clan, "repelled": repelled, "fighters": fighter_ids(owner).size(), "limit": Clans.fighter_limit(repelled)}
+	return {"id": clan, "repelled": repelled, "fighters": fighter_ids(owner).size(), "limit": fighter_capacity(owner)}
 
 ## What the player `id` learns about the world. Everyone shares one village, so snapshots made one after another
 ## can take the same `shared` dictionary and describe each building only once.
@@ -3496,6 +3634,8 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 	var result := {
 		"game_time": clock, "calendar_time": calendar_time(), "players": {}, "npcs": {}, "buildings": {}, "deposits": {}, "drops": {}, "animals": {},
 		"bandits": {}, "raid": raid.summary(), "clans": data.clans, "clan": _clan_summary(owner), "winter": Winter.summary(self, owner),
+		"raid_reward": RaidRewards.offer(self, owner), "raid_report": data.get("td_reports", {}).get(owner, {}),
+		"construction_discount": RaidRewards.rank(data, owner, "build_price") / 100.0,
 		"captives": {}, "camps": rescue.overview(point), "fog": fog,
 		"sound_events": nearby_world_sounds(point),
 		"settlements": {}, "known_settlements": settlements,
@@ -3686,7 +3826,7 @@ func resident_inventory(npc: Dictionary) -> Dictionary:
 func spatial_npc(npc: Dictionary) -> Dictionary:
 	var public := {}
 	for field in ["owner", "name", "x", "y", "health", "max_health", "role", "state", "job_status", "carried", "worked", "delivered",
-			"home", "tool", "clothing", "working", "swing", "fighter"]:
+			"home", "tool", "clothing", "working", "swing", "fighter", "fort_height", "fort_stand"]:
 		if npc.has(field):
 			public[field] = npc[field]
 	if npc.has("fighter"):

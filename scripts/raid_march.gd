@@ -39,9 +39,10 @@ var _reach := REACH
 
 ## Places for a group, side by side, or nothing. When the whole neighborhood is in view,
 ## the group appears as far from everybody as it can.
-func gather(raids: RefCounted, sim: RefCounted, raid_id: String, center: Dictionary, entrance: Vector2i, count: int, breaches: Dictionary, way := {}) -> Array[Vector2i]:
+func gather(raids: RefCounted, sim: RefCounted, raid_id: String, center: Dictionary, entrance: Vector2i, count: int,
+		breaches: Dictionary, way := {}, direction := Vector2i.ZERO, reserved := {}) -> Array[Vector2i]:
 	_reach = REACH
-	if not way.is_empty():
+	if direction == Vector2i.ZERO and not way.is_empty():
 		var beyond := _gather_beyond(raids, sim, raid_id, center, entrance, count, breaches, way)
 		if not beyond.is_empty():
 			return beyond
@@ -60,7 +61,8 @@ func gather(raids: RefCounted, sim: RefCounted, raid_id: String, center: Diction
 		var hidden: Array[Vector2i] = []
 		var outside: Array[Vector2i] = []
 		var steps := _spread(raids, sim, anchor, entrance, attempt[1], attempt[0], func(cell: Vector2i) -> bool:
-			if taken.has(cell) or sim.is_obstacle(cell) or not raids.dry_cell(sim, cell) \
+			if taken.has(cell) or reserved.has(cell) or sim.is_obstacle(cell) or not raids.dry_cell(sim, cell) \
+					or not in_sector(cell - anchor, direction) \
 					or Placement.within_territory(villages, Vector2(cell), sim.TERRITORY):
 				return false
 			outside.append(cell)
@@ -91,6 +93,17 @@ func gather(raids: RefCounted, sim: RefCounted, raid_id: String, center: Diction
 			room = nearest
 			best = cell
 	return _around(spare, best, count)
+
+static func in_sector(offset: Vector2i, direction: Vector2i) -> bool:
+	if direction == Vector2i.ZERO:
+		return true
+	var across := absi(offset.y * direction.x - offset.x * direction.y)
+	return offset.x * direction.x + offset.y * direction.y > across
+
+static func direction_of(offset: Vector2i) -> Vector2i:
+	if absi(offset.x) >= absi(offset.y):
+		return Vector2i(signi(offset.x), 0)
+	return Vector2i(0, signi(offset.y))
 
 ## The bridge or the ford that the next raid takes, with the place on its far bank, or nothing.
 ## The host tells it to everybody some time before the raid, so that the heroes can get ready there.
@@ -342,7 +355,7 @@ static func _attempts(sim: RefCounted, breaches: Dictionary) -> Array[Array]:
 	return attempts
 
 static func _passable(raids: RefCounted, sim: RefCounted, cell: Vector2i, wades: bool) -> bool:
-	return raids.dry_cell(sim, cell) or (wades and sim.world.is_trench(cell))
+	return (raids.dry_cell(sim, cell) and not sim.is_obstacle(cell)) or (wades and sim.world.is_trench(cell))
 
 ## Steps to `root` for the cells around it. The search ends some steps after `enough` has said yes.
 func _spread(raids: RefCounted, sim: RefCounted, anchor: Vector2i, root: Vector2i, breaches: Dictionary, through_trees: bool, enough: Callable) -> Dictionary:
@@ -383,7 +396,7 @@ func _next(raids: RefCounted, sim: RefCounted, cell: Vector2i, wades := true, id
 				continue
 			# Nobody cuts the corner of a tree, of the water or of a wall that has just risen.
 			if x != 0 and y != 0 and not [cell + Vector2i(x, 0), cell + Vector2i(0, y)].all(func(side: Vector2i) -> bool:
-					return _steps.has(side) and raids.dry_cell(sim, side)):
+					return _steps.has(side) and raids.dry_cell(sim, side) and not sim.is_obstacle(side)):
 				continue
 			var fit := Vector2(x, y).normalized().dot(ahead)
 			if not id.is_empty() and raids.formation.occupied(next, id):

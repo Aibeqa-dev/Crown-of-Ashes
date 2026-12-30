@@ -65,7 +65,6 @@ func _show_caught() -> void:
 	var first := _foe(Vector2(-1.0, -1.5))
 	var second := _foe(Vector2(1.0, -1.5))
 	await _frames(3, 4.2, ground, false)
-	var level: float = view._ground(ground + Vector2(-1, 0)).y
 	for _step in 26:
 		for foe: String in [first, second]:
 			if not sim.data.bandits[foe].has("held_by"):
@@ -74,7 +73,8 @@ func _show_caught() -> void:
 	await _frames(14, 4.2, ground)
 	_check(_spec(Vector2(-1, 0)) == "spike_pit_open" and _spec(Vector2(1, 0)) == "jaw_trap_shut", "Sprung traps look different")
 	var pit_height: float = view._entities["bandits:" + first].node.position.y
-	_check(pit_height < level - 0.4, "The enemy stands in the pit, %.2f below the ground" % (level - pit_height))
+	var bare_surface: float = view._surface(ground + Vector2(-1, 0)).y
+	_check(pit_height < bare_surface - 0.4, "The enemy stands in the pit, %.2f below the ground" % (bare_surface - pit_height))
 	_check(absf(view._entities["bandits:" + second].node.position.y - view._ground(ground + Vector2(1, 0)).y) < 0.02, "The jaws hold the other one on the ground")
 	await _shoot("caught")
 	sim.data.bandits.clear()
@@ -83,7 +83,9 @@ func _show_caught() -> void:
 	var pit: Dictionary = _trap(Vector2(-1, 0))
 	pit.hp = float(Economy.BUILDINGS[Traps.PIT].hit_points)
 	await _frames(6, 4.2, ground, false)
-	_check(_spec(Vector2(-1, 0)) == "spike_pit" and is_equal_approx(view._ground(ground + Vector2(-1, 0)).y, level), "A covered pit is level ground again")
+	var cell := ground + Vector2(-1, 0)
+	_check(_spec(Vector2(-1, 0)) == "spike_pit" and is_equal_approx(view._ground(cell).y, view._surface(cell).y),
+		"A covered pit rests at the current terrain surface")
 
 func _show_arrow() -> void:
 	_calendar(2 * Calendar.DAY_SECONDS + 225.0)

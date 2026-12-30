@@ -4,6 +4,7 @@ extends RefCounted
 ## The server runs the engines and the stones in the air, the client reads names, looks and tips.
 
 const Clans = preload("res://scripts/clans.gd")
+const Scenarios = preload("res://scripts/raid_scenarios.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const KINDS := {
 	"ram": {
@@ -71,6 +72,7 @@ static func train(wave: int) -> Array[String]:
 		for from: String in ["from", "second"]:
 			if wave >= int(KINDS[kind][from]):
 				found.append(kind)
+	found.append_array(Scenarios.extra_engines(wave))
 	return found
 
 ## Axes cut the wood quickly, arrows only stick in it.
@@ -84,7 +86,7 @@ static func factor(variant: Variant, tool: String, ranged := false) -> float:
 ## Brings the engines along with a raid that has just spawned. Its last warriors push them.
 static func arrive(raids: RefCounted, sim: RefCounted, raid: Dictionary) -> void:
 	var wave := int(raid.get("wave", 1))
-	var growth := 1.0 + float(raids.Rules.HEALTH_GROWTH) * (mini(wave, int(raids.Rules.LAST_GROWING_WAVE)) - 1)
+	var growth: float = raids.Rules.Difficulty.health_multiplier(wave)
 	var hands := warriors(raids, sim, raid)
 	var serial := int(raid.get("serial", 1))
 	var kinds := train(wave)

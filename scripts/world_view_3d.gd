@@ -6,6 +6,8 @@ const Models = preload("res://scripts/world_models_3d.gd")
 const Avatar = preload("res://scripts/world_avatar_3d.gd")
 const Motion = preload("res://scripts/asset_motion_3d.gd")
 const SwimMotion = preload("res://scripts/swim_motion_3d.gd")
+const WallLadder = preload("res://scripts/fort_ladder_path.gd")
+const LadderMotion = preload("res://scripts/fort_ladder_motion_3d.gd")
 const SnowMotion = preload("res://scripts/snow_motion_3d.gd")
 const TrenchWorks = preload("res://scripts/trench_works_3d.gd")
 const RiverWorks = preload("res://scripts/river_works.gd")
@@ -37,6 +39,7 @@ const SiegeEngine = preload("res://scripts/siege_engine_3d.gd")
 const SiegeStones = preload("res://scripts/siege_stones_3d.gd")
 const Warriors = preload("res://scripts/raid_warriors.gd")
 const RaidMissiles = preload("res://scripts/raid_missiles_3d.gd")
+const RaidEquipment = preload("res://scripts/raid_equipment_3d.gd")
 const Heroes = preload("res://scripts/heroes.gd")
 const Sim = preload("res://scripts/simulation.gd")
 const Weather = preload("res://scripts/world_weather.gd")
@@ -117,7 +120,7 @@ const TALL_SOURCES := ["wood", "stone", "iron_ore"]
 const FENCE_HEIGHT := 2.0 * Avatar.HERO_HEIGHT
 const WIDE_GATE_HEIGHT := FENCE_HEIGHT
 const STRUCTURE_HEIGHT := 4.3 * Avatar.HERO_HEIGHT
-const SPRUNG := {"spike_pit": "spike_pit_open", "jaw_trap": "jaw_trap_shut"}
+const SPRUNG := {"spike_pit": "spike_pit_open", "jaw_trap": "jaw_trap_shut", "log_trap": "log_trap_spent"}
 const TRAP_HEIGHT := 0.14
 ## Heights of buildings of the full size. A building of an older world that had no room to grow is lower.
 const BUILDING_HEIGHTS := {
@@ -174,11 +177,14 @@ var _terrain: Terrain
 var _models := Models.new()
 var fog := Fog.new()
 var weather := Weather.new()
+var raid_mist := false
+var _base_raid_fog: Array = []
 var motion := WorldMotion.new()
 var _boss_marks := BossMarks.new()
 var _siege_stones := SiegeStones.new()
 var _shrines := ShrineView.new()
 var _missiles := RaidMissiles.new()
+var _raid_ladders := {}
 var _tremor := 0.0
 # Set only when the game runs on the Forward+ renderer.
 var _look: ForwardLook
@@ -550,7 +556,7 @@ func set_focus(point: Vector2) -> void:
 ## Shows the own hero at this point at once, ahead of the snapshots.
 func lead_player(point: Vector2) -> void:
 	var player: Dictionary = _entities.get("players:" + _own_id, {})
-	if player.is_empty():
+	if player.is_empty() or player.has("fort_climb"):
 		return
 	if not player.has("trail"):
 		player.trail = Trail.new()
@@ -1519,6 +1525,8 @@ func _update_daylight(delta := 0.0) -> void:
 	# Snow already brightens the ground, so a snowy night needs less exposure to stay dark.
 	_environment.tonemap_exposure = lerpf(NIGHT_EXPOSURE, DAY_EXPOSURE, sun) * (1.0 - 0.32 * weather.snow * (1.0 - sun))
 	_hearths.update(sun, cloud, _entities, fog)
+	if not has_node("AirOverhaul"):
+		_update_raid_fog()
 	if _look != null:
 		# Noon falls between sunrise and sunset. The night keeps the moon where it is.
 		var hour := fposmod(Calendar.minutes(_calendar), Calendar.MINUTES_PER_DAY) / 60.0
@@ -1532,6 +1540,26 @@ func _update_daylight(delta := 0.0) -> void:
 		_look.share_light(fires)
 		for fire in fires:
 			_look.flicker(fire, sun)
+
+func _update_raid_fog() -> void:
+	if raid_mist:
+		if _base_raid_fog.is_empty():
+			_base_raid_fog = [_environment.fog_enabled, _environment.fog_mode, _environment.fog_density,
+				_environment.fog_depth_begin, _environment.fog_depth_end, _environment.fog_light_color]
+		_environment.fog_enabled = true
+		_environment.fog_mode = Environment.FOG_MODE_DEPTH
+		_environment.fog_density = 0.62
+		_environment.fog_depth_begin = CAMERA_OFFSET.length() - 3.0
+		_environment.fog_depth_end = CAMERA_OFFSET.length() + 9.0
+		_environment.fog_light_color = Color("46586d")
+	elif not _base_raid_fog.is_empty():
+		_environment.fog_enabled = _base_raid_fog[0]
+		_environment.fog_mode = _base_raid_fog[1]
+		_environment.fog_density = _base_raid_fog[2]
+		_environment.fog_depth_begin = _base_raid_fog[3]
+		_environment.fog_depth_end = _base_raid_fog[4]
+		_environment.fog_light_color = _base_raid_fog[5]
+		_base_raid_fog.clear()
 
 func _recenter(refresh_entities := true) -> void:
 	var size := get_viewport().get_visible_rect().size
@@ -1809,6 +1837,7 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {}), at_once :
 						_renew_fade(entity)
 					if spec != "site":
 						_settle_fence(entity, cell, connections)
+				_sync_fort_attachments(entity, data)
 	for key: String in _entities.keys():
 		if not seen.has(key):
 			if _entities[key].has("engine"):
@@ -1916,7 +1945,7 @@ func _entity_spec(group: String, id: String, data: Dictionary) -> String:
 		"buildings":
 			if Placement.is_gate(data):
 				return "gate"
-			if data.has("sprung"):
+			if data.has("sprung") and SPRUNG.has(data.type):
 				return SPRUNG[data.type]
 			return _models.building_model(str(data.get("type", "")), float(data.get("progress", 0.0)) >= 100.0)
 		"drops":
@@ -1936,7 +1965,7 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 	var humanoid := group in ["players", "npcs", "bandits"] and not siege
 	var boss := group == "bandits" and Bosses.is_boss(spec)
 	var ambient: StringName = &"Ambient" if spec in ["campfire", "bonfire", "torch"] else &""
-	var fence := group == "buildings" and spec in ["palisade", "stone_wall", "gate"]
+	var fence := group == "buildings" and Placement.is_fence(str(data.get("type", ""))) and spec in ["palisade", "stone_wall", "gate"]
 	var trap := group == "buildings" and spec != "site" and Placement.is_trap(str(data.get("type", "")))
 	var construct := just_built and not _reduced_motion and spec != "gate"
 	var visual: Node3D
@@ -1965,6 +1994,8 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 	var extent := Vector3(0.70, 1.48, 0.70)
 	var site_label: Label3D
 	holder.add_child(visual)
+	if group == "bandits":
+		RaidEquipment.dress(visual, spec)
 	if group == "buildings":
 		var footprint := Placement.size_of(data)
 		var kind := str(data.get("type", ""))
@@ -2236,11 +2267,82 @@ func _resident_look(id: String) -> Dictionary:
 		"hair_style": posmod(seed_value >> 11, Character.LOOSE_HAIR),
 		"hair_color": posmod(seed_value >> 16, Character.NATURAL_HAIR)}
 
+func _sync_fort_attachments(entity: Dictionary, data: Dictionary) -> void:
+	var forts = Sim.Fortifications
+	if not forts.supports(data) or float(data.progress) < 100.0:
+		return
+	var tier: int = forts.level(data)
+	var armed := bool(data.get("mounted_ballista", false))
+	var oil := bool(data.get("oil_cauldron", false))
+	var ladder_side := WallLadder.direction(data)
+	var holder: Node3D = entity.node
+	if ladder_side != Vector2i.ZERO or entity.has("fort_ladder_mesh"):
+		_sync_wall_ladder(entity, _point(data), ladder_side, forts.deck_height(data))
+	var local_side := roundi(Vector2(holder.basis.z.x, holder.basis.z.z).dot(Vector2(ladder_side)))
+	var tag := str(tier) + str(armed) + str(oil) + str(ladder_side) + str(local_side)
+	if entity.get("fort_look", "") == tag:
+		return
+	entity.fort_look = tag
+	if is_instance_valid(entity.get("fort_additions")):
+		entity.fort_additions.queue_free()
+	var trim := Node3D.new()
+	entity.node.add_child(trim)
+	entity.fort_additions = trim
+	var height := float(entity.extent.y)
+	if tier > 1:
+		for side in [-1.0, 1.0]:
+			if side == local_side:
+				continue
+			var high := height * (0.58 + (tier - 2) * 0.045)
+			RaidEquipment._box(trim, Vector3(float(entity.extent.x) * 0.85, 0.045 + tier * 0.014, tier * 0.035),
+				Vector3(0, high, float(entity.extent.z) * 0.47 * side), Color("534b3e").lightened(tier * 0.045))
+		if tier >= 4 and forts.deck_height(data) > 0.0:
+			for column in [-1.0, 0.0, 1.0]:
+				if local_side == 1 and column == 0.0:
+					continue
+				RaidEquipment._box(trim, Vector3(0.16, 0.18 + (tier - 4) * 0.08, 0.14),
+					Vector3(column * 0.32, height + 0.06, 0.26), Color("82796c"))
+	if oil:
+		var cauldron := RaidEquipment.cauldron()
+		cauldron.position = Vector3(0, height + 0.15, 0)
+		trim.add_child(cauldron)
+	if armed:
+		var mounted := Ballista.new()
+		mounted.setup(_models.instantiate_model("ballista"), _reduced_motion)
+		trim.add_child(mounted)
+		mounted.position.y = forts.deck_height(data)
+		mounted.scale = Vector3.ONE * 0.62
+		entity.mounted_ballista = mounted
+	else:
+		entity.erase("mounted_ballista")
+
+func _sync_wall_ladder(entity: Dictionary, center: Vector2, side: Vector2i, deck: float) -> void:
+	var ladder: Node3D = entity.get("fort_ladder_mesh")
+	if side == Vector2i.ZERO:
+		ladder.hide()
+		ladder.queue_free()
+		entity.erase("fort_ladder_mesh")
+		return
+	var face := center + Vector2(side) * WallLadder.FACE_OFFSET
+	var bottom := _ground(face).y
+	var rise := snappedf(_ground(center).y + deck - bottom, 0.01)
+	if ladder == null or entity.get("fort_ladder_rise") != rise:
+		if ladder != null:
+			ladder.hide()
+			ladder.queue_free()
+		ladder = RaidEquipment.wall_ladder(rise)
+		entity.node.add_child(ladder)
+		ladder.top_level = true
+		entity.fort_ladder_mesh = ladder
+		entity.fort_ladder_rise = rise
+	ladder.transform = Transform3D(Basis(Vector3.UP, atan2(side.x, side.y)), Vector3(face.x, bottom, face.y))
+
 func _actor_warps(entity: Dictionary, data: Dictionary, target: Vector2) -> bool:
 	return entity.is_empty() or target.distance_squared_to(entity.target) > ACTOR_WARP_DISTANCE_SQUARED \
 		or int(data.get("respawns", 0)) > int(entity.get("respawns", 0))
 
 func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2, spawned: bool) -> void:
+	entity.fort_height = float(data.get("fort_height", 0.0))
 	var node: Node3D = entity.node
 	var nameplate: Label3D = entity.nameplate
 	if entity.group == "players" and is_instance_valid(nameplate):
@@ -2283,7 +2385,24 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	var previous: Vector2 = entity.target
 	var distance := previous.distance_to(target)
 	var sample_at := float(_frame.get("game_time", 0.0))
-	var snap := spawned or _actor_warps(entity, data, target)
+	var climb: Dictionary = data.get("fort_climb", {})
+	var ended_climb := climb.is_empty() and entity.has("fort_climb")
+	if not climb.is_empty():
+		if not entity.has("fort_climb") or entity.fort_climb.started_at != climb.started_at:
+			entity.fort_climb_time = sample_at
+			entity.fort_climb_heading = float(entity.heading)
+		else:
+			entity.fort_climb_time = maxf(float(entity.fort_climb_time), sample_at)
+		entity.fort_climb = climb
+	elif ended_climb:
+		entity.erase("fort_climb")
+		entity.erase("fort_climb_time")
+		entity.erase("fort_climb_heading")
+		var ladder_motion: LadderMotion = entity.get("ladder_motion")
+		if ladder_motion != null:
+			ladder_motion.finish()
+			entity.erase("ladder_motion")
+	var snap := spawned or ended_climb or _actor_warps(entity, data, target)
 	entity.respawns = int(data.get("respawns", 0))
 	if snap:
 		node.position = _ground(target)
@@ -2340,7 +2459,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		animation.stop()
 	if player and (snap or entity.swimming):
 		entity.erase("shore_swing")
-	var can_swing: bool = not entity.swimming and not entity.prone and (not player or not snap or spawned)
+	var can_swing: bool = climb.is_empty() and not entity.swimming and not entity.prone and (not player or not snap or spawned)
 	entity.casting = data.has("cast")
 	entity.shielded = bool(data.get("blocked", false))
 	if entity.has("engine"):
@@ -2402,7 +2521,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	var hand := "hammer" if entity.labor == &"Build" else ("" if entity.lifting else held)
 	entity.held_item = hand
 	if player:
-		Avatar.set_held_item(entity.visual, "" if entity.get("swim_pose", false) or entity.prone else hand)
+		Avatar.set_held_item(entity.visual, "" if not climb.is_empty() or entity.get("swim_pose", false) or entity.prone else hand)
 	elif entity.look != "" and (not native_props or data.has("fighter") or boss):
 		Avatar.set_held_item(entity.visual, hand)
 	if snap:
@@ -2527,12 +2646,22 @@ func _observe_casts(snapshot: Dictionary) -> void:
 		var entity: Dictionary = _entities.get("bandits:" + id, {})
 		if entity.is_empty():
 			continue
+		var ladder: Dictionary = snapshot.get("raid", {}).get("ladders", {}).get(bandit.get("climb_wall", ""), {})
+		if ladder.is_empty():
+			entity.erase("raid_climb")
+		else:
+			entity.raid_climb = {
+				"from": Vector2(float(ladder.x), float(ladder.y)), "to": Vector2(float(ladder.in_x), float(ladder.in_y)),
+				"phase": clampf(1.0 - (float(bandit.climb_until) - float(snapshot.get("game_time", 0.0))) / 1.6, 0.0, 1.0),
+			}
 		var angry := bool(bandit.get("frenzy", false))
 		if angry and _quality != "low" and not _reduced_motion:
 			motion.ground_fx.puff(&"leaf", entity.node.position + Vector3.UP * 0.5, 1, Color("ff5a2c"), 0.2)
 		if angry != entity.get("angry", false) and is_instance_valid(entity.nameplate):
 			entity.angry = angry
 			entity.nameplate.modulate = Color("ff4b35") if angry else (BOSS_NAME if Bosses.is_boss(entity.spec) else Color("f69c83"))
+	raid_mist = bool(snapshot.get("raid", {}).get("mist", false))
+	_observe_ladders(snapshot.get("raid", {}).get("ladders", {}))
 	# Stones are known to everybody, even when their catapult is too far away to be seen.
 	var stones: Array = snapshot.get("raid", {}).get("stones", [])
 	for stone: Dictionary in stones:
@@ -2543,10 +2672,37 @@ func _observe_casts(snapshot: Dictionary) -> void:
 	for missile: Dictionary in missiles:
 		if missile.kind == "bolt":
 			var ballista: Dictionary = _entities.get("buildings:" + str(missile.id).get_slice("@", 0), {})
-			if ballista.get("spec", "") == "ballista":
-				ballista.visual.shoot(str(missile.id), Vector2(missile.to[0] - missile.from[0], missile.to[1] - missile.from[1]))
+			var direction := Vector2(missile.to[0] - missile.from[0], missile.to[1] - missile.from[1])
+			if is_instance_valid(ballista.get("mounted_ballista")):
+				ballista.mounted_ballista.shoot(str(missile.id), direction)
+			elif ballista.get("spec", "") == "ballista":
+				ballista.visual.shoot(str(missile.id), direction)
 	_shrines.observe(snapshot.get("shrines", {}), snapshot.get("camps", {}), fog.is_explored, fog.is_visible)
 	_boss_marks.observe(casts, float(snapshot.get("game_time", 0.0)))
+
+func _observe_ladders(ladders: Dictionary) -> void:
+	var visible_ladders := {}
+	for wall: String in ladders:
+		var ladder: Dictionary = ladders[wall]
+		var at := Vector2(float(ladder.x), float(ladder.y))
+		if not fog.is_visible(Vector2i(at.round())) or at.distance_squared_to(_camera_center) > float((_radius + 4) * (_radius + 4)):
+			continue
+		visible_ladders[wall] = true
+		if _raid_ladders.has(wall):
+			continue
+		var stand := Node3D.new()
+		var rungs := RaidEquipment.ladder(FENCE_HEIGHT + 0.24)
+		stand.add_child(rungs)
+		rungs.rotation.x = -0.38
+		add_child(stand)
+		stand.position = _ground(at)
+		var end := Vector2(float(ladder.in_x), float(ladder.in_y))
+		stand.look_at(stand.position + Vector3(end.x - at.x, 0.0, end.y - at.y))
+		_raid_ladders[wall] = stand
+	for wall: String in _raid_ladders.keys():
+		if not visible_ladders.has(wall):
+			_raid_ladders[wall].queue_free()
+			_raid_ladders.erase(wall)
 
 func _shake(strength: float, at: Vector2) -> void:
 	if not _reduced_motion:
@@ -2654,6 +2810,9 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 	var nameplate: Label3D = entity.nameplate
 	if entity.group == "players" and is_instance_valid(nameplate):
 		nameplate.pixel_size = camera.size * 0.00063
+	if entity.has("fort_climb"):
+		_move_ladder_climber(entity, delta)
+		return
 	entity.move_hold = maxf(0.0, float(entity.move_hold) - delta)
 	var point := Vector2(node.position.x, node.position.z)
 	var trail: Trail = entity.get("trail")
@@ -2669,7 +2828,17 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 		entity.travel_elapsed = minf(float(entity.travel_elapsed) + delta, float(entity.travel_length))
 		var origin: Vector3 = entity.travel_from
 		point = Vector2(origin.x, origin.z).lerp(entity.target, float(entity.travel_elapsed) / float(entity.travel_length))
-	node.position = _ground(point)
+	node.position = _ground(point) + Vector3.UP * float(entity.get("fort_height", 0.0))
+	var climb: Dictionary = entity.get("raid_climb", {})
+	if not climb.is_empty():
+		climb.phase = minf(1.0, float(climb.phase) + delta / 1.6)
+		var crossing: Vector2 = climb.from.lerp(climb.to, float(climb.phase))
+		node.position = _ground(crossing) + Vector3.UP * (sin(float(climb.phase) * PI) * FENCE_HEIGHT)
+		motion.aim(entity, climb.to - climb.from)
+		if is_instance_valid(entity.animation):
+			if not Motion.play(entity.animation, &"Climb", true, 0.10):
+				Motion.play(entity.animation, &"Walk", true, 0.10)
+		return
 	var moving := trail.moving() if trail != null else float(entity.move_hold) > 0.0
 	var animation: AnimationPlayer = entity.animation
 	var swim_pose := false
@@ -2727,6 +2896,44 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 		animation.speed_scale *= -1.0
 	if not Motion.play(animation, clip, true, blend):
 		Motion.play(animation, &"Walk" if moving else &"Idle", true, blend)
+
+func _move_ladder_climber(entity: Dictionary, delta: float) -> void:
+	var climb: Dictionary = entity.fort_climb
+	entity.fort_climb_time = float(entity.fort_climb_time) + delta
+	var share := WallLadder.progress(climb, entity.fort_climb_time)
+	var center := WallLadder.point(climb, "center_x", "center_y")
+	var foot := WallLadder.point(climb, "foot_x", "foot_y")
+	var outside := foot - center
+	var face := center.lerp(foot, WallLadder.FACE_OFFSET)
+	var bottom := _ground(face).y
+	var deck := _ground(center).y + float(climb.height)
+	var rise := deck - bottom
+	var sample := WallLadder.sample(climb, share)
+	var down := bool(climb.down)
+	var phase := 1.0 - share if down else share
+	var began := WallLadder.point(climb, "start_x", "start_y")
+	var y := bottom + rise * sample.y
+	if phase < WallLadder.MOUNT_PHASE:
+		var landing := _ground(foot if down else began).y
+		y = lerpf(landing, bottom, smoothstep(0.0, WallLadder.MOUNT_PHASE, phase))
+	elif down and phase > WallLadder.DISMOUNT_PHASE:
+		y = lerpf(deck, _ground(began).y + float(climb.height), smoothstep(WallLadder.DISMOUNT_PHASE, 1.0, phase))
+	var node: Node3D = entity.node
+	node.position = Vector3(sample.x, y, sample.z)
+	var heading := atan2(-outside.x, -outside.y)
+	entity.heading = lerp_angle(float(entity.fort_climb_heading), heading, smoothstep(0.0, 0.12, share))
+	motion.aim(entity, Vector2.ZERO, true)
+	var animation: AnimationPlayer = entity.animation
+	if is_instance_valid(animation) and animation.is_playing():
+		animation.pause()
+		entity.visual.force_update_transform()
+	var ladder_motion: LadderMotion = entity.get("ladder_motion")
+	if ladder_motion == null:
+		ladder_motion = LadderMotion.new(entity.visual.get_meta(Avatar.RIG_META, null))
+		entity.ladder_motion = ladder_motion
+	ladder_motion.apply_pose(Vector3(face.x, bottom, face.y), Vector3(outside.x, 0.0, outside.y), rise, rise * sample.y,
+		WallLadder.pose_weight(climb, share))
+	_move_combat_health(entity)
 
 ## The feet go down to the bottom of a puddle, a little at a time where its edge is steep.
 func _stand_in_puddle(entity: Dictionary, point: Vector2, delta: float, snap_pose: bool) -> void:

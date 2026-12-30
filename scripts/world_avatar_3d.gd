@@ -53,6 +53,10 @@ const ROLE_TOOLS := {
 }
 # What a role carries on the left arm besides the weapon.
 const OFFHAND := {"shieldman": "raid_shield"}
+const RAIDER_BODY := {
+	"berserker": "boss_ragna", "sapper": "miner", "armored": "commander",
+	"standard_bearer": "swordsman", "drummer": "smith", "ladderman": "builder",
+}
 # What a role shows in place of the weapon it fights with. The rules of the fight do not change.
 const WEAPON_LOOKS := {"rival": {"stone_knife": "raid_axe"}}
 
@@ -245,6 +249,8 @@ static func _hang(skeleton: Skeleton3D, part_name: String, mesh: Mesh, skin: Ski
 
 
 static func _body_source(kind: String) -> Array:
+	if RAIDER_BODY.has(kind):
+		return _body_source(RAIDER_BODY[kind])
 	if _bodies.has(kind):
 		return _bodies[kind]
 	return _load_body(kind, ART % kind)

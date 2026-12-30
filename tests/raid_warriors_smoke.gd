@@ -1,6 +1,7 @@
 extends "res://tests/siege_engines_smoke.gd"
 ## Raiders with a trade: when they come, the shield of the shieldman, the torch of the arsonist and the arrows over the fence.
 
+const WorldAvatar = preload("res://scripts/world_avatar_3d.gd")
 const Warriors = preload("res://scripts/raid_warriors.gd")
 
 func _run() -> void:
@@ -36,7 +37,7 @@ func check_party() -> void:
 			for kind in Warriors.party(wave):
 				check(kind in variants, "raid %d against %d brings the %s" % [wave, heroes, kind])
 	for kind: String in Warriors.KINDS:
-		check(ResourceLoader.exists("res://art/ash/people/%s.glb" % kind), kind + " has a body")
+		check(ResourceLoader.exists("res://art/ash/people/%s.glb" % WorldAvatar.RAIDER_BODY.get(kind, kind)), kind + " has a body")
 		check(ResourceLoader.exists("res://art/ash/tools/%s.glb" % Warriors.KINDS[kind].weapon), kind + " has a weapon")
 		for item: String in Warriors.KINDS[kind].loot:
 			check(item in Items.STORABLE, "%s drops a real item: %s" % [kind, item])

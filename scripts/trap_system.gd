@@ -7,10 +7,16 @@ const Placement = preload("res://scripts/building_placement.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const Engines = preload("res://scripts/siege_engines.gd")
+const GateDefenses = preload("res://scripts/gate_defenses.gd")
 
 const PIT := "spike_pit"
 const JAWS := "jaw_trap"
 const TAR := "tar_patch"
+const LOGS := "log_trap"
+const STAKES := "stake_trench"
+const LOG_DAMAGE := 36.0
+const STAKE_DAMAGE := 18.0
+const LOG_RELOAD := 7.0
 
 ## How near the middle of a trap an enemy has to step.
 const TRIGGER := 0.42
@@ -64,6 +70,8 @@ func pace(id: String) -> float:
 		return 1.0
 	if sim.clock < float(enemy.get("held_until", 0.0)):
 		return 0.0
+	if sim.clock < float(enemy.get("stakes_until", 0.0)):
+		return 0.56
 	if is_tar(_trap_at(sim, sim.position(enemy))):
 		return LEADER_TAR_PACE if Bosses.is_boss(enemy.get("variant", "")) else TAR_PACE
 	return 1.0
@@ -78,9 +86,12 @@ func advance(delta: float) -> void:
 		_elapsed = 0.0
 	for id: String in sim.data.buildings.keys():
 		var building: Dictionary = sim.data.buildings[id]
+		if tick and building.get("oil_guard", false):
+			GateDefenses.automatic(sim, building)
 		if not Placement.is_trap(building.type):
 			continue
-		if building.has("sprung") and float(building.hp) >= float(Economy.BUILDINGS[building.type].hit_points):
+		if building.has("sprung") and sim.clock >= float(building.get("reload_at", 0.0)) \
+				and float(building.hp) >= float(Economy.BUILDINGS[building.type].hit_points):
 			building.erase("sprung")
 			sim.emit_world_sound("trap-set", sim.position(building))
 		if building.type != TAR:
@@ -110,6 +121,7 @@ func ignite(id: String, delay := 0.0) -> bool:
 	var cold := not building.has("alight")
 	building.alight = sim.clock + delay
 	if cold:
+		sim.RaidStats.fired(sim.data.first_raid, id, TAR, "trap")
 		sim.emit_world_sound("fire-burst", sim.position(building))
 	return cold
 
@@ -139,6 +151,9 @@ func _step_on_traps(sim: RefCounted, id: String, enemy: Dictionary) -> void:
 			or place.distance_to(Vector2(enemy.held_x, enemy.held_y)) > FREE_DISTANCE):
 		_release(enemy)
 	var trap := _trap_at(sim, place)
+	if not trap.is_empty() and trap.type in [LOGS, STAKES]:
+		_step_heavy_trap(sim, id, enemy, trap, place)
+		return
 	if trap.is_empty() or trap.type == TAR or trap.has("sprung") or enemy.has("held_until") \
 			or Engines.is_engine(enemy.get("variant", "")) or place.distance_to(sim.position(trap)) > TRIGGER:
 		return
@@ -153,7 +168,46 @@ func _step_on_traps(sim: RefCounted, id: String, enemy: Dictionary) -> void:
 	enemy.held_y = middle.y
 	enemy.held_by = trap.type
 	sim.emit_world_sound("pit-fall" if pit else "jaws-snap", middle)
-	_hurt(sim, id, PIT_DAMAGE if pit else JAWS_DAMAGE)
+	var device: String = sim.footprint.get(Vector2i(middle.round()), "")
+	sim.RaidStats.fired(sim.data.first_raid, device, trap.type, "trap")
+	_hurt(sim, id, (PIT_DAMAGE if pit else JAWS_DAMAGE) * sim.RaidRewards.factor(sim.data, trap.owner, "trap_power"), device)
+
+func _step_heavy_trap(sim: RefCounted, id: String, enemy: Dictionary, trap: Dictionary, place: Vector2) -> void:
+	var middle: Vector2 = sim.position(trap)
+	if place.distance_squared_to(middle) > 0.48 * 0.48 or trap.has("sprung"):
+		return
+	var device: String = sim.footprint.get(Vector2i(middle.round()), "")
+	if trap.type == STAKES:
+		if float(trap.hp) <= 1.0 or sim.clock < float(enemy.get("stakes_until", 0.0)) or Engines.is_engine(enemy.get("variant", "")):
+			return
+		enemy.stakes_until = sim.clock + 2.1
+		trap.hp = maxf(1.0, float(trap.hp) - 9.0)
+		sim.emit_world_sound("pit-fall", middle)
+		sim.RaidStats.fired(sim.data.first_raid, device, trap.type, "trap")
+		_hurt(sim, id, STAKE_DAMAGE * sim.RaidRewards.factor(sim.data, trap.owner, "trap_power"), device)
+		return
+	trap.sprung = true
+	trap.hp = SPENT
+	trap.reload_at = sim.clock + LOG_RELOAD / sim.RaidRewards.factor(sim.data, trap.owner, "reload_speed")
+	sim.emit_world_sound("tree-fall", middle)
+	sim.RaidStats.fired(sim.data.first_raid, device, trap.type, "trap")
+	for target: String in sim.data.bandits.keys():
+		var other: Dictionary = sim.data.bandits.get(target, {})
+		if other.is_empty():
+			continue
+		var at: Vector2 = sim.position(other)
+		if at.distance_squared_to(middle) > 1.85 * 1.85:
+			continue
+		_hurt(sim, target, LOG_DAMAGE * sim.RaidRewards.factor(sim.data, trap.owner, "trap_power"), device)
+		if not sim.data.bandits.has(target) or Engines.is_engine(other.get("variant", "")):
+			continue
+		var heading := middle.direction_to(at)
+		if heading == Vector2.ZERO:
+			heading = -Vector2(float(other.get("facing_x", 1.0)), float(other.get("facing_y", 0.0)))
+		var pushed := at + heading * 0.7
+		if sim.can_cross(pushed) and not sim.is_obstacle(Vector2i(pushed.round())):
+			other.x = pushed.x
+			other.y = pushed.y
 
 static func _release(enemy: Dictionary) -> void:
 	for field: String in ["held_until", "held_x", "held_y", "held_by"]:
@@ -178,7 +232,14 @@ func _burn(sim: RefCounted, burning: Dictionary, delta: float, tick: bool, step:
 		var enemy: Dictionary = sim.data.bandits.get(id, {})
 		if float(enemy.get("health", 0.0)) > 0.0 and inside.call(sim.position(enemy)):
 			enemy.ablaze_until = sim.clock + ABLAZE_SECONDS
-			_hurt(sim, id, TAR_DAMAGE * delta)
+			var device: String = sim.footprint.get(Vector2i(sim.position(enemy).round()), "")
+			if not burning.has(device):
+				for patch: String in burning:
+					if sim.position(burning[patch]).distance_to(sim.position(enemy)) <= FLAME_REACH:
+						device = patch
+						break
+			enemy.ablaze_trap = device
+			_hurt(sim, id, TAR_DAMAGE * delta * sim.RaidRewards.factor(sim.data, burning.get(device, {}).get("owner", ""), "trap_power"), device)
 	for id: String in sim.intents.keys():
 		var player: Dictionary = sim.data.players[id]
 		if float(player.health) > 0.0 and sim.clock >= float(sim.intents[id].get("grace_until", 0.0)) and inside.call(sim.position(player)):
@@ -196,7 +257,7 @@ func _burn_the_burning(sim: RefCounted, delta: float) -> void:
 		if sim.clock >= float(enemy.ablaze_until) or sim.sunk.has(id):
 			enemy.erase("ablaze_until")
 		elif float(enemy.health) > 0.0:
-			_hurt(sim, id, ABLAZE_DAMAGE * delta)
+			_hurt(sim, id, ABLAZE_DAMAGE * delta, str(enemy.get("ablaze_trap", "")))
 
 ## Trees and houses that burn next to tar set it on fire, and so does lightning.
 func _catches_fire(sim: RefCounted, tar: Dictionary) -> bool:
@@ -210,16 +271,17 @@ func _catches_fire(sim: RefCounted, tar: Dictionary) -> bool:
 	return sim.storms.strikes.any(func(strike: Dictionary) -> bool:
 		return sim.clock - float(strike.at) <= TICK * 2.0 and here.distance_to(strike.position) <= LIGHTNING_REACH)
 
-func _hurt(sim: RefCounted, id: String, damage: float) -> void:
+func _hurt(sim: RefCounted, id: String, damage: float, device := "") -> void:
 	var enemy: Dictionary = sim.data.bandits[id]
 	var variant := str(enemy.get("variant", ""))
 	var place: Vector2 = sim.position(enemy)
-	var system: RefCounted = sim.rescue if enemy.has("camp_id") else sim.raid
-	if system.hit(id, damage, place, true) != "bandit_defeated":
+	var camp: bool = enemy.has("camp_id")
+	var result: String = sim.rescue.hit(id, damage, place, true) if camp else sim.raid.hit(id, damage, place, true, "", "trap", device)
+	if result != "bandit_defeated":
 		return
 	# Whoever defends this place learns from it as much as from the kill of a friend.
 	var kind := "leader" if Bosses.is_boss(variant) else ("engine" if Engines.is_engine(variant) \
 		else ("brute" if variant in ["brute", "enforcer", "shieldman"] else "warrior"))
 	for hero: String in sim.sessions.values():
 		if sim.position(sim.data.players[hero]).distance_to(place) <= sim.Heroes.SHARE_RADIUS:
-			sim.grant_xp(hero, roundi(sim.Heroes.XP[kind] * sim.Heroes.SHARE))
+			sim.grant_combat_xp(hero, roundi(sim.Heroes.XP[kind] * sim.Heroes.SHARE), not camp)

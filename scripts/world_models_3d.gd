@@ -1,5 +1,7 @@
 extends RefCounted
 
+const RaidEquipment = preload("res://scripts/raid_equipment_3d.gd")
+
 const Animals = preload("res://art/models/medieval_animals.gd")
 const Motion = preload("res://scripts/asset_motion_3d.gd")
 const Catalogue = preload("res://data/asset_catalog_3d.gd")
@@ -79,6 +81,7 @@ const BUILDINGS := {
 	"trader": "market", "garden": "field", "pen": "coop", "tavern": "tavern", "church": "temple",
 	"floor_torch": "torch", "warning_sign": "warning_sign", "wood_fence": "palisade", "stone_fence": "stone_wall",
 	"spike_pit": "spike_pit", "jaw_trap": "jaw_trap", "tar_patch": "tar_patch",
+	"log_trap": "log_trap", "stake_trench": "spike_pit_open",
 	"ballista": "ballista",
 }
 const RESIDENTS := {
@@ -92,7 +95,7 @@ const PEOPLE := [
 	"worker", "builder", "guard", "miner", "hunter", "farmer", "smith", "cook", "medic", "merchant", "fisher",
 	"archer", "swordsman", "commander", "rival",
 	"boss_ulf", "boss_ragna", "boss_gundar", "boss_morana",
-	"shieldman", "arsonist", "bowman",
+	"shieldman", "arsonist", "bowman", "berserker", "sapper", "armored", "standard_bearer", "drummer", "ladderman",
 ]
 const ITEM_SUBSTITUTES := {
 	"fiber": "reed", "rope": "reed", "plank": "wood", "iron_ore": "ore", "iron_pickaxe": "pickaxe",
@@ -321,6 +324,8 @@ func _ash_scene(path: String) -> PackedScene:
 	return _scenes[path]
 
 func instantiate_model(id: String, animated := false) -> Node3D:
+	if id in ["log_trap", "log_trap_spent"]:
+		return RaidEquipment.log_rig(id == "log_trap")
 	if id in ANIMAL_SCALE:
 		return animal_model(id)
 	var nature := id in NATURE_PROPS or id in UNDERGROWTH or VARIANTS.has(_family(id)) or RESOURCES.find_key(id) != null
