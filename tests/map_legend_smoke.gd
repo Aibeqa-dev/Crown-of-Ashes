@@ -80,6 +80,7 @@ func _check_titles(titles: PackedStringArray, language: String) -> void:
 	var ru := language == "ru"
 	var expected := PackedStringArray([
 		"Лагерь Серых Плащей с сундуком" if ru else "Greycloak camp with a chest",
+		"Лагерь Елшибека" if ru else "Elshibek’s camp",
 		"Путь Серых Плащей" if ru else "Greycloak raid route",
 		Hud.InventoryUI.item_name("iron_ore", language),
 		Hud.Village.text(Hud.Village.TITLE, language),
@@ -110,7 +111,7 @@ func _frame(world: World) -> Dictionary:
 		"players": {"p": {"x": 0, "y": 0}}, "friends": {"f": {"x": 14, "y": 4, "name": "Ярослав"}, "g": {"x": -14, "y": 4, "name": "Алёна"}},
 		"fallen": {"g": {}}, "residents": {"r": {"x": 4, "y": 6}}, "map_marks": {"w": {"x": 0, "y": -12}},
 		"camps": {"a": {"x": 24, "y": 18, "captives": 1, "remaining": 3}, "b": {"x": -24, "y": 18, "captives": 0, "remaining": 3},
-			"c": {"x": -34, "y": 18, "captives": 0, "opened": true}},
+			"c": {"x": -34, "y": 18, "captives": 0, "opened": true}, "e": {"x": -34, "y": 26, "captives": 0, "remaining": 1, "loner": true}},
 		"sites": {"s": {"x": 30, "y": -10, "kind": "ruins"}, "t": {"x": -30, "y": -10, "kind": "old_camp"}},
 		"places": {"1": {"x": 0, "y": 30, "kind": "smithy", "taken": false}, "2": {"x": 12, "y": 30, "kind": "mine", "taken": true},
 			"3": {"x": 24, "y": 30, "kind": "", "taken": false}},

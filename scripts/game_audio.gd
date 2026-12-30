@@ -12,7 +12,8 @@ const MUSIC_LEVELS := [-10.0, -12.0, -12.0]
 ## Seconds without a blow before the music comes back.
 const FIGHT_HOLD := 10.0
 const CUES := ["ui", "page", "gather", "craft", "anvil", "drop", "pickup", "hit", "build", "eat"]
-const WORLD_CUES := ["wood-chop", "tree-fall", "stone-hit", "stone-break", "construction-work", "construction-complete", "war-horn", "raid-drum", "fire-burst", "level-up", "gust", "ice-crack", "ice-break", "ram-hit", "catapult-shot", "arrow-shot", "shield-block", "jaws-snap", "pit-fall", "trap-set", "gate-open", "flood"]
+const WORLD_CUES := ["wood-chop", "tree-fall", "stone-hit", "stone-break", "construction-work", "construction-complete", "war-horn", "raid-drum", "fire-burst", "level-up", "gust", "ice-crack", "ice-break", "ram-hit", "catapult-shot", "arrow-shot", "shield-block", "jaws-snap", "pit-fall", "trap-set", "gate-open", "flood",
+	"voice/elshibek-greet", "voice/elshibek-fight", "voice/elshibek-beaten", "voice/elshibek-sitting", "voice/elshibek-again"]
 const BREAK_IMPACTS := {"tree-fall": "wood-chop", "stone-break": "stone-hit"}
 const DEFAULT_CUE_DB := -6.0
 ## The sum of a big battle stays below this level instead of crackling.
@@ -105,7 +106,7 @@ func _play_in_field(cue: String, places: Array, listener: Vector2) -> void:
 	places.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.distance_squared_to(listener) < b.distance_squared_to(listener))
 	_last_cue[cue] = Time.get_ticks_msec()
 	for place: Vector2 in places.slice(0, PLACES_PER_CUE):
-		field.play_at(cue, place)
+		field.play_at(cue, place, 0.0, field.VOICE if cue.begins_with(Library.VOICES) else field.WORK)
 
 func stop_playback() -> void:
 	if _music_fade != null:

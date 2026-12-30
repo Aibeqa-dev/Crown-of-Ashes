@@ -6,6 +6,8 @@ const Library = preload("res://scripts/sound_library.gd")
 const Looks = preload("res://art/character_sprites.gd")
 
 const RAIDERS := ["harry", "callum", "ivan"]
+## Elshibek has five lines of his own, see elshibek.gd. The server says when they sound, so here he is silent.
+const SILENT := ["elshibek"]
 const BOSSES := {"boss_ulf": "ulf", "boss_ragna": "ragna", "boss_gundar": "gundar", "boss_morana": "morana"}
 ## The voices that a player picks from: three men and three women, in the order of the hero editor.
 const HEROES := ["dmitry", "eugene", "gogi", "ann", "lumi", "elen"]
@@ -58,7 +60,7 @@ static func voice_of(group: String, id: String, variant: String, data := {}) -> 
 		"npcs":
 			return WOMAN if str(data.get("name", "")).get_slice(" ", 0) in WOMEN else MAN
 		"bandits":
-			return BOSSES.get(variant, RAIDERS[posmod(id.hash(), RAIDERS.size())])
+			return variant if variant in SILENT else BOSSES.get(variant, RAIDERS[posmod(id.hash(), RAIDERS.size())])
 	return ""
 
 static func pitch_of(appearance: Dictionary) -> float:
@@ -66,6 +68,8 @@ static func pitch_of(appearance: Dictionary) -> float:
 
 ## A cry of pain or death. It cuts into any speech.
 func cry(entity: Dictionary, kind: String, delay := 0.0) -> void:
+	if entity.spec in SILENT:
+		return
 	if kind == "hurt":
 		if _clock - float(entity.get("cried_at", -INF)) < (BOSS_HURT_AGAIN if BOSSES.has(entity.spec) else HURT_AGAIN):
 			return
@@ -150,7 +154,7 @@ func _rally(focus: Vector2) -> void:
 		return
 	var near: Array[Dictionary] = []
 	for entity: Dictionary in _entities.values():
-		if entity.group == "bandits" and not entity.has("engine") and not BOSSES.has(entity.spec) \
+		if entity.group == "bandits" and not entity.has("engine") and not BOSSES.has(entity.spec) and entity.spec not in SILENT \
 				and entity.target.distance_to(focus) < CALL_REACH and (entity.swing or entity.running or _raid):
 			near.append(entity)
 	if near.is_empty():
