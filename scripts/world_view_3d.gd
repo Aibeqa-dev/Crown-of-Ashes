@@ -109,6 +109,8 @@ const SWING_CLIPS := {"axe": &"Chop", "pickaxe": &"Mine", "iron_pickaxe": &"Mine
 # When the string and the torch leave the hand in the clips Shoot and Attack.
 const BOW_LOOSED := 0.55
 const TORCH_LOOSED := 0.30
+## Light of a standing torch against the one of a campfire.
+const TORCH_LIGHT := 0.6
 const ACTION_CLIPS := [&"Chop", &"Mine", &"Attack", &"Shoot", &"Hit", &"Howl", &"Charge", &"Slam", &"Cast"]
 const TALL_SOURCES := ["wood", "stone", "iron_ore"]
 # A standing founder is the reference: a door is a little higher than a person and a floor holds one easily.
@@ -1478,10 +1480,14 @@ func _update_daylight(delta := 0.0) -> void:
 		var hour := fposmod(Calendar.minutes(_calendar), Calendar.MINUTES_PER_DAY) / 60.0
 		_look.daylight(sun, clampf((hour - 12.0) / 6.0, -1.0, 1.0), cloud, weather.snow, weather.flash,
 			Vector3(_camera_center.x, 0.0, _camera_center.y), delta, weather.gale)
+		var fires: Array[OmniLight3D] = []
 		for entity: Dictionary in _entities.values():
 			var fire: OmniLight3D = entity.get("fire")
 			if is_instance_valid(fire) and fire.visible:
-				_look.flicker(fire, sun)
+				fires.append(fire)
+		_look.share_light(fires)
+		for fire in fires:
+			_look.flicker(fire, sun)
 
 func _recenter(refresh_entities := true) -> void:
 	var size := get_viewport().get_visible_rect().size
@@ -2000,7 +2006,9 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 		fire.visible = _quality != "low"
 		holder.add_child(fire)
 		if _look != null:
-			_look.kindle(fire, visual)
+			_look.kindle(fire, visual, TORCH_LIGHT if spec == "torch" else 1.0)
+	# A new building without a clip rises out of the ground. Its flame and smoke belong where it comes to rest.
+	var rest_y := visual.position.y
 	if group == "strangers":
 		# He lies on his back until somebody helps him.
 		if Motion.play(animation, &"Death", false, 0.0):
@@ -2012,9 +2020,9 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 			if ambient != &"":
 				animation.animation_finished.connect(func(_clip: StringName) -> void: Motion.play(animation, ambient, true), CONNECT_ONE_SHOT)
 		else:
-			var rest_y := motion_visual.position.y
+			var top_y := motion_visual.position.y
 			motion_visual.position.y -= 0.24
-			create_tween().tween_property(motion_visual, "position:y", rest_y, 0.24).set_trans(Tween.TRANS_SINE)
+			create_tween().tween_property(motion_visual, "position:y", top_y, 0.24).set_trans(Tween.TRANS_SINE)
 			Motion.play(animation, ambient, true)
 	elif ambient != &"":
 		Motion.play(animation, ambient, true)
@@ -2043,7 +2051,7 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 	var fade: BuildingFade
 	if group == "buildings" and spec != "site" and (fence or BUILDING_HEIGHTS.has(data.get("type"))):
 		fade = BuildingFade.new(_meshes(visual))
-	var entity := {"node": holder, "visual": visual, "spec": spec, "id": id, "group": group, "look": "", "gate_span": Placement.gate_span(data),
+	var entity := {"node": holder, "visual": visual, "rest_y": rest_y, "spec": spec, "id": id, "group": group, "look": "", "gate_span": Placement.gate_span(data),
 		"target": target, "extent": extent, "animation": animation, "swing": false, "block": false, "crouch": false,
 		"labor": &"", "carry": false, "health": float(data.get("health", data.get("hp", 100.0))), "fire": fire, "fade": fade,
 		"owner": str(data.get("owner", "")), "nameplate": nameplate, "site_label": site_label,
