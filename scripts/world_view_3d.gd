@@ -231,6 +231,7 @@ var _late_at_once := 0
 var _frame_count := 0
 var _rehearsal: Node3D
 var _rehearsal_frames := 0
+var _battle_rehearsed := false
 # Keep the alpha shader alive when the rehearsal mesh leaves the tree.
 var _fade_materials: Array[Material] = []
 var _warming_fades := false
@@ -241,12 +242,17 @@ var _entities: Dictionary = {}
 var _health_textures: Dictionary = {}
 var _sources: Dictionary = {}
 var _resources: Dictionary = {}
+var _resource_fits: Dictionary[String, Transform3D] = {}
 var _resource_footprints: Dictionary = {}
+var _resource_fog := -1
 var _tracked_deposits: Dictionary = {}
 var _occupied: Dictionary = {}
 ## The drawbridges of all gates, see drawbridge.gd, and the cells of the lowered ones.
 var bridges: Dictionary[String, Array] = {}
 var _lowered: Dictionary[Vector2i, Dictionary] = {}
+var _river_layout: Dictionary
+var _river_decks: Dictionary[Vector2i, Dictionary] = {}
+var _river_ready := false
 var _surface_revision := 0
 var _placed_revision := -1
 var _selection: MeshInstance3D
@@ -391,6 +397,9 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	_book = _create_book()
 	_book.hide()
 	add_child(_book)
+	if DisplayServer.get_name() != "headless" and RenderingServer.render_loop_enabled:
+		_begin_rehearsal()
+		_rehearse_occlusion()
 
 func set_language(language: String) -> void:
 	_language = language
@@ -593,6 +602,7 @@ func prepare_battle() -> void:
 		if body not in bodies:
 			bodies.append(body)
 	Avatar.prepare(bodies, tools)
+	_prepare_landscape()
 	WorldSounds.Library.prepare()
 	for model in ["rival"] + Engines.KINDS.keys():
 		_models.instantiate_model(model, true).free()
@@ -603,15 +613,44 @@ func prepare_battle() -> void:
 	hero.free()
 	_rehearse(bodies)
 
-## Draws one fighter of every kind deep under the ground, so that the graphics driver builds their shaders now and not in battle.
-func _rehearse(bodies: Array) -> void:
+## Load the small set of harvestable models under the loading cover. The
+## transform depends on the resource, while rotation and growth vary by cell.
+func _prepare_landscape() -> void:
+	for tree: String in Models.TREES:
+		for asset: String in Models.VARIANTS[tree]:
+			_prepare_resource(asset, "wood")
+	for source: String in Models.RESOURCES:
+		var kind: String = Models.RESOURCES[source]
+		for asset: String in Models.VARIANTS.get(kind, [kind]):
+			_prepare_resource(asset, source)
+	for kind: String in PLACE_MODELS.values():
+		var place := _models.instantiate_model(kind)
+		if place != null:
+			place.free()
+
+func _prepare_resource(asset: String, source: String) -> void:
+	var model := _models.instantiate_model(asset)
+	if model == null:
+		return
+	_models.fit_model(model, _resource_size(source), 0.0, source == "wood")
+	_resource_fits[asset] = model.transform
+	model.free()
+
+func _begin_rehearsal() -> void:
+	_rehearsal_frames = REHEARSAL_FRAMES
 	if is_instance_valid(_rehearsal):
 		return
 	_rehearsal = Node3D.new()
 	_rehearsal.name = "Rehearsal"
 	_rehearsal.position.y = -REHEARSAL_DEPTH
 	add_child(_rehearsal)
-	_rehearsal_frames = REHEARSAL_FRAMES
+
+## Draws one fighter of every kind deep under the ground, so that the graphics driver builds their shaders now and not in battle.
+func _rehearse(bodies: Array) -> void:
+	if _battle_rehearsed:
+		return
+	_battle_rehearsed = true
+	_begin_rehearsal()
 	for body: String in bodies:
 		for clan: String in ["", Clans.FIGHTERS.keys()[0]]:
 			var figure := _models.instantiate_model("rival", true)
@@ -622,7 +661,6 @@ func _rehearse(bodies: Array) -> void:
 		_rehearsal.add_child(hero)
 		Avatar.apply(hero, {}, "", "", false, undressed)
 	_rehearsal.add_child(_models.instantiate_model("loot_death_backpack"))
-	_rehearse_occlusion()
 	for animal: String in Models.ANIMAL_SCALE:
 		_rehearsal.add_child(_models.animal_model(animal))
 	for cue: String in ["stone-break", "tree-fall"]:
@@ -639,8 +677,14 @@ func _rehearse(bodies: Array) -> void:
 func _rehearse_occlusion() -> void:
 	# Use the same meshes, surfaces and pass as a building obscuring the hero.
 	_fade_materials.clear()
+	var samples: Array[Node3D] = [Gatehouse.create(WIDE_GATE_HEIGHT)]
+	for stone: bool in [false, true]:
+		var wall := MeshInstance3D.new()
+		wall.mesh = Rampart.section(stone, FENCE_HEIGHT, 1.0, Rampart.NORTH)
+		samples.append(wall)
 	for kind in ["house", "town_hall"]:
-		var building := _models.instantiate_model(kind)
+		samples.append(_models.instantiate_model(kind))
+	for building in samples:
 		_rehearsal.add_child(building)
 		var surfaces := _meshes(building)
 		BuildingFade.new(surfaces, true).update(true, 0.0, true)
@@ -680,9 +724,7 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 	_frame = snapshot
 	_own_id = own_id
 	_calendar = float(snapshot.get("calendar_time", 0.0))
-	var visibility_changed := fog.apply_snapshot(snapshot.get("fog", {}))
-	if visibility_changed:
-		_terrain.set_visibility(fog)
+	var visibility_changed := fog.apply_snapshot(snapshot.get("fog", {}), not initial)
 	var broken := motion.ice.adopt(_calendar, snapshot.get("ice", {}))
 	if not initial:
 		motion.shatter(broken)
@@ -724,11 +766,14 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 		_camera_center = _focus
 		_follow_offset = Vector2.ZERO
 		_recenter(false)
-	_sync_resources(surface_changed or camera_warp, initial or visibility_changed)
+	_sync_resources(surface_changed or camera_warp, initial)
 	motion.observe(previous, snapshot, _entities, _occupied, own_id)
 	trench_works.observe(snapshot, fog.is_visible)
 	trench_works.show_plan(snapshot.get("trench_plan", PackedInt32Array()), _surface_revision)
 	_sync_entities(previous.get("drops", {}) if not initial else snapshot.get("drops", {}), initial or camera_warp)
+	if visibility_changed:
+		fog.finish_texture()
+		_terrain.set_visibility(fog)
 	if camera_warp:
 		_update_camera()
 	_observe_casts(snapshot)
@@ -749,8 +794,9 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 ## The gates and the land of the snapshot tell where bridges lie, just as on the host.
 func _lay_bridges(buildings: Dictionary) -> void:
 	bridges = Drawbridge.all(_world, buildings, _occupied)
-	_world.set_bridged(Drawbridge.covered(_world, buildings, bridges))
-	_lowered = river.decks()
+	if _world.set_bridged(Drawbridge.covered(_world, buildings, bridges)):
+		_gate_navigation.invalidate_ground()
+	_lowered = _river_decks.duplicate()
 	for id in bridges:
 		if not Placement.gate_open(buildings[id]):
 			continue
@@ -793,19 +839,31 @@ func _settle_bridges(entity: Dictionary, building: Dictionary) -> void:
 func _renew_fade(entity: Dictionary) -> void:
 	entity.fade.update(false, 0.0, true)
 	var parts := _meshes(entity.visual)
-	entity.fade = BuildingFade.new(entity.visual.fading_parts(parts) if entity.spec == "gate" else parts)
+	entity.fade = BuildingFade.new(entity.visual.fading_parts(parts) if entity.spec == "gate" else parts, entity.spec == "gate")
 	entity.erase("snow_cap")
 
 ## Brings the land in line with the trenches of the server. Returns whether anything changed.
 func _flood(snapshot: Dictionary, later: bool) -> bool:
 	var trenches: PackedInt32Array = snapshot.get("trenches", PackedInt32Array())
 	river.learn(_world, snapshot.get("river", {}))
+	# Water age, health and repair progress do not move a bank or open a ford.
+	# Refresh the geometry only when the set of crossings or their state changes.
+	var layout := {}
+	for id: String in river.states:
+		var state: Dictionary = river.states[id]
+		layout[id] = int(state.get("broken", false)) + 2 * int(state.get("shut", false))
+	if _river_ready and layout == _river_layout and trenches == _world.trench_list():
+		return false
+	_river_ready = true
+	_river_layout = layout
+	_river_decks = river.decks()
 	var changed: Array[Vector2i] = []
 	var channels := RiverWorks.channels_of(river.sites)
 	var shallows := RiverWorks.shallows_of(river.sites)
 	if trenches != _world.trench_list() or channels != _world.channels() or shallows != _world.shallows():
 		changed = _terrain.flood(World.trench_cells(trenches), later, channels, shallows)
-	RiverWorks.lay(_world, river.sites, river.states)
+	if RiverWorks.lay(_world, river.sites, river.states) or not changed.is_empty():
+		_gate_navigation.invalidate_ground()
 	if changed.is_empty():
 		return false
 	motion.drifts.drifts.setup(_world)
@@ -1489,7 +1547,7 @@ func _update_building_fades(player: Dictionary, delta: float) -> void:
 					break
 		elif has_player and position.distance_squared_to(entity.node.position) < BUILDING_FADE_RANGE * BUILDING_FADE_RANGE:
 			fade_out = fade.obscures(position, toward_camera)
-		if _warming_fades and not fade_out and fade.is_solid() and entity.spec in ["house", "town_hall"]:
+		if _warming_fades and not fade_out and fade.is_solid() and entity.spec in ["house", "town_hall", "gate"]:
 			fade.update(true, 0.0, true)
 			_warm_fades.append(fade)
 			continue
@@ -1640,6 +1698,13 @@ func _sync_resources(surface_changed: bool, area_changed := true) -> void:
 	else:
 		cells = _tracked_deposits
 		cells.merge(tracked)
+		if fog.revision != _resource_fog:
+			# Moving sight does not change the assets of already explored cells.
+			# Only arrivals and departures need work beyond the tracked deposits.
+			for cell: Vector2i in _sources:
+				if not _occupied.has(cell) and fog.is_explored(cell) != _resources.has(cell):
+					cells[cell] = true
+	_resource_fog = fog.revision
 	_tracked_deposits = tracked
 	for cell: Vector2i in cells:
 		if _occupied.has(cell) or not fog.is_explored(cell):
@@ -1706,7 +1771,11 @@ func _sync_resources(surface_changed: bool, area_changed := true) -> void:
 		if source == "wood":
 			holder.scale = Vector3.ONE * Models.tree_growth(cell)
 		holder.add_child(visual)
-		_models.fit_model(visual, _resource_size(source), 0.0, source == "wood")
+		if _resource_fits.has(asset):
+			visual.transform = _resource_fits[asset]
+		else:
+			_models.fit_model(visual, _resource_size(source), 0.0, source == "wood")
+			_resource_fits[asset] = visual.transform
 		if source not in TALL_SOURCES:
 			_remove_shadows(visual)
 		add_child(holder)
@@ -2158,7 +2227,7 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 		visual.setup(_models, WIDE_GATE_HEIGHT if span > 1 else FENCE_HEIGHT, span)
 	var fade: BuildingFade
 	if group == "buildings" and spec != "site" and (fence or BUILDING_HEIGHTS.has(data.get("type"))):
-		fade = BuildingFade.new(_meshes(visual), not fence)
+		fade = BuildingFade.new(_meshes(visual), not fence or spec == "gate")
 	var entity := {"node": holder, "visual": visual, "rest_y": rest_y, "spec": spec, "id": id, "group": group, "look": "", "gate_span": Placement.gate_span(data),
 		"target": target, "extent": extent, "animation": animation, "swing": false, "block": false, "crouch": false,
 		"labor": &"", "carry": false, "health": float(data.get("health", data.get("hp", 100.0))), "fire": fire, "fade": fade,
@@ -3249,7 +3318,7 @@ func _settle_fence(entity: Dictionary, cell: Vector2i, connections: Array[Vector
 	var lengths: Array[int] = []
 	for direction: Vector2i in World.DIRECTIONS:
 		lengths.append(_fence_length(cell + direction * (1 + entity.gate_span / 2), direction))
-	var stamp := [_surface_revision, entity.node.rotation.y, connections, lengths]
+	var stamp := [_terrain.fence_ground(cell), entity.node.rotation.y, connections, lengths]
 	if entity.get("fence_stamp") != stamp:
 		entity.fence_stamp = stamp
 		entity.fence_ends = _lay_fence(entity.visual, entity.node, cell, connections, entity.gate_span)

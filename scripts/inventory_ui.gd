@@ -255,6 +255,7 @@ var drop_button: Button
 var all_button: Button
 var recipe_buttons: Dictionary = {}
 var recipe_cards: Dictionary = {}
+var _preparing_pages := false
 var _slots_ready := false
 var _recipe_station := ""
 var _recipe_materials := {}
@@ -331,13 +332,37 @@ func _layout_inventory() -> void:
 	for cell: Control in gear_slots.values() + [garment_slot, held_slot]:
 		cell.custom_minimum_size = Vector2(slot + 6.0, slot)
 
+## Submit the actual portrait viewport, both pages and their fonts once behind
+## the client's opaque loading cover. The closed inventory never renders them.
+func prepare_pages() -> void:
+	if DisplayServer.get_name() == "headless" or not RenderingServer.render_loop_enabled or pane.visible:
+		return
+	_preparing_pages = true
+	pane.show()
+	scrim.show()
+	guide.open("", clan)
+	await RenderingServer.frame_post_draw
+	if _preparing_pages:
+		_preparing_pages = false
+		guide.hide()
+		pane.hide()
+		scrim.hide()
+
 func show_inventory(open: bool) -> void:
 	if not is_instance_valid(pane):
 		return
+	if _preparing_pages:
+		# A snapshot may open the clan picker before the covered frame finishes.
+		if not open:
+			return
+		_preparing_pages = false
+		close_guide()
 	pane.visible = open
 	scrim.visible = open
 	world_hotbar.visible = not open
-	if not open:
+	if open:
+		_refresh_preview()
+	else:
 		close_guide()
 		station_id = ""
 		_show_recipes(false)
@@ -353,6 +378,7 @@ func close_guide() -> void:
 	if guide.visible:
 		guide.hide()
 		inventory_page.show()
+		_refresh_preview()
 
 func set_bindings(labels: Dictionary) -> void:
 	bindings = labels
@@ -872,9 +898,13 @@ func _refresh_equipment(player: Dictionary) -> void:
 	held_slot.index = equipped
 	held_slot.refresh(held, int(held_entry.get("qty", 0)), false, not held.is_empty(), PACK.remaining_durability(held_entry))
 	held_slot.tooltip_text = _slot_caption(_t("В руках", "In hand"), _slot_description(held_entry))
-	if pane.visible and equipment_page.visible:
-		avatar_preview.set_equipment(player.get("appearance", {}), worn_clothing, Items.base_item(held),
-			CharacterPreview.Avatar.is_undressed(player), worn_gear)
+	_refresh_preview()
+
+func _refresh_preview() -> void:
+	if pane.visible and equipment_page.visible and inventory_page.visible:
+		var held := str(_entry(equipped).get("item", ""))
+		avatar_preview.set_equipment(hero.get("appearance", {}), worn_clothing, Items.base_item(held),
+			CharacterPreview.Avatar.is_undressed(hero), worn_gear)
 
 func _slot_caption(title: String, content: String) -> String:
 	return "%s · %s" % [title, content if not content.is_empty() else _t("пусто", "empty")]
@@ -945,6 +975,7 @@ func _show_recipes(show: bool) -> void:
 	equipment_page.visible = not show
 	recipe_page.visible = show
 	recipe_scroll.scroll_vertical = 0
+	_refresh_preview()
 
 func _build_garden(parent: Control) -> void:
 	garden_panel = _plate(CELL, EDGE, Vector4(12, 9, 12, 9))

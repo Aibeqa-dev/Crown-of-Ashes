@@ -125,8 +125,10 @@ func _obstacle_radius(cell: Vector2i) -> float:
 
 func _free(from: Vector2, to: Vector2) -> bool:
 	var cell := Vector2i(to.round())
-	if _built.has(cell) and cell != Vector2i(from.round()) and Obstacles.is_wall(_built[cell]):
-		return false
+	if _built.has(cell):
+		var building: Dictionary = _built[cell]
+		if Placement.inside_gate_pier(building, to) or (cell != Vector2i(from.round()) and Obstacles.is_wall(building)):
+			return false
 	return _world.is_walkable(cell) or _world.is_swimmable(cell)
 
 static func _nearby_buildings(buildings: Dictionary, origin: Vector2) -> Dictionary:

@@ -46,6 +46,8 @@ const THINNING := Vector2(14.0, 26.0)
 const THINNED_SHARE := 0.6
 
 var _beds: Dictionary[Vector2i, PackedFloat32Array] = {}
+var _bed_versions: Dictionary[Vector2i, int] = {}
+var _bed_serial := 0
 var _pads: Dictionary = {}
 var _leaning: Dictionary[Vector2i, bool] = {}
 var _dug: Dictionary[Vector2i, bool] = {}
@@ -113,6 +115,7 @@ func setup(world: RefCounted) -> void:
 		chunk.queue_free()
 	_chunks.clear()
 	_beds.clear()
+	_bed_versions.clear()
 	_pads = {}
 	_stale.clear()
 	_grass_queue.clear()
@@ -343,6 +346,7 @@ func recenter(minimum: Vector2, maximum: Vector2, lean := Vector2.ZERO) -> bool:
 			existing.queue_free()
 			_chunks.erase(coordinate)
 			_beds.erase(coordinate)
+			_bed_versions.erase(coordinate)
 	_ahead.clear()
 	for z in range(retained.position.y, retained.end.y):
 		for x in range(retained.position.x, retained.end.x):
@@ -629,6 +633,14 @@ static func _sample_triangles(bed: PackedFloat32Array, i: int, dx: float, dz: fl
 func has_ground(point: Vector2) -> bool:
 	return _beds.has(_chunk_at(point))
 
+## A fence joint samples at most 1.5 tiles to its own edge plus three tiles
+## into a neighbouring gate. A square of that size touches at most four beds.
+func fence_ground(cell: Vector2i) -> Vector4i:
+	var first := _chunk_at(Vector2(cell) - Vector2.ONE * 4.5)
+	var last := _chunk_at(Vector2(cell) + Vector2.ONE * 4.5)
+	return Vector4i(_bed_versions.get(first, 0), _bed_versions.get(Vector2i(last.x, first.y), 0),
+		_bed_versions.get(Vector2i(first.x, last.y), 0), _bed_versions.get(last, 0))
+
 func height_at(point: Vector2) -> float:
 	var coordinate := _chunk_at(point)
 	if not _beds.has(coordinate):
@@ -904,6 +916,8 @@ func _place_chunk(job: Dictionary) -> MeshInstance3D:
 	var coordinate: Vector2i = job.at
 	var origin := coordinate * CHUNK_SIZE
 	_beds[coordinate] = job.bed
+	_bed_serial += 1
+	_bed_versions[coordinate] = _bed_serial
 	var mesh := ArrayMesh.new()
 	for part: Array in [[job.land, _ground_material], [job.water, _water_material], [job.cover, _cover_material]]:
 		if part[0].is_empty():

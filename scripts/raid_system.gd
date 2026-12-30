@@ -726,6 +726,25 @@ func combat_targets(sim: RefCounted, origin: Vector2, altar: Vector2) -> Array[D
 			return a.priority < b.priority if a.priority != b.priority else a.id < b.id)
 	return targets
 
+## The builder's side may be outside a sealed village. Pick an approach
+## from the archer's side and keep that route until a new obstacle cuts it.
+func plan_wall_guard(id: String, post_id: String) -> bool:
+	var sim: RefCounted = _simulation.get_ref()
+	var route_id := "guard/" + id
+	var origin := Vector2i(point(sim.data.npcs[id]).round())
+	var wall: Dictionary = sim.data.buildings[post_id]
+	var choices := Placement.fence_approaches(sim.world, wall, sim.footprint)
+	_routes.erase(route_id)
+	if origin in choices:
+		return true
+	choices.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		return a.distance_squared_to(origin) < b.distance_squared_to(origin))
+	var path := _route_choices(sim, origin, choices, null)
+	if path.is_empty():
+		return false
+	_routes[route_id] = {"post": post_id, "goal": path.back(), "path": path}
+	return true
+
 func tick_guard(id: String, npc: Dictionary, interval: float) -> bool:
 	var sim: RefCounted = _simulation.get_ref()
 	var route_id := "guard/" + id
@@ -746,7 +765,19 @@ func tick_guard(id: String, npc: Dictionary, interval: float) -> bool:
 			_routes.erase(route_id)
 		else:
 			var post_id: String = npc.fort_order
-			if sim.Fortifications.ascend(sim, npc, npc.owner, post_id) != "fort_climbed":
+			if sim.Fortifications.ascend(sim, npc, npc.owner, post_id) == "fort_climbed":
+				_routes.erase(route_id)
+			elif sim.Fortifications.is_wall_deck(post):
+				var route: Dictionary = _routes.get(route_id, {})
+				if route.get("post") != post_id or route.path.is_empty() or not open_cell(sim, route.path[0]):
+					if not plan_wall_guard(id, post_id):
+						npc.erase("fort_order")
+						return false
+					route = _routes.get(route_id, {})
+				if not follow_path(sim, npc, route.get("path", []), 2.6, interval):
+					npc.erase("fort_order")
+					_routes.erase(route_id)
+			else:
 				move_actor(sim, route_id, npc, sim.entrance_of(post), 2.6, interval)
 			return true
 	var elevated := str(npc.get("fort_stand", ""))

@@ -67,6 +67,13 @@ func _run() -> void:
 		book.closed.emit()
 		check(inv.inventory_page.visible and inv.selected == 9, "keep selection")
 		inv.open_guide()
+		check(book.index.item_count == Items.STORABLE.size() and book.current == "axe", "restore full list after search")
+		book.open("axe_3", "emberforge")
+		var clan_cost := book.detail.text
+		book.open("axe_3", "")
+		check(book.detail.text != clan_cost and book.current == "axe_3", "update clan cost with unchanged index")
+		var row := book.index.get_selected_items()[0]
+		check(book.index.get_item_metadata(row) == "axe_3", "select another item in reused list")
 		inv.show_inventory(false)
 		check(not book.visible and inv.world_hotbar.visible, "reset on close")
 		stage.free()

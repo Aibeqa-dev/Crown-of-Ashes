@@ -21,6 +21,7 @@ const DeathScreen = preload("res://scripts/death_screen.gd")
 const FallenUI = preload("res://scripts/fallen_ui.gd")
 const Fallen = preload("res://scripts/fallen_heroes.gd")
 const MapEvents = preload("res://scripts/map_events.gd")
+const MapChart = preload("res://scripts/map_chart.gd")
 const EVENT_NEWS := {
 	"caravan": {
 		"start": ["Обоз Серых Плащей встал на отдых %s от деревни. Через день он уйдёт. Метка на карте (%s).",
@@ -119,6 +120,7 @@ const RESULTS := {
 	"fort_guard_busy": ["Сначала отзовите лучников со стены.", "Recall the wall archers first."],
 	"fort_guard_armed": ["На этой секции место занимает баллиста.", "A ballista occupies this section."],
 	"fort_needs_guard": ["Нужен свободный лучник.", "An available archer is required."],
+	"fort_guard_unreachable": ["Лучники не могут пройти к этой секции.", "The archers cannot reach this section."],
 	"ladder_hit": ["Лестница повреждена.", "Ladder damaged."],
 	"ladder_broken": ["Лестница сломана.", "Ladder broken."],
 	"porthole_unavailable": ["Установите Porthole для подключения через интернет.", "Install Porthole to connect over the internet."],
@@ -213,6 +215,8 @@ const RESULTS := {
 	"dam_flooding": ["Вода ещё идёт. Плотину можно будет чинить, когда она спадёт.", "The water is still running. Mend the dam when it has fallen."],
 	"bridge_lowered": ["Ворота открыты, мост опущен.", "The gate is open and the bridge is down."],
 	"bridge_raised": ["Ворота закрыты, мост поднят.", "The gate is closed and the bridge is up."],
+	"gate_armed": ["Для ворот выберите три секции без баллист.", "Choose three sections without ballistas for the gate."],
+	"gate_deck_busy": ["Попросите героев освободить все три секции стены.", "Wait for the heroes to clear all three wall sections."],
 	"gate_occupied": ["Дождитесь, пока в воротах и на мосту никого не будет.", "Wait until nobody is in the gate or on the bridge."],
 	"gate_straight_required": ["Для ворот нужны три готовые секции вашего забора в прямом ряду без ответвлений.", "A gate needs three finished sections of your fence in a straight row without branches."],
 	"build_in_progress": ["Улучшение уже начато. Продолжите работу у забора.", "The upgrade has started. Continue working beside the fence."],
@@ -1267,6 +1271,7 @@ func _welcomed(id: String, seed: int) -> void:
 	connecting_after_bind_failure = false
 	own_id = id
 	world = World.new(seed, int(session.world_layout))
+	var overview := MapChart.Overview.new(world)
 	prediction.setup(world)
 	if is_instance_valid(menu):
 		layer.remove_child(menu)
@@ -1280,8 +1285,10 @@ func _welcomed(id: String, seed: int) -> void:
 	audio.set_in_world(true)
 	audio.field = view.sounds
 	_build_hud()
+	hud.main_map.install_overview(world, overview.finish())
 	_sync_preferences()
 	prologue_view.cover()
+	inventory_view.prepare_pages()
 
 func _build_hud() -> void:
 	if is_instance_valid(hud):
@@ -3252,15 +3259,22 @@ func _refresh_building_use() -> void:
 				detail += "\n" + loc("Подойдите к стене с той стороны, где нужна лестница.", "Approach the wall from the side where you want the stairs.")
 				actions.append([loc("Поставить лестницу", "Build stairs"), "install_fort_ladder", strategy or not near or hero.has("fort_stand")])
 			if forts.is_wall_deck(building):
-				archers = forts.guards_at(frame.get("npcs", {}), building.owner, active_building).size()
+				# Residents include archers still travelling outside the player's view.
+				var orders := Fortifications.guards_at(frame.get("residents", frame.get("npcs", {})), building.owner, active_building)
+				archers = orders.size()
 				var capacity: int = forts.WALL_GUARD_OFFSETS.size()
 				if forts.wall_armed(building):
 					detail += "\n" + message("fort_guard_armed")
 				else:
-					detail += "\n" + loc("Лучников на стене · %d/%d", "Archers on the wall · %d/%d") % [archers, capacity]
+					detail += "\n" + loc("Назначено лучников · %d/%d", "Archers assigned · %d/%d") % [archers, capacity]
+					var pending := 0
+					for guard: Dictionary in orders:
+						if not guard.has("fort_stand"):
+							pending += 1
+					if pending > 0:
+						detail += " · " + loc("В пути %d", "On the way %d") % pending
 					actions.append([loc("Добавить лучника", "Post archer"), "post_wall_guard", archers >= capacity])
-				# A soldier on the way can be recalled before appearing on the wall.
-				if archers > 0 or not forts.wall_armed(building):
+				if archers > 0:
 					actions.append([loc("Отозвать лучника", "Recall archer"), "recall_wall_guard"])
 			else:
 				actions.append([loc("Назначить или отозвать лучника", "Post or recall archer"), "post_wall_guard"])

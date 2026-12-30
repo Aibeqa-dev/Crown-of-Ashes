@@ -10,6 +10,50 @@ const CERTAIN_RANGE := 40.0
 # How high each kind of ground stands on the drawing, in the order of World.Tile.
 const HEIGHTS: Array[float] = [0.0, 0.12, -0.35, -0.35, -0.12, 0.85, 1.9]
 
+## The first map can open before the full survey is ready. Paint its exact
+## temporary ground while the client loads the world and the HUD. The worker
+## receives only a seed, a layout and an image owned by this request.
+class Overview extends RefCounted:
+	const LAND := {
+		"plain": Color("93905f"), "forest": Color("435a3c"), "hill": Color("9c8359"),
+		"mountain": Color("777970"), "river": Color("436c70"), "water": Color("355762"),
+		"swamp": Color("5d7057"),
+	}
+	var _image: Image
+	var _task := -1
+
+	func _init(source: RefCounted) -> void:
+		if source.layout_revision != World.LARGE_LAYOUT:
+			return
+		var bounds: Rect2i = source.map_bounds()
+		_image = Image.create_empty(bounds.size.x, bounds.size.y, false, Image.FORMAT_RGB8)
+		_task = WorkerThreadPool.add_task(_prepare.bind(source._world_seed, source.layout_revision, _image), false, "Map overview")
+
+	static func _prepare(seed: int, layout: int, image: Image) -> void:
+		var surveyor := World.new(seed, layout)
+		paint(image, surveyor, surveyor.map_bounds(), true)
+
+	static func paint(image: Image, world: RefCounted, area: Rect2i, survey: bool) -> void:
+		for y in range(area.size.y):
+			for x in range(area.size.x):
+				var cell := area.position + Vector2i(x, y)
+				image.set_pixel(x, y, tint(world, cell, survey))
+
+	static func tint(world: RefCounted, cell: Vector2i, survey: bool) -> Color:
+		var terrain: String = World.TERRAIN_NAMES[world.map_tile(cell)] if survey else world.terrain(cell)
+		var color: Color = LAND.get(terrain, Color("515747"))
+		return color.darkened(0.10) if posmod(cell.x * 13 + cell.y * 7, 5) == 0 else color
+
+	func finish() -> Image:
+		if _task >= 0:
+			WorkerThreadPool.wait_for_task_completion(_task)
+			_task = -1
+		return _image
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE and _task >= 0:
+			finish()
+
 var area := Rect2i()
 ## Grows with every change that the maps must draw.
 var revision := 0

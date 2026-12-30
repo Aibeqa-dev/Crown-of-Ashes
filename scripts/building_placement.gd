@@ -1,5 +1,6 @@
 extends RefCounted
 
+const WallLadder = preload("res://scripts/fort_ladder_path.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
 const World = preload("res://scripts/world_system.gd")
 const Places = preload("res://scripts/rare_places.gd")
@@ -12,6 +13,11 @@ const FENCE_KINDS := ["wood_fence", "stone_fence"]
 const TRAP_KINDS := ["spike_pit", "jaw_trap", "tar_patch", "log_trap", "stake_trench"]
 const GATE_COSTS := {"wood_fence": {"wood": 4, "rope": 1}, "stone_fence": {"stone": 4, "wood": 2}}
 const WIDE_GATE_SPAN := 3
+const PIER_X := 1.405
+const PIER_WIDTH := 0.208
+const PIER_DEPTH := 0.76
+## Clearance for a hero's shoulders inside an open gate. All three tile centres stay traversable.
+const GATE_CLEARANCE := PIER_X - PIER_WIDTH * 0.5 - 0.19
 const LEDGER_OFFSET := Vector2(0.23, 0.23)
 const LEDGER_REACH := 0.75
 
@@ -62,7 +68,9 @@ static func preview(world: RefCounted, frame: Dictionary, owner: String, kind: S
 		for cell in building_cells(other):
 			blocked[cell] = true
 		if not is_fence(other.type):
-			doors[entrance_of(other)] = true
+			doors[entrance_of(other)] = "fence_in_doorway" if fence else "blocked_entrance"
+		elif other.has("fort_ladder"):
+			doors[Vector2i(point(other)) + WallLadder.direction(other)] = "fort_ladder_blocked"
 	if not fence and not trap and (blocked.has(entrance) or trapped.has(entrance)):
 		return "blocked_entrance"
 	var before_construction := blocked.duplicate()
@@ -81,7 +89,7 @@ static func preview(world: RefCounted, frame: Dictionary, owner: String, kind: S
 		if blocked.has(cell) or trapped.has(cell):
 			return "overlap_building"
 		if doors.has(cell):
-			return "fence_in_doorway" if fence else "blocked_entrance"
+			return doors[cell]
 		var source: String = world.resource_at(cell)
 		if not source.is_empty() and (source not in COVERED_SOURCES or fence or trap):
 			var left := int(live_resource.call(cell, source)) if live_resource.is_valid() else int(deposits.get(cell_key(cell), {}).get("left", 1))
@@ -229,6 +237,13 @@ static func gate_open(building: Dictionary) -> bool:
 
 static func gate_span(building: Dictionary) -> int:
 	return WIDE_GATE_SPAN if is_gate(building) and int(building.get("gate_span", 1)) == WIDE_GATE_SPAN else 1
+
+## Only for points inside this building's footprint. Include the piers even when the doors are open.
+static func inside_gate_pier(building: Dictionary, at: Vector2) -> bool:
+	if gate_span(building) != WIDE_GATE_SPAN:
+		return false
+	var offset := at - point(building)
+	return absf(offset.x if building.gate_axis == "x" else offset.y) > GATE_CLEARANCE
 
 static func gate_along(axis: String) -> Vector2i:
 	return Vector2i.RIGHT if axis == "x" else Vector2i.DOWN

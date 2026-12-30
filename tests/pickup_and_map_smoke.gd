@@ -19,6 +19,7 @@ func _initialize() -> void:
 func _run() -> void:
 	_slots()
 	_backpacks()
+	_overview()
 	await _map()
 	await _chart()
 	for suffix: String in ["", ".bak", ".tmp"]:
@@ -103,6 +104,21 @@ func _backpacks() -> void:
 	_check(Saves.write_world(path, sim.data) == OK and Sim.new().open(SEED, path).is_empty(), "a backpack without an owner still loads")
 	sim.clock += 1.0
 	_check(sim.command(2, "pickup", ["d_old"]) == "picked_up:2", "and anyone may take it")
+
+func _overview() -> void:
+	var world := World.new(SEED, World.LARGE_LAYOUT)
+	var area := world.map_bounds()
+	var request := Chart.Overview.new(world)
+	var map := HUD.TerrainMap.new()
+	map.install_overview(world, request.finish())
+	world.set_trenches([Vector2i(1, 0)])
+	world.set_river({Vector2i(2, 0): true}, {})
+	var prepared := map._overview_image(area, true)
+	_check(prepared == request.finish() and map._prepared_overview == null, "early map consumes the prepared image once")
+	var direct := map._overview_image(area, true)
+	_check(prepared.get_data() == direct.get_data(), "early map matches every ground pixel including trenches and channels")
+	_check(world._chunks.is_empty(), "painting the overview leaves live chunks alone")
+	map.free()
 
 func _map() -> void:
 	root.size = Vector2i(1440, 900)

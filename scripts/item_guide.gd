@@ -38,6 +38,8 @@ var history: Array[String] = []
 var current := ""
 var sorted_items := Items.STORABLE.duplicate()
 var search_terms := {}
+var _listed_query := ""
+var _rows: Dictionary[String, int] = {}
 
 func setup(locale: String, lookup: Callable) -> void:
 	language = locale
@@ -127,26 +129,30 @@ func open(item: String, village_clan: String) -> void:
 		index.ensure_current_is_visible()
 
 func _filter(query: String) -> void:
-	index.clear()
-	var selected := 0
 	var needle := query.strip_edges().to_lower().replace("ё", "е")
-	var words := needle.split(" ", false)
-	for item: String in sorted_items:
-		var matches := true
-		for word in words:
-			if not search_terms[item].contains(word):
-				matches = false
-				break
-		if not matches:
-			continue
-		var i := index.add_item(_item(item), Icons.texture(item))
-		index.set_item_metadata(i, item)
-		if item == current:
-			selected = i
+	# The index only depends on language and search. Opening, following a link
+	# and going back usually only change the selected recipe and its clan cost.
+	if _listed_query != needle or index.item_count == 0:
+		_listed_query = needle
+		index.clear()
+		_rows.clear()
+		var words := needle.split(" ", false)
+		for item: String in sorted_items:
+			var matches := true
+			for word in words:
+				if not search_terms[item].contains(word):
+					matches = false
+					break
+			if not matches:
+				continue
+			var i := index.add_item(_item(item), Icons.texture(item))
+			index.set_item_metadata(i, item)
+			_rows[item] = i
 	if index.item_count == 0:
 		title.text = _t("Ничего не найдено", "No matches")
 		detail.text = ""
 		return
+	var selected := int(_rows.get(current, 0))
 	index.select(selected)
 	index.ensure_current_is_visible()
 	_show_item(index.get_item_metadata(selected), false)
@@ -171,7 +177,9 @@ func _show_item(item: String, remember := true) -> void:
 	current = item
 	previous.disabled = history.is_empty()
 	title.text = _item(item)
-	detail.text = describe(item)
+	var description := describe(item)
+	if detail.text != description:
+		detail.text = description
 	detail.scroll_to_line(0)
 
 func describe(item: String) -> String:

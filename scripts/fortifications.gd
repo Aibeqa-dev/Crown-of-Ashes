@@ -160,7 +160,7 @@ static func install_ladder(sim: RefCounted, owner: String, player: Dictionary, b
 	for side: Vector2i in SIDES:
 		var foot := center + side
 		var near := actor.distance_squared_to(Vector2(foot))
-		if near <= distance and _ladder_landing(sim, foot):
+		if near <= distance and _ladder_landing(sim, foot) and not sim.trenches.reserved_for_digging(foot):
 			chosen = side
 			distance = near
 	if chosen == Vector2i.ZERO:
@@ -318,14 +318,39 @@ static func ascend(sim: RefCounted, actor: Dictionary, owner: String, id: String
 	if height <= 0.0 or building.owner != owner or sim.position(actor).distance_to(sim.position(building)) > 2.0:
 		return "denied"
 	if actor.has("fort_order") and is_wall_deck(building):
+		var foot := Vector2i(sim.position(actor).round())
+		var side := SIDES.find(foot - Vector2i(sim.position(building)))
+		if side < 0 or sim.footprint.has(foot) or not sim.world.is_walkable(foot):
+			return "denied"
 		if actor.fort_order != id or actor.get("owner") != owner or wall_armed(building) or not place_wall_guard(sim, actor, building, id):
 			return "denied"
+		actor.fort_side = side
 	else:
 		actor.x = float(building.x)
 		actor.y = float(building.y)
 	actor.fort_stand = id
 	actor.fort_height = height
 	return "fort_climbed"
+
+## If a second archer comes down, find free ground connected to the first
+## landing, without crossing the wall or jumping through another building.
+static func _guard_landing(sim: RefCounted, cell: Vector2i, side: Vector2i, occupied: Dictionary) -> Vector2:
+	var queue: Array[Vector2i] = [cell + side]
+	var seen := {cell + side: true}
+	var index := 0
+	while index < queue.size():
+		var foot := queue[index]
+		index += 1
+		if sim.footprint.has(foot) or not sim.can_move(Vector2(foot)) or sim.is_obstacle(foot):
+			continue
+		if not occupied.has(foot):
+			return Vector2(foot)
+		for offset: Vector2i in SIDES:
+			var next := foot + offset
+			if not seen.has(next) and Vector2(next - cell).dot(Vector2(side)) >= 0 and cell.distance_squared_to(next) <= 9:
+				seen[next] = true
+				queue.append(next)
+	return Vector2.INF
 
 static func descend(sim: RefCounted, actor: Dictionary, preferred := Vector2.INF) -> bool:
 	if not actor.has("fort_stand"):
@@ -339,7 +364,24 @@ static func descend(sim: RefCounted, actor: Dictionary, preferred := Vector2.INF
 		for npc: Dictionary in sim.data.npcs.values():
 			if not npc.has("fort_stand"):
 				occupied[Vector2i(sim.position(npc).round())] = true
+		var side_index := int(actor.get("fort_side", -1))
+		# Earlier saves did not record a side. Use the recalling player's approach,
+		# or the ladder when the player is already standing on the wall.
+		if side_index < 0:
+			if preferred.is_finite():
+				side_index = SIDES.find(Vector2i(preferred.round()) - cell)
+			if side_index < 0:
+				side_index = SIDES.find(WallLadder.direction(sim.data.buildings[actor.fort_stand]))
+			if not preferred.is_finite() and sim.data.settlements.has(actor.owner):
+				preferred = sim.position(sim.data.settlements[actor.owner])
+		# A destroyed section no longer blocks a landing on either side.
+		if sim.footprint.has(cell) and side_index >= 0 and side_index < SIDES.size():
+			best = _guard_landing(sim, cell, SIDES[side_index], occupied)
+			if not best.is_finite():
+				return false
 	for range_step in range(1, 4):
+		if best.is_finite():
+			break
 		for side: Vector2i in SIDES:
 			var foot := cell + side * range_step
 			if occupied.has(foot) or not sim.can_cross(Vector2(foot)) or sim.is_obstacle(foot):
@@ -348,8 +390,6 @@ static func descend(sim: RefCounted, actor: Dictionary, preferred := Vector2.INF
 			if score < distance:
 				best = Vector2(foot)
 				distance = score
-		if best.is_finite():
-			break
 	if not best.is_finite() and (not sim.can_cross(at) or sim.is_obstacle(cell)):
 		return false
 	if best.is_finite():
@@ -357,6 +397,7 @@ static func descend(sim: RefCounted, actor: Dictionary, preferred := Vector2.INF
 		actor.y = best.y
 	actor.erase("fort_stand")
 	actor.erase("fort_height")
+	actor.erase("fort_side")
 	return true
 
 static func walk(sim: RefCounted, player: Dictionary, owner: String, step: Vector2) -> void:

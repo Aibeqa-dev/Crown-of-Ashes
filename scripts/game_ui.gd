@@ -117,11 +117,6 @@ class TerrainMap extends Control:
 	const WHEEL_ZOOM := 1.25
 	## A press that moves less than this is a click, not a drag.
 	const DRAG_START := 5.0
-	const LAND := {
-		"plain": Color("93905f"), "forest": Color("435a3c"), "hill": Color("9c8359"),
-		"mountain": Color("777970"), "river": Color("436c70"), "water": Color("355762"),
-		"swamp": Color("5d7057"),
-	}
 	var world: RefCounted
 	var center := Vector2i.ZERO
 	# Where the camera looks, or zero to leave the mark out.
@@ -158,6 +153,7 @@ class TerrainMap extends Control:
 	var _tile_size := 0.0
 	var _pressed_at := Vector2.INF
 	var _dragged := false
+	var _prepared_overview: Image
 	var overview_texture: ImageTexture
 	var overview_area := Rect2i()
 	var board_rect := Rect2()
@@ -193,6 +189,24 @@ class TerrainMap extends Control:
 		people.draw.connect(_draw_people)
 		add_child(people)
 		people.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	func install_overview(source: RefCounted, image: Image) -> void:
+		if image != null:
+			world = source
+			_prepared_overview = image
+
+	func _overview_image(area: Rect2i, finite: bool) -> Image:
+		var image := _prepared_overview
+		_prepared_overview = null
+		if image == null or image.get_size() != area.size:
+			image = Image.create_empty(area.size.x, area.size.y, false, Image.FORMAT_RGB8)
+			Chart.Overview.paint(image, world, area, finite and world.layout_revision == World.LARGE_LAYOUT)
+		else:
+			# The worker knew the original ground. Apply the current water only on first display.
+			for cell: Vector2i in world.channels().keys() + World.trench_cells(world.trench_list()):
+				if area.has_point(cell):
+					image.set_pixelv(cell - area.position, Chart.Overview.tint(world, cell, true))
+		return image
 
 	func reset_zoom() -> void:
 		zoom = 1.0
@@ -289,6 +303,7 @@ class TerrainMap extends Control:
 				and fog == visibility and fog_revision == next_fog_revision and chart_revision == next_chart_revision:
 			return
 		if world != source:
+			_prepared_overview = null
 			overview_texture = null
 		world = source
 		center = next_center
@@ -305,6 +320,8 @@ class TerrainMap extends Control:
 		fog = visibility
 		fog_revision = next_fog_revision
 		chart_revision = next_chart_revision
+		if chart != null and chart.is_ready():
+			_prepared_overview = null
 		queue_redraw()
 
 	func _draw() -> void:
@@ -341,11 +358,7 @@ class TerrainMap extends Control:
 			ground_material.set_shader_parameter("extent", board / cell_size)
 			_draw_buildings()
 		elif overview_texture == null or overview_area != area:
-			var terrain_image := Image.create_empty(area.size.x, area.size.y, false, Image.FORMAT_RGB8)
-			var survey: bool = finite and world.layout_revision == World.LARGE_LAYOUT
-			for y in range(area.size.y):
-				for x in range(area.size.x):
-					terrain_image.set_pixel(x, y, tile_color(area.position + Vector2i(x, y), survey))
+			var terrain_image := _overview_image(area, finite)
 			if overview_texture != null and overview_texture.get_size() == Vector2(area.size):
 				overview_texture.update(terrain_image)
 			else:
@@ -618,11 +631,6 @@ class TerrainMap extends Control:
 		fog_material.set_shader_parameter("board_size", Vector2(area.size))
 		fog_material.set_shader_parameter("fog_origin", Vector2(fog.bounds.position))
 		fog_material.set_shader_parameter("fog_size", Vector2(fog.bounds.size))
-
-	func tile_color(tile: Vector2i, survey := false) -> Color:
-		var terrain: String = World.TERRAIN_NAMES[world.map_tile(tile)] if survey else world.terrain(tile)
-		var tint: Color = LAND.get(terrain, Color("515747"))
-		return tint.darkened(0.10) if posmod(tile.x * 13 + tile.y * 7, 5) == 0 else tint
 
 var language := "ru"
 var display_font := Royal.FACE

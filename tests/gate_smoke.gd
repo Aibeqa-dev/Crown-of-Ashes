@@ -12,7 +12,9 @@ const View = preload("res://scripts/world_view_3d.gd")
 const NONE := Vector2i.MAX
 
 class Corridor:
+	var samples := 0
 	func is_walkable(tile: Vector2i) -> bool:
+		samples += 1
 		return absi(tile.x) <= 1 and absi(tile.y) <= 2
 
 var client: Node
@@ -197,7 +199,20 @@ func verify_native_navigation() -> bool:
 	root.add_child(viewport)
 	var region := Navigation.new()
 	viewport.add_child(region)
-	region.update_tiles(Corridor.new(), Vector2i.ZERO, 4, {Vector2i.LEFT: "gate", Vector2i.ZERO: "gate", Vector2i.RIGHT: "gate"})
+	var corridor := Corridor.new()
+	var cells := {Vector2i.LEFT: "gate", Vector2i.ZERO: "gate", Vector2i.RIGHT: "gate"}
+	region.update_tiles(corridor, Vector2i.ZERO, 4, cells)
+	var full := corridor.samples
+	corridor.samples = 0
+	region.update_tiles(corridor, Vector2i.RIGHT, 4, cells)
+	if not check(corridor.samples > 0 and corridor.samples < full and region.navigation_mesh.get_polygon_count() == 12,
+			"the shifted disk reuses terrain and keeps both sides of the gate"):
+		return false
+	corridor.samples = 0
+	region.invalidate_ground()
+	region.update_tiles(corridor, Vector2i.RIGHT, 4, cells)
+	if not check(corridor.samples == full, "a changed river or bridge invalidates the walkable cells"):
+		return false
 	var gate := Gate.instantiate()
 	viewport.add_child(gate)
 	gate.setup(Models.new(), View.WIDE_GATE_HEIGHT, 3)

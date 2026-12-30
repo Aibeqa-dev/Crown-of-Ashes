@@ -68,6 +68,8 @@ static func ground_problem(world: World, frame: Dictionary, cell: Vector2i, land
 	for building: Dictionary in frame.buildings.values():
 		if cell in Placement.building_cells(building):
 			return "overlap_building"
+		if building.has("fort_ladder") and Vector2i(Placement.point(building)) + Placement.WallLadder.direction(building) == cell:
+			return "fort_ladder_blocked"
 		if not Placement.is_open_sided(building.type) and Placement.entrance_of(building) == cell:
 			return "blocked_entrance"
 	if landmarks.has(cell):
@@ -144,6 +146,10 @@ func load_plan(sim: RefCounted) -> void:
 
 func is_marked(cell: Vector2i) -> bool:
 	return _plan.has(cell)
+
+## A job can already be in progress when the builder chooses the foot of the stairs.
+func reserved_for_digging(cell: Vector2i) -> bool:
+	return is_marked(cell) or _worked.has(cell) or _digging.values().any(func(job: Dictionary) -> bool: return job.cell == cell)
 
 func plan_list() -> PackedInt32Array:
 	return _plan_list

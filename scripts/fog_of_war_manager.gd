@@ -18,8 +18,11 @@ var _image: Image
 var _memory: Image
 var _explored: Dictionary = {}
 var _sight: Array = []
+var _softening := -1
+var _pending: Image
 
-func apply_snapshot(fog: Dictionary) -> bool:
+func apply_snapshot(fog: Dictionary, overlap_rendering := false) -> bool:
+	finish_texture()
 	var area: Rect2i = fog.get("bounds", Rect2i())
 	var explored: Dictionary = fog.get("explored", {})
 	var sight: Array = fog.get("sight", [])
@@ -57,9 +60,22 @@ func apply_snapshot(fog: Dictionary) -> bool:
 		for y in range(clipped.position.y, clipped.end.y):
 			var reach := _reach(radius, y - center.y)
 			_image.fill_rect(Rect2i(center.x - reach - area.position.x, y - area.position.y, 2 * reach + 1, 1), Color.WHITE)
-	# A new texture every time: the world fades from the old one to it.
-	texture = ImageTexture.create_from_image(_softened(_image))
+	# The rules already have the exact mask. Blur a private copy while the
+	# main thread places actors, then publish both maps in the same frame.
+	if overlap_rendering and not recentered:
+		_pending = _image.duplicate()
+		_softening = WorkerThreadPool.add_task(_blur.bind(_pending), true, "Fog edges")
+	else:
+		texture = ImageTexture.create_from_image(_softened(_image))
 	return true
+
+func finish_texture() -> void:
+	if _softening == -1:
+		return
+	WorkerThreadPool.wait_for_task_completion(_softening)
+	_softening = -1
+	texture = ImageTexture.create_from_image(_pending)
+	_pending = null
 
 func _remember(chunk: Vector2i, bitmap: PackedByteArray) -> void:
 	var pixels := PackedByteArray()
@@ -80,15 +96,18 @@ static func _reach(radius: int, offset: int) -> int:
 
 ## A copy without steps along its outlines. Half the size is enough for it. The rules keep the exact cells.
 static func _softened(exact: Image) -> Image:
-	var size := Vector2(exact.get_size())
+	var soft: Image = exact.duplicate()
+	_blur(soft)
+	return soft
+
+static func _blur(soft: Image) -> void:
+	var size := Vector2(soft.get_size())
 	var half := Vector2i((size * 0.5).ceil())
 	var quarter := Vector2i((size * 0.25).ceil())
-	var soft: Image = exact.duplicate()
 	soft.resize(half.x, half.y, Image.INTERPOLATE_BILINEAR)
 	for _index in SOFT_PASSES:
 		soft.resize(quarter.x, quarter.y, Image.INTERPOLATE_BILINEAR)
 		soft.resize(half.x, half.y, Image.INTERPOLATE_CUBIC)
-	return soft
 
 func is_explored(tile: Vector2i) -> bool:
 	return _image == null or (bounds.has_point(tile) and _image.get_pixelv(tile - bounds.position).r > 0.5)

@@ -32,7 +32,10 @@ func _fog_matches_cells() -> bool:
 		Fog.survey(history, sight, area)
 		var explored := Fog.chunks_in(history, area)
 		var snapshot := {"bounds": area, "sight": sight, "explored": explored}
-		if not fog.apply_snapshot(snapshot) or fog.apply_snapshot(snapshot):
+		if not fog.apply_snapshot(snapshot, true):
+			return false
+		fog.finish_texture()
+		if fog.apply_snapshot(snapshot):
 			return false
 		var expected := Image.create(area.size.x, area.size.y, false, Image.FORMAT_RG8)
 		for y in range(area.position.y, area.end.y):
@@ -79,5 +82,14 @@ func _resources_follow_view() -> bool:
 	if view._resources.has(tree):
 		return false
 	frame.deposits.erase(key)
+	view.set_snapshot(frame, owner)
+	if not view._resources.has(tree):
+		return false
+	var saved_fog: Dictionary = frame.fog
+	frame.fog = {"bounds": saved_fog.bounds, "explored": {}, "sight": []}
+	view.set_snapshot(frame, owner)
+	if view._resources.has(tree):
+		return false
+	frame.fog = saved_fog
 	view.set_snapshot(frame, owner)
 	return view._resources.has(tree) and view._resources[tree].available

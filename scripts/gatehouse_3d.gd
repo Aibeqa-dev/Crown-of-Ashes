@@ -2,6 +2,7 @@ extends RefCounted
 ## The wall walk crosses the lintel. Two independently hinged leaves swing
 ## toward local +Z, so the whole model can turn away from a moat.
 
+const Placement = preload("res://scripts/building_placement.gd")
 const Rampart = preload("res://scripts/rampart_mesh_3d.gd")
 const DEPTH := Rampart.DEPTH
 const EXTRA_HEIGHT := 1.25
@@ -73,11 +74,11 @@ static func _gallery(h: float) -> ArrayMesh:
 	var oak := _surface()
 	var iron := _surface()
 	for side: float in [-1.0, 1.0]:
-		var x := side * 1.405
+		var x := side * Placement.PIER_X
 		# The two piers stay outside all three travel lanes.
 		Rampart.block(stone, Vector3(x, h * 0.5 - 0.13, 0), Vector3(0.184, h, 0.72), Color("90897b"))
 		for y: float in [0.095, h - 0.225]:
-			Rampart.block(stone, Vector3(x, y, 0), Vector3(0.208, 0.17, 0.76), Color("a39c8d"))
+			Rampart.block(stone, Vector3(x, y, 0), Vector3(Placement.PIER_WIDTH, 0.17, Placement.PIER_DEPTH), Color("a39c8d"))
 		Rampart.block(oak, Vector3(side * 1.286, h * 0.5 - 0.09, 0), Vector3(0.084, h - 0.16, 0.16), END_GRAIN)
 		for face: float in [-1.0, 1.0]:
 			Rampart.block(oak, Vector3(x, h * 0.5 - 0.09, face * 0.399), Vector3(0.101, h - 0.16, 0.08), OAK)

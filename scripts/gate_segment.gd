@@ -4,6 +4,7 @@ const WorldModels = preload("res://scripts/world_models_3d.gd")
 const Motion = preload("res://scripts/asset_motion_3d.gd")
 const Line = preload("res://scripts/fence_line.gd")
 const Bridge = preload("res://scripts/drawbridge_3d.gd")
+const Placement = preload("res://scripts/building_placement.gd")
 const Gatehouse = preload("res://scripts/gatehouse_3d.gd")
 const OPEN_CLIP := &"Open"
 
@@ -32,7 +33,14 @@ func setup(models: WorldModels, height: float, span: int = 1) -> void:
 	barrier.position.y = height * 0.5
 	_links[0] = passage
 	if span > 1:
+		# The door collider is disabled on opening, but the masonry remains.
+		var pier := BoxShape3D.new()
+		pier.size = Vector3(Placement.PIER_WIDTH, height, Placement.PIER_DEPTH)
 		for lane: int in [-1, 1]:
+			var post := CollisionShape3D.new()
+			post.shape = pier
+			post.position = Vector3(lane * Placement.PIER_X, height * 0.5, 0.0)
+			$Barrier.add_child(post)
 			var link := NavigationLink3D.new()
 			link.enabled = false
 			link.start_position = passage.start_position + Vector3.RIGHT * lane
