@@ -3,8 +3,9 @@ extends SceneTree
 const World = preload("res://scripts/world_system.gd")
 const Scene = preload("res://World3D.tscn")
 const Tracks = preload("res://scripts/snow_tracks_3d.gd")
+const Calendar = preload("res://scripts/game_calendar.gd")
 const CLEAR := 38.0
-const SNOWY := 360.0
+const SNOWY := Calendar.YEAR_SECONDS - Calendar.SEASON_SECONDS + 360.0
 const STEP := 0.05
 
 var view: Node3D
@@ -60,7 +61,7 @@ func _open(quality: String, reduced: bool) -> void:
 
 func _walk(phase: float) -> void:
 	var frame := {
-		"calendar_time": phase + view.weather.phase_shift(0),
+		"calendar_time": phase + view.weather.phase_shift(floori(phase / Calendar.DAY_SECONDS)),
 		"players": {"hero": {"x": 0.0, "y": 0.0, "appearance": {}}},
 		"animals": {
 			"chicken": {"x": 0.0, "y": 2.0, "species": "chicken", "hp": 22.0},
@@ -78,7 +79,7 @@ func _walk(phase: float) -> void:
 		_advance(phase)
 
 func _advance(phase: float) -> void:
-	view._calendar = phase + view.weather.phase_shift(0)
+	view._calendar = phase + view.weather.phase_shift(floori(phase / Calendar.DAY_SECONDS))
 	for entity: Dictionary in view._entities.values():
 		if entity.group in ["players", "animals"]:
 			entity.animation.advance(STEP)

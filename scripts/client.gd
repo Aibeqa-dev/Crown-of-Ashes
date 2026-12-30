@@ -103,14 +103,14 @@ const RESULTS := {
 	"oil_guard_set": ["Дежурный стражник будет выливать масло.", "A nearby guard will pour the oil."],
 	"oil_guard_removed": ["Котёл переведён на ручное управление.", "The cauldron is set to manual control."],
 	"fort_climbed": ["Вы на укреплении.", "On the fortification."],
-	"fort_ladder_near": ["Подойдите ближе к лестнице или стене.", "Approach the ladder or wall."],
-	"fort_ladder_missing": ["На этом участке стены нужна лестница.", "This wall section needs a ladder."],
-	"fort_ladder_blocked": ["Подход к лестнице загорожен.", "The ladder landing is blocked."],
-	"fort_ladder_busy": ["Лестница занята.", "The ladder is in use."],
-	"fort_ladder_installed": ["Лестница установлена.", "Ladder installed."],
-	"fort_ladder_removed": ["Лестница снята.", "Ladder removed."],
-	"fort_ladder_ascending": ["Вы поднимаетесь по лестнице.", "Climbing up the ladder."],
-	"fort_ladder_descending": ["Вы спускаетесь по лестнице.", "Climbing down the ladder."],
+	"fort_ladder_near": ["Подойдите ближе к лестнице или стене.", "Approach the stairs or wall."],
+	"fort_ladder_missing": ["На этом участке стены нужна лестница.", "This wall section needs stairs."],
+	"fort_ladder_blocked": ["Подход к лестнице загорожен.", "The foot of the stairs is blocked."],
+	"fort_ladder_busy": ["Лестница занята.", "The stairs are in use."],
+	"fort_ladder_installed": ["Лестница установлена.", "Stairs built."],
+	"fort_ladder_removed": ["Лестница снята.", "Stairs removed."],
+	"fort_ladder_ascending": ["Вы поднимаетесь по лестнице.", "Walking up the stairs."],
+	"fort_ladder_descending": ["Вы спускаетесь по лестнице.", "Walking down the stairs."],
 	"fort_descended": ["Спустились с укрепления.", "Off the fortification."],
 	"fort_guard_order": ["Лучник идёт на укрепление.", "An archer is heading to the fortification."],
 	"fort_needs_guard": ["Нужен свободный лучник.", "An available archer is required."],
@@ -3235,16 +3235,16 @@ func _refresh_building_use() -> void:
 				actions.append([loc("Спуститься", "Descend") if aboard else loc("Подняться", "Climb"), climb_action])
 			elif building.has("fort_ladder"):
 				var at_foot: bool = player_position().distance_to(point(building) + Vector2(forts.WallLadder.direction(building))) <= forts.WallLadder.FOOT_REACH
-				var label := loc("Спуститься по лестнице", "Climb down the ladder") if aboard else loc("Подняться по лестнице", "Climb up the ladder")
+				var label := loc("Спуститься по лестнице", "Walk down the stairs") if aboard else loc("Подняться по лестнице", "Walk up the stairs")
 				actions.append([label, climb_action, strategy or (not aboard and (not at_foot or hero.has("fort_stand")))])
 				if near and at_foot and not hero.has("fort_stand") and not strategy:
-					actions.append([loc("Снять лестницу", "Remove ladder"), "remove_fort_ladder"])
+					actions.append([loc("Снять лестницу", "Remove stairs"), "remove_fort_ladder"])
 				elif not aboard and not strategy:
-					detail += "\n" + loc("Подойдите к основанию лестницы.", "Stand at the foot of the ladder.")
+					detail += "\n" + loc("Подойдите к основанию лестницы.", "Stand at the foot of the stairs.")
 			else:
-				detail += "\n" + loc("Лестница · %s", "Ladder · %s") % hud.cost_text(forts.LADDER_COST, frame.get("available_materials", {}))
-				detail += "\n" + loc("Подойдите к стене с той стороны, где нужна лестница.", "Approach the wall from the side where you want the ladder.")
-				actions.append([loc("Поставить лестницу", "Install ladder"), "install_fort_ladder", strategy or not near or hero.has("fort_stand")])
+				detail += "\n" + loc("Лестница с разворотом · %s", "Switchback stairs · %s") % hud.cost_text(forts.LADDER_COST, frame.get("available_materials", {}))
+				detail += "\n" + loc("Подойдите к стене с той стороны, где нужна лестница.", "Approach the wall from the side where you want the stairs.")
+				actions.append([loc("Поставить лестницу", "Build stairs"), "install_fort_ladder", strategy or not near or hero.has("fort_stand")])
 			actions.append([loc("Назначить или отозвать лучника", "Post or recall archer"), "post_wall_guard"])
 		if forts.can_mount(building) and upgrade_to.is_empty():
 			detail += "\n" + loc("Крепление для баллисты · %s", "Ballista mount · %s") % hud.cost_text(forts.MOUNT_COST, frame.get("available_materials", {}))

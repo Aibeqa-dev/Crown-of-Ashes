@@ -78,7 +78,7 @@ static func weather_shift(day: int, world_seed: int) -> float:
 static func weather_phase(elapsed: float, world_seed: int) -> float:
 	return fposmod(elapsed, DAY_SECONDS) - weather_shift(floori(elapsed / DAY_SECONDS), world_seed)
 
-## Rain by day and snow by night. Summer nights are clear, and in winter it snows by day as well.
+## Outside winter, only daytime rain and storms bring precipitation.
 static func weather(elapsed: float, world_seed: int) -> String:
 	var phase := weather_phase(elapsed, world_seed)
 	var now := season(elapsed)
@@ -87,7 +87,7 @@ static func weather(elapsed: float, world_seed: int) -> String:
 		if now == "winter":
 			return "blizzard" if storm else "snow"
 		return "storm" if storm else "rain"
-	return "snow" if phase >= 300.0 and phase < 392.0 and now != "summer" else "clear"
+	return "snow" if now == "winter" and phase >= 300.0 and phase < 392.0 else "clear"
 
 ## Seconds of blizzard between two moments.
 static func blizzard_seconds(from: float, to: float, world_seed: int) -> float:
@@ -101,11 +101,10 @@ static func blizzard_seconds(from: float, to: float, world_seed: int) -> float:
 
 ## Snow lying on the ground, from 0 to 1.
 static func snow_cover(elapsed: float, world_seed: int) -> float:
+	if not is_winter(elapsed):
+		return 0.0
 	var phase := weather_phase(elapsed, world_seed)
-	var now := season(elapsed)
 	var night := smoothstep(300.0, 345.0, phase) * (1.0 - smoothstep(392.0, 443.0, phase))
-	if now != "winter":
-		return night if now != "summer" else 0.0
 	# In winter the snow stays. It is lowest in the morning, when the wind moves the drifts to other places.
 	var second := fposmod(elapsed, DAY_SECONDS)
 	var day := floori(fposmod(elapsed, SEASON_SECONDS) / DAY_SECONDS)

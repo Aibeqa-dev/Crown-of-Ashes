@@ -49,6 +49,9 @@ func check_seasons() -> void:
 		for second in range(1, int(Calendar.YEAR_SECONDS) + 300):
 			var snow := Calendar.snow_cover(second, seed_value)
 			var now := Calendar.air_temperature(second)
+			if not Calendar.is_winter(second):
+				check(is_zero_approx(snow) and Calendar.weather(second, seed_value) not in ["snow", "blizzard"],
+					"no snow on the ground or in the air outside winter: %d" % second)
 			check(absf(snow - before) < 0.08, "snow never jumps: %d, %.2f to %.2f" % [second, before, snow])
 			check(absf(now - air) < 1.0, "air never jumps: %d, %.1f to %.1f" % [second, air, now])
 			before = snow
@@ -57,7 +60,8 @@ func check_seasons() -> void:
 				check(snow >= Calendar.SWEPT_SNOW - 0.01 and now < 0.0, "winter is white and frosty: %d" % second)
 		for day in Calendar.YEAR_DAYS:
 			check(Drifts.growth(Calendar.snow_cover((day + 1) * DAY - 0.01, seed_value)) < 0.001, "drifts are gone when their places change")
-	check(Calendar.snow_cover(2.0 * DAY + 370.0, 1848) == 0.0, "no snow in summer")
+	check(Calendar.weather(313.0, 4) == "clear" and Calendar.season(313.0) == "spring", "clear spring night on day two at 00:08")
+	check(Calendar.weather(WINTER + 370.0, 1848) == "snow", "winter nights still bring snow")
 	check(is_equal_approx(Calendar.blizzard_seconds(WINTER, Calendar.YEAR_SECONDS, 1848), 98.0) and Calendar.blizzard_seconds(0.0, WINTER, 1848) == 0.0, "a blizzard on every winter day")
 
 func check_stores() -> void:

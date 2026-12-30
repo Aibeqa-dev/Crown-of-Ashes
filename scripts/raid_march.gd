@@ -17,7 +17,7 @@ const SIGHT_MARGIN := 3
 const VARIETY := 14
 ## Raiders run up to here. Closer to the center each one looks for a way of his own.
 const RUN_END := 10.0
-const SPEED := 4.0
+const SPEED := 3.2
 const RETRY := 5.0
 ## Raiders like to come over a river. Its bridge or ford lies this near to the village,
 ## and behind it there is room for so many of them.

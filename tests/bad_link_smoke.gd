@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Sim = preload("res://scripts/simulation.gd")
 const Network = preload("res://scripts/network_system.gd")
 const SnapshotStream = preload("res://scripts/snapshot_stream.gd")
 const Prediction = preload("res://scripts/player_prediction.gd")
@@ -152,15 +153,15 @@ func _led_trail() -> bool:
 	trail.reset(Vector2.ZERO)
 	var at := Vector2.ZERO
 	for tick in 60:
-		trail.lead(Vector2(tick + 1, 0.0) * 4.4 / 60.0)
+		trail.lead(Vector2(tick + 1, 0.0) * Sim.RUN_SPEED / 60.0)
 		if tick % 10 == 0:
 			trail.push(at - Vector2.ONE)
 		at = trail.advance(at, 1.0 / 60.0, 0.2)
-	if not _check(at.x > 4.1 and at.y == 0.0 and trail.moving() and absf(trail.pace - 4.4) < 0.2, "the avatar keeps to the led point: %s" % at):
+	if not _check(at.x > Sim.RUN_SPEED - 0.3 and at.y == 0.0 and trail.moving() and absf(trail.pace - Sim.RUN_SPEED) < 0.2, "the avatar keeps to the led point: %s" % at):
 		return false
 	for _tick in 60:
 		at = trail.advance(at, 1.0 / 60.0, 0.2)
-	return _check(not trail.moving() and at.distance_to(Vector2(4.4, 0.0)) < 0.01, "the avatar stops")
+	return _check(not trail.moving() and at.distance_to(Vector2(Sim.RUN_SPEED, 0.0)) < 0.01, "the avatar stops")
 
 func _connect() -> bool:
 	var probe := PacketPeerUDP.new()

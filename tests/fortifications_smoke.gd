@@ -11,6 +11,7 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
+	_check_switchbacks()
 	var sim := Sim.new()
 	var path := "user://td-forts-%d.json" % Time.get_ticks_usec()
 	_check(sim.open(1848, path).is_empty(), "Test world")
@@ -82,7 +83,8 @@ func _run() -> void:
 	sim.input_for(1, Vector2.RIGHT, true, true)
 	sim.advance(1.5)
 	_check(player.has("fort_climb") and not player.has("fort_stand") and not sim.active_block(hero)
-		and Sim.position(player).is_equal_approx(Vector2(wall_cell).lerp(foot, Forts.WallLadder.BODY_OFFSET)),
+		and Sim.position(player).is_equal_approx(Vector2(wall_cell) + Vector2(side.y, -side.x) *
+			(Forts.WallLadder.END_X + Forts.WallLadder.TURN_RADIUS) + Vector2(side) * (Forts.WallLadder.LOWER + Forts.WallLadder.UPPER) * 0.5),
 		"The climb moves along its path and masks movement input")
 	_check(sim.command(1, "attack", [Vector2.RIGHT]) == "fort_ladder_busy", "Hands are occupied during the climb")
 	sim.advance(1.6)
@@ -97,7 +99,7 @@ func _run() -> void:
 	sim.advance(1.5)
 	_check(player.get("fort_climb", {}).get("down", false), "The descent takes time")
 	sim.advance(1.6)
-	_check(not player.has("fort_climb") and not player.has("fort_stand") and Sim.position(player) == foot, "Finish on the same side of the wall")
+	_check(not player.has("fort_climb") and not player.has("fort_stand") and Sim.position(player).is_equal_approx(Forts.WallLadder.exit_point(Vector2(wall_cell), foot)), "Finish clear of the steps on the same tile")
 	_check(sim.command(1, "use_building", [wall, "remove_fort_ladder"]) == "fort_ladder_removed"
 		and Pack.summary(player.bag).wood == 3 and not finished.has("fort_ladder"), "Remove the ladder and recover its materials")
 	sim.advance(0.26)
@@ -157,6 +159,23 @@ func _near(sim: Sim, player: Dictionary, building: String) -> void:
 	var point := sim.entrance_of(sim.data.buildings[building])
 	player.x = float(point.x)
 	player.y = float(point.y)
+
+func _check_switchbacks() -> void:
+	var center := Vector2(-3, 5)
+	for side: Vector2i in Forts.SIDES:
+		var foot := center + Vector2(side)
+		var start := Forts.WallLadder.exit_point(center, foot)
+		var up := {"center_x": center.x, "center_y": center.y, "foot_x": foot.x, "foot_y": foot.y,
+			"start_x": start.x, "start_y": start.y, "down": false}
+		var down := up.merged({"start_x": center.x, "start_y": center.y, "down": true}, true)
+		var previous := Vector3(start.x, 0.0, start.y)
+		for tick in 181:
+			var time := float(tick) / 180.0
+			var point := Forts.WallLadder.sample(up, time)
+			_check(point.is_equal_approx(Forts.WallLadder.sample(down, 1.0 - time)), "Reverse the same path on all four faces")
+			_check(point.y >= previous.y and point.distance_to(previous) < 0.05, "A continuous ascent without jumps")
+			previous = point
+		_check(previous.is_equal_approx(Vector3(center.x, 1.0, center.y)), "Land on the right wall section")
 
 func _check(condition: bool, message: String) -> void:
 	if not condition:

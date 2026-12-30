@@ -5,8 +5,9 @@ const WorldScene = preload("res://World3D.tscn")
 const Settings = preload("res://scripts/settings_system.gd")
 const Royal = preload("res://art/royal/royal.gd")
 
+const Calendar = preload("res://scripts/game_calendar.gd")
 const SEED := 1848
-const TIMES := [38.0, 93.0, 129.0, 349.0]
+const TIMES := [38.0, 93.0, 129.0, Calendar.YEAR_SECONDS - Calendar.SEASON_SECONDS + 349.0]
 const LABELS := ["Ясно", "Дождь", "Гроза", "Снег", "Удар киркой", "Рубка", "Локация"]
 const PLACES := ["ruins", "old_camp"]
 const Library = preload("res://scripts/sound_library.gd")
@@ -95,7 +96,8 @@ func _add_controls() -> void:
 		_buttons.append(button)
 
 func _preview_time() -> float:
-	return TIMES[mode] + fposmod(_elapsed, 22.0) + view.weather.phase_shift(0)
+	var day := floori(TIMES[mode] / Calendar.DAY_SECONDS)
+	return TIMES[mode] + fposmod(_elapsed, 22.0) + view.weather.phase_shift(day)
 
 func _sync_preview() -> void:
 	var snapshot := _frame.duplicate(true)

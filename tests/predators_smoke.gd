@@ -26,6 +26,7 @@ func _run() -> void:
 	field = Vector2i(Sim.position(player).round())
 	Worlds.clear_glade(sim, field)
 	check_deer()
+	check_deer_pace()
 	check_hunt()
 	check_leash()
 	check_wounds()
@@ -78,6 +79,25 @@ func check_deer() -> void:
 	check(sim.wildlife.hit("test0", 99.0, Sim.position(player)) == "animal_killed", "kill the deer")
 	var loot := loot_of("test0")
 	check(int(loot.get("raw_venison", 0)) in [3, 4, 5] and int(loot.get("deer_hide", 0)) == 1, "a deer gives venison and a hide: %s" % loot)
+
+## The animal tick is 0.1 s, or seven 60 Hz steps when the timer crosses 0.1.
+## A straight escape should not slow to a walk at either update interval.
+func check_deer_pace() -> void:
+	for interval: float in [0.1, 7.0 / 60.0]:
+		stage([["deer", Vector2i(1, 0)]])
+		var deer: Dictionary = sim.data.animals.test0
+		deer.state = "flee"
+		deer.flee_until = sim.clock + 2.0
+		var route: Array[Vector2i] = []
+		for x in range(2, 7):
+			route.append(field + Vector2i(x, 0))
+		sim.wildlife._routes.test0 = route
+		var before := Sim.position(deer)
+		for tick in 9:
+			sim.wildlife._move(sim, "test0", deer, interval)
+		var speed := Sim.position(deer).distance_to(before) / (9.0 * interval)
+		check(absf(speed - Catalog.SPECIES.deer.flee_speed) < 0.001 and speed > Sim.RUN_SPEED,
+			"a deer flees just faster than the hero at both tick rates: %.2f" % speed)
 
 func check_hunt() -> void:
 	stage([["wolf", Vector2i(5, 0)], ["wolf", Vector2i(5, 1)], ["wolf", Vector2i(6, 0)]])

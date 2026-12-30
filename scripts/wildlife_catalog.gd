@@ -26,7 +26,7 @@ const SPECIES := {
 	"deer": {
 		"terrain": {"forest": 100, "plain": 70, "hill": 45},
 		"chance": 0.60, "pack": Vector2i(1, 3), "limit": 3, "respawn_days": Vector2i(2, 3),
-		"health": 40.0, "speed": 1.3, "flee_speed": 4.6, "roam": 9, "wary": 3.6,
+		"health": 40.0, "speed": 1.3, "flee_speed": 3.85, "roam": 9, "wary": 3.6,
 		"loot": {"raw_venison": {"chance": 1.0, "amount": Vector2i(3, 5)},
 			"deer_hide": {"chance": 1.0, "amount": Vector2i.ONE}},
 	},

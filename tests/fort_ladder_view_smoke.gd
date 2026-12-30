@@ -68,21 +68,21 @@ func _run() -> void:
 	if not _check(_client.active_building == _wall_id and _press("install_fort_ladder"), "click the wall and install through its menu"):
 		return
 	var ladder_ready := func() -> bool:
-		return wall.find_child("PlayerWallLadder", true, false) != null and _button("ascend_fort") != null
+		return wall.find_child("PlayerWallStairs", true, false) != null and _button("ascend_fort") != null
 	if not await _wait_for(ladder_ready, "show the installed ladder and ascent button"):
 		return
 	await create_timer(0.32).timeout
-	var ladder: Node3D = _client.view._entities["buildings:" + _wall_id].fort_ladder_mesh
+	var ladder: MeshInstance3D = _client.view._entities["buildings:" + _wall_id].fort_ladder_mesh
 	var actor: Dictionary = _client.view._entities["players:" + _client.own_id]
 	var rig: Skeleton3D = actor.visual.get_meta(Avatar.RIG_META, null)
 	var node: Node3D = actor.node
 	var ground: float = _client.view._ground(Vector2(foot)).y
 	var deck: float = _client.view._ground(Vector2(_site)).y + Sim.Fortifications.WALK_HEIGHT
-	var face := Vector2(_site) + Vector2.DOWN * Ladder.FACE_OFFSET
-	var ladder_base: float = _client.view._ground(face).y
-	if not _check(_feedback == "fort_ladder_installed" and rig != null and ladder.get_child_count() >= 13
-			and ladder.global_position.is_equal_approx(Vector3(face.x, ladder_base, face.y))
-			and _press("ascend_fort"), "render rails and rungs on the selected face, then ascend through the menu"):
+	var exit := Ladder.exit_point(Vector2(_site), Vector2(foot))
+	if not _check(_feedback == "fort_ladder_installed" and rig != null and ladder.mesh.get_surface_count() == 1
+			and ladder.mesh.get_aabb().size.z > 0.95
+			and ladder.global_position.is_equal_approx(Vector3(_site.x, ground, _site.y))
+			and _press("ascend_fort"), "render both stair flights as one mesh and ascend through the menu"):
 		return
 	if not await _watch_climb(actor, rig, ground, deck, false):
 		return
@@ -94,8 +94,8 @@ func _run() -> void:
 		return
 	if not await _watch_climb(actor, rig, ground, deck, true):
 		return
-	if not _check(not _hero.has("fort_stand") and is_equal_approx(node.position.y, ground)
-			and Sim.position(_hero).is_equal_approx(Vector2(foot)) and actor.animation.is_playing()
+	if not _check(not _hero.has("fort_stand") and is_equal_approx(node.position.y, _client.view._ground(exit).y)
+			and Sim.position(_hero).is_equal_approx(exit) and actor.animation.is_playing()
 			and _feedback == "fort_ladder_descending", "finish the descent and restore locomotion (position %s, ground %.3f, pose %s, server %s, expected %s)" % [
 				node.position, ground, actor.animation.current_animation, Sim.position(_hero), foot]):
 		return
@@ -104,21 +104,22 @@ func _run() -> void:
 	walk.keycode = KEY_S
 	walk.pressed = true
 	Input.parse_input_event(walk)
-	var moved := await _wait_for(func() -> bool: return Sim.position(_hero).distance_to(Vector2(foot)) > 0.3, "move again using regular game input")
+	var moved := await _wait_for(func() -> bool: return Sim.position(_hero).distance_to(exit) > 0.3, "move again using regular game input")
 	walk.pressed = false
 	Input.parse_input_event(walk)
 	if not moved:
 		return
-	print("FORT_LADDER_VIEW_OK attachment, UI actions, animated hands and feet, landing and restored locomotion")
+	print("FORT_LADDER_VIEW_OK attachment, UI actions, two flights, turn and walking gait, landing and restored locomotion")
 	quit()
 
 func _watch_climb(actor: Dictionary, rig: Skeleton3D, ground: float, deck: float, down: bool) -> bool:
-	if not await _wait_for(func() -> bool: return actor.has("ladder_motion"), "start the climb animation"):
+	if not await _wait_for(func() -> bool: return actor.has("fort_climb"), "start the climb animation"):
 		return false
 	var node: Node3D = actor.node
 	var previous := node.position.y
 	var reached_middle := false
-	var opposite_grips := {}
+	var headings := {}
+	var turn := false
 	var opposite_steps := {}
 	var captured := false
 	var images := 0
@@ -134,9 +135,12 @@ func _watch_climb(actor: Dictionary, rig: Skeleton3D, ground: float, deck: float
 			return false
 		previous = height
 		reached_middle = true
-		opposite_grips[_bone_height(rig, "PalmL") > _bone_height(rig, "PalmR")] = true
+		if absf(sin(actor.heading)) > 0.8 and actor.animation.current_animation == &"Walk":
+			headings[sin(actor.heading) > 0.0] = true
+		if absf(height - (ground + deck) * 0.5) < 0.035 and node.position.x - _site.x > Ladder.END_X:
+			turn = true
 		opposite_steps[_bone_height(rig, "FootL") > _bone_height(rig, "FootR")] = true
-		if not captured and absf(height - lerpf(ground, deck, 0.52 if down else 0.39)) < 0.10:
+		if not captured and absf(height - lerpf(ground, deck, 0.76 if down else 0.25)) < 0.10:
 			captured = true
 			if not _output.is_empty() and DisplayServer.get_name() != "headless":
 				await RenderingServer.frame_post_draw
@@ -144,8 +148,8 @@ func _watch_climb(actor: Dictionary, rig: Skeleton3D, ground: float, deck: float
 				var path := _output.path_join("descend.png" if down else "ascend.png")
 				if image != null and image.save_png(path) == OK:
 					images += 1
-	return _check(not actor.has("fort_climb") and reached_middle and opposite_grips.size() == 2 and opposite_steps.size() == 2
-		and (_output.is_empty() or DisplayServer.get_name() == "headless" or images == 1), "alternate both hands and both feet, then finish the climb")
+	return _check(not actor.has("fort_climb") and reached_middle and turn and headings.size() == 2 and opposite_steps.size() == 2
+		and (_output.is_empty() or DisplayServer.get_name() == "headless" or images == 1), "walk along both flights, turn on landing, then finish")
 
 func _bone_height(rig: Skeleton3D, name: String) -> float:
 	return rig.get_bone_global_pose(rig.find_bone(name)).origin.y

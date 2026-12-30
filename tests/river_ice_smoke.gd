@@ -133,7 +133,7 @@ func _check_crossing() -> void:
 		_check(not sim.snapshot(ids[0]).players[ids[0]].swimming, "Nobody swims on ice")
 		if Vector2i(_at(0).round()) == far:
 			break
-	_check(Vector2i(_at(0).round()) == far and fastest > 4.0, "A hero runs across the frozen river")
+	_check(Vector2i(_at(0).round()) == far and fastest > Sim.RUN_SPEED * 0.9, "A hero runs across the frozen river")
 	_check(sim.ice.cells.is_empty(), "One person leaves no cracks")
 	_check(sim.raid.open_cell(sim, tile), "Raiders may cross")
 	_set_time(WINTER - 100.0)

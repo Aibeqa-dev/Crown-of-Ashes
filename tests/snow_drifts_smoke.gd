@@ -8,7 +8,7 @@ const SnowMotion = preload("res://scripts/snow_motion_3d.gd")
 const Services = preload("res://scripts/settlement_services.gd")
 const Avatar = preload("res://scripts/world_avatar_3d.gd")
 const STEP := 0.05
-const SNOWY := 350.0
+const SNOWY := Calendar.YEAR_SECONDS - Calendar.SEASON_SECONDS + 350.0
 const CLEAR := 38.0
 
 var sim: Sim
@@ -327,7 +327,8 @@ func _stage() -> String:
 	return sim.intents[id].snow.stage
 
 func _set_phase(phase: float) -> void:
-	sim.calendar_offset = phase + Calendar.weather_shift(0, int(sim.world.get("_world_seed"))) - sim.clock
+	var day := floori(phase / Calendar.DAY_SECONDS)
+	sim.calendar_offset = phase + Calendar.weather_shift(day, sim.weather_seed()) - sim.clock
 
 func _check(condition: bool, message: String) -> void:
 	if not condition:

@@ -352,20 +352,10 @@ func _move(sim: RefCounted, id: String, animal: Dictionary, interval: float) -> 
 		if sim.clock >= float(animal.get("decision_at", 0.0)):
 			_plan(sim, id, animal, point, rule, fleeing)
 		return
-	var path: Array = _routes[id]
-	var next: Vector2i = path.front()
-	if not _can_step(sim, next):
-		_routes.erase(id)
-		return
 	var step := float(rule.flee_speed if fleeing else rule.speed) * interval
-	var moved := point.move_toward(Vector2(next), step)
-	animal.x = moved.x
-	animal.y = moved.y
-	if moved.is_equal_approx(Vector2(next)):
-		path.pop_front()
-		if path.is_empty():
-			_routes.erase(id)
-			animal.decision_at = sim.clock + (0.12 if fleeing else 1.45)
+	# A fleeing deer must keep the fraction of its stride left at each cell boundary.
+	if _follow_route(sim, id, animal, point, step, fleeing and animal.species == "deer"):
+		animal.decision_at = sim.clock + (0.12 if fleeing else 1.45)
 
 
 ## A hero nearby scares the animal before the first blow.
@@ -496,26 +486,35 @@ func _chase(sim: RefCounted, id: String, animal: Dictionary, point: Vector2, her
 			_give_up(sim, id, animal)
 			return false
 		_routes[id] = path
-	if not _routes.has(id):
-		return true
+	if _routes.has(id):
+		_follow_route(sim, id, animal, point, step, true)
+	return true
+
+
+## Predators in pursuit and deer in flight keep moving through waypoints.
+## Other animals still pause at the end of a cell. True only on arrival.
+func _follow_route(sim: RefCounted, id: String, animal: Dictionary, point: Vector2, step: float, continuous: bool) -> bool:
 	var path: Array = _routes[id]
-	# One update may cover more than the rest of a cell.
 	while step > 0.0 and not path.is_empty():
 		var next: Vector2i = path.front()
 		if not _can_step(sim, next):
 			_routes.erase(id)
-			return true
+			return false
 		var moved := point.move_toward(Vector2(next), step)
-		step -= point.distance_to(moved)
+		if continuous:
+			step -= point.distance_to(moved)
 		point = moved
 		if not point.is_equal_approx(Vector2(next)):
 			break
 		path.pop_front()
+		if not continuous:
+			break
 	animal.x = point.x
 	animal.y = point.y
 	if path.is_empty():
 		_routes.erase(id)
-	return true
+		return true
+	return false
 
 
 func _give_up(sim: RefCounted, id: String, animal: Dictionary) -> void:

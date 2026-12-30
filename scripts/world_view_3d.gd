@@ -2323,8 +2323,7 @@ func _sync_wall_ladder(entity: Dictionary, center: Vector2, side: Vector2i, deck
 		ladder.queue_free()
 		entity.erase("fort_ladder_mesh")
 		return
-	var face := center + Vector2(side) * WallLadder.FACE_OFFSET
-	var bottom := _ground(face).y
+	var bottom := _ground(center + Vector2(side)).y
 	var rise := snappedf(_ground(center).y + deck - bottom, 0.01)
 	if ladder == null or entity.get("fort_ladder_rise") != rise:
 		if ladder != null:
@@ -2335,7 +2334,7 @@ func _sync_wall_ladder(entity: Dictionary, center: Vector2, side: Vector2i, deck
 		ladder.top_level = true
 		entity.fort_ladder_mesh = ladder
 		entity.fort_ladder_rise = rise
-	ladder.transform = Transform3D(Basis(Vector3.UP, atan2(side.x, side.y)), Vector3(face.x, bottom, face.y))
+	ladder.transform = Transform3D(Basis(Vector3.UP, atan2(side.x, side.y)), Vector3(center.x, bottom, center.y))
 
 func _actor_warps(entity: Dictionary, data: Dictionary, target: Vector2) -> bool:
 	return entity.is_empty() or target.distance_squared_to(entity.target) > ACTOR_WARP_DISTANCE_SQUARED \
@@ -2398,10 +2397,6 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		entity.erase("fort_climb")
 		entity.erase("fort_climb_time")
 		entity.erase("fort_climb_heading")
-		var ladder_motion: LadderMotion = entity.get("ladder_motion")
-		if ladder_motion != null:
-			ladder_motion.finish()
-			entity.erase("ladder_motion")
 	var snap := spawned or ended_climb or _actor_warps(entity, data, target)
 	entity.respawns = int(data.get("respawns", 0))
 	if snap:
@@ -2903,9 +2898,7 @@ func _move_ladder_climber(entity: Dictionary, delta: float) -> void:
 	var share := WallLadder.progress(climb, entity.fort_climb_time)
 	var center := WallLadder.point(climb, "center_x", "center_y")
 	var foot := WallLadder.point(climb, "foot_x", "foot_y")
-	var outside := foot - center
-	var face := center.lerp(foot, WallLadder.FACE_OFFSET)
-	var bottom := _ground(face).y
+	var bottom := _ground(foot).y
 	var deck := _ground(center).y + float(climb.height)
 	var rise := deck - bottom
 	var sample := WallLadder.sample(climb, share)
@@ -2914,25 +2907,13 @@ func _move_ladder_climber(entity: Dictionary, delta: float) -> void:
 	var began := WallLadder.point(climb, "start_x", "start_y")
 	var y := bottom + rise * sample.y
 	if phase < WallLadder.MOUNT_PHASE:
-		var landing := _ground(foot if down else began).y
+		var landing := _ground(WallLadder.exit_point(center, foot) if down else began).y
 		y = lerpf(landing, bottom, smoothstep(0.0, WallLadder.MOUNT_PHASE, phase))
 	elif down and phase > WallLadder.DISMOUNT_PHASE:
 		y = lerpf(deck, _ground(began).y + float(climb.height), smoothstep(WallLadder.DISMOUNT_PHASE, 1.0, phase))
 	var node: Node3D = entity.node
 	node.position = Vector3(sample.x, y, sample.z)
-	var heading := atan2(-outside.x, -outside.y)
-	entity.heading = lerp_angle(float(entity.fort_climb_heading), heading, smoothstep(0.0, 0.12, share))
-	motion.aim(entity, Vector2.ZERO, true)
-	var animation: AnimationPlayer = entity.animation
-	if is_instance_valid(animation) and animation.is_playing():
-		animation.pause()
-		entity.visual.force_update_transform()
-	var ladder_motion: LadderMotion = entity.get("ladder_motion")
-	if ladder_motion == null:
-		ladder_motion = LadderMotion.new(entity.visual.get_meta(Avatar.RIG_META, null))
-		entity.ladder_motion = ladder_motion
-	ladder_motion.apply_pose(Vector3(face.x, bottom, face.y), Vector3(outside.x, 0.0, outside.y), rise, rise * sample.y,
-		WallLadder.pose_weight(climb, share))
+	LadderMotion.walk(entity, climb, share, rise)
 	_move_combat_health(entity)
 
 ## The feet go down to the bottom of a puddle, a little at a time where its edge is steep.

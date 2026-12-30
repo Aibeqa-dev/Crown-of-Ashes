@@ -54,7 +54,7 @@ const JOIN_SEARCH_RADIUS := 8
 # The names of the first team in earlier versions, so their JSON v15 saves stay valid both ways.
 const SHARED_TEAM := 1
 const SHARED_OWNER := "team_1"
-const RUN_SPEED := 4.4
+const RUN_SPEED := 3.75
 const BLOCK_SPEED := 1.45
 const CROUCH_SPEED := 1.6
 # A crouching hero has to come this much closer before a camp guard or an animal notices.

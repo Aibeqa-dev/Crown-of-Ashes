@@ -53,6 +53,9 @@ func _home() -> void:
 
 func _pace() -> void:
 	var walk := _walk(1.0, Vector2.RIGHT, false, false, false)
+	var sprint := _walk(1.0, Vector2.RIGHT, true, false, false)
+	_check(absf(sprint / walk - Sim.RUN_SPEED / 3.0) < 0.04 and sprint > walk,
+		"running covers the tuned distance: %.2f versus %.2f" % [sprint, walk])
 	var sneak := _walk(1.0, Vector2.RIGHT, false, false, true)
 	var share := sneak / walk
 	_check(absf(share - Sim.CROUCH_SPEED / 3.0) < 0.04, "sneaking is slower: %.2f of %.2f" % [sneak, walk])
@@ -60,21 +63,23 @@ func _pace() -> void:
 	_check(float(player.stamina) == 100.0, "and does not tire")
 	sim.refresh_spatial()
 	_check(bool(sim.snapshot(hero).players[hero].crouch), "everyone sees the crouch")
-	for block: bool in [false, true]:
+	for mode: String in ["sprint", "crouch", "block"]:
+		var crouch := mode != "sprint"
+		var block := mode == "block"
 		var guest := Prediction.new()
 		guest.setup(sim.world)
 		_home()
 		player.stamina = 100.0
-		sim.input_for(1, Vector2.RIGHT, true, block, 1, true)
+		sim.input_for(1, Vector2.RIGHT, true, block, 1, crouch)
 		sim.refresh_spatial()
 		var frame: Dictionary = sim.snapshot(hero)
-		guest.sent(1, Vector2.RIGHT, true, block, true)
+		guest.sent(1, Vector2.RIGHT, true, block, crouch)
 		guest.observe(frame, frame.players[hero])
 		for _step in 14:
-			sim.input_for(1, Vector2.RIGHT, true, block, 1, true)
+			sim.input_for(1, Vector2.RIGHT, true, block, 1, crouch)
 			sim.advance(STEP)
 			guest.advance(STEP)
-		_check(guest.position.distance_to(Sim.position(player)) < 0.05, "the guest predicts it, block %s: %s and %s" % [block, guest.position, Sim.position(player)])
+		_check(guest.position.distance_to(Sim.position(player)) < 0.05, "the guest predicts %s: %s and %s" % [mode, guest.position, Sim.position(player)])
 
 func _limits() -> void:
 	_home()

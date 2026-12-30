@@ -230,7 +230,8 @@ func check_weapons_pass() -> void:
 	move_to(world.player, world.center + Vector2(0, 1))
 	check(act(sim, "open_chest", [world.key]) == "shrine_haunted", "the spirits keep the chest")
 
-## A lone hero without any armour lights brazier after brazier and runs from the spirits.
+## A lone hero without armour draws the spirits to one side and sprints to the
+## opposite fire. Guard that fire until the spirits burn, then light the rest.
 func check_alone(seed_value: int) -> void:
 	var world := shrine(seed_value)
 	var sim: RefCounted = world.sim
@@ -239,35 +240,44 @@ func check_alone(seed_value: int) -> void:
 	move_to(player, world.center + Vector2(0, 7))
 	var lowest := 100.0
 	var seconds := 0.0
+	# Pass south of the shrine, then visit the braziers clockwise.
+	var route := [Vector2(-4.8, 1.5), Vector2(3.5, 1.5), Vector2(5, -1), Vector2(4, 4), Vector2(-4, 4), Vector2(-5, -1)]
+	var fires := [-1, -1, 1, 3, 2, 0]
+	var stage := 0
+	var lure := 0.0
 	while seconds < 240.0 and not world.camp.get("cleansed", false):
 		seconds += RaidRules.SIM_STEP
-		tick(sim)
-		if OS.has_environment("TRACE") and fmod(seconds, 2.0) < 0.1:
-			var r: Dictionary = sim.rescue.spirits.rite(world.key, world.camp)
-			print("%.0f hp %.0f at %s lit %s k %s sp %s" % [seconds, player.health, Sim.position(player) - world.center, r.lit, r.kindling, r.spirits.map(func(s: Dictionary) -> String: return "%s %.0f %s" % [(s.point - world.center).round(), s.health, s.mood])])
+		sim.advance(RaidRules.SIM_STEP)
 		if sim.fallen.has(world.id) or Sim.position(player).distance_to(world.center) > 15.0:
 			break
 		lowest = minf(lowest, float(player.health))
-		var here := Sim.position(player)
 		var rite: Dictionary = sim.rescue.spirits.rite(world.key, world.camp)
-		var near := func(at: Vector2) -> float:
-			return rite.spirits.map(func(spirit: Dictionary) -> float: return spirit.point.distance_to(at)).reduce(func(a: float, b: float) -> float: return minf(a, b), 99.0)
-		var goal := here
-		if sim.intents[world.id].has("kindle"):
-			if near.call(here) > 1.0:
+		var at := Sim.position(player) - Vector2(world.center)
+		if OS.has_environment("TRACE") and fmod(seconds, 2.0) < 0.1:
+			print("%.0f hp %.0f at %s lit %s k %s sp %s" % [seconds, player.health, at, rite.lit, rite.kindling, rite.spirits])
+		if stage >= route.size():
+			break
+		var goal: Vector2 = route[stage]
+		var target: int = fires[stage]
+		var ready := goal.distance_to(at) < 0.32
+		if target >= 0:
+			# Reach the far side of the first brazier before standing still.
+			ready = Sim.position(player).distance_to(spots[target]) <= Spirits.LIGHT_REACH and (target != 1 or at.x >= 4.72)
+		if not ready:
+			sim.input_for(1, at.direction_to(goal), true, false)
+			continue
+		sim.input_for(1, Vector2.ZERO, false, false)
+		if stage == 0:
+			lure += RaidRules.SIM_STEP
+			if lure < 2.5:
 				continue
-		var best := -INF
-		for index in spots.size():
-			var stand: Vector2 = spots[index] + world.center.direction_to(spots[index]) * 0.9
-			var score: float = near.call(stand) - here.distance_to(stand) * 0.35
-			if not rite.lit[index] and score > best:
-				best = score
-				goal = stand
-				if here.distance_to(stand) < 0.3 and near.call(here) > 2.0:
-					sim.rescue.spirits.kindle(sim, world.id, world.key, index)
-		var step := (goal - here).limit_length(Sim.RUN_SPEED * 0.8 * RaidRules.SIM_STEP)
-		if not sim.intents[world.id].has("kindle"):
-			move_to(player, here + step)
+		if target >= 0:
+			if not rite.lit[target]:
+				sim.rescue.spirits.kindle(sim, world.id, world.key, target)
+				continue
+			if not rite.spirits.is_empty():
+				continue
+		stage += 1
 	check(world.camp.get("cleansed", false), "one hero cleans the shrine of world %d: %.0f s, health %.0f" % [seed_value, seconds, lowest])
 	print("  alone in world %d: %.0f s, lowest health %.0f" % [seed_value, seconds, lowest])
 	check(Places.has_boon(sim, "walls") and sim.snapshot(world.id).shrines[world.key].spirits.is_empty(), "the walls are blessed and the spirits are gone")
