@@ -1274,7 +1274,7 @@ func _update_target_mark() -> void:
 		_clear_target_mark()
 		return
 	# The model changes while people build, and the mark follows it.
-	var stamp := [_target[1], entity.visual.get_instance_id(), _surface_revision]
+	var stamp := [_target[1], entity.visual.get_instance_id(), _surface_revision, entity.get("bridge_down", false)]
 	if stamp == _target_stamp:
 		return
 	_clear_target_mark()
@@ -1282,7 +1282,11 @@ func _update_target_mark() -> void:
 	_target_mark = Node3D.new()
 	_target_mark.name = "InteractionMark"
 	add_child(_target_mark)
-	for mesh in _meshes(entity.visual):
+	var parts := _meshes(entity.visual)
+	if entity.spec == "gate":
+		# The paint on a lowered bridge would hide whoever swims below it.
+		parts = entity.visual.fading_parts(parts)
+	for mesh in parts:
 		if not mesh.is_visible_in_tree():
 			continue
 		var shell := MeshInstance3D.new()
@@ -1462,13 +1466,14 @@ func _process(delta: float) -> void:
 		_terrain.set_trodden(_village.texture, Vector2(_village.origin), VillageGround.WINDOW)
 	_recenter()
 	_update_building_fades(player, delta)
+	_reveal_swimmers(delta)
 	_update_building_snow()
 	yard_things.advance(delta, _entities, _frame.get("buildings", {}), _ground, _surface_revision, _models.snow_cap())
 	_update_strategy_markers()
 	var selected: Dictionary = _entities.get("players:" + _own_id, {})
 	_selection.visible = _strategy_markers.is_empty() and not selected.is_empty() and not quiet
 	if _selection.visible:
-		_place_ring(_selection, selected.node.position)
+		_place_ring(_selection, selected.node.position, selected.get("below", false))
 
 func _settle_on_ground() -> void:
 	_surface_revision += 1
@@ -1509,7 +1514,7 @@ func _observe_lightning(strikes: Array, initial: bool) -> void:
 		motion.ground_fx.puff(&"flame", bolt.position + Vector3.UP * 0.4, 14, Color("ffd9a0"), 0.3, Vector3.UP * 1.6)
 		motion.ground_fx.puff(&"dust", bolt.position, 10, Color("6b6257b0"), 0.5)
 
-func _place_ring(marker: MeshInstance3D, at: Vector3) -> void:
+func _place_ring(marker: MeshInstance3D, at: Vector3, below := false) -> void:
 	var ring := marker.mesh as ImmediateMesh
 	if marker.get_meta(&"surface_revision", -1) == _surface_revision and marker.position.is_equal_approx(at):
 		return
@@ -1519,10 +1524,11 @@ func _place_ring(marker: MeshInstance3D, at: Vector3) -> void:
 	ring.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 	var center := Vector2(at.x, at.z)
 	var offset_y := Vector3.UP * 0.019
+	var surface := _floor if below else _ground
 	for index in 33:
 		var offset := Vector2.from_angle(-TAU * index / 32.0)
-		ring.surface_add_vertex(_ground(center + offset * 0.395) - at + offset_y)
-		ring.surface_add_vertex(_ground(center + offset * 0.359) - at + offset_y)
+		ring.surface_add_vertex(surface.call(center + offset * 0.395) - at + offset_y)
+		ring.surface_add_vertex(surface.call(center + offset * 0.359) - at + offset_y)
 	ring.surface_end()
 
 func _update_building_fades(player: Dictionary, delta: float) -> void:
@@ -1553,6 +1559,19 @@ func _update_building_fades(player: Dictionary, delta: float) -> void:
 			continue
 		entity.showing_occluded_actor = fade_out
 		fade.update(fade_out, delta, _reduced_motion)
+
+## Nobody disappears below a bridge.
+func _reveal_swimmers(delta: float) -> void:
+	var swimmers: Array[Vector3] = []
+	for actor: Dictionary in _entities.values():
+		if actor.group == "players" and (actor.get("below", false) or actor.get("swim_pose", false)):
+			swimmers.append(actor.node.position)
+	var toward_camera := camera.global_basis.z * BUILDING_FADE_RAY_LENGTH
+	river.reveal(swimmers, toward_camera, delta)
+	for id in bridges:
+		var entity: Dictionary = _entities.get("buildings:" + id, {})
+		if entity.get("spec", "") == "gate":
+			entity.visual.reveal(swimmers, toward_camera, delta, _reduced_motion)
 
 func _update_building_snow() -> void:
 	var cap := _models.snow_cap()
@@ -2510,6 +2529,8 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	motion.aim(entity, aim, snap)
 	entity.target = target
 	entity.swimming = player and bool(data.get("swimming", false))
+	if player:
+		entity.told_below = [Vector2i(target.round()), bool(data.get("below_deck", false))]
 	var stage := str(data.get("snow", ""))
 	if entity.group != "animals" and not entity.has("engine") and (snap or stage != str(entity.get("snow_stage", ""))):
 		entity.snow_stage = stage
@@ -2902,8 +2923,9 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 		entity.travel_elapsed = minf(float(entity.travel_elapsed) + delta, float(entity.travel_length))
 		var origin: Vector3 = entity.travel_from
 		point = Vector2(origin.x, origin.z).lerp(entity.target, float(entity.travel_elapsed) / float(entity.travel_length))
+	var below := _is_below_deck(entity, point)
 	var fort_height := float(entity.get("fort_height", 0.0))
-	node.position = Vector3(point.x, _deck_y(point, fort_height), point.y) if fort_height > 0.0 else _ground(point)
+	node.position = Vector3(point.x, _deck_y(point, fort_height), point.y) if fort_height > 0.0 else (_floor(point) if below else _ground(point))
 	var climb: Dictionary = entity.get("raid_climb", {})
 	if not climb.is_empty():
 		climb.phase = minf(1.0, float(climb.phase) + delta / 1.6)
@@ -2923,7 +2945,7 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 	if entity.group in SWIMMERS:
 		# The snapshot's swim flag controls actions. The pose follows the rendered avatar at the waterline.
 		swim_pose = is_equal_approx(node.position.y, World.WATER_SURFACE_Y) \
-			and motion.ice.is_open_water(Vector2i(point.round()))
+			and motion.ice.is_open_water_at(Vector2i(point.round()), below)
 		if swim_pose:
 			entity.bathed = true
 		entity.swim_pose = swim_pose
@@ -3002,9 +3024,9 @@ func _move_ladder_climber(entity: Dictionary, delta: float) -> void:
 ## The feet go down to the bottom of a puddle, a little at a time where its edge is steep.
 func _stand_in_puddle(entity: Dictionary, point: Vector2, delta: float, snap_pose: bool) -> void:
 	var node: Node3D = entity.node
-	entity.wading = motion.ice.is_open_puddle(Vector2i(point.round()))
+	entity.wading = motion.ice.is_open_puddle_at(Vector2i(point.round()), entity.get("below", false))
 	var sink := 0.0
-	if not entity.swim_pose and not entity.prone and _by_puddle(point):
+	if not entity.swim_pose and not entity.prone and (entity.wading or _by_puddle(point)):
 		sink = maxf(0.0, _terrain.height_at(point) - _terrain.bed_at(point))
 	var weight := 1.0 if snap_pose or _reduced_motion else 1.0 - exp(-12.0 * delta)
 	entity.sink = lerpf(float(entity.get("sink", 0.0)), sink, weight)
@@ -3508,7 +3530,23 @@ static func _heading_for(cell: Vector2i) -> float:
 
 ## Where things stand: on the land, on the floor of an open pit or on a bridge.
 func _ground(point: Vector2) -> Vector3:
-	return Vector3(point.x, maxf(_terrain.height_at(point) - _terrain.depth_at(point), _bridge_height(point)), point.y)
+	var floor_there := _floor(point)
+	floor_there.y = maxf(floor_there.y, _bridge_height(point))
+	return floor_there
+
+## The same without the bridges.
+func _floor(point: Vector2) -> Vector3:
+	return Vector3(point.x, _terrain.height_at(point) - _terrain.depth_at(point), point.y)
+
+## Whether this hero is under a deck at the place where the picture shows him, which is not quite where the host has him.
+func _is_below_deck(entity: Dictionary, point: Vector2) -> bool:
+	if entity.group != "players":
+		return false
+	var cell := Vector2i(point.round())
+	var told: Array = entity.get("told_below", [cell, false])
+	entity.below = told[1] if told[0] == cell else _world.is_below_deck(entity.get("below_cell", cell), cell, entity.get("below", told[1]))
+	entity.below_cell = cell
+	return entity.below
 
 func _surface(point: Vector2) -> Vector3:
 	return Vector3(point.x, _terrain.height_at(point), point.y)

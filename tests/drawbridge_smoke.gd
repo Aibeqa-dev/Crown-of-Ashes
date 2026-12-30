@@ -71,6 +71,23 @@ func _check_bridge() -> void:
 	_stand(outside)
 	_check(_toggle(true) == "bridge_lowered", "and opens it again")
 
+	var row := Vector2i(absi(out.y), absi(out.x))
+	_stand(middle + out + row * 3)
+	var below := false
+	for step in 60:
+		sim.input_for(1, Vector2(-row), false, false)
+		sim.advance(STEP)
+		if Vector2i(Sim.position(player).round()) == middle + out:
+			below = sim.is_swimming(player)
+			break
+	sim.input_for(1, Vector2.ZERO, false, false)
+	_check(below, "a hero in the moat stays below the bridge")
+	_check(sim.set_gate(owner, {"x": float(inside.x), "y": float(inside.y)}, gate, false) == "bridge_raised", "it goes up over a swimmer")
+	_check(sim.is_swimming(player), "who stays in the water")
+	_check(sim.set_gate(owner, {"x": float(inside.x), "y": float(inside.y)}, gate, true) == "bridge_lowered" and sim.is_swimming(player), "and comes down over him")
+	_stand(outside)
+	player.erase("below_deck")
+
 	_check(sim.save() == OK, "save an open bridge")
 	var again := Sim.new()
 	_check(again.open(1848, _path).is_empty() and again.can_move(Vector2(middle + out)) and again.bridges.has(gate), "the loaded world has the bridge down")

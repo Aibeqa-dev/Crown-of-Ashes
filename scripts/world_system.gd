@@ -293,6 +293,19 @@ func is_bridged(cell: Vector2i) -> bool:
 	return _bridged.has(cell) or _decks.has(cell)
 
 
+## Whether somebody would have to climb between the water and a deck above it. A bridge is entered from the bank.
+func is_deck_edge(from: Vector2i, to: Vector2i) -> bool:
+	var above := is_bridged(from)
+	return above != is_bridged(to) and is_water(to if above else from)
+
+
+## Whether a hero is under a deck after this step. `below` tells where he was before it.
+func is_below_deck(from: Vector2i, to: Vector2i, below: bool) -> bool:
+	if not is_bridged(to):
+		return false
+	return below if is_bridged(from) else is_water(from)
+
+
 func bridged_cells() -> Array[Vector2i]:
 	return _bridged.keys()
 
@@ -916,6 +929,8 @@ func find_path(
 			if blocked.has(neighbor) or not (is_walkable(neighbor) or (ice != null and ice.is_trusted(neighbor))):
 				continue
 			if avoided.is_valid() and neighbor != goal and avoided.call(neighbor):
+				continue
+			if is_deck_edge(cell, neighbor):
 				continue
 			reached[neighbor] = cost
 			previous[neighbor] = cell

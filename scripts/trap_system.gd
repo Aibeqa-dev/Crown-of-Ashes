@@ -205,7 +205,8 @@ func _step_heavy_trap(sim: RefCounted, id: String, enemy: Dictionary, trap: Dict
 		if heading == Vector2.ZERO:
 			heading = -Vector2(float(other.get("facing_x", 1.0)), float(other.get("facing_y", 0.0)))
 		var pushed := at + heading * 0.7
-		if sim.can_cross(pushed) and not sim.is_obstacle(Vector2i(pushed.round())):
+		if sim.can_cross(pushed) and not sim.is_obstacle(Vector2i(pushed.round())) \
+				and not sim.world.is_deck_edge(Vector2i(at.round()), Vector2i(pushed.round())):
 			other.x = pushed.x
 			other.y = pushed.y
 

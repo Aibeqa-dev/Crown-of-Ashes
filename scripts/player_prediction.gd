@@ -17,6 +17,8 @@ const BLIND_SECONDS := 0.8
 
 var position := Vector2.ZERO
 var active := false
+## Under the deck of a bridge, see Simulation._pass_under.
+var below := false
 
 var _world: RefCounted
 var _ice := RiverIce.new()
@@ -58,6 +60,7 @@ func observe(frame: Dictionary, player: Dictionary) -> void:
 	_deposits = frame.get("deposits", {})
 	_others = Obstacles.loose(origin, frame.get("sites", {}), frame.get("camps", {}), frame.get("captives", {}))
 	position = origin
+	below = player.get("below_deck", false)
 	_heard_at = _clock
 	active = true
 	var serial := int(applied.serial)
@@ -89,7 +92,7 @@ func _walk(input: Dictionary, delta: float) -> void:
 	if direction == Vector2.ZERO:
 		return
 	var gait := "walk"
-	if _ice.is_open_water(Vector2i(position.round())):
+	if _ice.is_open_water_at(Vector2i(position.round()), below):
 		gait = "swim"
 	elif input.block:
 		gait = "block"
@@ -98,7 +101,7 @@ func _walk(input: Dictionary, delta: float) -> void:
 	var pace := float(_pace[gait])
 	if input.crouch and gait != "swim":
 		pace = minf(pace, float(_pace.crouch))
-	if _ice.is_open_puddle(Vector2i(position.round())):
+	if _ice.is_open_puddle_at(Vector2i(position.round()), below):
 		pace = minf(pace, float(_pace.puddle))
 	var travel: Vector2 = direction * pace * delta
 	if gait != "swim":
@@ -114,6 +117,7 @@ func _walk(input: Dictionary, delta: float) -> void:
 		if position != before:
 			var aside := Obstacles.around(before, position, _obstacle_radius, _others)
 			position = aside if aside == position or _free(before, aside) else before
+			below = _world.is_below_deck(Vector2i(before.round()), Vector2i(position.round()), below)
 
 func _obstacle_radius(cell: Vector2i) -> float:
 	if _built.has(cell):

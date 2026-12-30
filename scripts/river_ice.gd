@@ -95,6 +95,13 @@ func is_open_water(cell: Vector2i) -> bool:
 func is_open_puddle(cell: Vector2i) -> bool:
 	return (is_wet(cell) and _world.is_puddle(cell)) or (not firm and _world.is_ford(cell))
 
+## The same for a hero, who may be under a bridge. There the ice stays whole.
+func is_open_water_at(cell: Vector2i, below: bool) -> bool:
+	return (not firm and not _world.is_puddle(cell)) if below else is_open_water(cell)
+
+func is_open_puddle_at(cell: Vector2i, below: bool) -> bool:
+	return (not firm and _world.is_puddle(cell)) if below else is_open_puddle(cell)
+
 ## A flood breaks the ice from below. Returns the cells that were whole until now.
 func burst(flooded: Array[Vector2i], now: float) -> Array[Vector2i]:
 	var broken: Array[Vector2i] = []
