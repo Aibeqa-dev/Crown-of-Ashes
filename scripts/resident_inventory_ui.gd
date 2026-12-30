@@ -215,7 +215,7 @@ func _render_slots() -> void:
 func _render_slot(slot: Inventory.ItemSlot, give: bool, entry: Dictionary) -> void:
 	var item := str(entry.get("item", ""))
 	slot.refresh(item, int(entry.get("qty", 0)), _selected_slot == slot.index and _giving == give,
-		slot.index < 0 and not item.is_empty())
+		slot.index < 0 and not item.is_empty(), int(entry.get("tool_durability", Pack.remaining_durability(entry))))
 	slot.tooltip_text = _describe_item(entry) if not item.is_empty() else ""
 
 func _render_selection() -> void:

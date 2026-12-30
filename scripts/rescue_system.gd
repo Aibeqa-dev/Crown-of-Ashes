@@ -43,7 +43,7 @@ const VALUABLE_KINDS := {"near": 1, "far": 3, "caravan": 4}
 ## A caravan carries more of everything and one piece of iron armour.
 const CARAVAN_SHARE := 2
 const CARAVAN_ARMOR := ["iron_helmet", "iron_pauldrons", "iron_armor", "iron_gloves", "iron_greaves", "iron_boots"]
-const RESCUE_NAMES := ["Mira", "Radek", "Vera", "Tarin", "Darya", "Ivar", "Lada", "Edwin"]
+const RESCUE_NAMES := ["Ивена", "Твердис", "Снежа", "Рудан", "Береслава", "Градомир", "Ясена", "Лавр"]
 const ENEMIES := {
 	"sentry": {"health": 34.0, "damage": 6.0, "weapon": "stone_knife"},
 	"enforcer": {"health": 52.0, "damage": 11.0, "weapon": "stone_sword"},
@@ -60,6 +60,7 @@ var _search_at := 0.0
 # One look at the land serves everything that is placed at one time.
 var _surveys := {}
 var spirits := Spirits.new()
+var _formation := Raid.Formation.new()
 
 func _init(sim: RefCounted) -> void:
 	_simulation = weakref(sim)
@@ -414,6 +415,7 @@ func advance(delta: float) -> void:
 		var center := point(camp)
 		var nearby := players.filter(func(player: Dictionary) -> bool:
 			return center.distance_squared_to(player.point) <= CAMP_ACTIVE_RANGE * CAMP_ACTIVE_RANGE)
+		_formation.begin(sim, camp.guards)
 		for id: String in camp.guards:
 			advance_enemy(sim, id, sim.data.bandits[id], center, nearby, Village.LEASH if camp.has("village") else CAMP_LEASH)
 
@@ -430,22 +432,15 @@ func advance_enemy(sim: RefCounted, id: String, enemy: Dictionary, center: Vecto
 			and origin.distance_squared_to(player.point) <= ALERT_RANGE * ALERT_RANGE \
 			and (alert or sim.notices(player.id, origin.distance_to(player.point), ALERT_RANGE)))
 	targets.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return origin.distance_squared_to(a.point) < origin.distance_squared_to(b.point))
+		return _formation.priority(a.id, origin.distance_squared_to(a.point)) < _formation.priority(b.id, origin.distance_squared_to(b.point)))
 	for target: Dictionary in targets:
-		var where: Vector2 = target.point
-		if sim.in_melee_range(origin, where, where - origin):
-			sim.raid.forget_actor_route(id)
-			enemy.state = "attack"
-			Raid.face(enemy, where - origin)
-			if sim.clock >= float(enemy.attack_at):
-				enemy.attack_at = sim.clock + Rules.BANDIT_SWING_INTERVAL
-				enemy.swing_until = sim.clock + 0.38
-				var guard_factor: float = sim.Clans.bonus(sim.clan_of(sim.settlement_owner(target.id)), "raid_damage")
-				sim.damage_player(target.id, float(ENEMIES[enemy.variant].damage) * guard_factor)
-			return
-		if sim.raid.move_actor(sim, id, enemy, sim.standing_cell(where), speed, Rules.SIM_STEP, true):
-			enemy.state = "chase"
-			return
+		var action: String = sim.raid.engage(sim, _formation, id, enemy, target.id, target.point, speed)
+		if action.is_empty():
+			continue
+		if action == "hit":
+			var guard_factor: float = sim.Clans.bonus(sim.clan_of(sim.settlement_owner(target.id)), "raid_damage")
+			sim.damage_player(target.id, float(ENEMIES[enemy.variant].damage) * guard_factor)
+		return
 	var post: Vector2i = sim.standing_cell(Vector2(int(enemy.base_x), int(enemy.base_y)))
 	if origin.distance_squared_to(Vector2(post)) > 0.25 \
 			and sim.raid.move_actor(sim, id, enemy, post, speed, Rules.SIM_STEP):

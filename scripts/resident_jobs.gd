@@ -16,6 +16,7 @@ const COLLECT_IN_BATCHES := ["pickup", "gather", "hunt"]
 const CRAFT_SECONDS := 1.25
 const GEAR_RETRY := 3.0
 const NEIGHBORS := [Vector2i.ZERO, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
+# Older saves recorded swings spent per tool type, before stacks tracked individual copies.
 const TOOL_SWINGS := {"axe": 36, "pickaxe": 40, "iron_pickaxe": 80}
 
 var routes := {}
@@ -414,7 +415,8 @@ func work_resource(sim: RefCounted, id: String, npc: Dictionary, task: Dictionar
 		var chipped := result.begins_with("chopped:") or result.begins_with("rock_hit:")
 		var felled := result.begins_with("tree_felled:") or result.begins_with("rock_broken:")
 		take_actor_cargo(npc, actor.bag, true, true)
-		if chipped or felled:
+		var dug: bool = result.begins_with("harvested:") and not Resources.RULES[kind].tool.is_empty()
+		if chipped or felled or dug:
 			begin_swing(sim, npc)
 			if wear_tool(sim, id, npc):
 				return true
@@ -1048,8 +1050,14 @@ func equip_delivered(carrier: Dictionary, recipient: Dictionary, item: String) -
 		return
 	if not stow_equipment(recipient, recipient.bag, field):
 		return
-	set_equipment(recipient, field, item, Items.weapon_max_uses(item))
-	remove_cargo(carrier, item, 1)
+	var category := item
+	for key: String in carrier.get("cargo_durabilities", {}):
+		if key.begins_with(item + "@"):
+			category = key
+			break
+	var durability := Items.weapon_max_uses(item) if category == item else Items.stock_durability(category)
+	set_equipment(recipient, field, item, durability)
+	remove_cargo(carrier, category, 1)
 
 func needs_tool(npc: Dictionary, item: String) -> bool:
 	var task: Dictionary = npc.task
@@ -1067,14 +1075,6 @@ static func begin_swing(sim: RefCounted, npc: Dictionary) -> void:
 	npc.swing = true
 	npc.swing_until = sim.clock + 0.38
 
-static func tool_remaining(npc: Dictionary) -> int:
-	var tool: String = npc.get("tool", "")
-	if not TOOL_SWINGS.has(tool):
-		return -1
-	if Items.weapon_max_uses(tool) > 0:
-		return weapon_remaining(npc)
-	return maxi(0, int(TOOL_SWINGS[tool]) - int(npc.get("tool_wear", {}).get(tool, 0)))
-
 static func weapon_remaining(npc: Dictionary) -> int:
 	var item: String = npc.get("tool", "")
 	var maximum := Items.weapon_max_uses(item)
@@ -1090,20 +1090,13 @@ static func legacy_weapon_remaining(npc: Dictionary, item: String, maximum: int)
 
 func wear_tool(sim: RefCounted, id: String, npc: Dictionary) -> bool:
 	var tool: String = npc.get("tool", "")
-	var wear: Dictionary = npc.get("tool_wear", {})
-	if Items.weapon_max_uses(tool) > 0:
-		npc.tool_durability = weapon_remaining(npc) - 1
-		wear.erase(tool)
-		if int(npc.tool_durability) > 0:
-			return false
-	elif TOOL_SWINGS.has(tool):
-		wear[tool] = int(wear.get(tool, 0)) + 1
-		npc.tool_wear = wear
-		if tool_remaining(npc) > 0:
-			return false
-	else:
+	var remaining := weapon_remaining(npc)
+	if remaining < 0:
 		return false
-	wear.erase(tool)
+	npc.get("tool_wear", {}).erase(tool)
+	if remaining > 1:
+		npc.tool_durability = remaining - 1
+		return false
 	npc.erase("tool_durability")
 	npc.tool = ""
 	npc.replacement_tool = tool

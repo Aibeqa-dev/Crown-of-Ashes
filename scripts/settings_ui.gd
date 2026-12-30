@@ -36,9 +36,9 @@ const ACTIONS := {
 	"rotate_build": ["Повернуть постройку", "Rotate building"],
 	"demolish": ["Снос построек", "Demolish buildings"],
 	"hero": ["Умения героя", "Hero skills"],
-	"skill_dash": ["Рывок", "Dash"],
-	"skill_whirl": ["Вихрь", "Whirlwind"],
-	"skill_rally": ["Боевой клич", "Rallying cry"],
+	"skill_dash": ["Шаг сквозь дым", "Smoke step"],
+	"skill_whirl": ["Круг стали", "Steel arc"],
+	"skill_rally": ["Зов очага", "Hearth call"],
 }
 const RESOLUTIONS := [
 	"960x600", "1152x720", "1280x720", "1280x800", "1440x900", "1600x900",

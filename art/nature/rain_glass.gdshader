@@ -45,26 +45,34 @@ vec3 still(vec2 at, float count, float share) {
 	vec2 cell = floor(at * count);
 	vec2 inside = at * count - cell;
 	vec3 found = vec3(0.0);
-	for (int x = -1; x <= 1; x++) {
-		for (int y = -1; y <= 1; y++) {
+	// The far neighbor on each axis is at least one cell from its center.
+	// Even with the center offset, 1.0 - 0.28 exceeds both reach limits below.
+	vec2 first = floor(inside + 0.5) - 1.0;
+	for (int x = 0; x < 2; x++) {
+		for (int y = 0; y < 2; y++) {
+			vec2 offset = first + vec2(float(x), float(y));
 			// Most neighbors are too far away: a drop keeps to the middle of its cell and reaches half a cell at most.
-			vec2 gap = abs(inside - vec2(float(x), float(y)) - 0.5) - 0.28;
+			vec2 gap = abs(inside - offset - 0.5) - 0.28;
 			if (gap.x > 0.58 || gap.y > 0.70) {
 				continue;
 			}
-			vec2 home = cell + vec2(float(x), float(y));
+			vec2 home = cell + offset;
 			vec3 dice = hash3(home + shower * 3.0 + count);
 			// A drop lands, sits for a while and dries.
 			float life = clock / mix(9.0, 21.0, dice.z) + dice.x * 5.0;
 			vec3 now = hash3(home + floor(life) * 7.31 + count * 1.7);
-			vec2 center = (home + 0.22 + 0.56 * now.xy) / count;
-			// The first question is cheap and turns most of them away.
-			if (now.z > share * amount || now.z > share * amount * patches(center)) {
+			if (now.z > share * amount) {
 				continue;
 			}
+			vec2 center = (home + 0.22 + 0.56 * now.xy) / count;
 			float age = fract(life);
 			float radius = mix(0.13, 0.40, now.x * now.y + 0.25 * dice.y) / count * smoothstep(0.0, 0.012, age) * smoothstep(1.0, 0.72, age);
 			vec2 q = at - center;
+			// Include the full wobble and the vertical stretch before sampling the noise.
+			vec2 bounds = vec2(1.0, 1.25) * max(radius, 0.0001) + radius * 0.16;
+			if (radius <= 0.0 || any(greaterThan(abs(q), bounds)) || now.z > share * amount * patches(center)) {
+				continue;
+			}
 			// No drop is quite round, and its weight hangs down.
 			q += radius * 0.16 * vec2(sin(q.y / radius * 2.1 + dice.x * 6.0), sin(q.x / radius * 1.7 + dice.y * 6.0));
 			q.y *= q.y < 0.0 ? 0.80 : 1.0;
@@ -89,6 +97,10 @@ vec3 running(vec2 at) {
 		vec3 now = hash3(vec2(home + 0.5, floor(life) + shower * 5.0));
 		float start = now.y * 0.55 - 0.1;
 		float middle = (home + 0.25 + 0.5 * now.x) / COLUMNS;
+		// The widest drop (0.017) plus both sideways bends (0.006 + 0.003).
+		if (abs(at.x - middle) > 0.0261) {
+			continue;
+		}
 		if (now.z > 0.75 * amount || now.z > 0.75 * amount * smoothstep(0.0, 0.5, patches(vec2(middle, start + 0.25)))) {
 			continue;
 		}

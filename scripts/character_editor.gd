@@ -62,10 +62,10 @@ const SWATCHES := {
 	"hair_color": CharacterSprites.HAIR_COLORS, "eyes": CharacterSprites.EYE_COLORS,
 }
 const NAMES := [
-	[["Ярослав", "Yaroslav"], ["Ратибор", "Ratibor"], ["Велимир", "Velimir"], ["Мстислав", "Mstislav"], ["Радомир", "Radomir"],
-		["Богдан", "Bogdan"], ["Тихомир", "Tikhomir"], ["Всеволод", "Vsevolod"], ["Добрыня", "Dobrynya"], ["Святогор", "Svyatogor"]],
-	[["Ярина", "Yarina"], ["Веслава", "Veslava"], ["Рогнеда", "Rogneda"], ["Любава", "Lyubava"], ["Заряна", "Zaryana"],
-		["Мирослава", "Miroslava"], ["Злата", "Zlata"], ["Дарина", "Darina"], ["Снежана", "Snezhana"], ["Милана", "Milana"]],
+	[["Радан", "Radan"], ["Володар", "Volodar"], ["Огнемир", "Ognemir"], ["Милан", "Milan"], ["Ярило", "Yarilo"],
+		["Велеслав", "Veleslav"], ["Мирон", "Miron"], ["Бранимир", "Branimir"], ["Боян", "Boyan"], ["Север", "Sever"]],
+	[["Весна", "Vesna"], ["Ладомира", "Ladomira"], ["Влада", "Vlada"], ["Зореслава", "Zoreslava"], ["Светла", "Svetla"],
+		["Радана", "Radana"], ["Видана", "Vidana"], ["Искра", "Iskra"], ["Млада", "Mlada"], ["Калина", "Kalina"]],
 ]
 
 var language := "ru"

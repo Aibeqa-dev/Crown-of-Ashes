@@ -1,12 +1,14 @@
 extends Control
 
 signal transfer_requested(entry: Array, qty: int)
+signal home_store_requested(mode: String)
 signal rest_requested
 signal closed
 
 const Inventory = preload("res://scripts/inventory_ui.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
 const Items = preload("res://scripts/inventory_system.gd")
+const Homes = preload("res://scripts/homes.gd")
 const STACK_SIZE := Pack.STACK_LIMIT
 const SLOT_SIZE := 52
 const GAP := 5
@@ -64,9 +66,12 @@ class Slot extends Button:
 		var font := get_theme_default_font()
 		var text_value := str(count)
 		var width := ceilf(font.get_string_size(text_value, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x)
-		var badge := Vector2(size.x - width - 8, size.y - 17)
+		var remaining := int(entry.get("durability", 0))
+		var badge := Vector2(size.x - width - 8, size.y - (24 if remaining > 0 else 17))
 		draw_string_outline(font, badge + Vector2(2, 11), text_value, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 6, Color("120f0ee0"))
 		draw_string(font, badge + Vector2(2, 11), text_value, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, BONE)
+		if remaining > 0:
+			Inventory.ItemSlot.draw_durability(self, entry.item, remaining)
 
 
 class StockArea extends Control:
@@ -88,6 +93,9 @@ var _amount: SpinBox
 var _store: Button
 var _withdraw: Button
 var _rest: Button
+var _home_actions: HBoxContainer
+var _store_all: Button
+var _top_up: Button
 var _bag_scroll: ScrollContainer
 var _bag_grid: GridContainer
 var _bag_slots: Array[Slot] = []
@@ -97,6 +105,7 @@ var _stock_grid: GridContainer
 var _stock_slots: Array[Slot] = []
 var _bag := []
 var _stock := {}
+var _next_uses := {}
 var _spans: Array[Dictionary] = []
 var _stack_count := 0
 var _equipped := -1
@@ -157,6 +166,19 @@ func setup(language: String) -> void:
 	_withdraw = _button(actions, _t("← В сумку", "← Take"), func() -> void: _submit(false))
 	_rest = _button(actions, _t("Отдохнуть", "Rest"), func() -> void: rest_requested.emit())
 	_rest.tooltip_text = _t("Восстановить силы и закрепить кровать. После гибели вы вернётесь сюда.", "Recover and claim the bed. After death you return here.")
+	_home_actions = HBoxContainer.new()
+	_home_actions.add_theme_constant_override("separation", 8)
+	page.add_child(_home_actions)
+	_store_all = _button(_home_actions, _t("Перенести всё", "Store all"), func() -> void: home_store_requested.emit("all"))
+	_store_all.tooltip_text = _t("Перенести вещи из сумки в дом, кроме предметов на панели быстрого доступа.",
+		"Move backpack items into the house, leaving the hotbar untouched.")
+	_top_up = _button(_home_actions, _t("Пополнить стопки", "Top up stacks"), func() -> void: home_store_requested.emit("top_up"))
+	_top_up.tooltip_text = _t("Заполнить начатые стопки в доме. Лишнее оставить в сумке.",
+		"Fill partial stacks in the house. Keep the excess in your backpack.")
+	var hint := _label(_t("Вещи на панели и надетое снаряжение останутся у вас.", "Your hotbar and equipped gear stay with you."), 13, DIM)
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_home_actions.add_child(hint)
+	_home_actions.hide()
 	_message = _label("", 13, GOLD)
 	page.add_child(_message)
 	resized.connect(_fit_frame)
@@ -210,17 +232,38 @@ func _build_grids(page: VBoxContainer) -> void:
 	stock_row.add_child(_stock_bar)
 
 
-func refresh(title: String, bag: Array, stock: Dictionary, equipped: int, home := false) -> void:
+func refresh(title: String, bag: Array, stock: Dictionary, equipped: int, home := false,
+		capacity := -1, next_uses := {}) -> void:
 	_rest.visible = home
+	_home_actions.visible = home
 	_title.text = title
 	_bag = bag
 	_equipped = equipped
+	_next_uses = next_uses
 	var totals := Items.stock_totals(stock)
 	if _stock != totals:
 		_stock = totals
 		_index_stock()
+	if home:
+		_update_home_actions(capacity)
 	_revalidate_selection()
 	_refresh_slots()
+
+
+func _update_home_actions(capacity: int) -> void:
+	var can_store := false
+	var can_top_up := false
+	if _bag.size() == Pack.SLOT_COUNT and (capacity < 0 or Items.count(_stock) < capacity):
+		for index in range(Pack.HOTBAR_COUNT, Pack.SLOT_COUNT):
+			if index == _equipped or Homes.deposit_limit(_bag[index], _stock, false) <= 0:
+				continue
+			can_store = true
+			if Homes.deposit_limit(_bag[index], _stock, true) > 0:
+				can_top_up = true
+				break
+	# Snapshots can arrive between pressing and releasing a button.
+	_store_all.disabled = not can_store
+	_top_up.disabled = not can_top_up
 
 
 func set_message(text: String) -> void:
@@ -301,7 +344,11 @@ func _set_slot(slot: Slot, entry: Dictionary, selected: bool, held: bool) -> voi
 		slot.tooltip_text = "%s ×%d" % [Inventory.item_name(item, _language), entry.qty]
 		var durability := int(entry.get("durability", 0))
 		if durability > 0:
-			slot.tooltip_text += "\n" + _t("Прочность %d / %d", "Durability %d / %d") % [durability, Items.weapon_max_uses(item)]
+			var format_text := _t("Прочность %d / %d", "Durability %d / %d") if slot.is_bag else \
+				_t("Прочность при выдаче %d / %d", "Next item durability %d / %d")
+			slot.tooltip_text += "\n" + format_text % [durability, Items.weapon_max_uses(item)]
+		if _home_actions.visible and slot.is_bag and int(entry.slot) < Pack.HOTBAR_COUNT:
+			slot.tooltip_text += "\n" + _t("Быстрый доступ. Переносится только вручную.", "Hotbar. Move this item manually.")
 
 
 func _stock_entry(index: int) -> Dictionary:
@@ -310,7 +357,8 @@ func _stock_entry(index: int) -> Dictionary:
 			if index >= int(span.first) + int(span.stacks):
 				continue
 			var stack := index - int(span.first)
-			return {"side": "chest", "item": span.item, "stack": stack, "qty": _stock_quantity(span.item, stack)}
+			return {"side": "chest", "item": span.item, "stack": stack, "qty": _stock_quantity(span.item, stack),
+				"durability": int(_next_uses.get(span.item, Items.weapon_max_uses(span.item)))}
 	return {}
 
 

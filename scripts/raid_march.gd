@@ -247,13 +247,14 @@ func advance(raids: RefCounted, sim: RefCounted, raid: Dictionary, anchor: Vecto
 	var stride: Vector2i = _strides.get(id, cell)
 	if stride == cell and raids.point(bandit).is_equal_approx(Vector2(cell)) or not _steps.has(stride) \
 			or _steps[stride] > _steps[cell] or raids.point(bandit).distance_squared_to(Vector2(stride)) > 2.5 or not _passable(raids, sim, stride, wades):
-		stride = _next(raids, sim, cell, wades)
+		stride = _next(raids, sim, cell, wades, id)
 		if stride == cell:
 			if wades or _next(raids, sim, cell) == cell:
 				# Something new stands in the way.
 				_steps = {}
 			return false
 		_strides[id] = stride
+	raids.formation.reserve(stride, id)
 	return raids.follow_path(sim, bandit, [stride], speed, raids.Rules.SIM_STEP)
 
 ## The cell where the run of a raider ends, to plan the rest of the way from there.
@@ -368,7 +369,7 @@ func _spread(raids: RefCounted, sim: RefCounted, anchor: Vector2i, root: Vector2
 	return steps
 
 ## The neighbor that is nearer to the village and lies most directly on the way there.
-func _next(raids: RefCounted, sim: RefCounted, cell: Vector2i, wades := true) -> Vector2i:
+func _next(raids: RefCounted, sim: RefCounted, cell: Vector2i, wades := true, id := "") -> Vector2i:
 	var here: int = _steps[cell]
 	var ahead := Vector2(_root - cell).normalized()
 	var best := cell
@@ -385,6 +386,8 @@ func _next(raids: RefCounted, sim: RefCounted, cell: Vector2i, wades := true) ->
 					return _steps.has(side) and raids.dry_cell(sim, side)):
 				continue
 			var fit := Vector2(x, y).normalized().dot(ahead)
+			if not id.is_empty() and raids.formation.occupied(next, id):
+				fit -= 2.0
 			if fit > score:
 				score = fit
 				best = next

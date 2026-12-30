@@ -11,8 +11,8 @@ const LOOT := {
 const TARGET_DISTANCE := {"ruins": 19.0, "old_camp": 26.0}
 const MARKERS := {"ruins": "R", "old_camp": "C"}
 const TITLES := {
-	"ruins": ["Руины дозорной башни", "Watchtower ruins"],
-	"old_camp": ["Старый лагерь", "Old campsite"],
+	"ruins": ["Обвалившийся дозор", "Ruined lookout"],
+	"old_camp": ["Стоянка углежогов", "Charcoal camp"],
 }
 
 static func restore(world_data: Dictionary) -> void:

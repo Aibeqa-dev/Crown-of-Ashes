@@ -72,6 +72,7 @@ uniform int wake_count = 0;
 
 // Thickness of the ice and the damage of its cells. r: cracks, g: hole.
 uniform float ice = 0.0;
+uniform bool has_ice_damage = false;
 uniform sampler2D ice_marks : filter_linear, repeat_disable, hint_default_black;
 uniform vec2 ice_origin;
 const float ICE_SIDE = 64.0;
@@ -149,7 +150,7 @@ void fragment() {
 	vec2 ring_tilt = vec2(0.0);
 	float ring_crest = 0.0;
 	float churn = 0.0;
-	if (detail) {
+	if (detail && wake_count > 0) {
 		for (int i = 0; i < wake_count; i++) {
 			vec4 ring = wake[i];
 			vec2 away = p - ring.xy;
@@ -194,22 +195,27 @@ void fragment() {
 		vec4 grain = texture(fields, p * 0.093);
 		sheet = smoothstep(0.0, 0.08, ice * 1.35 - 0.22 * open_water - 0.34 * grain.r);
 		vec2 bend = (grain.rg - 0.5) * 0.35 + (texture(fields, p * 0.41).rg - 0.5) * 0.10;
-		vec4 plate = plate_at((p + bend) * PLATES);
-		vec2 damage = ice_damage(p);
-		float hole = ice_damage(plate.xy / PLATES - bend).g;
-		float gap = plate.z / PLATES;
-		float solid = 1.0;
+		vec2 damage = vec2(0.0);
+		float hole = 0.0;
+		float gap = 0.0;
 		float rim = 0.0;
-		if (hole > 0.34 + 0.22 * plate.w) {
-			float floe = step(0.46, fract(plate.w * 7.31));
-			pit = 1.0;
-			solid = floe * smoothstep(0.075, 0.090, gap - 0.10 * fract(plate.w * 3.7));
-			rim = solid * (1.0 - smoothstep(0.09, 0.15, gap - 0.10 * fract(plate.w * 3.7)));
-		} else {
-			// The edge along a hole is wet and white.
-			rim = smoothstep(0.02, 0.30, damage.g) * (1.0 - smoothstep(0.02, 0.10, gap));
+		// Only fresh cracks and holes need the fine floe pattern.
+		if (has_ice_damage) {
+			vec4 plate = plate_at((p + bend) * PLATES);
+			damage = ice_damage(p);
+			hole = ice_damage(plate.xy / PLATES - bend).g;
+			gap = plate.z / PLATES;
+			if (hole > 0.34 + 0.22 * plate.w) {
+				float floe = step(0.46, fract(plate.w * 7.31));
+				pit = 1.0;
+				float solid = floe * smoothstep(0.075, 0.090, gap - 0.10 * fract(plate.w * 3.7));
+				rim = solid * (1.0 - smoothstep(0.09, 0.15, gap - 0.10 * fract(plate.w * 3.7)));
+				sheet *= solid;
+			} else {
+				// The edge along a hole is wet and white.
+				rim = smoothstep(0.02, 0.30, damage.g) * (1.0 - smoothstep(0.02, 0.10, gap));
+			}
 		}
-		sheet *= solid;
 		// The wind sweeps the snow into patches, so bare ice shows between them.
 		float dusting = snow * smoothstep(0.42, 0.62, 0.5 * grain.r + 0.3 * broad.g + 0.2 * swell.a + 0.12 * (snow - 0.6));
 		dusting = max(dusting * 0.9, (1.0 - smoothstep(0.0, 0.07, depth)) * snow);

@@ -41,7 +41,6 @@ func _run() -> void:
 	quit(0)
 
 func check_schedules(path: String) -> bool:
-	var days := {}
 	var minutes := {}
 	for seed in [1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 1848, 742190]:
 		var sim := Sim.new()
@@ -52,12 +51,11 @@ func check_schedules(path: String) -> bool:
 		var minute := int(plan.minute)
 		var group := int(plan.size)
 		var scheduled_minutes := Calendar.minutes(float(plan.due_at) + 0.001)
-		if not check(day in [4, 5] and group == 4 and scheduled_minutes == (day - 1) * 1440 + minute,
+		if not check(day == 2 and group == 4 and scheduled_minutes == (day - 1) * 1440 + minute,
 				"schedule uses the selected displayed day, minute and group size"):
 			return false
-		days[day] = true
 		minutes[minute] = true
-	return check(days.size() == 2 and minutes.size() > 2, "multiple seeds produce both days and varied times")
+	return check(minutes.size() > 2, "multiple seeds vary the hour on day two")
 
 func check_battle(path: String) -> bool:
 	var sim := Sim.new()
@@ -168,8 +166,8 @@ func check_battle(path: String) -> bool:
 	finished.advance(900.0)
 	var next: Dictionary = finished.data.first_raid
 	return check(next.id != raid_id and next.state == "scheduled" and int(next.wave) == 2 and int(next.size) > size \
-			and float(next.due_at) >= finished.calendar_time() + 2.0 * Calendar.DAY_SECONDS - 1.0 and living_members(finished, raid_id).is_empty(),
-		"a repelled raid never respawns its own group and is followed by a larger one after at least two days")
+			and is_equal_approx(float(next.due_at), due + 2.0 * Calendar.DAY_SECONDS) and living_members(finished, raid_id).is_empty(),
+		"a repelled raid never respawns its own group and the next group arrives on day four")
 
 func check_late_altar(path: String) -> bool:
 	var sim := Sim.new()

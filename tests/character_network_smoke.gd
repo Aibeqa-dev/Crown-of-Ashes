@@ -153,7 +153,9 @@ func _run() -> void:
 	if not _check(host.hosted_server.is_empty() and host.world_id == world_id and host_id == saved_id
 			and _character_matches(host_frame, host_id, "Алёна", HOST_LOOK), "persist profile appearance and ID when reopening offline"):
 		return
-	if not _check(host_frame.bag[1].get("item") == "iron_shield", "load the forged gear with the same profile"):
+	if not _check(host_frame.bag[1].get("item") == "iron_shield"
+			and Pack.remaining_durability(host_frame.bag[1]) == Items.weapon_max_uses("iron_shield") - 1,
+			"load the shield and its remaining uses with the same profile"):
 		return
 	host.close()
 	host_id = ""
@@ -268,16 +270,20 @@ func _iron_combat(sim: RefCounted, third_id: String) -> bool:
 		return false
 	player.health = 100.0
 	host.send_move(Vector2.ZERO, false, true)
-	if not _check(sim.damage_player(host_id, 32.0) == "blocked" and player.health == 92.0,
+	var shield_uses := Items.weapon_max_uses("iron_shield")
+	if not _check(sim.damage_player(host_id, 32.0) == "blocked" and player.health == 92.0
+			and Pack.remaining_durability(player.bag[1]) == shield_uses,
 			"a shield in an unselected slot does not strengthen a block"):
 		return false
 	player.equipped = 1
 	host.send_move(Vector2.ZERO, false, true)
-	if not _check(sim.damage_player(host_id, 32.0) == "blocked" and player.health == 88.0,
-			"a selected shield strengthens the active block"):
+	if not _check(sim.damage_player(host_id, 32.0) == "blocked" and player.health == 88.0
+			and Pack.remaining_durability(player.bag[1]) == shield_uses - 1,
+			"a selected shield strengthens the active block and wears once"):
 		return false
 	host.send_move(Vector2.ZERO, false, false)
-	return _check(sim.damage_player(host_id, 32.0) == "hit" and player.health == 56.0, "a shield provides no passive protection")
+	return _check(sim.damage_player(host_id, 32.0) == "hit" and player.health == 56.0
+		and Pack.remaining_durability(player.bag[1]) == shield_uses - 1, "a shield provides no passive protection and takes no passive wear")
 
 func _morale_combat(sim: RefCounted) -> bool:
 	var attacker: Dictionary = sim.data.players[host_id]

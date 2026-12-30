@@ -26,7 +26,7 @@ const JOBS := {
 	"guard": ["Охранять поселение", "Guard the settlement"],
 }
 const ZONE_JOBS := ["pickup"]
-const ROLES := {"builder": ["Строитель", "Builder"], "lumberjack": ["Лесоруб", "Lumberjack"], "guard": ["Охранник", "Guard"]}
+const ROLES := {"builder": ["Зодчий", "Mason"], "lumberjack": ["Дровосек", "Woodcutter"], "guard": ["Дозорный", "Watchman"]}
 const STATUS := {
 	"idle": ["Нет поручения", "No assignment"], "working": ["Работает", "Working"],
 	"moving": ["В пути", "On the way"], "arriving": ["Идёт в поселение", "Approaching the settlement"],
@@ -217,7 +217,7 @@ func refresh(snapshot: Dictionary, visible_drops: Dictionary) -> void:
 	drops = visible_drops
 	var entries := {}
 	for id: String in _residents():
-		entries[id] = str(_residents()[id].get("name", id)) + (_t(" · второй пост", " · second post") if _residents()[id].get("post", false) else "")
+		entries[id] = str(_residents()[id].get("name", id)) + (_t(" · Вороний пост", " · Crow outpost") if _residents()[id].get("post", false) else "")
 	_options(resident_picker, entries)
 	if _selected(resident_picker) != last_resident:
 		_resident_changed()
@@ -377,7 +377,7 @@ func _render_resident() -> void:
 	controls.visible = not npc.is_empty()
 	gear_toggle.visible = not npc.is_empty()
 	post_button.visible = not npc.is_empty() and data.get("post", false)
-	post_button.text = _t("Вернуть в деревню", "Bring back to the village") if npc.get("post", false) else _t("Отправить на второй пост", "Send to the second post")
+	post_button.text = _t("Вернуть в деревню", "Bring back to the village") if npc.get("post", false) else _t("Отправить на Вороний пост", "Send to the Crow outpost")
 	submit.disabled = npc.is_empty()
 	var task: Dictionary = npc.get("task", {})
 	var pending: Dictionary = npc.get("pending_task", {})
@@ -386,17 +386,15 @@ func _render_resident() -> void:
 	submit.text = _t("Назначить", "Assign") if cancel.disabled else _t("Сменить поручение", "Change assignment")
 	if npc.is_empty():
 		progress.hide()
-		details.text = _t("Спасите людей из лагерей варваров. В книге они появятся, когда доберутся до поселения.", "Rescue people from barbarian camps. They will appear here when they reach the settlement.")
+		details.text = _t("Спасите людей из лагерей Серых Плащей. В книге они появятся, когда доберутся до поселения.", "Rescue people from Greycloak camps. They will appear here when they reach the settlement.")
 		return
 	gear_toggle.set_pressed_no_signal(bool(npc.get("auto_gear", false)))
 	var lines := PackedStringArray()
 	var tool := str(npc.get("tool", ""))
 	var tool_label := _item(tool)
 	var maximum := Items.weapon_max_uses(tool)
-	var remaining := Jobs.weapon_remaining(npc) if maximum > 0 else Jobs.tool_remaining(npc)
+	var remaining := Jobs.weapon_remaining(npc)
 	if remaining >= 0:
-		if maximum <= 0:
-			maximum = int(Jobs.TOOL_SWINGS.get(tool, 0))
 		tool_label += _t(" · прочность %d / %d", " · durability %d / %d") % [remaining, maximum]
 	lines.append(_t("Инструмент · %s", "Tool · %s") % tool_label)
 	lines.append(_t("Одежда · %s", "Clothing · %s") % _item(str(npc.get("clothing", ""))))

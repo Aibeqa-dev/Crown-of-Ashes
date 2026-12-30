@@ -122,7 +122,7 @@ func _run() -> void:
 				and int(Pack.summary(restored.data.players[owner].bag).stone) == int(Pack.summary(player.bag).stone),
 				"migrate the bag and chest from JSON v%d" % version):
 			return
-	if not test_quick_access_migration() or not test_worn_weapons(player) or not test_bandage():
+	if not test_quick_access_migration() or not test_worn_weapons(player) or not test_tool_wear() or not test_bandage():
 		return
 	for suffix in ["", ".bak", "-legacy", "-legacy.bak", "-quick", "-quick.bak"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
@@ -223,6 +223,31 @@ func test_worn_weapons(player: Dictionary) -> bool:
 		and bag.any(func(slot: Dictionary) -> bool: return slot.get("item") == "axe_2" and Pack.remaining_durability(slot) == 11)
 		and Pack.remaining_durability(bag[4]) == Items.weapon_max_uses("axe"),
 		"upgrade the worn copy without repairing it or wearing another copy")
+
+func test_tool_wear() -> bool:
+	for item: String in Items.TOOLS + Items.WEAPON_VARIANTS:
+		var bag := Pack.new_bag()
+		var stock := {}
+		if not check(Items.weapon_max_uses(item) > 2 and Pack.add_with_durability(bag, item, 1) == 1
+				and Pack.add_with_durability(bag, item, 2) == 1 and Pack.add(bag, item, 1) == 1
+				and sim.store_stack(bag, stock, 0, 3) == 3 and Items.stock_quantity(stock, item) == 3
+				and sim.withdraw_stock(bag, stock, item, 3, 7) == "withdrawn:3" and Pack.valid(bag)
+				and Pack.remaining_durability(bag[7]) == 1, "preserve separate uses in storage for " + item):
+			return false
+		Pack.wear_weapon(bag, 7)
+		if not check(bag[7].qty == 2 and Pack.remaining_durability(bag[7]) == 2,
+				"break only the first copy of " + item):
+			return false
+	var receiver := {"tool": "pickaxe", "tool_wear": {"pickaxe": 38}, "bag": Pack.new_bag()}
+	var pack := Pack.new_bag()
+	if not check(sim.take_resident_equipment(pack, receiver, "tool", "pickaxe") == "withdrawn:1"
+			and Pack.remaining_durability(pack[0]) == 2, "transfer a pickaxe from an older resident save"):
+		return false
+	var carrier := {"cargo": {"iron_shovel": 1}, "cargo_durabilities": {"iron_shovel@7": 1}}
+	sim.worker_system.jobs.equip_delivered(carrier, receiver, "iron_shovel")
+	return check(carrier.cargo.is_empty() and not carrier.has("cargo_durabilities")
+		and receiver.tool == "iron_shovel" and sim.resident_tool_durability(receiver) == 7,
+		"equipping a delivered tool keeps its exact wear")
 
 func test_bandage() -> bool:
 	var actor := {"bag": Pack.new_bag(), "health": 52.0, "max_health": 70.0}

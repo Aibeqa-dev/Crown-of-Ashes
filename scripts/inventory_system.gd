@@ -21,7 +21,10 @@ const TOOLS := [
 const BOW_DAMAGE := 16.0
 const BOW_REACH := 12.0
 const WEAPON_DAMAGE := {"axe": 18.0, "stone_knife": 14.0, "stone_sword": 26.0, "iron_knife": 18.0, "iron_sword": 32.0, "dawn_blade": 52.0}
-const WEAPON_USES := {"axe": 72, "stone_knife": 60, "stone_sword": 80, "iron_knife": 110, "iron_sword": 140, "dawn_blade": 600, "bow": 75}
+const WEAPON_USES := {
+	"axe": 72, "stone_knife": 60, "stone_sword": 80, "iron_knife": 110, "iron_sword": 140, "dawn_blade": 600, "bow": 75,
+	"pickaxe": 40, "iron_pickaxe": 80, "shovel": 40, "iron_shovel": 80, "iron_shield": 100,
+}
 const WEAPON_VARIANTS := ["axe_2", "axe_3", "stone_knife_2", "stone_knife_3", "stone_sword_2", "stone_sword_3"]
 const WEAPON_UPGRADE_STONE := [4, 8]
 const STORABLE := TYPES + TOOLS + WEAPON_VARIANTS
@@ -44,6 +47,9 @@ static func weapon_upgrade_cost(item: String) -> int:
 static func melee_damage(item: String) -> float:
 	return float(WEAPON_DAMAGE.get(base_item(item), 2.0)) * (1.0 + 0.25 * maxi(0, weapon_level(item) - 1))
 
+static func is_weapon(item: String) -> bool:
+	return item == "bow" or WEAPON_DAMAGE.has(base_item(item))
+
 static func weapon_max_uses(item: String) -> int:
 	return int(WEAPON_USES.get(base_item(item), 0))
 
@@ -60,6 +66,18 @@ static func stock_quantity(stock: Dictionary, item: String) -> int:
 			if key.begins_with(item + "@"):
 				quantity += int(stock[key])
 	return quantity
+
+## Match withdraw_stock: take worn copies in key order, then pristine copies.
+## Pristine tools need no extra data: the client knows their maximum uses.
+static func next_stock_uses(stock: Dictionary) -> Dictionary:
+	var next := {}
+	for key: String in stock:
+		if not key.contains("@") or int(stock[key]) <= 0:
+			continue
+		var item := key.get_slice("@", 0)
+		if not next.has(item) and weapon_max_uses(item) > 0:
+			next[item] = stock_durability(key)
+	return next
 
 static func stock_totals(stock: Dictionary) -> Dictionary:
 	var totals := {}

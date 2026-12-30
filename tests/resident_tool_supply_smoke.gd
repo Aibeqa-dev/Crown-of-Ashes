@@ -181,10 +181,11 @@ func _test_clay() -> bool:
 	_advance(game, 3)
 	if not _check(npc.task.done == 0 and game.resource_left(ROCK, "clay") == 4, "clay requires a shovel"):
 		return false
-	Pack.add(npc.bag, "iron_shovel", 1)
+	Pack.add_with_durability(npc.bag, "iron_shovel", 3)
 	return _until(game, func() -> bool: return npc.job_status == "completed", 30, "equip the iron shovel and deliver clay") \
-		and _check(npc.tool == "iron_shovel" and fixture.stock.clay == 1 and game.resource_left(ROCK, "clay") == 3,
-			"clay extraction takes only the requested amount")
+		and _check(npc.tool == "iron_shovel" and Jobs.weapon_remaining(npc) == 2
+			and fixture.stock.clay == 1 and game.resource_left(ROCK, "clay") == 3,
+			"clay extraction takes only the requested amount and wears the shovel once")
 
 func _check_work_clip(fixture: Dictionary, clip: StringName, tool_variant := "") -> bool:
 	var game: RefCounted = fixture.game

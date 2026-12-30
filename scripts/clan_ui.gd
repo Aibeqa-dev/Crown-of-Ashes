@@ -75,20 +75,20 @@ func refresh(frame: Dictionary) -> void:
 	else:
 		status.text = _t("Есть / нужно: ", "Have / need: ") + " · ".join(price)
 		if not book.get("available", false):
-			status.text += "\n" + _t("Бойца призывают у книги в центре поселения.", "Fighters are called at the ledger in the village center.")
+			status.text += "\n" + _t("Бойца призывают у книги на вечевом дворе.", "Fighters are called at the ledger in the council yard.")
 	raid_line.text = raid_text(frame.get("raid", {}), float(frame.get("calendar_time", 0.0)), language)
 
 static func raid_text(raid: Dictionary, now: float, language: String) -> String:
 	var english := language == "en"
 	if raid.get("state") == "active":
-		return ("Barbarians are attacking!" if english else "Варвары нападают!")
+		return ("Greycloaks are attacking!" if english else "Серые Плащи нападают!")
 	if raid.get("state") != "scheduled":
 		return ""
 	var hours := ceili(maxf(0.0, float(raid.get("due_at", 0.0)) - now) * 24.0 / Calendar.DAY_SECONDS)
 	var when := ("%d h" if english else "%d ч") % hours if hours < 24 \
 		else (("%d d %d h" if english else "%d д %d ч") % [floori(hours / 24.0), hours % 24])
 	if Rules.is_army(int(raid.get("day", 1))):
-		return ("A barbarian army arrives in %s of game time, %d warriors" if english else "Армия варваров через %s игрового времени, воинов: %d") % [when, int(raid.get("size", 0))]
+		return ("A Greycloak army arrives in %s of game time, %d warriors" if english else "Армия Серых Плащей через %s игрового времени, воинов: %d") % [when, int(raid.get("size", 0))]
 	return ("Raid %d arrives in %s of game time, %d warriors" if english else "Набег №%d через %s игрового времени, воинов: %d") % [
 		int(raid.get("wave", 1)), when, int(raid.get("size", 0))]
 
@@ -116,8 +116,8 @@ func _rebuild() -> void:
 		Royal.close(close)
 	header.add_child(close)
 	if clan.is_empty():
-		contents.add_child(_label(_t("Клан один на всё поселение, сменить его потом нельзя. Враг у всех кланов общий: варвары.",
-			"The whole settlement shares one clan and cannot change it later. Every clan faces the same enemy: the barbarians."), 15, Royal.DIM))
+		contents.add_child(_label(_t("Клан один на всё поселение, сменить его потом нельзя. Враг у всех кланов общий: Серые Плащи.",
+			"The whole settlement shares one clan and cannot change it later. Every clan faces the same enemy: the Greycloaks."), 15, Royal.DIM))
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 12)
 		contents.add_child(row)

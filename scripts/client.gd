@@ -21,20 +21,20 @@ const Fallen = preload("res://scripts/fallen_heroes.gd")
 const MapEvents = preload("res://scripts/map_events.gd")
 const EVENT_NEWS := {
 	"caravan": {
-		"start": ["Караван варваров с добычей встал на отдых %s от деревни. Через день он уйдёт. Метка на карте (%s).",
-			"A barbarian caravan full of plunder rests to the %s of the village. It leaves in a day. See the map (%s)."],
-		"won": ["Караван разграблен. Все герои получили опыт.", "The caravan is plundered. All heroes gain experience."],
-		"lost": ["Караван варваров ушёл вместе с добычей.", "The barbarian caravan has left with its plunder."]},
+		"start": ["Обоз Серых Плащей встал на отдых %s от деревни. Через день он уйдёт. Метка на карте (%s).",
+			"A Greycloak convoy full of plunder rests to the %s of the village. It leaves in a day. See the map (%s)."],
+		"won": ["Обоз разграблен. Все герои получили опыт.", "The convoy is plundered. All heroes gain experience."],
+		"lost": ["Обоз Серых Плащей ушёл вместе с добычей.", "The Greycloak convoy has left with its plunder."]},
 	"trader": {
-		"start": ["Раненый торговец ждёт помощи %s от деревни. Возьмите бинт, у вас один день. Метка на карте (%s).",
-			"A wounded trader waits for help to the %s of the village. Bring a bandage within a day. See the map (%s)."],
-		"won": ["Торговец спасён. Все герои получили опыт.", "The trader is saved. All heroes gain experience."],
-		"lost": ["Торговец не дождался помощи.", "Nobody came in time to help the trader."]},
+		"start": ["Раненый коробейник ждёт помощи %s от деревни. Возьмите бинт, у вас один день. Метка на карте (%s).",
+			"A wounded peddler waits for help to the %s of the village. Bring a bandage within a day. See the map (%s)."],
+		"won": ["Коробейник спасён. Все герои получили опыт.", "The peddler is saved. All heroes gain experience."],
+		"lost": ["Коробейник не дождался помощи.", "Nobody came in time to help the peddler."]},
 	"wolves": {
-		"start": ["Стая волков устроила логово %s от деревни. Через два дня она уйдёт. Метка на карте (%s).",
-			"A wolf pack has settled to the %s of the village. It leaves in two days. See the map (%s)."],
-		"won": ["Стая волков перебита. Заберите добычу из логова. Все герои получили опыт.", "The wolf pack is slain. Take the spoils from the den. All heroes gain experience."],
-		"lost": ["Стая волков ушла от деревни.", "The wolf pack has left the village."]},
+		"start": ["Стая с пустошей устроила логово %s от деревни. Через два дня она уйдёт. Метка на карте (%s).",
+			"A wasteland pack has settled to the %s of the village. It leaves in two days. See the map (%s)."],
+		"won": ["Стая с пустошей перебита. Заберите добычу из логова. Все герои получили опыт.", "The wasteland pack is slain. Take the spoils from the den. All heroes gain experience."],
+		"lost": ["Стая с пустошей ушла от деревни.", "The wasteland pack has left the village."]},
 }
 const Prologue = preload("res://scripts/prologue.gd")
 const Drifts = preload("res://scripts/snow_drifts.gd")
@@ -71,14 +71,14 @@ const Obstacles = preload("res://scripts/obstacles.gd")
 const Places = preload("res://scripts/rare_places.gd")
 const Village = preload("res://scripts/lost_village.gd")
 const PLACE_HINTS := {
-	"smithy": ["Варвары стерегут сундук с чертежом баллисты.", "Barbarians guard a chest with the drawing of a ballista."],
-	"mine": ["Варвары стерегут клинок, который не выковать в деревне.", "Barbarians guard a blade that no village smith can forge."],
+	"smithy": ["Серые Плащи стерегут сундук с чертежом баллисты.", "Greycloaks guard a chest with the drawing of a ballista."],
+	"mine": ["Серые Плащи стерегут клинок, который не выковать в деревне.", "Greycloaks guard a blade that no village smith can forge."],
 	"shrine": ["Духов берёт только огонь. Зажгите все жаровни.", "Only fire hurts the spirits. Light all the braziers."],
 	"den": ["Медведь стережёт тёплый мех. Ночью и зимой он спит: подкрадитесь на корточках.", "A bear guards warm furs. It sleeps at night and in winter: creep up to it crouching."],
 }
 const BOON_NEWS := {
-	"ballista": ["Найден чертёж баллисты! Её можно построить в деревне: раздел «Оборона», нужна кузница.", "The ballista drawing is found! Build one in the village: section Defenses, a smithy is needed."],
-	"blade": ["Найден Рассветный клинок! Он сильнее любого оружия из кузницы.", "The Dawn blade is found! It is stronger than any forged weapon."],
+	"ballista": ["Найден чертёж баллисты «Стриж»! Постройте Кузницу угольщиков и откройте раздел «Забор и охрана».", "You found the Swift ballista plan! Build a Charcoal forge and open Fence and lookout."],
+	"blade": ["Найден клинок «Угасший венец»! Он сильнее любого оружия из кузницы.", "You found the Blade of the Fallen Crown! It is stronger than any forged weapon."],
 	"walls": ["Святилище очищено! Заборы, ворота, башни и баллисты теперь в полтора раза прочнее.", "The shrine is clean! Fences, gates, towers and ballistas are now half again as strong."],
 }
 const BOW_DRAW_SECONDS := preload("res://scripts/simulation.gd").BOW_DRAW_SECONDS
@@ -144,7 +144,7 @@ const RESULTS := {
 	"no_resource": ["Рядом нет доступного источника.", "No available source nearby."],
 	"no_tree_nearby": ["Рядом нет дерева, которое можно срубить.", "No tree close enough to chop."],
 	"nothing_to_pick_up": ["Рядом нечего подобрать.", "Nothing nearby to pick up."],
-	"axe_required": ["Выберите каменный топор на панели быстрого доступа.", "Select a stone axe on the hotbar."],
+	"axe_required": ["Выберите топор первопроходца на панели быстрого доступа.", "Select a trail axe on the hotbar."],
 	"pickaxe_required": ["Для добычи из залежи выберите кирку на панели быстрого доступа.", "Select a pickaxe on the hotbar to mine the deposit."],
 	"mine_control": ["Подойдите к залежи с киркой и разбейте её, затем подберите добычу.", "Approach a deposit with a pickaxe, break it, then pick up the drops."],
 	"chopped": ["Ударов до падения дерева — %s.", "Hits left before the tree falls: %s."],
@@ -158,7 +158,7 @@ const RESULTS := {
 	"terrain": ["На воде, льду и скалах строить нельзя.", "You cannot build on water, ice or rocks."],
 	"founded": ["Поселение основано. Теперь можно строить.", "Settlement founded. You can now build here."],
 	"found_first": ["Сначала основайте поселение (O).", "Found a settlement first (O)."],
-	"rebuild_center_first": ["Сначала полностью восстановите главный центр.", "Finish rebuilding the main center first."],
+	"rebuild_center_first": ["Сначала полностью восстановите вечевой двор.", "Finish rebuilding the council yard first."],
 	"territory": ["Участок за пределами доступной территории.", "This tile is outside your available territory."],
 	"occupied": ["На участке кто-то стоит.", "Someone is standing on the tile."],
 	"repair_cost": ["Для ремонта не хватает материалов.", "You need more materials for the repair."],
@@ -186,13 +186,13 @@ const RESULTS := {
 	"gate_occupied": ["Дождитесь, пока в воротах и на мосту никого не будет.", "Wait until nobody is in the gate or on the bridge."],
 	"gate_straight_required": ["Для ворот нужны три готовые секции вашего забора в прямом ряду без ответвлений.", "A gate needs three finished sections of your fence in a straight row without branches."],
 	"build_in_progress": ["Улучшение уже начато. Продолжите работу у забора.", "The upgrade has started. Continue working beside the fence."],
-	"needs_home": ["Сначала достройте дом жителя.", "Finish a resident’s house first."],
-	"post_missing": ["Второго поста пока нет. Отбейте заброшенную деревню у варваров.", "There is no second post yet. Take the abandoned village from the barbarians."],
+	"needs_home": ["Сначала достройте избу поселенца.", "Finish a settler’s cottage first."],
+	"post_missing": ["Вороньего поста пока нет. Отбейте Воронью слободу у Серых Плащей.", "There is no Crow outpost yet. Take the Vale of Crows from the Greycloaks."],
 	"post_same": ["Житель уже там.", "The resident is already there."],
 	"post_raid": ["Во время набега никто не выйдет в дорогу.", "Nobody sets out during a raid."],
-	"post_beds": ["На втором посту нет свободного дома. Постройте там ещё один дом жителя.", "The second post has no free house. Build another resident house there."],
-	"post_no_way": ["До второго поста не дойти.", "There is no way between the village and the post."],
-	"post_sent": ["Житель отправился на второй пост. Он будет жить и работать там.", "The resident is on the way to the second post, to live and work there."],
+	"post_beds": ["На Вороньем посту нет свободного дома. Постройте там ещё одну избу поселенца.", "The Crow outpost has no free house. Build another settler’s cottage there."],
+	"post_no_way": ["До Вороньего поста не дойти.", "There is no way between the village and the post."],
+	"post_sent": ["Житель отправился на Вороний пост. Он будет жить и работать там.", "The resident is on the way to the Crow outpost, to live and work there."],
 	"post_left": ["Житель возвращается в деревню.", "The resident is coming back to the village."],
 	"beds": ["Нет свободных мест для жителей.", "There are no free beds."],
 	"rescued": ["Человек спасён и идёт в поселение. После прибытия он появится в книге у алтаря.", "The rescued person is on the way. They will appear in the altar ledger on arrival."],
@@ -202,21 +202,21 @@ const RESULTS := {
 	"chest_opened": ["Сундук открыт. Соберите добычу.", "The chest is open. Gather the loot."],
 	"boon_found": ["", ""],
 	"bear_guards": ["Медведь не подпустит к меху. Убейте его, отманите или дождитесь, пока он уснёт.", "The bear will not let you near its furs. Kill it, lure it away or wait until it sleeps."],
-	"furs_taken": ["Мех ваш! Подберите шкуры: из двух портной сошьёт медвежий плащ. Если медведь жив, бегите.", "The furs are yours! Pick up the pelts: a tailor makes a bear cloak from two. If the bear is alive, run."],
+	"furs_taken": ["Мех ваш! Подберите шкуры: из двух портной сошьёт плащ медвежатника. Если медведь жив, бегите.", "The furs are yours! Pick up the pelts: a tailor makes a bear hunter’s cloak from two. If the bear is alive, run."],
 	"shrine_haunted": ["Духи не подпускают к сундуку. Зажгите все жаровни святилища.", "The spirits guard the chest. Light all the braziers of the shrine."],
 	"spirit_unharmed": ["Оружие проходит сквозь духа. Заманите его к горящей жаровне.", "Your weapon passes through the spirit. Lure it to a burning brazier."],
 	"brazier_burns": ["Эта жаровня уже горит.", "This brazier is already burning."],
 	"place_stands": ["Здесь стоит старая постройка. Её не снести.", "An old building stands here. It cannot be removed."],
 	"chest_empty": ["Этот сундук уже пуст.", "This chest is already empty."],
 	"chest_no_room": ["На земле слишком много вещей. Соберите что-нибудь и откройте сундук снова.", "Too many things lie on the ground. Pick some up and open the chest again."],
-	"trader_tended": ["Торговец спасён. Он отдал вам товары и украшение, подберите их с земли.", "The trader is saved. Pick up the goods and the trinket he gave you."],
-	"trader_needs_bandage": ["Торговцу нужен бинт или снадобье. Бинт делается в инвентаре: 2 волокна и 1 трава.", "The trader needs a bandage or a remedy. Craft a bandage in the inventory: 2 fiber and 1 herb."],
+	"trader_tended": ["Коробейник спасён. Он отдал вам товары и украшение, подберите их с земли.", "The peddler is saved. Pick up the goods and the trinket he gave you."],
+	"trader_needs_bandage": ["Коробейнику нужен бинт или снадобье. Бинт делается в инвентаре: 2 волокна и 1 трава.", "The peddler needs a bandage or a remedy. Craft a bandage in the inventory: 2 fiber and 1 herb."],
 	"trader_gone": ["Помощь здесь уже не нужна.", "Nobody needs help here any more."],
-	"rescue_found_first": ["Человек свободен. Он ждёт, когда вы достроите центр поселения.", "The person is free and will wait for your village center to be completed."],
-	"rescue_needs_home": ["Человек свободен. Достройте дом жителя, чтобы он смог поселиться.", "The person is free. Finish a resident's house to give them a home."],
+	"rescue_found_first": ["Человек свободен. Он ждёт, когда вы достроите вечевой двор.", "The person is free and will wait for your council yard to be completed."],
+	"rescue_needs_home": ["Человек свободен. Достройте избу поселенца, чтобы он смог поселиться.", "The person is free. Finish a settler’s cottage to give them a home."],
 	"rescue_beds": ["Человек свободен и ждёт свободного места в поселении.", "The person is free and waiting for housing to become available."],
 	"rescue_no_path": ["Человек свободен. Освободите проход в поселение.", "The person is free. Clear a route to the settlement."],
-	"near_altar": ["Подойдите вплотную к книге у входа в центр поселения.", "Move next to the ledger at the settlement center entrance."],
+	"near_altar": ["Подойдите вплотную к книге у входа на вечевой двор.", "Move next to the ledger at the council yard entrance."],
 	"near_resident": ["Подойдите ближе к жителю.", "Move closer to the resident."],
 	"task_assigned": ["Поручение назначено.", "Assignment set."],
 	"task_pending": ["Житель разгрузит припасы перед сменой поручения.", "The resident will unload their supplies before changing tasks."],
@@ -225,7 +225,7 @@ const RESULTS := {
 	"gear_disabled": ["Самостоятельное пополнение снаряжения отключено.", "Automatic equipment maintenance is off."],
 	"task_active": ["Сначала измените или отмените поручение в книге поселения.", "Change or cancel the assignment in the settlement ledger first."],
 	"invalid_task": ["Проверьте параметры поручения и выберите доступную цель.", "Check the assignment and choose an available target."],
-	"needs_warehouse": ["Постройте склад.", "Build a warehouse first."],
+	"needs_warehouse": ["Постройте мирской амбар.", "Build a village storehouse first."],
 	"not_your_house": ["Это чужой дом. Вещи в нём берёт только хозяин.", "This is someone else’s house. Only its keeper can take things."],
 	"near_warehouse": ["Подойдите к своему хранилищу.", "Move closer to your storage."],
 	"nothing_moved": ["Ресурсы закончились или нет места.", "No resources available or storage is full."],
@@ -255,9 +255,9 @@ const RESULTS := {
 	"bow_not_ready": ["Удерживайте ЛКМ до полного натяжения.", "Hold LMB until the bow is fully drawn."],
 	"animal_hit": ["Животное ранено.", "The animal is wounded."],
 	"animal_killed": ["Животное добыто. Подберите припасы с земли.", "Animal hunted. Pick up its drops."],
-	"bandit_hit": ["Варвар ранен.", "The barbarian is wounded."],
+	"bandit_hit": ["Серый Плащ ранен.", "The Greycloak is wounded."],
 	"bandit_blocked": ["Щит принял удар. Зайдите ему за спину.", "The shield took the blow. Get behind him."],
-	"bandit_defeated": ["Варвар повержен.", "The barbarian has fallen."],
+	"bandit_defeated": ["Серый Плащ повержен.", "The Greycloak has fallen."],
 	"engine_hit": ["Щепки летят от осадной машины.", "Splinters fly from the siege engine."],
 	"engine_broken": ["Осадная машина разбита.", "The siege engine is broken."],
 	"clan_joined": ["Поселение вступило в клан.", "The settlement has joined the clan."],
@@ -299,8 +299,8 @@ const RESULTS := {
 	"harvested_crop": ["На грядке собрано %s ×%s.", "%s ×%s harvested from the garden."],
 	"healthy": ["Здоровье уже полное.", "Your health is already full."],
 	"healed": ["Восстановлено здоровья: %s.", "Health restored: %s."],
-	"stored": ["На склад перемещено %s ед.", "Stored %s items."],
-	"withdrawn": ["Со склада получено %s ед.", "Withdrew %s items."],
+	"stored": ["В хранилище перенесено %s ед.", "Stored %s items."],
+	"withdrawn": ["Из хранилища получено %s ед.", "Withdrew %s items."],
 	"out_of_bounds": ["Площадка выходит за границу мира.", "The footprint extends beyond the world."],
 	"overlap_building": ["Площадка пересекает постройку или стройплощадку.", "The footprint overlaps a building or construction site."],
 	"blocked_entrance": ["Оставьте свободный проход ко входу.", "Leave a walkable route to the entrance."],
@@ -1272,6 +1272,7 @@ func _build_hud() -> void:
 	hud.add_child(chest_view)
 	chest_view.setup(language)
 	chest_view.transfer_requested.connect(_stock_move)
+	chest_view.home_store_requested.connect(_home_store)
 	chest_view.rest_requested.connect(func() -> void: session.send_action("use_building", [active_storage_id, "rest"]))
 	chest_view.closed.connect(func() -> void:
 		if panel == "storage":
@@ -1420,11 +1421,11 @@ func _snapshot(next: Dictionary) -> void:
 	_update_interaction_hint()
 	felling = _tree_to_fell()
 	if rebuilding and (not same_settlement or not was_rebuilding):
-		hud.notify(loc("Главный центр разрушен. Восстановите его, чтобы снова строить.",
-			"The main center was destroyed. Rebuild it to resume construction."))
+		hud.notify(loc("Вечевой двор разрушен. Восстановите его, чтобы снова строить.",
+			"The council yard was destroyed. Rebuild it to resume construction."))
 	elif not rebuilding and was_rebuilding and same_settlement:
-		hud.notify(loc("Центр восстановлен. Строительство снова доступно.",
-			"The center has been rebuilt. Construction can resume."))
+		hud.notify(loc("Вечевой двор восстановлен. Строительство снова доступно.",
+			"The council yard has been rebuilt. Construction can resume."))
 
 ## A hero who has just been created falls asleep, unless the game was started for a quick look from the command line.
 func _observe_prologue(hero: Dictionary, initial: bool) -> void:
@@ -1533,9 +1534,9 @@ func _observe_raid(raid: Dictionary) -> void:
 	if id != raid_warned and _raid_nears(raid):
 		raid_warned = id
 		audio.play_cue("war-horn")
-		var omens := PackedStringArray([loc("Дозорные видят дым чужих костров: варвары близко.", "Smoke of strange campfires on the horizon: barbarians are near.")])
+		var omens := PackedStringArray([loc("Дозорные видят дым чужих костров: Серые Плащи близко.", "Smoke of strange campfires on the horizon: Greycloaks are near.")])
 		if raid.get("post", false):
-			omens.append(loc("Они идут на второй пост.", "They march on the second post."))
+			omens.append(loc("Они идут на Вороний пост.", "They march on the Crow outpost."))
 		if RaidRules.is_army(int(raid.get("day", 1))):
 			omens.append(loc("Идёт целая армия.", "A whole army is coming."))
 		match raid.get("way", {}).get("kind", ""):
@@ -1554,7 +1555,7 @@ func _observe_raid(raid: Dictionary) -> void:
 	if id == observed_raid_id:
 		for boss in observed_bosses:
 			if boss not in bosses and (state == "active" or raid.get("repelled", false)):
-				hud.notify(loc("%s: вождь повержен! Варвары дрогнули.", "%s has fallen! The barbarians waver.") % Bosses.title(boss, language))
+				hud.notify(loc("%s: вождь повержен! Серые Плащи дрогнули.", "%s has fallen! The Greycloaks waver.") % Bosses.title(boss, language))
 	observed_bosses = bosses
 	var engines := {}
 	for engine: Dictionary in raid.get("engines", []):
@@ -1567,8 +1568,8 @@ func _observe_raid(raid: Dictionary) -> void:
 	if id.is_empty() or (id == observed_raid_id and state == observed_raid_state):
 		return
 	if state == "active":
-		var calls := PackedStringArray([loc("Варвары нападают на второй пост!", "Barbarians are attacking the second post!") if raid.get("post", false)
-			else loc("Варвары нападают на поселение!", "Barbarians are attacking the settlement!")])
+		var calls := PackedStringArray([loc("Серые Плащи нападают на Вороний пост!", "Greycloaks are attacking the Crow outpost!") if raid.get("post", false)
+			else loc("Серые Плащи нападают на поселение!", "Greycloaks are attacking the settlement!")])
 		for boss in bosses:
 			calls.append("%s. %s." % [Bosses.title(boss, language), Clans.text(Bosses.BOSSES[boss], "tip", language)])
 		for engine in _kinds_of(engines.values()):
@@ -1580,7 +1581,7 @@ func _observe_raid(raid: Dictionary) -> void:
 			audio.play_cue("war-horn")
 	elif state == "completed" and id == observed_raid_id:
 		hud.notify(loc("Набег отражён. Следующий будет сильнее.", "Raid repelled. The next one will be stronger.") if raid.get("repelled", true)
-			else loc("Варвары разорили поселение и ушли.", "The barbarians ravaged the settlement and left."))
+			else loc("Серые Плащи разорили поселение и ушли.", "The Greycloaks ravaged the settlement and left."))
 	observed_raid_id = id
 	observed_raid_state = state
 
@@ -1603,8 +1604,8 @@ func _observe_captives(initial: bool) -> void:
 			continue
 		known_captive_camps.append(id)
 		if not initial and int(frame.camps[id].remaining) > 0:
-			hud.notify(loc("Варвары держат пленного неподалёку. Лагерь отмечен на карте (%s).",
-				"Barbarians hold a captive nearby. The camp is marked on the map (%s).") % OS.get_keycode_string(settings.key("map")))
+			hud.notify(loc("Серые Плащи держат пленного неподалёку. Лагерь отмечен на карте (%s).",
+				"Greycloaks hold a captive nearby. The camp is marked on the map (%s).") % OS.get_keycode_string(settings.key("map")))
 
 ## Everybody hears what one of the heroes has found in a rare place.
 func _observe_places(initial: bool) -> void:
@@ -1616,7 +1617,7 @@ func _observe_places(initial: bool) -> void:
 			if not kind.is_empty() and str(known_places.get(id, {}).get("kind", "")).is_empty() and not places[id].taken:
 				hud.notify("%s. %s" % [Places.text(kind, "title", language), loc(PLACE_HINTS[kind][0], PLACE_HINTS[kind][1])])
 			elif kind == "den" and known_places.get(id, {}).get("taken", false) and not places[id].taken:
-				hud.notify(loc("В медвежьем логове снова лежит мех, и его стережёт медведь.", "There are furs in the bear den again, and a bear guards them."))
+				hud.notify(loc("В Медвежьем распадке снова лежит мех, и его стережёт медведь.", "There are furs in Bear hollow again, and a bear guards them."))
 		for boon: String in boons:
 			if not known_boons.has(boon):
 				hud.notify(loc(BOON_NEWS[boon][0], BOON_NEWS[boon][1]))
@@ -1629,17 +1630,17 @@ func _observe_village(initial: bool) -> void:
 	var village: Dictionary = frame.get("village", {})
 	if not initial and not village.is_empty() and not known_village.is_empty():
 		if village.held and not known_village.held:
-			var news := loc("Деревня ваша! Это второй пост: там дома, склад и башня. Почините их и отправьте туда жителей через книгу.",
-				"The village is yours! It is a second post with houses, a warehouse and a tower. Repair them and send residents there with the ledger.")
+			var news := loc("Воронья слобода теперь ваш пост. Там есть дома, амбар и вышка. Почините их и отправьте туда жителей через книгу.",
+				"The village is yours! It is a Crow outpost with houses, a warehouse and a tower. Repair them and send residents there with the ledger.")
 			if int(village.settlers) > 0 and int(known_village.settlers) == 0:
 				news += " " + loc("Прежние жители вернулись: %d.", "Its people are back: %d.") % int(village.settlers)
 			hud.notify(news)
 			audio.play_cue("level-up")
 		elif known_village.held and not village.held:
-			hud.notify(loc("Варвары снова заняли второй пост.", "Barbarians hold the second post again."))
+			hud.notify(loc("Серые Плащи снова заняли Вороний пост.", "Greycloaks hold the Crow outpost again."))
 		elif village.seen and not known_village.seen:
-			hud.notify("%s. %s" % [Village.text(Village.TITLE, language), loc("Её держат варвары. Победите всех, и деревня станет вашим вторым постом.",
-				"Barbarians hold it. Defeat them all, and the village becomes your second post.")])
+			hud.notify("%s. %s" % [Village.text(Village.TITLE, language), loc("Её держат Серые Плащи. Победите всех, и деревня станет вашим Вороньим постом.",
+				"Greycloaks hold it. Defeat them all, and the village becomes your Crow outpost.")])
 	known_village = village
 
 ## An event comes unexpectedly and does not wait long, so the hero hears of it at once and of its end as well.
@@ -1716,7 +1717,7 @@ func _observe_season() -> void:
 				if not opening:
 					hud.notify(loc("Лето. Ночи тёплые и без снега.", "Summer. The nights are warm and free of snow."))
 			"autumn":
-				hud.notify(loc("Осень. Скоро зима: сложите на общий склад дрова и готовую еду.", "Autumn. Winter is near: put firewood and cooked food into the shared warehouse.") + stores)
+				hud.notify(loc("Осень. Скоро зима: сложите в мирской амбар дрова и готовую еду.", "Autumn. Winter is near: put firewood and cooked food into the village storehouse.") + stores)
 			"winter":
 				if mild:
 					hud.notify(loc("Зима в этом году мягкая. Следующая потребует дров и еды.", "This winter is mild. The next one will ask for firewood and food."))
@@ -1770,8 +1771,8 @@ func _update_starter_hint() -> void:
 		hud.set_starter_hint("")
 		if int(frame.get("population", 0)) == 0 and not _captive_camps().is_empty():
 			var map_key := OS.get_keycode_string(settings.key("map"))
-			hud.notify(loc("Неподалёку варвары держат пленного. Их лагерь отмечен на карте (%s).",
-				"Barbarians hold a captive nearby. Their camp is marked on the map (%s).") % map_key)
+			hud.notify(loc("Неподалёку Серые Плащи держат пленного. Их лагерь отмечен на карте (%s).",
+				"Greycloaks hold a captive nearby. Their camp is marked on the map (%s).") % map_key)
 		return
 	if Pack.can_craft(bag, "pickaxe"):
 		hud.set_starter_hint(loc("Сделайте кирку в инвентаре (%s). Ударьте по залежи ЛКМ или %s.", "Craft a pickaxe in the inventory (%s). Strike a deposit with LMB or %s.") % [inventory_key, interact_key])
@@ -1799,7 +1800,7 @@ func _update_starter_hint() -> void:
 			hud.set_starter_hint(loc("%s — открыть инвентарь и перенести топор на нижнюю панель", "%s — open the inventory and move the axe to the hotbar") % inventory_key)
 		return
 	if Pack.can_craft(bag, "axe"):
-		hud.set_starter_hint(loc("%s — открыть инвентарь и создать каменный топор", "%s — open the inventory and craft a stone axe") % inventory_key)
+		hud.set_starter_hint(loc("%s — открыть инвентарь и создать топор первопроходца", "%s — open the inventory and craft a trail axe") % inventory_key)
 	else:
 		hud.set_starter_hint(loc("Подойдите к веткам и камням. %s — подобрать", "Move close to branches and stones. %s — pick up") % interact_key)
 
@@ -2025,6 +2026,11 @@ func _input(event: InputEvent) -> void:
 		return
 	if not event is InputEventKey or not event.pressed or event.echo or frame.is_empty() or settings_view.visible:
 		return
+	if panel == "inventory" and not pause_view.visible and inventory_view.guide.visible:
+		if event.physical_keycode == KEY_ESCAPE:
+			inventory_view.close_guide()
+			get_viewport().set_input_as_handled()
+		return
 	if event.physical_keycode == KEY_ESCAPE:
 		if bow_started_msec >= 0:
 			_end_bow_draw()
@@ -2063,6 +2069,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if frame.is_empty() or _modal_open() or panel in ["resident_inventory", "clan", "hero"]:
+		return
+	if panel == "inventory" and inventory_view.guide.visible:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key: int = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
@@ -2676,7 +2684,7 @@ func _refresh_interaction_hint() -> void:
 			"river": hint = _river_hint(target.id, key)
 			"feedback": hint = _hover_hint()
 			# Pickups, captives and chests already display a prompt next to their sprites.
-			"storage": hint = "%s · %s" % [key, loc("Открыть склад", "Open warehouse")
+			"storage": hint = "%s · %s" % [key, loc("Открыть амбар", "Open storehouse")
 				if frame.buildings.get(target.id, {}).get("type") == "warehouse" else loc("Открыть свой дом", "Open your house")]
 			"book": hint = "%s · %s" % [key, loc("Открыть книгу поселения", "Open the settlement ledger")]
 			"building":
@@ -2713,13 +2721,13 @@ func _observe_river(before: Dictionary, now: Dictionary) -> void:
 		var near := player_position().distance_to(Vector2(view.river.sites[id].near)) <= RIVER_NEWS_DISTANCE
 		if now[id].has("broken"):
 			if near and now[id].broken != before[id].broken:
-				hud.notify(loc("Мост сломан. Варварам придётся идти в обход.", "The bridge is down. The barbarians have to go around.") if now[id].broken
+				hud.notify(loc("Мост сломан. Серым Плащам придётся идти в обход.", "The bridge is down. The Greycloaks have to go around.") if now[id].broken
 					else loc("Мост снова цел.", "The bridge is whole again."))
 		elif now[id].state != before[id].state:
 			if near and now[id].state == RiverWorks.FILLING:
 				hud.notify(loc("Плотина закрыта. Вода наберётся примерно за две минуты.", "The dam is shut. It fills up in about two minutes."))
 			elif now[id].state == RiverWorks.READY:
-				hud.notify(loc("Плотина полна. Откройте её, когда варвары пойдут вброд.", "The dam is full. Open it when the barbarians wade through the ford."))
+				hud.notify(loc("Плотина полна. Откройте её, когда Серые Плащи пойдут вброд.", "The dam is full. Open it when the Greycloaks wade through the ford."))
 
 func _resource_hint(target: Dictionary, key: String) -> String:
 	var source: String = target.source
@@ -2920,8 +2928,13 @@ func _refresh_storage() -> void:
 		return
 	var storage: Dictionary = frame.storages[active_storage_id]
 	var home: bool = storage.type == "player_house"
-	var title: String = loc("Мой дом", "My house") if home else hud.building_name(storage.type)
-	chest_view.refresh(title, frame.get("bag", []), storage.get("stock", {}), int(frame.get("equipped", 0)), home)
+	var title: String = hud.building_name(storage.type)
+	chest_view.refresh(title, frame.get("bag", []), storage.get("stock", {}), int(frame.get("equipped", 0)),
+		home, int(storage.get("capacity", -1)), storage.get("next_uses", {}))
+
+func _home_store(mode: String) -> void:
+	if panel == "storage" and _storage_in_reach(active_storage_id) and frame.storages[active_storage_id].type == "player_house":
+		session.send_action("home_store", [active_storage_id, mode])
 
 func _stock_move(entry: Array, quantity: int) -> void:
 	if panel == "storage" and _storage_in_reach(active_storage_id):
@@ -2984,8 +2997,8 @@ func _refresh_building_use() -> void:
 		detail = loc("Готовность %d%%. Стройте у входа.", "Progress %d%%. Work at the entrance.") % roundi(progress)
 		var work_label := loc("Строить", "Build")
 		if _is_center_rebuild_site(active_building, building):
-			detail = loc("Восстановление центра · %d%%. Достройте его у входа.", "Rebuilding the center · %d%%. Work at the entrance to finish it.") % roundi(progress)
-			work_label = loc("Достроить центр", "Finish the center")
+			detail = loc("Восстановление вечевого двора · %d%%. Достройте его у входа.", "Rebuilding the council yard · %d%%. Work at the entrance to finish it.") % roundi(progress)
+			work_label = loc("Достроить вечевой двор", "Finish the council yard")
 		if storage is Dictionary:
 			detail += "\n" + loc("Материалы для хранения на стройплощадке", "Materials stored at the construction site")
 		actions.append([loc("Остановить строительство", "Stop building") if working else work_label, "work_stop" if working else "work"])
@@ -3006,7 +3019,7 @@ func _refresh_building_use() -> void:
 					actions.append([loc("Открыть книгу поселения", "Open the settlement ledger"), "resident_book"])
 			"builder": actions.append([loc("Поселение", "Settlement"), "settlement"])
 			"storage":
-				actions.append([loc("Открыть склад", "Open warehouse"), "open_storage"])
+				actions.append([loc("Открыть амбар", "Open storehouse"), "open_storage"])
 				storage = null
 			"rest", "housing", "home":
 				var own_house := _opens_house(building)
@@ -3036,8 +3049,8 @@ func _refresh_building_use() -> void:
 			"trap":
 				detail = _trap_detail(building)
 			"ballista":
-				detail += "\n" + loc("Сама стреляет по варварам во время набега. Достаёт на 14 клеток, перезаряжается 5 секунд.",
-					"Shoots at barbarians by itself during a raid. It reaches 14 tiles and reloads in 5 seconds.")
+				detail += "\n" + loc("Сама стреляет по Серым Плащам во время набега. Достаёт на 14 клеток, перезаряжается 5 секунд.",
+					"Shoots at Greycloaks by itself during a raid. It reaches 14 tiles and reloads in 5 seconds.")
 			"marker":
 				actions.append([loc("Убрать отметку", "Hide marker") if building.get("marked", true) else loc("Показать отметку", "Show marker"), "mark"])
 		if Pack.is_workstation(kind):
@@ -3055,7 +3068,7 @@ func _refresh_building_use() -> void:
 		detail += "\n" + loc("Благословение святилища: выдерживает в полтора раза больше ударов", "Blessing of the shrine: takes half again as many blows")
 	var title := ""
 	if kind == "player_house" and not str(building.get("keeper_name", "")).is_empty():
-		title = loc("Дом · %s", "House · %s") % building.keeper_name
+		title = loc("Дом хранителя · %s", "Keeper’s house · %s") % building.keeper_name
 	if fence:
 		var level := 1 if kind == "wood_fence" else 2
 		detail = loc("Уровень %d", "Level %d") % level + "\n" + detail

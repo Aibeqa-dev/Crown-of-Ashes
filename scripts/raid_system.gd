@@ -10,6 +10,7 @@ const Bosses = preload("res://scripts/raid_bosses.gd")
 const Engines = preload("res://scripts/siege_engines.gd")
 const Warriors = preload("res://scripts/raid_warriors.gd")
 const March = preload("res://scripts/raid_march.gd")
+const Formation = preload("res://scripts/raid_formation.gd")
 const ResidentJobs = preload("res://scripts/resident_jobs.gd")
 const Trenches = preload("res://scripts/trench_system.gd")
 const Village = preload("res://scripts/lost_village.gd")
@@ -24,9 +25,14 @@ const AT_ONCE := 10
 ## Looking for a way is the slowest thought. After so many of them the others think within the next tick.
 const SEARCHES_AT_ONCE := 3
 const SPARE_PACE := 1.25
+## Give a defender at least two simulation steps between incoming melee blows.
+const STRIKE_GAP := 2.0 * Rules.SIM_STEP
 
 var _simulation: WeakRef
+var formation := Formation.new()
+var _next_strike := {}
 var _routes := {}
+var _unreachable := {}
 var _siege_plans := {}
 # Set while a plan may lead through trenches.
 var _ford: RefCounted
@@ -45,7 +51,9 @@ var _retry_loot_at := 0.0
 func _init(sim: RefCounted) -> void:
 	_simulation = weakref(sim)
 	if not sim.data.get("first_raid") is Dictionary or sim.data.first_raid.is_empty():
-		sim.data.first_raid = Rules.schedule(int(sim.data.seed), str(sim.data.get("world_id", "")))
+		sim.data.first_raid = Rules.schedule(int(sim.data.seed), str(sim.data.get("world_id", "")), Calendar.minutes(sim.calendar_time()))
+	else:
+		Rules.restore_schedule(sim.data.first_raid, sim.calendar_time())
 	if not sim.data.get("bandits") is Dictionary:
 		sim.data.bandits = {}
 	if sim.data.first_raid.get("state") == "active":
@@ -118,6 +126,7 @@ func _begin_step(sim: RefCounted, raid: Dictionary) -> bool:
 	Warriors.advance_missiles(self, sim, raid, anchor)
 	if not ensure_siege_target(sim, raid, anchor, attackers):
 		return false
+	formation.begin(sim, attackers)
 	_turns_in_step = attackers.size()
 	# Whoever is late comes first and has another turn of the new step after that. Nobody is late by more than a step.
 	_turns = _turns.slice(-attackers.size()) + attackers
@@ -225,23 +234,44 @@ func advance_bandit(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: Stri
 		return
 	var speed: float = sim.snow_speed(id, Rules.BANDIT_SPEED * Bosses.pace(sim, bandit) * Warriors.pace(bandit))
 	for target in targets:
-		var where: Vector2 = target.position
-		if sim.in_melee_range(position, where, where - position):
-			forget_actor_route(id)
-			if start_bandit_swing(sim, bandit, where):
-				var damage := Bosses.damage(sim, raid, bandit, Rules.BANDIT_DAMAGE)
-				if target.guard:
-					damage_guard(sim, sim.data.npcs[target.id], damage)
-				else:
-					sim.damage_player(target.id, damage * Clans.bonus(sim.clan_of(sim.settlement_owner(target.id)), "raid_damage"))
-			return
-		if move_actor(sim, id, bandit, sim.standing_cell(where), speed, Rules.SIM_STEP, true):
-			_siege_plans.erase(id)
-			bandit.state = "chase"
-			return
+		var action := engage(sim, formation, id, bandit, target.id, target.position, speed)
+		if action.is_empty():
+			continue
+		if action == "hit":
+			var damage := Bosses.damage(sim, raid, bandit, Rules.BANDIT_DAMAGE)
+			if target.guard:
+				damage_guard(sim, sim.data.npcs[target.id], damage)
+			else:
+				sim.damage_player(target.id, damage * Clans.bonus(sim.clan_of(sim.settlement_owner(target.id)), "raid_damage"))
+		return
 	if _routes.get(id, {}).has("path"):
 		_routes.erase(id)
 	advance_siege(sim, raid, anchor, id, bandit)
+
+## Shared by raiders and camp sentries. Only the first fighter in a crowded cell
+## can swing. The others look for a free side or take a different target.
+func engage(sim: RefCounted, group: Formation, id: String, actor: Dictionary, target: String, aim: Vector2, speed: float) -> String:
+	var origin := point(actor)
+	var cell := Vector2i(origin.round())
+	var path: Array = _routes.get(id, {}).get("path", [])
+	var in_place: bool = path.is_empty() or path.back() == cell or Vector2(path.back()).distance_to(aim) > sim.MELEE_REACH
+	if in_place and not group.occupied(cell, id) and sim.in_melee_range(origin, aim, aim - origin):
+		forget_actor_route(id)
+		group.reserve(cell, id)
+		group.engage(target)
+		return "hit" if start_bandit_swing(sim, id, actor, target, aim) else "ready"
+	# A second defender must not reset the retry delay for a blocked first one.
+	if sim.clock < float(_unreachable.get(id, {}).get(target, 0.0)):
+		return ""
+	var before := _searches
+	if move_actor(sim, id, actor, Vector2i(aim.round()), speed, Rules.SIM_STEP, true, group, aim):
+		_siege_plans.erase(id)
+		group.engage(target)
+		actor.state = "chase"
+		return "chase"
+	if _searches > before:
+		_unreachable.get_or_add(id, {})[target] = sim.clock + SIEGE_RETRY
+	return ""
 
 ## From afar everybody runs, leaders and ordinary raiders alike. Returns false near the village and in the middle of a special move.
 func run_in(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: String, bandit: Dictionary) -> bool:
@@ -324,23 +354,35 @@ func advance_siege(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: Strin
 	var waiting: bool = not plan.has("target") and sim.clock < float(plan.get("retry_at", 0.0))
 	if plan.get("objective") != raid.target or (not waiting and not local_structure(sim, raid.owner, anchor, target)) \
 			or (plan.get("breach", false) and (Placement.gate_open(target) or sim.clock >= float(plan.retry_at))):
-		plan = plan_attack(sim, raid.owner, anchor, raid.target, position)
+		plan = plan_attack(sim, raid.owner, anchor, raid.target, position, false, id)
 		if plan.is_empty():
 			for candidate in siege_objectives(sim, raid.owner, anchor, position):
 				if candidate != raid.target:
-					plan = direct_attack(sim, candidate, position)
+					plan = direct_attack(sim, candidate, position, false, id)
 					if not plan.is_empty():
 						break
+		if plan.has("path"):
+			formation.take_flank(sim, id, Vector2i(position.round()), plan.path)
 		save_siege_plan(sim, id, raid.target, plan)
 		target = sim.data.buildings.get(plan.get("target", ""), {})
-	if plan.has("target") and can_strike_structure(sim, position, target):
+	var cell := Vector2i(position.round())
+	if plan.has("target") and not formation.occupied(cell, id) and can_strike_structure(sim, position, target):
+		formation.reserve(cell, id)
 		var aim: Vector2 = sim.building_attack_point(position, target)
-		if start_bandit_swing(sim, bandit, aim):
+		if start_bandit_swing(sim, id, bandit, plan.target, aim):
 			var damage := STRUCTURE_DAMAGE * float(bandit.get("structure", 1.0)) * Clans.bonus(sim.clan_of(raid.owner), "structure_damage")
 			var result: String = sim.npc_attack_building(position, plan.target, damage)
 			if result != "building_hit":
 				_siege_plans.erase(id)
 		return
+	if not plan.get("path", []).is_empty():
+		formation.reserve(plan.path.back(), id)
+		if plan.path.size() == 1 and formation.occupied(plan.path[0], id):
+			# When the whole perimeter is taken, wait for space instead of
+			# stacking up on the last tile and searching again every step.
+			save_siege_plan(sim, id, raid.target, {})
+			bandit.state = "waiting"
+			return
 	if plan.has("path") and follow_path(sim, bandit, plan.path, sim.snow_speed(id, Rules.BANDIT_SPEED * Bosses.pace(sim, bandit) * Warriors.pace(bandit)), Rules.SIM_STEP):
 		bandit.state = "advance"
 		return
@@ -360,22 +402,22 @@ func keep_siege_plan(id: String, plan: Dictionary) -> void:
 	_siege_plans[id] = plan
 
 ## Those who are too heavy for the ice plan with `dry`. The others wade through a trench when there is no dry way.
-func plan_attack(sim: RefCounted, owner: String, anchor: Vector2, objective: String, position: Vector2, dry := false) -> Dictionary:
+func plan_attack(sim: RefCounted, owner: String, anchor: Vector2, objective: String, position: Vector2, dry := false, id := "") -> Dictionary:
 	var may_wade: bool = not dry and sim.world.has_trenches()
 	var cut_off := may_wade and position.distance_to(_moat_at) < MOAT_NEAR and absf(sim.clock - _moat_seen) < MOAT_MEMORY
-	var plan := {} if cut_off else _plan_way(sim, owner, anchor, objective, position, dry)
+	var plan := {} if cut_off else _plan_way(sim, owner, anchor, objective, position, dry, id)
 	if plan.is_empty() and may_wade:
 		if not cut_off:
 			_moat_at = position
 			_moat_seen = sim.clock
 		_ford = Trenches.Ford.new(sim.world, sim.ice)
-		plan = _plan_way(sim, owner, anchor, objective, position, false)
+		plan = _plan_way(sim, owner, anchor, objective, position, false, id)
 		_ford = null
 	return plan
 
-func _plan_way(sim: RefCounted, owner: String, anchor: Vector2, objective: String, position: Vector2, dry: bool) -> Dictionary:
+func _plan_way(sim: RefCounted, owner: String, anchor: Vector2, objective: String, position: Vector2, dry: bool, id: String) -> Dictionary:
 	_searches += 1
-	var direct := direct_attack(sim, objective, position, dry)
+	var direct := direct_attack(sim, objective, position, dry, id)
 	if not direct.is_empty():
 		return direct
 	var breaches := siege_blockers(sim, owner, anchor, objective)
@@ -394,7 +436,7 @@ func _plan_way(sim: RefCounted, owner: String, anchor: Vector2, objective: Strin
 				break
 		if blocker.is_empty():
 			break
-		var plan := direct_attack(sim, blocker, position, dry)
+		var plan := direct_attack(sim, blocker, position, dry, id)
 		if not plan.is_empty():
 			plan.breach = true
 			return plan
@@ -404,16 +446,16 @@ func _plan_way(sim: RefCounted, owner: String, anchor: Vector2, objective: Strin
 				blocked[cell] = blocker
 	return {}
 
-func direct_attack(sim: RefCounted, target: String, position: Vector2, dry := false) -> Dictionary:
+func direct_attack(sim: RefCounted, target: String, position: Vector2, dry := false, id := "") -> Dictionary:
 	var building: Dictionary = sim.data.buildings[target]
-	if can_strike_structure(sim, position, building):
+	if (id.is_empty() or not formation.occupied(Vector2i(position.round()), id)) and can_strike_structure(sim, position, building):
 		return {"target": target, "path": []}
-	var approach := path_to_structure(sim, Vector2i(position.round()), building, sim.navigation_blockers(), false, dry)
+	var approach := path_to_structure(sim, Vector2i(position.round()), building, sim.navigation_blockers(), false, dry, id)
 	if not approach.is_empty():
 		approach.target = target
 	return approach
 
-func path_to_structure(sim: RefCounted, origin: Vector2i, building: Dictionary, blocked: Dictionary, hypothetical := false, dry := false) -> Dictionary:
+func path_to_structure(sim: RefCounted, origin: Vector2i, building: Dictionary, blocked: Dictionary, hypothetical := false, dry := false, id := "") -> Dictionary:
 	var approaches: Array[Vector2i] = []
 	if Placement.is_fence(building.type):
 		approaches = Placement.fence_approaches(sim.world, building, blocked)
@@ -427,6 +469,8 @@ func path_to_structure(sim: RefCounted, origin: Vector2i, building: Dictionary, 
 			if not blocked.has(side) and sim.world.is_walkable(side):
 				approaches.append(side)
 	approaches.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		if not id.is_empty() and formation.occupied(a, id) != formation.occupied(b, id):
+			return not formation.occupied(a, id)
 		var crowded: bool = sim.is_obstacle(a)
 		if crowded != sim.is_obstacle(b):
 			return not crowded
@@ -449,12 +493,14 @@ static func can_strike_structure(sim: RefCounted, position: Vector2, building: D
 	return position.distance_squared_to(aim) <= sim.MELEE_REACH * sim.MELEE_REACH \
 		and sim.can_attack_building(position, building, aim - position, sim.MELEE_REACH)
 
-static func start_bandit_swing(sim: RefCounted, bandit: Dictionary, aim: Vector2) -> bool:
+func start_bandit_swing(sim: RefCounted, id: String, bandit: Dictionary, target: String, aim: Vector2) -> bool:
 	bandit.state = "attack"
 	face(bandit, aim - point(bandit))
-	if sim.clock < float(bandit.get("attack_at", 0.0)):
+	if sim.clock < float(bandit.get("attack_at", 0.0)) or sim.clock < float(_next_strike.get(target, 0.0)):
 		return false
-	bandit.attack_at = sim.clock + Bosses.swing_interval(bandit, Rules.BANDIT_SWING_INTERVAL)
+	_next_strike[target] = sim.clock + STRIKE_GAP
+	var recovery := Rules.BANDIT_SWING_INTERVAL + (id.hash() % 3) * Rules.SIM_STEP
+	bandit.attack_at = sim.clock + Bosses.swing_interval(bandit, recovery)
 	bandit.swing_until = sim.clock + 0.38
 	return true
 
@@ -475,7 +521,9 @@ func combat_targets(sim: RefCounted, origin: Vector2, altar: Vector2) -> Array[D
 			var draw := 0.2 if Clans.FIGHTERS.get(npc.get("fighter", ""), {}).has("taunt") else 1.0
 			targets.append({"id": id, "position": where, "guard": true, "distance": where.distance_squared_to(origin) * draw})
 	targets.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return a.distance < b.distance if a.distance != b.distance else a.id < b.id)
+		var first := formation.priority(a.id, a.distance)
+		var second := formation.priority(b.id, b.distance)
+		return first < second if first != second else a.id < b.id)
 	return targets
 
 func tick_guard(id: String, npc: Dictionary, interval: float) -> bool:
@@ -526,12 +574,12 @@ func tick_guard(id: String, npc: Dictionary, interval: float) -> bool:
 				npc.swing_until = sim.clock + 0.38
 				npc.swing = true
 				var jobs: RefCounted = sim.worker_system.jobs
-				if Items.weapon_max_uses(npc.get("tool", "")) == 0:
+				if not Items.is_weapon(npc.get("tool", "")):
 					jobs.equip_from_bag(npc, ResidentJobs.HUNT_TOOLS, "tool")
 				var tool: String = npc.get("tool", "")
 				var damage: float = sim.strike_damage(npc, float(sim.MELEE_DAMAGE.get(tool, Rules.GUARD_DAMAGE)))
 				damage *= Engines.factor(sim.data.bandits[target].get("variant", ""), tool)
-				if hit(target, damage, origin) != "miss" and Items.weapon_max_uses(tool) > 0:
+				if hit(target, damage, origin) != "miss" and Items.is_weapon(tool):
 					jobs.wear_tool(sim, id, npc)
 					npc.state = "guard"
 			return true
@@ -633,6 +681,7 @@ func retry_loot(sim: RefCounted, raid: Dictionary) -> void:
 			pending.erase(id)
 
 func finish_raid(sim: RefCounted, raid: Dictionary, repelled: bool) -> void:
+	_next_strike.clear()
 	raid.state = "completed"
 	raid.repelled = repelled
 	if repelled:
@@ -660,23 +709,35 @@ func leave_stranded(sim: RefCounted, ids: Array) -> void:
 
 func forget_actor_route(id: String) -> void:
 	_routes.erase(id)
+	_unreachable.erase(id)
 	_siege_plans.erase(id)
 	march.forget(id)
 
-func move_actor(sim: RefCounted, id: String, actor: Dictionary, goal: Vector2i, speed: float, interval: float, alternate := false) -> bool:
+func move_actor(sim: RefCounted, id: String, actor: Dictionary, goal: Vector2i, speed: float, interval: float, alternate := false,
+		group: Formation = null, aim := Vector2.INF) -> bool:
 	var origin := Vector2i(point(actor).round())
 	var route: Dictionary = _routes.get(id, {})
 	var previous: Vector2i = route.get("goal", goal)
 	var path: Array = route.get("path", [])
-	if route.is_empty() or previous.distance_squared_to(goal) > 2 or path.is_empty():
+	var replan := previous.distance_squared_to(goal) > 2
+	if group != null and not path.is_empty():
+		replan = group.occupied(path.back(), id) or Vector2(path.back()).distance_to(aim) > sim.MELEE_REACH
+	if route.is_empty() or replan or path.is_empty():
 		if previous == goal and sim.clock < float(route.get("retry_at", 0.0)):
 			return false
 		# Defenders stay on their bank, so that the thaw does not part them from the village.
-		path = route_to(sim, origin, goal, alternate, null if actor.has("owner") else sim.ice)
+		if group != null:
+			var places := group.flanks(sim, id, origin, aim)
+			path = _route_choices(sim, origin, places, sim.ice, true)
+			group.take_flank(sim, id, origin, path)
+		else:
+			path = route_to(sim, origin, goal, alternate, null if actor.has("owner") else sim.ice)
 		if path.is_empty():
 			_routes[id] = {"goal": goal, "retry_at": sim.clock + 0.3}
 			return false
 		_routes[id] = {"goal": goal, "path": path}
+	if group != null:
+		group.reserve(path.back(), id)
 	if follow_path(sim, actor, path, speed, interval):
 		return true
 	_routes.erase(id)
@@ -713,11 +774,21 @@ func route_to(sim: RefCounted, origin: Vector2i, goal: Vector2i, alternate: bool
 	if alternate:
 		for offset: Vector2i in World.DIRECTIONS:
 			choices.append(goal + offset)
+	return _route_choices(sim, origin, choices, ice)
+
+func _route_choices(sim: RefCounted, origin: Vector2i, choices: Array[Vector2i], ice: RefCounted, melee := false) -> Array[Vector2i]:
 	var squeeze: Array[Vector2i] = []
-	_searches += 1
+	var searched := false
 	for tile in choices:
 		if tile == origin or not open_cell(sim, tile):
 			continue
+		if melee:
+			var lane := Formation.clear_lane(sim, origin, tile)
+			if not lane.is_empty():
+				return lane
+		if not searched:
+			_searches += 1
+			searched = true
 		var path: Array[Vector2i] = sim.find_way(origin, tile, sim.navigation_blockers(), 650, Vector2i.ZERO, 0, ice)
 		if sim.is_clear(path) and not path.is_empty():
 			return path
