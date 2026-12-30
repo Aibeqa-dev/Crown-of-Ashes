@@ -1,6 +1,7 @@
 extends Node
 
 const Library = preload("res://scripts/sound_library.gd")
+const Elshibek = preload("res://scripts/elshibek.gd")
 
 ## A fight has no music: only its own sounds and voices are heard.
 enum Track { SILENCE = -1, MENU, WORLD, ALARM }
@@ -106,7 +107,8 @@ func _play_in_field(cue: String, places: Array, listener: Vector2) -> void:
 	places.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.distance_squared_to(listener) < b.distance_squared_to(listener))
 	_last_cue[cue] = Time.get_ticks_msec()
 	for place: Vector2 in places.slice(0, PLACES_PER_CUE):
-		field.play_at(cue, place, 0.0, field.VOICE if cue.begins_with(Library.VOICES) else field.WORK)
+		var voice := cue.begins_with(Library.VOICES)
+		field.play_at(cue, place, Elshibek.VOICE_DB if voice else 0.0, field.VOICE if voice else field.WORK)
 
 func stop_playback() -> void:
 	if _music_fade != null:
