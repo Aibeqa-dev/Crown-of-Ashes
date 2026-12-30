@@ -167,7 +167,7 @@ func _step_on_traps(sim: RefCounted, id: String, enemy: Dictionary) -> void:
 	enemy.held_y = middle.y
 	enemy.held_by = trap.type
 	sim.emit_world_sound("pit-fall" if pit else "jaws-snap", middle)
-	_hurt(sim, id, PIT_DAMAGE if pit else JAWS_DAMAGE)
+	_hurt(sim, id, (PIT_DAMAGE if pit else JAWS_DAMAGE) * sim.RaidRewards.factor(sim.data, trap.owner, "trap_power"))
 
 func _step_heavy_trap(sim: RefCounted, id: String, enemy: Dictionary, trap: Dictionary, place: Vector2) -> void:
 	var middle: Vector2 = sim.position(trap)
@@ -179,11 +179,11 @@ func _step_heavy_trap(sim: RefCounted, id: String, enemy: Dictionary, trap: Dict
 		enemy.stakes_until = sim.clock + 2.1
 		trap.hp = maxf(1.0, float(trap.hp) - 9.0)
 		sim.emit_world_sound("pit-fall", middle)
-		_hurt(sim, id, STAKE_DAMAGE)
+		_hurt(sim, id, STAKE_DAMAGE * sim.RaidRewards.factor(sim.data, trap.owner, "trap_power"))
 		return
 	trap.sprung = true
 	trap.hp = SPENT
-	trap.reload_at = sim.clock + LOG_RELOAD
+	trap.reload_at = sim.clock + LOG_RELOAD / sim.RaidRewards.factor(sim.data, trap.owner, "reload_speed")
 	sim.emit_world_sound("tree-fall", middle)
 	for target: String in sim.data.bandits.keys():
 		var other: Dictionary = sim.data.bandits.get(target, {})
@@ -192,7 +192,7 @@ func _step_heavy_trap(sim: RefCounted, id: String, enemy: Dictionary, trap: Dict
 		var at: Vector2 = sim.position(other)
 		if at.distance_squared_to(middle) > 1.85 * 1.85:
 			continue
-		_hurt(sim, target, LOG_DAMAGE)
+		_hurt(sim, target, LOG_DAMAGE * sim.RaidRewards.factor(sim.data, trap.owner, "trap_power"))
 		if not sim.data.bandits.has(target) or Engines.is_engine(other.get("variant", "")):
 			continue
 		var heading := middle.direction_to(at)

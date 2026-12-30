@@ -28,7 +28,7 @@ static func price(building: Dictionary, points: float) -> Dictionary:
 	var after := before + points / capacity
 	var worth: Dictionary = Demolition.worth(building)
 	for item: String in worth:
-		var share := int(worth[item]) * Demolition.RETURNED_SHARE
+		var share := int(worth[item]) * Demolition.RETURNED_SHARE * (1.0 - float(building.get("raid_repair_cut", 0.0)))
 		var amount := _pieces(share * after) - _pieces(share * before)
 		if amount > 0:
 			result[item] = amount

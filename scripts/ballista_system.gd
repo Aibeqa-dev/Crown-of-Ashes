@@ -30,11 +30,11 @@ func advance(sim: RefCounted) -> void:
 			continue
 		var origin := middle(building)
 		var tier := Fortifications.level(building)
-		var target := _target(sim, raid, origin, RANGE + (tier - 1) * 1.4)
+		var target := _target(sim, raid, origin, (RANGE + (tier - 1) * 1.4) * sim.RaidRewards.factor(sim.data, building.owner, "ballista_range"))
 		if target.is_empty():
 			continue
 		var aim: Vector2 = sim.position(sim.data.bandits[target])
-		_ready_at[id] = sim.clock + maxf(2.2, RELOAD - (tier - 1) * 0.54)
+		_ready_at[id] = sim.clock + maxf(1.6, (RELOAD - (tier - 1) * 0.54) / sim.RaidRewards.factor(sim.data, building.owner, "reload_speed"))
 		Warriors.launch(sim, raid, id, "bolt", origin, aim, origin.distance_to(aim) / SPEED, {"victim": target, "power": DAMAGE * (1.0 + (tier - 1) * 0.12), "high": true, "height": Fortifications.deck_height(building)})
 		sim.emit_world_sound("catapult-shot", origin)
 

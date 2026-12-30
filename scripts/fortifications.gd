@@ -68,7 +68,7 @@ static func complete(building: Dictionary) -> void:
 		building.mounted_ballista = true
 	else:
 		var old: float = building.get("max_hp", Economy.BUILDINGS[building.type].hit_points)
-		var hp := new_strength(building, int(project.tier))
+		var hp := roundf(new_strength(building, int(project.tier)) * (1.0 + float(building.get("raid_fort_bonus", 0.0))))
 		building.hp = minf(hp, float(building.hp) + maxf(0.0, hp - old))
 		building.max_hp = hp
 		building.fort_level = int(project.tier)

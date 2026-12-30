@@ -55,12 +55,12 @@ static func pour(sim: RefCounted, owner: String, player: Dictionary, gate: Dicti
 	if payment.is_empty():
 		return "cost"
 	sim.commit_payment(player, payment)
-	gate.oil_ready_at = sim.clock + RELOAD
+	gate.oil_ready_at = sim.clock + RELOAD / sim.RaidRewards.factor(sim.data, owner, "reload_speed")
 	sim.emit_world_sound("fire-burst", target)
 	for id in foes:
 		var bandit: Dictionary = sim.data.bandits.get(id, {})
 		if not bandit.is_empty():
-			sim.raid.hit(id, DAMAGE, sim.position(bandit), true)
+			sim.raid.hit(id, DAMAGE * sim.RaidRewards.factor(sim.data, owner, "trap_power"), sim.position(bandit), true)
 	return "oil_poured"
 
 static func automatic(sim: RefCounted, gate: Dictionary) -> void:

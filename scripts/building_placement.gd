@@ -116,7 +116,7 @@ static func preview(world: RefCounted, frame: Dictionary, owner: String, kind: S
 	elif not open_neighbor(world, entrance, blocked) or not path_to(world, origin, entrance, blocked):
 		return "blocked_entrance"
 	var materials: Dictionary = frame.get("available_materials", frame.get("inventory", {}))
-	var cost: Dictionary = design.cost()
+	var cost := discounted(design.cost(), float(frame.get("construction_discount", 0.0)))
 	for item in cost:
 		if int(materials.get(item, 0)) < int(cost[item]):
 			return "cost"
@@ -158,8 +158,17 @@ static func land_path(world: RefCounted, path: Array[Vector2i]) -> Array[Vector2
 	var land := path.filter(func(cell: Vector2i) -> bool: return not world.is_water(cell))
 	return path if land.is_empty() else land
 
-static func fence_cost(kind: String, sections: int) -> Dictionary:
-	var price: Dictionary = Economy.BUILDINGS[kind].cost()
+static func discounted(materials: Dictionary, fraction: float) -> Dictionary:
+	if fraction <= 0.0:
+		return materials
+	var cost := {}
+	for item: String in materials:
+		if int(materials[item]) > 0:
+			cost[item] = maxi(1, int(materials[item]) - floori(float(materials[item]) * fraction))
+	return cost
+
+static func fence_cost(kind: String, sections: int, discount := 0.0) -> Dictionary:
+	var price := discounted(Economy.BUILDINGS[kind].cost(), discount)
 	for item: String in price:
 		price[item] *= sections
 	return price
@@ -178,7 +187,7 @@ static func preview_fence_line(world: RefCounted, frame: Dictionary, actor: Stri
 			return problem
 		staged.buildings[cell] = {"type": kind, "x": cell.x, "y": cell.y}
 	var materials: Dictionary = frame.get("available_materials", frame.get("inventory", {}))
-	var price := fence_cost(kind, path.size())
+	var price := fence_cost(kind, path.size(), float(frame.get("construction_discount", 0.0)))
 	for item: String in price:
 		if int(materials.get(item, 0)) < int(price[item]):
 			return "cost"

@@ -45,6 +45,7 @@ const Village = preload("res://scripts/lost_village.gd")
 const Ballistas = preload("res://scripts/ballista_system.gd")
 const Fortifications = preload("res://scripts/fortifications.gd")
 const GateDefenses = preload("res://scripts/gate_defenses.gd")
+const RaidRewards = preload("res://scripts/raid_rewards.gd")
 const BUILDINGS := Economy.BUILDINGS
 const REACH := 2.25
 const TERRITORY := Placement.TERRITORY
@@ -93,6 +94,7 @@ const MORALE_PER_DAMAGE := 0.4
 const HIT_MORALE := 5.0
 const VICTORY_MORALE := 15.0
 const COMMAND_INTERVALS := {
+	"choose_raid_reward": 0.25,
 	"gather": 0.30, "mine": 0.50, "attack": 0.64, "found": 0.40, "build": 0.30,
 	"rescue": 0.35, "open_chest": 0.35, "light_brazier": 0.35, "tend": 0.35, "transfer": 0.16, "order": 0.22, "slot_move": 0.10,
 	"stock_move": 0.10, "home_store": 0.16, "resident_item_move": 0.10,
@@ -551,6 +553,10 @@ func fighter_ids(owner: String) -> Array[String]:
 			ids.append(id)
 	return ids
 
+func fighter_capacity(owner: String) -> int:
+	return Clans.fighter_limit(int(data.raids_repelled.get(owner, 0))) + RaidRewards.rank(data, owner, "guard_slots") \
+		+ RaidRewards.rank(data, owner, "recruit")
+
 func hire_fighter(owner: String, player: Dictionary) -> String:
 	var clan := clan_of(owner)
 	if clan.is_empty():
@@ -562,15 +568,19 @@ func hire_fighter(owner: String, player: Dictionary) -> String:
 	if not near_ledger(player, entrance):
 		return "near_altar"
 	var hired := fighter_ids(owner).size()
-	if hired >= Clans.fighter_limit(int(data.raids_repelled.get(owner, 0))):
+	if hired >= fighter_capacity(owner):
 		return "fighter_limit"
-	var payment := prepare_payment(owner, player, Clans.FIGHTER_COST)
-	if payment.is_empty():
-		return "cost"
-	commit_payment(player, payment)
+	var rewards := RaidRewards.state(data, owner)
+	if int(rewards.vouchers) > 0:
+		rewards.vouchers = int(rewards.vouchers) - 1
+	else:
+		var payment := prepare_payment(owner, player, Clans.FIGHTER_COST)
+		if payment.is_empty():
+			return "cost"
+		commit_payment(player, payment)
 	var place := _clear_standing_cell(entrance, entrance)
 	var id := next_id("n")
-	var health: float = Clans.FIGHTERS[clan].health
+	var health: float = Clans.FIGHTERS[clan].health * RaidRewards.factor(data, owner, "guard_hp")
 	data.npcs[id] = {
 		"owner": owner, "name": Clans.FIGHTER_NAMES[posmod(hash([owner, hired, int(data.seed)]), Clans.FIGHTER_NAMES.size())],
 		"fighter": clan, "x": place.x, "y": place.y, "health": health, "max_health": health, "role": "guard",
@@ -1131,6 +1141,9 @@ func command(peer: int, action: String, args: Array) -> String:
 		return ""
 	intent[action] = clock + COMMAND_INTERVALS[action]
 	match action:
+		"choose_raid_reward":
+			if args.size() == 2 and args[0] is String and args[1] is String and args[0].length() <= 96 and args[1].length() <= 32:
+				return RaidRewards.vote(self, owner, id, args[0], args[1])
 		"gather":
 			if args.size() == 1 and args[0] is Vector2i and safe_cell(args[0]):
 				return gather(id, player, args[0])
@@ -1496,7 +1509,11 @@ func strike_deposit(actor: Dictionary, cell: Vector2i, kind: String, rule: Dicti
 		var quantity := mini(left, world.resource_amount(cell, kind))
 		if tree:
 			quantity = ceili(quantity * Clans.bonus(clan_of_actor(actor), "logs"))
-		var extra := quantity * Heroes.gain(actor, "bounty")
+		var yield_owner := str(actor.get("owner", ""))
+		if yield_owner.is_empty() and not data.get("raid_rewards", {}).is_empty():
+			yield_owner = settlement_owner(hero_id(actor))
+		var gain := RaidRewards.rank(data, yield_owner, "wood_yield" if tree else "stone_yield") if tree or item == "stone" else 0
+		var extra := quantity * (Heroes.gain(actor, "bounty") + gain / 100.0)
 		if extra > 0.0:
 			# The part of a piece decides how likely one more piece is, so every rank pays off.
 			quantity += floori(extra) + int(_combat_rng.randf() < fposmod(extra, 1.0))
@@ -1876,7 +1893,7 @@ func build(id: String, player: Dictionary, kind: String, cell: Vector2i, turns: 
 	var problem := Placement.preview(world, frame, id, kind, cell, resource_left, turns)
 	if not problem.is_empty():
 		return problem
-	var price: Dictionary = BUILDINGS[kind].cost()
+	var price := Placement.discounted(BUILDINGS[kind].cost(), RaidRewards.rank(data, owner, "build_price") / 100.0)
 	var payment := prepare_payment(owner, player, price)
 	if payment.is_empty():
 		return "cost"
@@ -1892,11 +1909,14 @@ func build_fence_line(actor: String, player: Dictionary, kind: String, first: Ve
 	var problem := Placement.preview_fence_line(world, frame, actor, kind, path, resource_left)
 	if not problem.is_empty():
 		return problem
-	var payment := prepare_payment(owner, player, Placement.fence_cost(kind, path.size()))
+	var unit_price := Placement.discounted(BUILDINGS[kind].cost(), RaidRewards.rank(data, owner, "build_price") / 100.0)
+	var price := {}
+	for item: String in unit_price:
+		price[item] = int(unit_price[item]) * path.size()
+	var payment := prepare_payment(owner, player, price)
 	if payment.is_empty():
 		return "cost"
 	commit_payment(player, payment)
-	var unit_price: Dictionary = BUILDINGS[kind].cost()
 	var line := ""
 	for index in path.size():
 		var id := place_building(owner, kind, path[index], unit_price, 0, actor)
@@ -1935,6 +1955,7 @@ func _placement_frame(owner: String, player: Dictionary) -> Dictionary:
 		"known_settlements": data.settlements, "own_settlement": data.settlements.get(owner, {}), "settlement_owner": owner,
 		"center_rebuild_required": center_rebuild_required(owner), "center_rebuild_placed": center_rebuild_placed(owner),
 		"completed": status.completed, "build_counts": status.counts,
+		"construction_discount": RaidRewards.rank(data, owner, "build_price") / 100.0,
 		"available_materials": available_materials(owner, player)}
 
 func center_rebuild_required(owner: String) -> bool:
@@ -2409,6 +2430,7 @@ func post_wall_guard(owner: String, id: String) -> String:
 
 func index_building(id: String) -> void:
 	var building: Dictionary = data.buildings[id]
+	RaidRewards.apply_to_structure(data, building)
 	building.width = int(building.get("width", 1))
 	building.height = int(building.get("height", 1))
 	building.stock = building.get("stock", {})
@@ -3517,7 +3539,7 @@ func _clan_summary(owner: String) -> Dictionary:
 	if clan.is_empty():
 		return {}
 	var repelled := int(data.raids_repelled.get(owner, 0))
-	return {"id": clan, "repelled": repelled, "fighters": fighter_ids(owner).size(), "limit": Clans.fighter_limit(repelled)}
+	return {"id": clan, "repelled": repelled, "fighters": fighter_ids(owner).size(), "limit": fighter_capacity(owner)}
 
 ## What the player `id` learns about the world. Everyone shares one village, so snapshots made one after another
 ## can take the same `shared` dictionary and describe each building only once.
@@ -3550,6 +3572,7 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 	var result := {
 		"game_time": clock, "calendar_time": calendar_time(), "players": {}, "npcs": {}, "buildings": {}, "deposits": {}, "drops": {}, "animals": {},
 		"bandits": {}, "raid": raid.summary(), "clans": data.clans, "clan": _clan_summary(owner), "winter": Winter.summary(self, owner),
+		"raid_reward": RaidRewards.offer(self, owner), "construction_discount": RaidRewards.rank(data, owner, "build_price") / 100.0,
 		"captives": {}, "camps": rescue.overview(point), "fog": fog,
 		"sound_events": nearby_world_sounds(point),
 		"settlements": {}, "known_settlements": settlements,

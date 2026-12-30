@@ -46,6 +46,7 @@ const ChestUI = preload("res://scripts/chest_ui.gd")
 const ResidentBookUI = preload("res://scripts/resident_book_ui.gd")
 const ResidentInventoryUI = preload("res://scripts/resident_inventory_ui.gd")
 const ClanUI = preload("res://scripts/clan_ui.gd")
+const RaidRewardUI = preload("res://scripts/raid_reward_ui.gd")
 const Clans = preload("res://scripts/clans.gd")
 const HeroUI = preload("res://scripts/hero_ui.gd")
 const Heroes = preload("res://scripts/heroes.gd")
@@ -93,6 +94,8 @@ const DEMOLISH_PAUSE_MSEC := 350
 const SELECTION_DRAG_THRESHOLD := 6.0
 const MINE_SOURCES := ["stone", "iron_ore"]
 const RESULTS := {
+	"td_reward_chosen": ["Улучшение применено.", "Upgrade applied."],
+	"td_vote_waiting": ["Голос учтён.", "Vote counted."],
 	"oil_installed": ["Котёл установлен.", "Cauldron installed."],
 	"oil_poured": ["Масло вылито.", "Oil poured."],
 	"oil_no_targets": ["У ворот нет целей.", "No targets at the gate."],
@@ -384,6 +387,7 @@ var frame := {}
 var world: RefCounted
 var view: Node3D
 var hud: Control
+var raid_reward_view: Control
 ## The tree with the arrow on the ground.
 var felling := Vector2i.MAX
 var inventory_view: Control
@@ -1312,6 +1316,12 @@ func _build_hud() -> void:
 	hero_view.close_requested.connect(func() -> void:
 		if panel == "hero":
 			toggle_panel(""))
+	raid_reward_view = RaidRewardUI.new()
+	hud.add_child(raid_reward_view)
+	raid_reward_view.setup(language)
+	raid_reward_view.selected.connect(func(id: String, perk: String) -> void: session.send_action("choose_raid_reward", [id, perk]))
+	if not frame.is_empty():
+		raid_reward_view.refresh(frame.get("raid_reward", {}), own_id)
 	clan_view = ClanUI.new()
 	hud.add_child(clan_view)
 	clan_view.setup(language)
@@ -1402,6 +1412,8 @@ func _snapshot(next: Dictionary) -> void:
 	audio.observe_danger(_raid_nears(raid) or (raid_on_our_settlement and not fighting), fighting, took_hit, float(frame.get("game_time", 0.0)))
 	hud.warn_of_raid(_raid_countdown(raid) if _raid_nears(raid) else -1.0, raid.get("post", false))
 	_observe_raid(raid)
+	if is_instance_valid(raid_reward_view):
+		raid_reward_view.refresh(frame.get("raid_reward", {}), own_id)
 	_observe_season()
 	_observe_ice(current)
 	_observe_captives(initial)

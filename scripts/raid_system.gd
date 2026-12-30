@@ -748,7 +748,7 @@ func tick_guard(id: String, npc: Dictionary, interval: float) -> bool:
 			npc.state = "guard"
 			npc.working = false
 			if not lying and sim.clock >= float(npc.get("raid_attack_at", 0.0)):
-				npc.raid_attack_at = sim.clock + Rules.GUARD_SWING_INTERVAL
+				npc.raid_attack_at = sim.clock + Rules.GUARD_SWING_INTERVAL / sim.RaidRewards.factor(sim.data, npc.owner, "guard_speed")
 				npc.swing_until = sim.clock + 0.38
 				npc.swing = true
 				var jobs: RefCounted = sim.worker_system.jobs
@@ -777,10 +777,12 @@ func fighter_reaches(sim: RefCounted, origin: Vector2, target: Vector2, fighter:
 func fighter_strike(sim: RefCounted, npc: Dictionary, fighter: Dictionary, target: String, origin: Vector2) -> void:
 	if sim.clock < float(npc.get("raid_attack_at", 0.0)):
 		return
-	npc.raid_attack_at = sim.clock + float(fighter.interval)
+	npc.raid_attack_at = sim.clock + float(fighter.interval) / sim.RaidRewards.factor(sim.data, npc.owner, "guard_speed")
 	npc.swing_until = sim.clock + 0.38
 	npc.swing = true
 	var damage: float = sim.strike_damage(npc, float(fighter.damage))
+	if fighter.get("weapon") == "bow":
+		damage *= sim.RaidRewards.factor(sim.data, npc.owner, "archer_power")
 	var where := point(sim.data.bandits[target])
 	var ranged := fighter.has("reach")
 	damage *= Engines.factor(sim.data.bandits[target].get("variant", ""), "", ranged)
@@ -791,6 +793,7 @@ func fighter_strike(sim: RefCounted, npc: Dictionary, fighter: Dictionary, targe
 				hit(other, damage * float(fighter.splash), origin, true)
 
 func heal_allies(sim: RefCounted, healer: Dictionary, amount: float) -> void:
+	amount *= sim.RaidRewards.factor(sim.data, healer.owner, "healing")
 	var origin := point(healer)
 	for id: String in sim.sessions.values():
 		var player: Dictionary = sim.data.players[id]
@@ -866,6 +869,7 @@ func finish_raid(sim: RefCounted, raid: Dictionary, repelled: bool) -> void:
 	if repelled:
 		sim.data.raids_repelled[raid.owner] = int(sim.data.raids_repelled.get(raid.owner, 0)) + 1
 		sim.grant_settlement_xp(raid.owner, sim.Heroes.XP.raid + sim.Heroes.XP.raid_wave * int(raid.get("wave", 1)))
+		sim.RaidRewards.award(sim, raid)
 	raid.completed_at = sim.clock
 	raid.erase("stones")
 	raid.erase("missiles")
