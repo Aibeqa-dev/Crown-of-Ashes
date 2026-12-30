@@ -1,5 +1,11 @@
 # Crown of Ashes — задачи и статус
 
+## CORNER-031 · Угловая секция забора у воды
+
+- На проверке. Ветка claude/shore-corner от claude/reward-vote (d0fda7d). Затронуты building_placement, simulation, worker_system, shore_build_smoke, CHANGELOG и BUGS.
+- Критерии: герой и житель достраивают угловую секцию изнутри угла, когда остальные стороны закрыты водой и стенами; издалека работать нельзя. Подходы врагов, протокол 82 и сохранения прежние.
+- shore_build_smoke проходит, с прежней проверкой подхода падает.
+
 ## REWARD-030 · Выбор награды за волну
 
 - На проверке. Ветка claude/reward-vote от claude/hero-before-world (3719ae3). Затронуты network_system, raid_rewards_smoke, CHANGELOG и BUGS.
