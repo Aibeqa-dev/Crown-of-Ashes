@@ -74,7 +74,8 @@ func summary() -> Dictionary:
 		"due_minute": int(raid.due_minute), "due_at": float(raid.due_at), "size": _group_size(sim, raid) if raid.state in ["scheduled", "awaiting_settlement"] else int(raid.size), "remaining": 0,
 		"owner": raid.owner, "target": raid.target, "wave": int(raid.get("wave", 1)),
 		"post": bool(raid.get("post", false)) if raid.state in ["active", "completed"] else not Village.raid_target(sim, int(raid.get("serial", 1))).is_empty()}
-	for field in ["spawned_at", "spawned_minute", "completed_at", "repelled", "way"]:
+	public.front_count = Rules.front_count(int(public.wave))
+	for field in ["spawned_at", "spawned_minute", "completed_at", "repelled", "way", "fronts"]:
 		if raid.has(field):
 			public[field] = raid[field]
 	if raid.state == "active":
@@ -208,13 +209,13 @@ func start_raid(sim: RefCounted, raid: Dictionary, minute: int) -> void:
 	raid.size = _group_size(sim, raid)
 	var engine_count := Engines.train(int(raid.wave)).size()
 	var first_count := mini(int(raid.size), _active_limit - engine_count)
-	var cells: Array[Vector2i] = march.gather(self, sim, raid.id, center, approach, first_count, siege_blockers(sim, center.owner, point(center), altar), raid.get("way", {}))
-	if cells.size() != first_count:
+	var fronts := _gather_fronts(sim, raid, center, altar, first_count, raid.get("way", {}))
+	if fronts.is_empty():
 		raid.state = "awaiting_settlement"
 		_retry_spawn_at = sim.clock + Rules.SPAWN_RETRY
 		return
 	raid.spawned_count = 0
-	_spawn_group(sim, raid, cells, approach)
+	_spawn_fronts(sim, raid, fronts, Vector2i(point(center).round()), approach)
 	raid.owner = center.owner
 	raid.target = altar
 	raid.post = altar == Village.hall(sim)
@@ -224,7 +225,56 @@ func start_raid(sim: RefCounted, raid: Dictionary, minute: int) -> void:
 	raid.state = "active"
 	Engines.arrive(self, sim, raid)
 
-func _spawn_group(sim: RefCounted, raid: Dictionary, cells: Array[Vector2i], approach: Vector2i) -> void:
+func _gather_fronts(sim: RefCounted, raid: Dictionary, center: Dictionary, target: String, count: int,
+		way: Dictionary) -> Array[Dictionary]:
+	var approach: Vector2i = sim.entrance_of(center)
+	var anchor := Vector2i(point(center).round())
+	var blockers := siege_blockers(sim, center.owner, Vector2(anchor), target)
+	var desired := mini(Rules.front_count(int(raid.wave)), count)
+	var share := ceili(float(count) / desired)
+	if desired > 1 and not raid.has("spawned_count"):
+		var crew_count := Engines.train(int(raid.wave)).size() * Engines.CREW
+		share = clampi(maxi(share, crew_count + 1), 1, count - desired + 1)
+	var primary: Array[Vector2i] = march.gather(self, sim, raid.id, center, approach, share, blockers, way)
+	if primary.is_empty():
+		return []
+	var main_direction := March.direction_of(primary[0] - anchor)
+	var planned: Array[Dictionary] = [{"cells": primary, "direction": main_direction}]
+	if desired == 1:
+		return planned
+	var reserved := {}
+	for cell in primary:
+		reserved[cell] = true
+	var left := count - primary.size()
+	for axis: Vector2i in [-main_direction, Vector2i(-main_direction.y, main_direction.x), Vector2i(main_direction.y, -main_direction.x)]:
+		if left <= 0 or planned.size() >= desired:
+			break
+		var share_left := ceili(float(left) / (desired - planned.size()))
+		var cells: Array[Vector2i] = march.gather(self, sim, raid.id, center, approach, share_left, blockers, {}, axis, reserved)
+		if cells.is_empty():
+			continue
+		planned.append({"cells": cells, "direction": axis})
+		for cell in cells:
+			reserved[cell] = true
+		left -= cells.size()
+	# The common search rebuilds once for the actual positions of all newly spawned groups.
+	march.renew()
+	return planned
+
+func _spawn_fronts(sim: RefCounted, raid: Dictionary, groups: Array[Dictionary],
+		anchor: Vector2i, approach: Vector2i) -> void:
+	# The last men are picked for engine crews. Keep the main approach together.
+	var fronts: Array[Dictionary] = []
+	for group in groups:
+		var axis: Vector2i = group.direction
+		fronts.append({"x": anchor.x + axis.x * 15, "y": anchor.y + axis.y * 15, "dx": axis.x, "dy": axis.y})
+	for index in range(groups.size() - 1, -1, -1):
+		var group: Dictionary = groups[index]
+		_spawn_group(sim, raid, group.cells, approach, group.direction)
+	raid.fronts = fronts
+
+func _spawn_group(sim: RefCounted, raid: Dictionary, cells: Array[Vector2i], approach: Vector2i,
+		direction: Vector2i) -> void:
 	var start := int(raid.spawned_count)
 	var serial := int(raid.serial)
 	for offset in cells.size():
@@ -234,7 +284,8 @@ func _spawn_group(sim: RefCounted, raid: Dictionary, cells: Array[Vector2i], app
 		var id := ("bandit_first_%02d" % (index + 1)) if serial == 1 else "bandit_%d_%02d" % [serial, index + 1]
 		sim.data.bandits[id] = Rules.warrior(int(raid.wave), index, int(raid.size))
 		sim.data.bandits[id].merge({"raid_id": raid.id, "x": cell.x, "y": cell.y, "state": "advance",
-			"swing_until": 0.0, "attack_at": sim.clock + float(offset) * 0.16, "facing_x": facing.x, "facing_y": facing.y})
+			"swing_until": 0.0, "attack_at": sim.clock + float(offset) * 0.16, "facing_x": facing.x, "facing_y": facing.y,
+			"front_x": direction.x, "front_y": direction.y})
 	raid.spawned_count = start + cells.size()
 	raid.reinforcement_at = sim.clock + REINFORCEMENT_SECONDS
 	raid.erase("reinforcements_blocked_at")
@@ -255,14 +306,12 @@ func _reinforce(sim: RefCounted, raid: Dictionary, living: int) -> void:
 			return
 		raid.target = alternatives[0]
 		center = sim.data.buildings[raid.target]
-	var approach: Vector2i = sim.entrance_of(center)
-	var blockers := siege_blockers(sim, raid.owner, anchor, raid.target)
 	var ways: Dictionary = raid.get("way", {}).duplicate()
-	var cells: Array[Vector2i] = march.gather(self, sim, raid.id, center, approach, count, blockers, ways)
-	if cells.is_empty() and count > 4:
-		cells = march.gather(self, sim, raid.id, center, approach, 4, blockers, ways)
-	if not cells.is_empty():
-		_spawn_group(sim, raid, cells, approach)
+	var fronts := _gather_fronts(sim, raid, center, raid.target, count, ways)
+	if fronts.is_empty() and count > 4:
+		fronts = _gather_fronts(sim, raid, center, raid.target, 4, ways)
+	if not fronts.is_empty():
+		_spawn_fronts(sim, raid, fronts, Vector2i(anchor.round()), sim.entrance_of(center))
 		return
 	if not raid.has("reinforcements_blocked_at"):
 		raid.reinforcements_blocked_at = sim.clock
@@ -425,11 +474,23 @@ func siege_blockers(sim: RefCounted, owner: String, anchor: Vector2, objective: 
 func advance_siege(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: String, bandit: Dictionary) -> void:
 	var position := point(bandit)
 	var plan: Dictionary = _siege_plans.get(id, {})
+	var objective := str(raid.target)
+	var next_goal: Dictionary = sim.data.buildings.get(plan.get("objective", ""), {})
+	if Rules.front_count(int(raid.wave)) > 1 and not next_goal.is_empty() \
+			and Placement.is_fence(next_goal.type) and not Placement.gate_open(next_goal) \
+			and local_structure(sim, raid.owner, anchor, next_goal):
+		objective = plan.objective
 	var target: Dictionary = sim.data.buildings.get(plan.get("target", ""), {})
 	var waiting: bool = not plan.has("target") and sim.clock < float(plan.get("retry_at", 0.0))
-	if plan.get("objective") != raid.target or (not waiting and not local_structure(sim, raid.owner, anchor, target)) \
+	if plan.get("objective") != objective or (not waiting and not local_structure(sim, raid.owner, anchor, target)) \
 			or (plan.get("breach", false) and (Placement.gate_open(target) or sim.clock >= float(plan.retry_at))):
-		plan = plan_attack(sim, raid.owner, anchor, raid.target, position, false, id)
+		var attack_axis := Vector2i(int(bandit.get("front_x", 0)), int(bandit.get("front_y", 0)))
+		if Rules.front_count(int(raid.wave)) > 1 and attack_axis != Vector2i.ZERO:
+			objective = _flank_goal(sim, raid, anchor, attack_axis)
+		plan = plan_attack(sim, raid.owner, anchor, objective, position, false, id)
+		if plan.is_empty() and objective != raid.target:
+			objective = raid.target
+			plan = plan_attack(sim, raid.owner, anchor, objective, position, false, id)
 		if plan.is_empty():
 			for candidate in siege_objectives(sim, raid.owner, anchor, position):
 				if candidate != raid.target:
@@ -438,7 +499,7 @@ func advance_siege(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: Strin
 						break
 		if plan.has("path"):
 			formation.take_flank(sim, id, Vector2i(position.round()), plan.path)
-		save_siege_plan(sim, id, raid.target, plan)
+		save_siege_plan(sim, id, objective, plan)
 		target = sim.data.buildings.get(plan.get("target", ""), {})
 	var cell := Vector2i(position.round())
 	if plan.has("target") and not formation.occupied(cell, id) and can_strike_structure(sim, position, target):
@@ -455,7 +516,7 @@ func advance_siege(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: Strin
 		if plan.path.size() == 1 and formation.occupied(plan.path[0], id):
 			# When the whole perimeter is taken, wait for space instead of
 			# stacking up on the last tile and searching again every step.
-			save_siege_plan(sim, id, raid.target, {})
+			save_siege_plan(sim, id, objective, {})
 			bandit.state = "waiting"
 			return
 	if plan.has("path") and follow_path(sim, bandit, plan.path, sim.snow_speed(id, Rules.BANDIT_SPEED * Bosses.pace(sim, bandit) * Warriors.pace(bandit)), Rules.SIM_STEP):
@@ -464,6 +525,23 @@ func advance_siege(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: Strin
 	if plan.has("target"):
 		_siege_plans.erase(id)
 	bandit.state = "waiting"
+
+func _flank_goal(sim: RefCounted, raid: Dictionary, anchor: Vector2, direction: Vector2i) -> String:
+	var result := str(raid.target)
+	var best := INF
+	for id: String in sim.by_owner.get(raid.owner, []):
+		var building: Dictionary = sim.data.buildings[id]
+		if not Placement.is_fence(building.type) or Placement.gate_open(building) \
+				or not local_structure(sim, raid.owner, anchor, building):
+			continue
+		var offset := Vector2i((point(building) - anchor).round())
+		if not March.in_sector(offset, direction):
+			continue
+		var score := float(building.hp) + 4.0 * absf(Vector2(offset).cross(Vector2(direction)))
+		if score < best or (score == best and id < result):
+			best = score
+			result = id
+	return result
 
 func save_siege_plan(sim: RefCounted, id: String, objective: String, plan: Dictionary) -> void:
 	plan.objective = objective

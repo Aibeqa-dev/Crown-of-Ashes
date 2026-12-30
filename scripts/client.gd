@@ -1539,6 +1539,10 @@ func _observe_raid(raid: Dictionary) -> void:
 			omens.append(loc("Они идут на Вороний пост.", "They march on the Crow outpost."))
 		if RaidRules.is_army(int(raid.get("day", 1))):
 			omens.append(loc("Идёт целая армия.", "A whole army is coming."))
+		var fronts := int(raid.get("front_count", 1))
+		if fronts > 1:
+			omens.append(loc("Готовься к атаке с нескольких сторон. Направления появятся на карте.",
+				"Prepare for attacks from several sides. See the map as they arrive."))
 		match raid.get("way", {}).get("kind", ""):
 			RiverSites.BRIDGE: omens.append(loc("Они пойдут через мост. Он отмечен на карте.", "They will come over a bridge. It is marked on the map."))
 			RiverSites.FORD: omens.append(loc("Они пойдут через брод. Он отмечен на карте.", "They will come through a ford. It is marked on the map."))

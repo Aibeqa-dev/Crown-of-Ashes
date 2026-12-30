@@ -81,6 +81,13 @@ static func group_size(wave: int, _day: int, heroes: int) -> int:
 static func is_army(day: int) -> bool:
 	return day > ARMY_AFTER_DAY
 
+static func front_count(wave: int) -> int:
+	if wave >= 31:
+		return 4
+	if wave >= 16:
+		return 3
+	return 2 if wave >= 6 else 1
+
 ## The first places belong to the leaders, the next ones to raiders with a trade of their own. The first and then every fourth warrior behind them is a brute from the second raid on.
 ## A small group leaves at least one raider for every engine.
 static func warrior(wave: int, index: int, size := 1 << 30) -> Dictionary:
