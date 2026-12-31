@@ -6,6 +6,7 @@ extends RefCounted
 ## So a planted hand or foot stays where it is while the body moves over it.
 ## Places are in the units of the rig: y is the height above the snow, z points ahead, x to the left.
 
+const AssetMotion = preload("res://scripts/asset_motion_3d.gd")
 const Drifts = preload("res://scripts/snow_drifts.gd")
 
 const LIBRARY := &"snow"
@@ -60,31 +61,24 @@ const SIDES := {"L": 1.0, "R": -1.0}
 static var _libraries: Dictionary[NodePath, AnimationLibrary] = {}
 
 static func install(model: Node3D, player: AnimationPlayer) -> void:
-	if player == null or player.has_animation_library(LIBRARY):
-		return
-	var rigs := model.find_children("*", "Skeleton3D", true, false)
-	var animation_root := player.get_node_or_null(player.root_node)
-	if rigs.is_empty() or animation_root == null:
-		return
-	var rig: Skeleton3D = rigs[0]
-	var path := animation_root.get_path_to(rig)
-	if not _libraries.has(path):
-		var library := AnimationLibrary.new()
-		library.add_animation(&"Wade", _clip(path, rig, WADE_SECONDS, true, _wade))
-		library.add_animation(&"Fall", _clip(path, rig, Drifts.FALL_SECONDS, false, _along.bind(_fall_keys())))
-		library.add_animation(&"Crawl", _clip(path, rig, CRAWL_SECONDS, true, _crawl))
-		library.add_animation(&"Rest", _clip(path, rig, REST_SECONDS, true, _rest))
-		library.add_animation(&"Rise", _clip(path, rig, Drifts.RISE_SECONDS, false, _along.bind(_rise_keys())))
-		library.add_animation(&"Strike", _clip(path, rig, STRIKE_SECONDS, false, _along.bind(_strike_keys())))
-		library.add_animation(&"Tend", _clip(path, rig, TEND_SECONDS, true, _tend))
-		library.add_animation(&"Sleep", _clip(path, rig, SLEEP_SECONDS, true, _sleep))
-		library.add_animation(&"Wake", _clip(path, rig, Drifts.WAKE_SECONDS, false, _along.bind(_wake_keys())))
-		library.add_animation(&"Sit", _clip(path, rig, SIT_SECONDS, true, _sit))
-		library.add_animation(&"Eat", _clip(path, rig, EAT_SECONDS, true, _eat))
-		library.add_animation(&"Talk", _clip(path, rig, TALK_SECONDS, true, _talk))
-		library.add_animation(&"Dig", _clip(path, rig, DIG_SECONDS, true, _dig))
-		_libraries[path] = library
-	player.add_animation_library(LIBRARY, _libraries[path])
+	AssetMotion.add_computed(model, player, LIBRARY, _libraries, _library)
+
+static func _library(path: NodePath, rig: Skeleton3D) -> AnimationLibrary:
+	var library := AnimationLibrary.new()
+	library.add_animation(&"Wade", _clip(path, rig, WADE_SECONDS, true, _wade))
+	library.add_animation(&"Fall", _clip(path, rig, Drifts.FALL_SECONDS, false, _along.bind(_fall_keys())))
+	library.add_animation(&"Crawl", _clip(path, rig, CRAWL_SECONDS, true, _crawl))
+	library.add_animation(&"Rest", _clip(path, rig, REST_SECONDS, true, _rest))
+	library.add_animation(&"Rise", _clip(path, rig, Drifts.RISE_SECONDS, false, _along.bind(_rise_keys())))
+	library.add_animation(&"Strike", _clip(path, rig, STRIKE_SECONDS, false, _along.bind(_strike_keys())))
+	library.add_animation(&"Tend", _clip(path, rig, TEND_SECONDS, true, _tend))
+	library.add_animation(&"Sleep", _clip(path, rig, SLEEP_SECONDS, true, _sleep))
+	library.add_animation(&"Wake", _clip(path, rig, Drifts.WAKE_SECONDS, false, _along.bind(_wake_keys())))
+	library.add_animation(&"Sit", _clip(path, rig, SIT_SECONDS, true, _sit))
+	library.add_animation(&"Eat", _clip(path, rig, EAT_SECONDS, true, _eat))
+	library.add_animation(&"Talk", _clip(path, rig, TALK_SECONDS, true, _talk))
+	library.add_animation(&"Dig", _clip(path, rig, DIG_SECONDS, true, _dig))
+	return library
 
 ## How far the body has gone from standing on the ground (0) to lying on the snow (1) at a moment of a stage.
 static func prone_share(stage: String, age: float) -> float:

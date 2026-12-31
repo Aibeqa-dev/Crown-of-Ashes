@@ -75,3 +75,16 @@ static func _adopt(player: AnimationPlayer, name: StringName, library: Animation
 	player.add_animation_library(name, library)
 	local_libraries[name] = true
 	player.set_meta(LOCAL_LIBRARIES, local_libraries)
+
+## Gives a person clips that are computed from the bones. They depend only on the rig, so all people share what `made` keeps.
+static func add_computed(model: Node3D, player: AnimationPlayer, name: StringName, made: Dictionary, compute: Callable) -> void:
+	if player == null or player.has_animation_library(name):
+		return
+	var rigs := model.find_children("*", "Skeleton3D", true, false)
+	var animation_root := player.get_node_or_null(player.root_node)
+	if rigs.is_empty() or animation_root == null:
+		return
+	var path := animation_root.get_path_to(rigs[0])
+	if not made.has(path):
+		made[path] = compute.call(path, rigs[0])
+	player.add_animation_library(name, made[path])

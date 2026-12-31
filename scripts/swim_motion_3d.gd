@@ -3,6 +3,7 @@ extends RefCounted
 ## Bones have no rest rotation: x is sideways, y points to the head and z to the chest side.
 ## A swimmer lies face down, so z points to the bottom and -z out of the water.
 
+const AssetMotion = preload("res://scripts/asset_motion_3d.gd")
 const LIBRARY := &"water"
 const SWIM := &"water/Swim"
 const TREAD := &"water/Tread"
@@ -34,20 +35,13 @@ const SCULL := [
 static var _libraries := {}
 
 static func install(model: Node3D, player: AnimationPlayer) -> void:
-	if player == null or player.has_animation_library(LIBRARY):
-		return
-	var rigs := model.find_children("*", "Skeleton3D", true, false)
-	var animation_root := player.get_node_or_null(player.root_node)
-	if rigs.is_empty() or animation_root == null:
-		return
-	var rig: Skeleton3D = rigs[0]
-	var path := animation_root.get_path_to(rig)
-	if not _libraries.has(path):
-		var library := AnimationLibrary.new()
-		library.add_animation(&"Swim", _clip(path, rig, SWIM_SECONDS, _crawl_pose))
-		library.add_animation(&"Tread", _clip(path, rig, TREAD_SECONDS, _tread_pose))
-		_libraries[path] = library
-	player.add_animation_library(LIBRARY, _libraries[path])
+	AssetMotion.add_computed(model, player, LIBRARY, _libraries, _library)
+
+static func _library(path: NodePath, rig: Skeleton3D) -> AnimationLibrary:
+	var library := AnimationLibrary.new()
+	library.add_animation(&"Swim", _clip(path, rig, SWIM_SECONDS, _crawl_pose))
+	library.add_animation(&"Tread", _clip(path, rig, TREAD_SECONDS, _tread_pose))
+	return library
 
 static func _clip(path: NodePath, rig: Skeleton3D, seconds: float, pose: Callable) -> Animation:
 	var clip := Animation.new()
