@@ -1,8 +1,7 @@
-extends RefCounted
+extends "res://scripts/fires_3d.gd"
 ## Shows burning tar and the enemies who run through it: flames, smoke, sparks and light.
 ## The server decides what burns, see trap_system.gd.
 
-const GroundFx = preload("res://scripts/ground_fx_3d.gd")
 const Traps = preload("res://scripts/trap_system.gd")
 const GROWTH_SECONDS := 0.7
 const FADE_SECONDS := 2.5
@@ -19,22 +18,8 @@ const BODY_FLAMES := [
 	[Vector3(0.10, 0.52, 0.0), Vector2(0.36, 0.62)],
 ]
 
-var _hearths: RefCounted
-var _fires: Dictionary[String, Dictionary] = {}
-var _low := false
-var _reduced := false
 var _spark_in := 0.0
 var _time := 0.0
-
-func setup(hearths: RefCounted) -> void:
-	_hearths = hearths
-
-func preferences(low: bool, reduced: bool) -> void:
-	_low = low
-	_reduced = reduced
-
-func count() -> int:
-	return _fires.size()
 
 func observe(frame: Dictionary, entities: Dictionary) -> void:
 	var now := float(frame.get("game_time", 0.0))
@@ -49,9 +34,7 @@ func observe(frame: Dictionary, entities: Dictionary) -> void:
 		var key := "bandits:" + id
 		if bandits[id].get("ablaze", false) and entities.has(key):
 			_keep(key, entities[key].node, BODY_FLAMES, 0.0, INF, seen)
-	for key: String in _fires.keys():
-		if not seen.has(key):
-			_quench(key)
+	_forget(seen)
 
 func advance(delta: float, focus: Vector2, wind: Vector2, effects: GroundFx) -> void:
 	if _fires.is_empty():
@@ -82,38 +65,11 @@ static func _place(fire: Dictionary) -> Vector2:
 	return Vector2(at.x, at.z)
 
 func _keep(key: String, holder: Node3D, spots: Array, age: float, seconds: float, seen: Dictionary) -> void:
-	seen[key] = true
-	var fire: Dictionary = _fires.get(key, {})
-	if not fire.is_empty() and is_instance_valid(fire.root) and fire.holder == holder:
+	var root := _light(key, "TrapFire", holder, spots, seen, true)
+	if root == null:
 		return
-	_quench(key)
 	var body := seconds == INF
-	var root := Node3D.new()
-	root.name = "TrapFire"
-	holder.add_child(root)
-	var flames: Array[MeshInstance3D] = []
-	for index in spots.size():
-		if _low and index % 2 == 1:
-			continue
-		var flame: MeshInstance3D = _hearths.blaze(root, spots[index][0], spots[index][1], true)
-		flame.set_meta(&"size", flame.scale)
-		flames.append(flame)
 	# Tar burns with thick black smoke.
 	_hearths.smolder(root, Vector3(0.0, 0.8 if body else 0.55, 0.0), 0.7 if body else 1.7)
-	var lamp := OmniLight3D.new()
-	lamp.light_color = Color("ff8b3a")
-	lamp.omni_range = 2.6 if body else 4.2
-	lamp.omni_attenuation = 1.3
-	lamp.position = Vector3(0.0, 0.7 if body else 0.55, 0.15)
-	lamp.light_volumetric_fog_energy = 0.5
-	root.add_child(lamp)
-	_fires[key] = {"root": root, "holder": holder, "flames": flames, "lamp": lamp, "age": maxf(0.0, age), "seconds": seconds,
-		"glow": 0.9 if body else 2.1}
-
-func _quench(key: String) -> void:
-	if not _fires.has(key):
-		return
-	var fire: Dictionary = _fires[key]
-	if is_instance_valid(fire.root):
-		fire.root.queue_free()
-	_fires.erase(key)
+	_fires[key].merge({"lamp": _lamp(root, 2.6 if body else 4.2, 0.7 if body else 0.55, 0.15, 0.5), "age": maxf(0.0, age), "seconds": seconds,
+		"glow": 0.9 if body else 2.1})

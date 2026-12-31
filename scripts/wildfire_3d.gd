@@ -1,8 +1,7 @@
-extends RefCounted
+extends "res://scripts/fires_3d.gd"
 ## Shows which trees and houses burn: flames, smoke, sparks, light and leaves that char.
 ## The server decides what burns, see storm_system.gd.
 
-const GroundFx = preload("res://scripts/ground_fx_3d.gd")
 const CHARRED := &"charred"
 const GROWTH_SECONDS := 7.0
 const MOST_LIGHTS := 6
@@ -14,22 +13,8 @@ const TREE_FLAMES := [
 	[Vector3(0.04, 1.75, 0.10), Vector2(0.85, 1.35)],
 ]
 
-var _hearths: RefCounted
-var _fires: Dictionary[String, Dictionary] = {}
-var _low := false
-var _reduced := false
 var _spark_in := 0.0
 var _time := 0.0
-
-func setup(hearths: RefCounted) -> void:
-	_hearths = hearths
-
-func preferences(low: bool, reduced: bool) -> void:
-	_low = low
-	_reduced = reduced
-
-func count() -> int:
-	return _fires.size()
 
 func observe(frame: Dictionary, resources: Dictionary, entities: Dictionary) -> void:
 	var now := float(frame.get("game_time", 0.0))
@@ -45,9 +30,7 @@ func observe(frame: Dictionary, resources: Dictionary, entities: Dictionary) -> 
 		if buildings[id].has("burning") and entities.has("buildings:" + id):
 			var entity: Dictionary = entities["buildings:" + id]
 			_keep("buildings:" + id, entity.node, entity.extent, buildings[id], now, seen)
-	for key: String in _fires.keys():
-		if not seen.has(key):
-			_quench(key)
+	_forget(seen)
 
 func advance(delta: float, focus: Vector2, wind: Vector2, effects: GroundFx) -> void:
 	if _fires.is_empty():
@@ -83,46 +66,19 @@ static func char_model(model: Node3D, share: float) -> void:
 			part.set_instance_shader_parameter(CHARRED, share)
 
 func _keep(key: String, holder: Node3D, extent: Variant, record: Dictionary, now: float, seen: Dictionary) -> void:
-	seen[key] = true
-	var fire: Dictionary = _fires.get(key, {})
-	if not fire.is_empty() and is_instance_valid(fire.root) and fire.holder == holder:
+	var spots: Array = _roof_flames(extent) if extent is Vector3 else TREE_FLAMES
+	var root := _light(key, "Wildfire", holder, spots, seen)
+	if root == null:
 		return
-	_quench(key)
-	var root := Node3D.new()
-	root.name = "Wildfire"
-	holder.add_child(root)
-	var flames: Array[MeshInstance3D] = []
-	var spots: Array = TREE_FLAMES
-	if extent is Vector3:
-		spots = _roof_flames(extent)
 	var top := Vector3.ZERO
 	for index in spots.size():
-		if _low and index % 2 == 1:
-			continue
-		var flame: MeshInstance3D = _hearths.blaze(root, spots[index][0], spots[index][1])
-		flame.set_meta(&"size", flame.scale)
-		flames.append(flame)
-		top = top.max(spots[index][0])
+		if not _low or index % 2 == 0:
+			top = top.max(spots[index][0])
 	_hearths.smolder(root, Vector3(0.0, top.y * 0.6, 0.0), 2.0)
 	_hearths.smolder(root, Vector3(0.12, top.y, 0.1), 2.6)
-	var lamp := OmniLight3D.new()
-	lamp.light_color = Color("ff8b3a")
-	lamp.omni_range = 5.5
-	lamp.omni_attenuation = 1.3
-	lamp.position = Vector3(0.0, top.y * 0.6 + 0.3, 0.4)
-	lamp.light_volumetric_fog_energy = 0.6
-	root.add_child(lamp)
-	_fires[key] = {"root": root, "holder": holder, "flames": flames, "lamp": lamp, "tree": not extent is Vector3,
+	_fires[key].merge({"lamp": _lamp(root, 5.5, top.y * 0.6 + 0.3, 0.4, 0.6), "tree": not extent is Vector3,
 		"age": maxf(0.0, now - float(record.burning)), "seconds": float(record.get("burns", 24.0)),
-		"place": Vector2(holder.position.x, holder.position.z)}
-
-func _quench(key: String) -> void:
-	if not _fires.has(key):
-		return
-	var fire: Dictionary = _fires[key]
-	if is_instance_valid(fire.root):
-		fire.root.queue_free()
-	_fires.erase(key)
+		"place": Vector2(holder.position.x, holder.position.z)})
 
 static func _roof_flames(extent: Vector3) -> Array:
 	var spots := []
