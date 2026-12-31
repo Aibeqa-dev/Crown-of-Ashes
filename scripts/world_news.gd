@@ -70,6 +70,8 @@ var observed_raid_id := ""
 var observed_raid_state := ""
 var observed_bosses: Array[String] = []
 var observed_engines := {}
+# How close the camera was before the farewell.
+var _zoom_before := 0.0
 var _client: Node
 
 func _init(client: Node) -> void:
@@ -280,8 +282,49 @@ func _observe_raid(raid: Dictionary) -> void:
 	elif state == "completed" and id == observed_raid_id:
 		_client.hud.notify(_client.loc("Набег отражён. Следующий будет сильнее.", "Raid repelled. The next one will be stronger.") if raid.get("repelled", true)
 			else _client.loc("Серые Плащи разорили поселение и ушли.", "The Greycloaks ravaged the settlement and left."))
+		if _client.frame.get("game_over", {}).is_empty():
+			_client.farewell.remember(raid.get("lost", []), _client.language)
 	observed_raid_id = id
 	observed_raid_state = state
+
+## The farewell waits until the hero stands safely and no window covers the world.
+func _may_mourn() -> bool:
+	return is_instance_valid(_client.view) and not _client.frame.is_empty() and _client.frame.get("game_over", {}).is_empty() \
+		and not _client._modal_open() and not _is_down() and _client.frame.raid.get("state") != "active"
+
+func _farewell_began() -> void:
+	_close_world_panels()
+	_client._end_bow_draw()
+	_zoom_before = _client.view.camera_pose().x
+	_client.audio.mourn(true)
+	_client.hud.hide()
+
+func _look_at_grave() -> void:
+	var gaze: Vector3 = _client.farewell.gaze()
+	if not gaze.is_finite():
+		return
+	var place := Vector2(gaze.x, gaze.y)
+	if not _client.view.quiet:
+		# The screen is black at this moment.
+		_client.view.quiet = true
+		_client.view.light_candles(_client.farewell.lost)
+		_client.view.set_focus(place)
+		_client.view.snap_focus(place)
+	_client.view.set_focus(place)
+	_client.view.close_up(gaze.z)
+
+func _farewell_ended() -> void:
+	_client.audio.mourn(false)
+	if not is_instance_valid(_client.view):
+		return
+	_client.hud.show()
+	if _client.view.quiet:
+		_client.view.quiet = false
+		_client.view.light_candles([])
+		_client.view.close_up(_zoom_before)
+		_client.camera_anchor = _client.player_position()
+		_client.view.follow_player()
+		_client.view.snap_focus(_client.camera_anchor)
 
 static func _kinds_of(engines: Array) -> Array[String]:
 	var kinds: Array[String] = []
