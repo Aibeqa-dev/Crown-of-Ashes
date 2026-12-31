@@ -4,7 +4,10 @@ extends RefCounted
 
 const MIST_SHADER = preload("res://art/nature/mist.gdshader")
 const FIELDS = preload("res://art/valley_fields.png")
+const DampGround = preload("res://scripts/damp_ground.gd")
 const MIST_SIZE := Vector3(90.0, 7.0, 90.0)
+## The turn of the sun at about eight o'clock and at half past nine, when the morning mist thins and is gone.
+const MORNING := Vector2(-0.68, -0.42)
 const NOON_PITCH := -0.925025
 const DUSK_PITCH := -0.50
 const SUN_YAW := -0.628319
@@ -23,6 +26,7 @@ var _environment: Environment
 var _light: DirectionalLight3D
 var _fill: DirectionalLight3D
 var _mist: FogVolume
+var _damp := DampGround.new()
 var _shadows := "high"
 var _calm := false
 var _time := 0.0
@@ -95,7 +99,7 @@ func apply(viewport: Viewport, quality: String, calm: bool, detail: Dictionary, 
 		RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM if fine_shadows else RenderingServer.SHADOW_QUALITY_SOFT_LOW)
 	RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
 	RenderingServer.directional_shadow_atlas_set_size(FINE_SHADOW_MAP if fine_shadows else SHADOW_MAP, true)
-	RenderingServer.environment_set_volumetric_fog_volume_size(128 if high else 64, 96 if high else 64)
+	RenderingServer.environment_set_volumetric_fog_volume_size(96 if high else 64, 64)
 	RenderingServer.environment_set_volumetric_fog_filter_active(true)
 
 static func release(viewport: Viewport) -> void:
@@ -131,9 +135,19 @@ func daylight(day: float, turn: float, cloud: float, snow: float, flash: float, 
 	var mist := (1.0 - smoothstep(0.45, 0.85, day)) * risen * 0.13 + (1.0 - risen) * 0.16 + 0.006 + 0.10 * cloud + 0.42 * gale
 	var material := _mist.material as ShaderMaterial
 	material.set_shader_parameter(&"amount", mist)
+	# Until nine in the morning a white bank lies on the rivers and in the woods. A gale blows it away.
+	material.set_shader_parameter(&"bank", risen * (1.0 - smoothstep(MORNING.x, MORNING.y, turn)) * (1.0 - gale))
 	material.set_shader_parameter(&"drift", 0.0 if _calm else 1.0)
 	_mist.position = Vector3(center.x, MIST_SIZE.y * 0.5 - 0.6, center.z)
 	_environment.volumetric_fog_density = 0.0004 + 0.005 * cloud + 0.026 * gale
+
+## The mist lies where the land is damp, so it has to know the land around the camera.
+func settle_mist(world: RefCounted, center: Vector2) -> void:
+	if _mist.visible and _damp.follow(world, center):
+		var material := _mist.material as ShaderMaterial
+		material.set_shader_parameter(&"damp", _damp.texture)
+		material.set_shader_parameter(&"damp_corner", _damp.origin)
+		material.set_shader_parameter(&"damp_window", float(DampGround.WINDOW))
 
 # Fires light the ground, cast moving shadows and glow in the mist.
 func kindle(fire: OmniLight3D, visual: Node3D, power := 1.0) -> void:

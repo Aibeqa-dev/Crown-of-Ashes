@@ -65,6 +65,8 @@ const Lightning = preload("res://scripts/lightning_3d.gd")
 const WorldSounds = preload("res://scripts/world_sounds_3d.gd")
 const FlyingLeaves = preload("res://scripts/flying_leaves_3d.gd")
 const BirdFlock = preload("res://scripts/bird_flock_3d.gd")
+const RaidOmens = preload("res://scripts/raid_omens_3d.gd")
+const Battlefield = preload("res://scripts/battlefield_3d.gd")
 const CAMERA_OFFSET := Vector3(13.4, 15.6, 18.2)
 const START_ZOOM := 19.2
 # How fast the picture follows the wheel, and how slowly it backs away from a hero who has just stood up.
@@ -195,6 +197,9 @@ var _quality := "high"
 var _detail := GraphicsDetail.level("high")
 var _world_share := 1.0
 var _reduced_motion := false
+## The camera leaves out this layer when it shows only the world.
+const NAMES_LAYER := 20
+
 var _focus := Vector2.ZERO
 var _camera_center := Vector2.ZERO
 # How far the camera is turned around its center, and the turn that it is easing to.
@@ -211,6 +216,7 @@ var _glow: OmniLight3D
 var quiet := false:
 	set(value):
 		quiet = value
+		camera.set_cull_mask_value(NAMES_LAYER, not quiet)
 		_update_hint()
 		if quiet and _glow == null:
 			_glow = OmniLight3D.new()
@@ -276,6 +282,8 @@ var _fireside := FiresideTalk.new()
 var _moss: StandardMaterial3D
 var _leaves := FlyingLeaves.new()
 var _flock := BirdFlock.new()
+var _omens := RaidOmens.new()
+var _battlefield := Battlefield.new()
 var _leaves_in := 0.0
 var _strike_seen := 0
 
@@ -326,6 +334,18 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	_flock.caw = sounds.play_at
 	_flock.caw_kind = sounds.NATURE
 	add_child(_flock)
+	_omens.setup(world, _hearths, _ground)
+	_omens.heard = sounds.play_at
+	_omens.horn_kind = sounds.FIGHT
+	_omens.dog_kind = sounds.NATURE
+	_omens.preferences(_quality == "low", _reduced_motion)
+	add_child(_omens)
+	_battlefield.setup(_ground, _wildfire._fires, _label("", Battlefield.NAME_COLOR, 34))
+	_battlefield.blaze = _hearths.blaze
+	_battlefield.caw = sounds.play_at
+	_battlefield.caw_kind = sounds.NATURE
+	_battlefield.preferences(_quality == "low", _reduced_motion)
+	add_child(_battlefield)
 	_hero_lines.name = "HeroLines"
 	_hero_lines.setup(_entities, sounds.voices)
 	add_child(_hero_lines)
@@ -430,6 +450,8 @@ func set_display_preferences(quality: String, reduce_motion: bool, interact_key:
 	_trap_fires.preferences(quality == "low", reduce_motion)
 	_building_damage.preferences(reduce_motion, _language)
 	_leaves.preferences(quality == "low", reduce_motion)
+	_omens.preferences(quality == "low", reduce_motion)
+	_battlefield.preferences(quality == "low", reduce_motion)
 	_boss_marks.preferences(quality == "low", reduce_motion)
 	_shrines.preferences(quality == "low", reduce_motion)
 	_interact_key = interact_key
@@ -520,6 +542,10 @@ func close_up(extent: float) -> void:
 func back_away() -> void:
 	_zoom = START_ZOOM
 	_gliding = true
+
+## Lights candles on these graves, or puts them out.
+func light_candles(graves: Array) -> void:
+	_battlefield.light_candles(graves)
 
 func ground_at(point: Vector2) -> Vector3:
 	return _ground(point)
@@ -616,6 +642,7 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 		_surface_revision += 1
 		motion.tracks.resurface()
 		motion.drifts.resurface(_occupied)
+	pits.append_array(Battlefield.pits(snapshot))
 	_terrain.dig(pits)
 	if initial:
 		_village.survey(_world, buildings)
@@ -647,6 +674,8 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 	sounds.observe(previous, snapshot, own_id, _language)
 	_hero_lines.observe(snapshot, _language)
 	_fireside.observe(snapshot, _language)
+	_omens.observe(snapshot)
+	_battlefield.observe(snapshot, own_id, _surface_revision)
 	selection._prune_strategy_selection()
 	_update_gate_navigation()
 	_observe_world_sounds(snapshot.get("sound_events", []), initial)
@@ -880,6 +909,8 @@ func _process(delta: float) -> void:
 	sounds.voices.weather(weather.snow > 0.3, weather.kind == "storm")
 	sounds.advance(delta, _camera_center, _yaw)
 	_flock.advance(delta, _calendar, _ground(_camera_center), _camera_side())
+	_omens.advance(delta, _camera_center)
+	_battlefield.advance(delta, Calendar.daylight(_calendar), _camera_center, weather.wind)
 	if motion.wake.advance(delta):
 		_terrain.set_wake(motion.wake.rings)
 	_terrain.set_ice(weather.ice, motion.ice.cells, _camera_center)
@@ -1050,6 +1081,7 @@ func _update_daylight(delta := 0.0) -> void:
 		var hour := fposmod(Calendar.minutes(_calendar), Calendar.MINUTES_PER_DAY) / 60.0
 		_look.daylight(sun, clampf((hour - 12.0) / 6.0, -1.0, 1.0), cloud, weather.snow, weather.flash,
 			Vector3(_camera_center.x, 0.0, _camera_center.y), delta, weather.gale)
+		_look.settle_mist(_world, _camera_center)
 		var fires: Array[OmniLight3D] = []
 		for entity: Dictionary in _entities.values():
 			var fire: OmniLight3D = entity.get("fire")
@@ -1814,7 +1846,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	if entity.group == "bandits" and data.get("state", "") == "sit":
 		entity.labor = SnowMotion.SIT
 	elif entity.group == "npcs" and data.get("job_status") == Routine.AT_FIRE:
-		entity.labor = FiresideTalk.clip_of(entity.id, float(_frame.get("game_time", 0.0)))
+		entity.labor = FiresideTalk.clip_of(entity.id, float(_frame.get("game_time", 0.0)), _frame.get("mourning", false))
 	var hand := "hammer" if entity.labor == &"Build" and held != Sim.Items.TORCH else ("" if entity.lifting or entity.labor in SnowMotion.SEATED else held)
 	entity.held_item = hand
 	if player:
@@ -2550,6 +2582,7 @@ func _pick_bounds(base: Vector3, extent: Vector3) -> AABB:
 func _label(value: String, color: Color, font_size: int) -> Label3D:
 	var label := Label3D.new()
 	label.text = value
+	label.layers = 1 << (NAMES_LAYER - 1)
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size = font_size
 	label.outline_size = 6

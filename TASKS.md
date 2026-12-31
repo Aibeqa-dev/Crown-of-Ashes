@@ -1,5 +1,11 @@
 # Crown of Ashes — задачи и статус
 
+## MOOD-119 · Атмосфера вокруг набегов
+
+- На проверке. Ветка claude/atmosphere от main (4cae6eb), просьба Айбека 2026-12-31 «делай всё потом оптимизируй». Новые scripts/battle_traces.gd, wounded_guards.gd, raid_omens_3d.gd, battlefield_3d.gd, damp_ground.gd, сцена прощания scripts/farewell.gd с музыкой art/audio/farewell-theme.ogg, проверки tests/atmosphere_smoke.gd и tests/farewell_smoke.gd, снимки tests/atmosphere_views.gd, звуки лая, смеха и напева. Затронуты raid_system, resident_priorities, worker_system, siege_engines, ruins, simulation, player_report, fog_of_war_manager, fireside_talk, world_voices, world_view_3d, forward_look_3d, mist.gdshader и документы.
+- Критерии: рог, факелы и лай до набега, жители без оружия прячутся; следы боя убирают через день; раненого можно поднять за минуту, погибший лежит в могиле с именем; после набега с погибшими камера подходит к могиле, имя на экране, сцену можно пропустить, удар её прерывает; туман только утром, пепел только у пожара. Протокол 87 и JSON v16 прежние, новые поля сохранения необязательны.
+- atmosphere_smoke проверяет бегство, следы, раненых, могилы и сохранение; `tests/atmosphere_views.gd` снимает факелы, поле боя, могилы, туман и пепел. farewell_smoke проходит сцену прощания от начала до конца. Полный прогон без окна 137 из 138, trench_smoke отдельно прошла 3 раза из 3; с картинкой 3 из 3. Снимок мира для следующего гостя (облако, набег из 65 варваров, вместе с новыми полями) 1,61 → 1,49 мс, в тихий день 1,79 → 1,62 мс. Видеокарта после правок не измерена: на RTX 3050 раньше такие туман и отражённый свет экономили около 0,5 и 0,85 мс на кадр из 10,5.
+
 ## CODE-122 · Вход по коду друга
 
 - На проверке. Ветка claude/friend-code от claude/new-menu (PR 121), просьба Айбека 2026-12-31. Новый scripts/friend_code.gd, затронуты steam_link, friend_links, last_server, launch_menu, pause_menu, client, проверки и документы.

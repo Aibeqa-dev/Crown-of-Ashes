@@ -326,6 +326,7 @@ func _serve_guests() -> void:
 		return
 	# Everyone gets the places of people and animals at this very moment, not at the start of the turn.
 	simulation.refresh_moving()
+	_shared_views.erase("moving")
 	for _index in mini(_guests_per_step, _waiting_guests.size()):
 		var peer: int = _waiting_guests.pop_front()
 		if simulation.sessions.has(peer) and is_connected_peer(peer):

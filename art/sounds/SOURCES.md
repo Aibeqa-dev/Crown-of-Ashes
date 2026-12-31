@@ -33,8 +33,10 @@
 | [166258](https://freesound.org/s/166258/) | hpnguyen52 | Fire Crackling | `fire-burst`, `wildfire-loop` |
 | [177214](https://freesound.org/s/177214/) | ecfike | Ice Crack 8.wav | `ice-crack` |
 | [178632](https://freesound.org/s/178632/) | obhas | Thunder.at.Azaruja.1st.Aug2003.wav | `thunder-near` |
+| [180052](https://freesound.org/s/180052/) | Saint Sinner | big dog barks closed.wav | `dog-bark` |
 | [183451](https://freesound.org/s/183451/) | corkscr3w | Wood Crack 4 | `tree-fall` |
 | [183453](https://freesound.org/s/183453/) | corkscr3w | Wood Crack 1 | `tree-fall` |
+| [183565](https://freesound.org/s/183565/) | PSsoundproject | woman humming | `voice/elizaveta-hum`, `voice/artyom-hum` |
 | [186374](https://freesound.org/s/186374/) | samararaine | Bonfire Being Lit | `fire-burst` |
 | [195344](https://freesound.org/s/195344/) | MorningGloryProductions | Thunder | `thunder-far`, `thunder-near` |
 | [200330](https://freesound.org/s/200330/) | jsbarrett | Chicken chatter | `chicken` |
@@ -54,6 +56,10 @@
 | [234737](https://freesound.org/s/234737/) | FenrirFangs | thunder 1.wav | `thunder-far` |
 | [240230](https://freesound.org/s/240230/) | the_yura | Thunder clap # 1.wav | `thunder-near` |
 | [240790](https://freesound.org/s/240790/) | greenvwbeetle | thunder 4 | `thunder-far` |
+| [242232](https://freesound.org/s/242232/) | ehohnke | LongChuckle1 | `fireside-laugh` |
+| [242235](https://freesound.org/s/242235/) | ehohnke | ShortChuckle2 | `fireside-laugh` |
+| [242236](https://freesound.org/s/242236/) | ehohnke | ShortChuckle1 | `fireside-laugh` |
+| [242240](https://freesound.org/s/242240/) | ehohnke | ShortSoftChuckle2 | `fireside-laugh` |
 | [243519](https://freesound.org/s/243519/) | audiosmedia | water splash | `splash` |
 | [246259](https://freesound.org/s/246259/) | Mike888 | Crickets.wav | `crickets-loop` |
 | [249809](https://freesound.org/s/249809/) | spookymodem | Waving Torch.wav | `fire-burst` |
@@ -117,6 +123,7 @@
 | [405633](https://freesound.org/s/405633/) | Anthousai | footsteps - ice 02.wav | `step-ice` |
 | [405634](https://freesound.org/s/405634/) | Anthousai | footsteps - ice 01.wav | `step-ice` |
 | [415153](https://freesound.org/s/415153/) | howebzar | Owl Hooting.mp3 | `owl` |
+| [418156](https://freesound.org/s/418156/) | 14FPanskaZummer_Jakub | 01_Barking b dog.wav | `dog-bark` |
 | [419928](https://freesound.org/s/419928/) | 14FPanskaSilovsky_Petr | Chopping wood.wav | `wood-chop` |
 | [419931](https://freesound.org/s/419931/) | 14FPanskaSilovsky_Petr | Walk on a gravel.wav | `step-stone` |
 | [420482](https://freesound.org/s/420482/) | isaacpauls | river_01.WAV | `stream-loop` |
@@ -157,8 +164,12 @@
 | `ann`, `lumi`, `elen` | Герои, женские голоса | Ann Stille, Lumi, Elen Kuragina |
 | `elshibek` | Елшибек | нет, это собственные записи автора игры |
 
+Напев у костра `artyom-hum` и `elizaveta-hum` не из ElevenLabs. Это запись с Freesound из таблицы выше, для мужского голоса она понижена.
+
 Фразы героев о состоянии: `tired` «Я устал», `hungry` «Я хочу есть», `wounded` «Я ранен», `cold` «Мне холодно», `dirty` «Помыться бы».
 
 ## Тревожная музыка
 
 `art/audio/alarm-theme.ogg` сочинена для этой игры скриптом `art/forge/alarm_music.py`, чужих мелодий и записей музыки в ней нет. Инструменты взяты из набора FluidR3 GM (Frank Wen, 2000–2002, 2008; Toby Smithe, 2008) с лицензией MIT: она разрешает продажу.
+
+`art/audio/farewell-theme.ogg` (прощание у могилы) сочинена так же, скриптом `art/forge/farewell_music.py`, на тех же инструментах FluidR3 GM.

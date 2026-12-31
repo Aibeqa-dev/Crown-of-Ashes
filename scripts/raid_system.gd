@@ -15,6 +15,8 @@ const Formation = preload("res://scripts/raid_formation.gd")
 const ResidentJobs = preload("res://scripts/resident_jobs.gd")
 const Trenches = preload("res://scripts/trench_system.gd")
 const Village = preload("res://scripts/lost_village.gd")
+const Traces = preload("res://scripts/battle_traces.gd")
+const Wounded = preload("res://scripts/wounded_guards.gd")
 const STRUCTURE_DAMAGE := 4.0
 ## Raiders tear down what stands so near to the town hall. Larger buildings make a village wider than its TERRITORY.
 const VILLAGE_REACH := 12.0
@@ -33,6 +35,11 @@ const MAX_ACTIVE := 30
 const REINFORCEMENT_SECONDS := 18.0
 const SPAWN_BLOCKED_SECONDS := 60.0
 const TURN_BUDGET_USEC := 6000
+## So long before the raiders come everybody without a weapon runs home.
+const HIDE_BEFORE := 35.0
+## A small group is enough to learn from which side the raid will come.
+const SCOUTS := 8
+const LOOK_SECONDS := 4.0
 
 var _simulation: WeakRef
 var formation := Formation.new()
@@ -80,7 +87,7 @@ func summary() -> Dictionary:
 	public.front_count = Rules.front_count(int(public.wave))
 	public.scenario = str(raid.get("scenario", ""))
 	public.mist = raid.state == "active" and public.scenario == "mist"
-	for field in ["spawned_at", "spawned_minute", "completed_at", "repelled", "way", "fronts"]:
+	for field in ["spawned_at", "spawned_minute", "completed_at", "repelled", "way", "side", "fronts", "lost"]:
 		if raid.has(field):
 			public[field] = raid[field]
 	if raid.state == "active":
@@ -118,6 +125,7 @@ func advance(delta: float) -> void:
 			if not altar.is_empty():
 				raid.way = march.foresee(self, sim, raid.id, sim.data.buildings[altar], altar)
 				raid.way_target = altar
+				raid.side = _foresee_side(sim, raid, sim.data.buildings[altar], altar)
 		if minute >= int(raid.due_minute) and sim.clock >= _retry_spawn_at:
 			start_raid(sim, raid, minute)
 		# A time jump that triggers the raid leaves the attackers at their visible spawn.
@@ -143,6 +151,40 @@ func _update_budget(clock: float, elapsed_usec: int) -> void:
 		_active_limit = maxi(MIN_ACTIVE, _active_limit - 2)
 	elif _turn_cost < TURN_BUDGET_USEC * 0.5:
 		_active_limit = mini(MAX_ACTIVE, _active_limit + 1)
+
+## The side from which the raid will come, as a direction, and the middle of the village.
+## The first signs of the raid show up there.
+func _foresee_side(sim: RefCounted, raid: Dictionary, center: Dictionary, altar: String) -> Array:
+	var anchor := Vector2i(point(center).round())
+	var from := anchor
+	if not raid.way.is_empty():
+		from = Vector2i(int(raid.way.x), int(raid.way.y))
+	else:
+		var scouts := march.gather(self, sim, raid.id, center, sim.entrance_of(center), SCOUTS, siege_blockers(sim, center.owner, Vector2(anchor), altar))
+		march.renew()
+		if not scouts.is_empty():
+			from = scouts[0]
+	var side := Vector2(from - anchor).normalized()
+	return [snappedf(side.x, 0.01), snappedf(side.y, 0.01), anchor.x, anchor.y]
+
+## Whether the raid is so near that the resident should already hide from it.
+func is_dreaded_by(npc: Dictionary) -> bool:
+	var sim: RefCounted = _simulation.get_ref()
+	var raid: Dictionary = sim.data.first_raid
+	if raid.state != "scheduled" or not raid.has("way_target") or sim.calendar_time() < float(raid.due_at) - HIDE_BEFORE:
+		return false
+	var target: Dictionary = sim.data.buildings.get(raid.way_target, {})
+	return target.get("owner") == npc.owner and (raid.way_target == Village.hall(sim)) == bool(npc.get("post", false))
+
+## People who stand idle look round to the side where the torches are.
+func show_worry(npc: Dictionary, public: Dictionary) -> void:
+	var sim: RefCounted = _simulation.get_ref()
+	var raid: Dictionary = sim.data.first_raid
+	if raid.state != "scheduled" or not raid.has("side") or public.has("facing_x") or public.has("snow") or npc.get("working", false):
+		return
+	if posmod(str(npc.get("name", "")).hash() + int(sim.clock / LOOK_SECONDS), 3) != 0:
+		public.facing_x = raid.side[0]
+		public.facing_y = raid.side[1]
 
 static func pending(raid: Dictionary) -> int:
 	return maxi(0, int(raid.size) - int(raid.get("spawned_count", raid.size)))
@@ -217,6 +259,7 @@ func start_raid(sim: RefCounted, raid: Dictionary, minute: int) -> void:
 	# The post may be won or lost after the lookouts have spoken. The raid then goes elsewhere, and that crossing is not on its way.
 	if raid.get("way_target", altar) != altar:
 		raid.way = {}
+		raid.erase("side")
 	raid.size = _group_size(sim, raid)
 	var engine_count := Engines.train(int(raid.wave)).size()
 	var first_count := mini(int(raid.size), _active_limit - engine_count)
@@ -252,7 +295,13 @@ func _gather_fronts(sim: RefCounted, raid: Dictionary, center: Dictionary, targe
 	if desired > 1 and not raid.has("spawned_count"):
 		var crew_count := Engines.train(int(raid.wave)).size() * Engines.CREW
 		share = clampi(maxi(share, crew_count + 1), 1, count - desired + 1)
-	var primary: Array[Vector2i] = march.gather(self, sim, raid.id, center, approach, share, blockers, way)
+	var primary: Array[Vector2i] = []
+	if way.is_empty() and raid.has("side"):
+		# The scouts have already been seen on this side.
+		var side := Vector2i((Vector2(raid.side[0], raid.side[1]) * 100.0).round())
+		primary = march.gather(self, sim, raid.id, center, approach, share, blockers, {}, March.direction_of(side))
+	if primary.is_empty():
+		primary = march.gather(self, sim, raid.id, center, approach, share, blockers, way)
 	if primary.is_empty():
 		return []
 	var main_direction := March.direction_of(primary[0] - anchor)
@@ -748,15 +797,8 @@ func plan_wall_guard(id: String, post_id: String) -> bool:
 func tick_guard(id: String, npc: Dictionary, interval: float) -> bool:
 	var sim: RefCounted = _simulation.get_ref()
 	var route_id := "guard/" + id
-	if npc.has("raid_recover_at"):
-		if sim.clock < float(npc.raid_recover_at):
-			npc.state = "downed"
-			npc.working = false
-			npc.swing = false
-			return true
-		npc.health = float(npc.get("max_health", 100.0))
-		npc.erase("raid_recover_at")
-		npc.state = "idle"
+	if npc.has("raid_recover_at") and Wounded.waits(sim, id, npc):
+		return true
 	if npc.has("fort_order") and not npc.has("fort_stand"):
 		var post: Dictionary = sim.data.buildings.get(npc.fort_order, {})
 		if post.get("owner") != npc.owner or sim.Fortifications.deck_height(post) <= 0.0 \
@@ -883,10 +925,7 @@ func damage_guard(sim: RefCounted, npc: Dictionary, damage: float) -> void:
 	if npc.health <= 0.0:
 		var id := str(sim.data.npcs.find_key(npc))
 		sim.RaidStats.defender(sim.data.first_raid, id, npc, false)
-		npc.raid_recover_at = sim.clock + Rules.GUARD_RECOVERY
-		npc.state = "downed"
-		npc.working = false
-		npc.swing = false
+		Wounded.fall(sim, npc)
 
 func hit(id: String, damage: float, attacker_position: Vector2, ranged := false, weapon := "", source := "", device := "") -> String:
 	var sim: RefCounted = _simulation.get_ref()
@@ -919,6 +958,7 @@ func hit(id: String, damage: float, attacker_position: Vector2, ranged := false,
 		pending[id] = {"x": where.x, "y": where.y, "items": loot}
 		raid.loot_pending = pending
 	sim.mark_slain(id, where)
+	Traces.raider_fell(sim, id, where)
 	sim.data.bandits.erase(id)
 	forget_actor_route(id)
 	if Bosses.is_boss(variant):
@@ -949,6 +989,8 @@ func finish_raid(sim: RefCounted, raid: Dictionary, repelled: bool) -> void:
 		sim.RaidRewards.award(sim, raid)
 		sim.newcomers.raid_repelled(raid)
 	raid.completed_at = sim.clock
+	Traces.raid_over(sim, raid)
+	Wounded.raid_over(sim)
 	sim.RaidStats.finish(sim, raid, repelled)
 	raid.erase("stones")
 	raid.erase("missiles")

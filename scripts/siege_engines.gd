@@ -6,6 +6,7 @@ extends RefCounted
 const Clans = preload("res://scripts/clans.gd")
 const Scenarios = preload("res://scripts/raid_scenarios.gd")
 const Placement = preload("res://scripts/building_placement.gd")
+const Traces = preload("res://scripts/battle_traces.gd")
 const KINDS := {
 	"ram": {
 		"ru": "Таран «Зубр»", "en": "Aurochs Ram",
@@ -374,6 +375,7 @@ static func advance_stones(raids: RefCounted, sim: RefCounted, raid: Dictionary,
 		var spot := Vector2(stone.spots[0][0], stone.spots[0][1])
 		var radius := float(stone.radius)
 		sim.emit_world_sound("stone-break", spot)
+		Traces.leave(sim, Traces.CRATER, spot)
 		for id: String in sim.sessions.values():
 			if sim.data.players.has(id) and raids.point(sim.data.players[id]).distance_to(spot) <= radius:
 				sim.damage_player(id, float(stone.power) * Clans.bonus(sim.clan_of(sim.settlement_owner(id)), "raid_damage"))
