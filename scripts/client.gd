@@ -210,6 +210,7 @@ const RESULTS := {
 	"trader_needs_bandage": ["Коробейнику нужен бинт или снадобье. Бинт делается в инвентаре: 2 волокна и 1 трава.", "The peddler needs a bandage or a remedy. Craft a bandage in the inventory: 2 fiber and 1 herb."],
 	"trader_joined": ["Коробейник идёт жить в деревню. Каждое утро он будет приносить товар на общий склад.", "The peddler is on his way to live in the village. He will bring goods to the shared warehouse every morning."],
 	"refugee_welcomed": ["Беженец принят и идёт к своему дому. Он появится в книге у алтаря.", "The refugee is taken in and walks to the new home. You will find them in the altar ledger."],
+	"couple_welcomed": ["Асылбек и Гульжан остаются! Идут к своей избе и спорят, чья она.", "Asylbek and Gulzhan stay! They walk to their cottage and argue whose it is."],
 	"refugee_gone": ["Беженцы уже уходят.", "The refugees are already leaving."],
 	"guest_beds": ["Нет свободной избы. Достройте избу поселенца и позовите снова.", "There is no free cottage. Finish a settler’s cottage and ask again."],
 	"guest_limit": ["Деревня больше никого не вместит.", "The village cannot hold any more people."],

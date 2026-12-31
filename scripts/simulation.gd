@@ -2543,7 +2543,8 @@ func accept_rescued_resident(owner: String, captive: Dictionary) -> String:
 		population += 1
 		var home_id := str(npc.get("home", ""))
 		occupied[home_id] = int(occupied.get(home_id, 0)) + 1
-	if population >= int(Clans.bonus(clan_of(owner), "residents", Clans.BASE_RESIDENTS)):
+	# Asylbek and Gulzhan only need a house: the limit of the settlement is for the others.
+	if population >= int(Clans.bonus(clan_of(owner), "residents", Clans.BASE_RESIDENTS)) and not captive.has("persona"):
 		return "beds"
 	var homes: Array[String] = []
 	for id: String in by_owner.get(owner, []):
@@ -2577,7 +2578,7 @@ func send_rescued_resident(owner: String, captive: Dictionary, home: String, sta
 		"state": "idle", "carried": 0, "worked": 0, "delivered": 0, "bag": Pack.new_bag(),
 	}
 	# `look` names the record whose face this person had before.
-	for field: String in ["craft", "look"]:
+	for field: String in ["craft", "look", "temper", "persona", "spouse"]:
 		if captive.has(field):
 			data.npcs[npc_id][field] = captive[field]
 	if Village.is_near(self, Vector2(destination)):
@@ -3301,7 +3302,7 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 func spatial_npc(npc: Dictionary) -> Dictionary:
 	var public := {}
 	for field in ["owner", "name", "x", "y", "health", "max_health", "role", "state", "job_status", "carried", "worked", "delivered",
-			"home", "tool", "clothing", "working", "swing", "fighter", "craft", "look", "fort_height", "fort_stand", "fort_order"]:
+			"home", "tool", "clothing", "working", "swing", "fighter", "craft", "look", "temper", "persona", "volunteer", "fort_height", "fort_stand", "fort_order"]:
 		if npc.has(field):
 			public[field] = npc[field]
 	if npc.has("fighter"):
@@ -3317,6 +3318,7 @@ func spatial_npc(npc: Dictionary) -> Dictionary:
 	if state in ["build", "repair"] or (assisting and npc.get("working", false)):
 		public.building_work = true
 	Workers.Routine.show(npc, public)
+	worker_system.couple.show(self, npc, public)
 	Wounded.show(npc, clock, public)
 	raid.show_worry(npc, public)
 	return public

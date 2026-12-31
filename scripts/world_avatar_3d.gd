@@ -50,6 +50,7 @@ const ROLE_TOOLS := {
 	"guard": "spear", "swordsman": "iron_sword", "archer": "bow", "hunter": "bow", "miner": "pickaxe", "lumberjack": "axe",
 	"farmer": "fork", "smith": "hammer", "cook": "ladle", "medic": "basket", "fisher": "rod", "builder": "hammer",
 	"commander": "iron_sword", "rival": "raid_axe", "sentry": "spear", "enforcer": "iron_sword", "elshibek": "iron_sword",
+	"gulzhan": "ladle",
 }
 # What a role carries on the left arm besides the weapon.
 const OFFHAND := {"shieldman": "raid_shield"}

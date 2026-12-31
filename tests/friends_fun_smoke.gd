@@ -8,6 +8,7 @@ const Foes = preload("res://tests/foe_fixture.gd")
 const Fallen = preload("res://scripts/fallen_heroes.gd")
 const Teamwork = preload("res://scripts/teamwork.gd")
 const Drifts = preload("res://scripts/snow_drifts.gd")
+const Rescuers = preload("res://scripts/resident_rescuers.gd")
 const Wounded = preload("res://scripts/wounded_guards.gd")
 const Prediction = preload("res://scripts/player_prediction.gd")
 const STEP := 0.05
@@ -200,7 +201,11 @@ func _check_carry_guard() -> void:
 	_check(sim.save() == OK and not npc.has("carried_by"), "nothing of it goes into the save")
 	_check(sim.command(1, "lift", [guard]) == "guard_lifted" and sim.teamwork.load_of(hero).is_empty(), "the other key lays them down and helps them up at once")
 	sim.raid.damage_guard(sim, npc, 5000.0)
+	var soul := {"owner": npc.owner, "temper": "kind", "x": npc.x, "y": npc.y}
+	var rescuers := Rescuers.new()
+	_check(rescuers._find(sim, "soul", soul).get("id", "") == guard, "a kind resident comes to a defender on the ground")
 	sim.command(1, "carry", [guard])
+	_check(rescuers._find(sim, "soul", soul).is_empty(), "but does not run after one whom a hero carries")
 	sim.clock += 0.5
 	sim.command(1, "carry", [guard])
 	Wounded.raid_over(sim)

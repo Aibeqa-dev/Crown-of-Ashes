@@ -17,6 +17,7 @@ const Wildlife = preload("res://scripts/wildlife_catalog.gd")
 const Royal = preload("res://art/royal/royal.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Newcomers = preload("res://scripts/newcomers.gd")
+const Tempers = preload("res://scripts/tempers.gd")
 const ClanUI = preload("res://scripts/clan_ui.gd")
 const GOLD := Royal.GOLD
 const BONE := Royal.BONE
@@ -33,6 +34,8 @@ const JOBS := {
 const ZONE_JOBS := ["pickup"]
 const ROLES := {"builder": ["Зодчий", "Mason"], "lumberjack": ["Дровосек", "Woodcutter"], "guard": ["Дозорный", "Watchman"]}
 const STATUS := {
+	"helping_wounded": ["Спешит на помощь раненому", "Hurries to a wounded defender"],
+	"spat": ["Семейный скандал", "A family quarrel"],
 	"idle": ["Нет поручения", "No assignment"], "working": ["Работает", "Working"],
 	"moving": ["В пути", "On the way"], "arriving": ["Идёт в поселение", "Approaching the settlement"],
 	"gathering": ["Добывает ресурс", "Gathering"], "picking_up": ["Подбирает предметы", "Picking up"],
@@ -481,6 +484,8 @@ func _render_resident() -> void:
 		return
 	gear_toggle.set_pressed_no_signal(bool(npc.get("auto_gear", false)))
 	var lines := PackedStringArray()
+	if npc.has("temper"):
+		lines.append(_t("Характер · %s. %s", "Temper · %s. %s") % [Tempers.title(npc.temper, language), Tempers.about(npc.temper, language)])
 	if npc.has("craft"):
 		lines.append(_t("Ремесло · %s. %s", "Craft · %s. %s") % [Newcomers.craft_title(npc.craft, language), Newcomers.craft_about(npc.craft, language)])
 	var tool := str(npc.get("tool", ""))

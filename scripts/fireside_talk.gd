@@ -5,6 +5,7 @@ extends Node3D
 const Motion = preload("res://scripts/snow_motion_3d.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Lines = preload("res://scripts/hero_lines.gd")
+const Tempers = preload("res://scripts/tempers.gd")
 
 ## What a person does changes every few seconds, for everybody at another moment and in all games at the same one.
 const TURN_SECONDS := 6.0
@@ -30,6 +31,40 @@ const TALKS := [
 	[["Дома-то как хорошо.", "Да, теперь это дом."], ["It's good to be home.", "Yes, this is home now."]],
 	[["Хорошо сидим.", "Подкинь-ка дров."], ["This is nice.", "Put some wood on."]],
 ]
+## What a person of this temper begins with. Anybody can answer.
+const TEMPER_TALKS := {
+	Tempers.MERRY: [
+		[["Знаете, почему варвары злые? Каша без соли!", "Ха! Послать им соли, что ли?"], ["Know why raiders are angry? No salt in the porridge!", "Ha! Shall we send them some?"]],
+		[["Свинья вчера на меня смотрела. С жалостью.", "Она в людях разбирается!"], ["The pig looked at me yesterday. With pity.", "She knows people!"]],
+		[["Кто громче храпит, тот ночью и сторожит!", "Тогда варвары к нам и не сунутся."], ["The loudest snorer keeps the watch!", "Then no raider will come near."]],
+	],
+	Tempers.COWARD: [
+		[["А вдруг они ночью придут?", "Спи. Стража не спит."], ["What if they come at night?", "Sleep. The guards are awake."]],
+		[["Вы слышали? Ветка хрустнула!", "Это я дрова ломаю."], ["Did you hear? A branch snapped!", "It's me, breaking firewood."]],
+	],
+	Tempers.BRAVE: [
+		[["В следующий раз сам вожак от нас побежит!", "Ты только голову береги."], ["Next time their chief will run from us!", "Just mind your head."]],
+		[["Шрам украшает.", "Два шрама тоже хватит."], ["A scar looks good.", "Two are enough, though."]],
+	],
+	Tempers.GRUMPY: [
+		[["Дым, как всегда, в мою сторону.", "Так пересядь к нам поближе!"], ["The smoke always comes my way.", "Then come and sit closer!"]],
+		[["Шумите тут. Завтра вставать.", "И тебе доброго вечера."], ["So much noise. We rise early.", "Good evening to you too."]],
+	],
+	Tempers.KIND: [
+		[["Кому добавки? Не стесняйтесь.", "Мне! И погуще."], ["Who wants more? Don't be shy.", "Me! The thick part."]],
+		[["Замёрзли? Возьмите моё одеяло.", "Золотая ты душа."], ["Are you cold? Take my blanket.", "You have a heart of gold."]],
+	],
+	Tempers.HENPECKED: [
+		[["Жена сегодня только раз ударила. Любит!", "Счастливый ты человек."], ["My wife hit me only once today. That's love!", "You are a lucky man."]],
+		[["Суп у моей Гульжан лучший на свете!", "И рука самая тяжёлая."], ["My Gulzhan makes the best soup in the world!", "And has the heaviest hand."]],
+	],
+	Tempers.BOSSY: [
+		[["Мой-то сегодня сам дров принёс!", "Чудеса! Не заболел?"], ["Mine brought firewood by himself today!", "A miracle! Is he ill?"]],
+		[["Ворчу на него, а без него тоскливо.", "Все мы так."], ["I grumble at him, yet I miss him when he's gone.", "So do we all."]],
+	],
+}
+const TEMPER_CHANCE := 0.55
+const MERRY_LAUGH := 0.85
 const WINTER_TALKS := [
 	[["Ну и мороз.", "Двигайся ближе к огню."], ["What a frost.", "Come closer to the fire."]],
 	[["Дров до весны хватит?", "Если беречь, хватит."], ["Will the firewood last till spring?", "If we are careful."]],
@@ -40,6 +75,10 @@ var _voices: RefCounted
 var _column := 0
 var _winter := false
 var _mourning := false
+## Everybody falls silent and looks on while a married couple quarrels, see resident_lines.gd.
+var hushed := false
+var _tempers: Dictionary[String, String] = {}
+var _by_merry := false
 var _tune_in := 9.0
 var _tune_left := 0.0
 var _clock := 0.0
@@ -57,11 +96,16 @@ func setup(entities: Dictionary, voices: RefCounted) -> void:
 	_voices = voices
 	_rng.randomize()
 
-static func clip_of(id: String, time: float, mourning := false) -> StringName:
+static func clip_of(id: String, time: float, mourning := false, temper := "") -> StringName:
 	if mourning:
 		return Motion.SIT
 	var turn := floori(time / TURN_SECONDS + float(posmod(id.hash(), 100)) / 100.0)
-	match posmod(hash([id, turn]), 5):
+	var turns := posmod(hash([id, turn]), 5)
+	if temper == Tempers.MERRY and turns == 4:
+		return Motion.TALK
+	if temper == Tempers.GRUMPY and turns == 3:
+		return Motion.SIT
+	match turns:
 		0, 1:
 			return Motion.EAT
 		2, 3:
@@ -72,6 +116,9 @@ func observe(frame: Dictionary, language: String) -> void:
 	_column = 0 if language == "ru" else 1
 	_winter = Calendar.is_winter(float(frame.get("calendar_time", 0.0)))
 	_mourning = frame.get("mourning", false)
+	_tempers.clear()
+	for id: String in frame.get("npcs", {}):
+		_tempers["npcs:" + id] = frame.npcs[id].get("temper", "")
 
 ## The words over somebody's head right now, or nothing.
 func spoken() -> String:
@@ -92,13 +139,13 @@ func advance(delta: float, zoom: float) -> void:
 	for key: String in _entities:
 		if key.begins_with("npcs:") and _entities[key].labor in Motion.SEATED:
 			_seated[key] = true
-	if _mourning:
+	if _mourning or hushed:
 		_answer = {}
 		return
 	if not _answer.is_empty():
 		if _seated.has(_answer.by):
 			_say(_answer.by, _answer.text)
-			if _rng.randf() < LAUGH_CHANCE and _tune_left <= 0.0:
+			if _rng.randf() < (MERRY_LAUGH if _by_merry else LAUGH_CHANCE) and _tune_left <= 0.0:
 				_voices.laugh(_entities[_answer.by].target, SHOWN_SECONDS * 0.7)
 		_answer = {}
 		_next = _clock + SHOWN_SECONDS + _rng.randf_range(PAUSE.x, PAUSE.y)
@@ -117,11 +164,20 @@ func advance(delta: float, zoom: float) -> void:
 		_tune_left = TUNE_SECONDS
 		_voices.hum(_entities[people[_rng.randi() % people.size()]])
 	var first: String = people[_rng.randi() % people.size()]
+	# Somebody merry talks more than the others, and somebody grumpy less.
+	if _tempers.get(first, "") not in [Tempers.MERRY, Tempers.HENPECKED]:
+		var second: String = people[_rng.randi() % people.size()]
+		if _tempers.get(first, "") == Tempers.GRUMPY or _tempers.get(second, "") == Tempers.MERRY:
+			first = second
 	var others := people.filter(func(key: String) -> bool:
 		return key != first and _entities[key].target.distance_to(_entities[first].target) <= COMPANY)
 	if others.is_empty():
 		return
+	var temper: String = _tempers.get(first, "")
+	_by_merry = temper == Tempers.MERRY
 	var talks: Array = TALKS + WINTER_TALKS if _winter else TALKS
+	if TEMPER_TALKS.has(temper) and _rng.randf() < TEMPER_CHANCE:
+		talks = TEMPER_TALKS[temper]
 	var pick := _rng.randi() % talks.size()
 	if pick == _last:
 		pick = (pick + 1) % talks.size()

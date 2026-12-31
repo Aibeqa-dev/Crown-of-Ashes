@@ -59,6 +59,7 @@ const TrapFires = preload("res://scripts/trap_fires_3d.gd")
 const BuildingDamage = preload("res://scripts/building_damage_3d.gd")
 const HeroLines = preload("res://scripts/hero_lines.gd")
 const FiresideTalk = preload("res://scripts/fireside_talk.gd")
+const ResidentLines = preload("res://scripts/resident_lines.gd")
 const Routine = preload("res://scripts/resident_routine.gd")
 const Drawbridge = preload("res://scripts/drawbridge.gd")
 const Bridge3D = preload("res://scripts/drawbridge_3d.gd")
@@ -166,6 +167,9 @@ const FIGHTER_DELAY := 0.20
 ## Metres a second at which a hero on wall stairs follows land that has just changed its height.
 const CLIMB_SETTLE_SPEED := 0.7
 const RUN_PACE := 3.4
+const LADLE_DB := -9.0
+const LADLE_DELAY := 0.22
+const LADLE_PITCH := 1.5
 
 var spawner := Spawner.new(self)
 var strikes := Casts.new(self)
@@ -280,6 +284,7 @@ var _trap_fires := TrapFires.new()
 var _building_damage := BuildingDamage.new()
 var _hero_lines := HeroLines.new()
 var _fireside := FiresideTalk.new()
+var _resident_lines := ResidentLines.new()
 var _moss: StandardMaterial3D
 var _leaves := FlyingLeaves.new()
 var _flock := BirdFlock.new()
@@ -353,6 +358,9 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	_fireside.name = "FiresideTalk"
 	_fireside.setup(_entities, sounds.voices)
 	add_child(_fireside)
+	_resident_lines.name = "ResidentLines"
+	_resident_lines.setup(_entities, _ladle_falls)
+	add_child(_resident_lines)
 	trench_works.tile = _surface_tile
 	trench_works.ground = _ground
 	trench_works.puff = func(at: Vector3) -> void:
@@ -675,6 +683,9 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 	sounds.observe(previous, snapshot, own_id, _language)
 	_hero_lines.observe(snapshot, _language)
 	_fireside.observe(snapshot, _language)
+	_resident_lines.observe(snapshot, own_id, _language)
+	_fireside.hushed = _resident_lines.quarrels()
+	_battlefield.language = _language
 	_omens.observe(snapshot)
 	_battlefield.observe(snapshot, own_id, _surface_revision)
 	selection._prune_strategy_selection()
@@ -903,6 +914,8 @@ func _process(delta: float) -> void:
 	_hero_lines.advance(delta, camera.size)
 	_fireside.visible = not quiet
 	_fireside.advance(delta, camera.size)
+	_resident_lines.visible = not quiet
+	_resident_lines.advance(delta, camera.size)
 	trench_works.advance()
 	river.survey(_camera_center, _surface_revision, _reduced_motion)
 	river.advance(delta)
@@ -1852,7 +1865,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	if entity.group == "bandits" and data.get("state", "") == "sit":
 		entity.labor = SnowMotion.SIT
 	elif entity.group == "npcs" and data.get("job_status") == Routine.AT_FIRE:
-		entity.labor = FiresideTalk.clip_of(entity.id, float(_frame.get("game_time", 0.0)), _frame.get("mourning", false))
+		entity.labor = FiresideTalk.clip_of(entity.id, float(_frame.get("game_time", 0.0)), _frame.get("mourning", false), data.get("temper", ""))
 	var hand := "hammer" if entity.labor == &"Build" and held != Sim.Items.TORCH else ("" if entity.lifting or entity.labor in SnowMotion.SEATED else held)
 	entity.held_item = hand
 	if player:
@@ -1873,6 +1886,14 @@ func _play_aim(entity: Dictionary, data: Dictionary, aiming: bool) -> void:
 	animation.speed_scale = 1.0
 	var bow: bool = entity.spec == "bowman"
 	Motion.play(animation, &"Shoot" if bow else &"Attack", false, 0.10, (BOW_LOOSED if bow else TORCH_LOOSED) / maxf(0.1, float(data.aim)), true)
+
+## Gulzhan hits her husband. It is a scene and no fight, so there is neither blood nor a health bar.
+func _ladle_falls(wife: Dictionary, husband: Dictionary) -> void:
+	if is_instance_valid(wife.animation):
+		_play_actor_swing(wife.animation, &"Attack")
+	motion.play_hit(husband)
+	sounds.play_at("wood-chop", husband.target, LADLE_DB, sounds.WORK, LADLE_DELAY, LADLE_PITCH)
+	sounds.voices.laugh(husband.target, 1.1)
 
 func _ring_shield(entity: Dictionary) -> void:
 	if _reduced_motion:

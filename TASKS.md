@@ -6,6 +6,12 @@
 - Критерии: по клавише V друг взлетает на свой забор без лестницы и может спрыгнуть; раненого героя или стражника можно унести из боя; толчок сбрасывает варвара в ров или в ловушку; всё видно обоим игрокам. Протокол 89 (88 занят в WIN-125), JSON v16 прежний, соединение и проверка попаданий не менялись.
 - Проверено 2026-12-31 в облаке: полный прогон 140 из 140, затем смена номера протокола и friends_fun_smoke, character_network_smoke, unused_code_smoke; две игры по сети с отрисовкой прошли все три дела у обоих игроков. После слияния с main (PR 125) 140 из 141, trench_smoke превысила предел шага под нагрузкой (443 мс при пределе 400) и отдельно прошла. На настоящей видеокарте и через Steam не проверено.
 
+## PEOPLE-125 · Характеры жителей, Асылбек и Гульжан
+
+- На проверке. Ветка claude/resident-characters от claude/atmosphere (PR 122, уже в main), просьба Айбека 2026-12-31. Новые scripts/tempers.gd, married_couple.gd, couple_lines.gd, resident_rescuers.gd, resident_lines.gd, модели art/ash/people/asylbek и gulzhan. Затронуты worker_system, resident_priorities, resident_routine, raid_system, wounded_guards, newcomers, simulation, fireside_talk, battlefield_3d, world_view_3d, view_models, world_models_3d, world_avatar_3d, world_voices, world_news, resident_book_ui, проверки и документы.
+- Критерии: у каждого жителя характер, который виден в набег, у костра, в книге и на могиле; Асылбек с женой приходят утром после второй волны, живут в одной избе и ссорятся на отдыхе без потери здоровья. Протокол и JSON v16 от этой работы не менялись, новые поля необязательны.
+- tempers_smoke и married_couple_smoke проверяют правила, tests/residents_view.gd ведёт две игры по сети: оба игрока видят одну и ту же ссору, полоски здоровья над Асылбеком нет. Полный прогон без окна 140 из 141, trench_smoke не уложилась во время и отдельно прошла 3 раза из 3. После слияния с main (PR 125) 142 из 142. Характеры, помощь раненым и супруги занимают на шаге жителей 0,11 мс в тихий день и 0,20 мс в набег при 30 жителях (облако). Скорость на видеокарте не измерена.
+
 ## WIN-125 · Победа и итоги партии
 
 - На проверке. Ветка claude/victory-and-results от claude/atmosphere (PR 122) и main (92913f6), просьба Айбека 2026-12-31. Новый scripts/chronicle.gd, затронуты game_over, game_over_screen, raid_rules, raid_scenarios, raid_bosses, siege_engines, raid_system, simulation, client, world_news. Протокол 88, сохранения v16.

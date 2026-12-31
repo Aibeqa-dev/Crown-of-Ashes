@@ -63,6 +63,12 @@ static func lift(sim: RefCounted, helper: String, id: String) -> String:
 	sim.emit_world_sound("level-up", to)
 	return "guard_lifted"
 
+## Another resident has helped, see resident_rescuers.gd.
+static func lift_by_resident(sim: RefCounted, npc: Dictionary) -> void:
+	_rise(npc, HEALTH_SHARE)
+	sim.Chronicle.add(sim, "", "saved")
+	sim.emit_world_sound("level-up", sim.position(npc))
+
 ## The raid is over, so nobody dies of these wounds any more.
 static func raid_over(sim: RefCounted) -> void:
 	for npc: Dictionary in sim.data.npcs.values():
@@ -112,8 +118,11 @@ static func _bury(sim: RefCounted, id: String, npc: Dictionary) -> void:
 	var place := _free_place(sim, list, Vector2i(sim.position(npc if middle.is_empty() else middle).round()))
 	if list.size() >= MOST_GRAVES:
 		list.pop_front()
-	list.append({"name": npc.name, "at": sim.calendar_time(), "x": place.x, "y": place.y})
-	sim.data.first_raid.get_or_add("lost", []).append({"name": npc.name, "x": place.x, "y": place.y})
+	var grave := {"name": npc.name, "at": sim.calendar_time(), "x": place.x, "y": place.y}
+	if npc.has("temper"):
+		grave.temper = npc.temper
+	list.append(grave)
+	sim.data.first_raid.get_or_add("lost", []).append(grave.duplicate())
 	# The whole village knows where its dead lie.
 	for history: Dictionary in sim.data.exploration.values():
 		Fog.survey(history, [Vector3i(place.x, place.y, KNOWN_AROUND)], Fog.world_limits(sim.world))
