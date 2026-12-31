@@ -1038,7 +1038,7 @@ func equip_delivered(carrier: Dictionary, recipient: Dictionary, item: String) -
 	var field := ""
 	if item in Pack.GARMENTS:
 		field = "clothing"
-	elif Items.base_item(item) in Items.TOOLS and (str(recipient.tool).is_empty() or needs_tool(recipient, item)):
+	elif Items.base_item(item) in Items.TOOLS and item != Items.TORCH and (str(recipient.tool).is_empty() or needs_tool(recipient, item)):
 		field = "tool"
 	if field.is_empty() or recipient[field] == item:
 		return

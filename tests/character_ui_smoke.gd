@@ -266,12 +266,11 @@ func _confirm_character(client: Node, character: Dictionary, mode: String) -> bo
 	if not _check(matches, "refresh the preview to match the character appearance"):
 		return false
 	editor.create_button.pressed.emit()
-	var expect := "worlds" if mode == "solo" else "network"
+	var expect := "new_world" if mode == "solo" else "network"
 	return _check(client.menu.page == expect and client.own_id.is_empty(), "confirm the character and show " + expect + " before entering the world")
 
 func _delete_solo_world(client: Node, id: String, keep: String) -> bool:
-	client.menu.play_button.pressed.emit()
-	client.menu.editor.create_button.pressed.emit()
+	client.menu.worlds_button.pressed.emit()
 	for index: int in client.menu.worlds.size():
 		if client.menu.worlds[index].id != id:
 			continue
@@ -300,7 +299,10 @@ func _delete_solo_world(client: Node, id: String, keep: String) -> bool:
 func _continue_world(client: Node, id: String) -> bool:
 	if not _check(client.menu.page == "title" and not client.menu.continue_button.disabled, "Continue is available from the title with saves"):
 		return false
-	client.menu.continue_button.pressed.emit()
+	if client.menu.latest.id == id:
+		client.menu.continue_button.pressed.emit()
+		return true
+	client.menu.worlds_button.pressed.emit()
 	if client.menu.page == "worlds":
 		for index in range(client.menu.worlds.size()):
 			if client.menu.worlds[index].id == id:

@@ -202,7 +202,9 @@ func describe(item: String) -> String:
 		if not Pack.RECIPES.has(item):
 			sections.append(_t("Рецепта изготовления нет.", "No crafting recipe."))
 	var maximum := Items.weapon_max_uses(item)
-	if maximum > 0:
+	if item == Items.TORCH:
+		sections.append(_t("Горит %d мин, пока он в руке. Убранный в сумку не тратится.", "Burns for %d min while in the hand. Put away, it does not burn down.") % (maximum / 60))
+	elif maximum > 0:
 		sections.append(_t("Прочность нового предмета — %d. Когда полоска под значком опустеет, предмет сломается.",
 			"Durability when new — %d. The item breaks when the bar beneath its icon runs out.") % maximum)
 	var products := PackedStringArray()

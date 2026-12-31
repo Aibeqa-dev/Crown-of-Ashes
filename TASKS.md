@@ -5,6 +5,17 @@
 - На проверке. Ветка claude/atmosphere от main (4cae6eb), просьба Айбека 2026-12-31 «делай всё потом оптимизируй». Новые scripts/battle_traces.gd, wounded_guards.gd, raid_omens_3d.gd, battlefield_3d.gd, damp_ground.gd, проверка tests/atmosphere_smoke.gd и снимки tests/atmosphere_views.gd, звуки лая, смеха и напева. Затронуты raid_system, resident_priorities, worker_system, siege_engines, ruins, simulation, player_report, fog_of_war_manager, fireside_talk, world_voices, world_view_3d, forward_look_3d, mist.gdshader и документы.
 - Критерии: рог, факелы и лай до набега, жители без оружия прячутся; следы боя убирают через день; раненого можно поднять за минуту, погибший лежит в могиле с именем; туман только утром, пепел только у пожара. Протокол 87 и JSON v16 прежние, новые поля сохранения необязательны.
 - atmosphere_smoke проверяет бегство, следы, раненых, могилы и сохранение; `tests/atmosphere_views.gd` снимает факелы, поле боя, могилы, туман и пепел. Полный прогон без окна 135 из 136, gate_smoke отдельно прошла 3 раза из 3; с картинкой 3 из 3. Снимок мира для следующего гостя (облако, набег из 65 варваров, вместе с новыми полями) 1,61 → 1,49 мс, в тихий день 1,79 → 1,62 мс. Видеокарта после правок не измерена: на RTX 3050 раньше такие туман и отражённый свет экономили около 0,5 и 0,85 мс на кадр из 10,5.
+## MENU-120 · Новое главное меню
+
+- На проверке. Ветка claude/new-menu от claude/remove-porthole (PR 119), просьба Айбека 2026-12-31, вид выбран им по макету. Затронуты launch_menu, menu_landscape, client, character_profiles, новые world_card, world_card_list и world_summary, проверки и CHANGELOG.
+- Критерии: последний мир открывается с первой кнопки, на карточках день, волна и дата; сперва персонаж, потом мир; герой на фоне не закрыт; все страницы помещаются на экран на двух языках. Протокол 87 и JSON v16 прежние.
+- main_menu_smoke проверяет порядок миров, карточки, кнопки, даты и размер страниц; character_ui_smoke проходит меню от начала до сетевой игры; `tests/menu_views.gd` снимает страницы.
+
+## TORCH-124 · Факел в руку
+
+- На проверке. Ветка claude/hand-torch от main (4b0e3c2), просьба Айбека 2026-12-31. Затронуты inventory_system, pack_inventory, simulation, settlement_services, resident_jobs, held_item_3d, hearths_3d, character_preview_3d, world_view_3d, world_models_3d, world_news, client, окна инвентаря, сундука и жителя, item_guide, art/nature/flame.*, relief.gd, значок hand_torch и документы.
+- Критерии: рецепт без мастерской; горит 180 секунд настоящего времени только в руке; светит у всех игроков; тепло слабее костра, зимой меньше; остаток переживает сохранение. Протокол 87 и JSON v16 прежние.
+- hand_torch_smoke проверяет рецепт, горение, воду, тепло, жителей и сохранение; `tests/hand_torch_view.gd` снимает две игры рядом. На настоящей видеокарте не проверялся.
 
 ## SOUND-118 · Птицы слышны только в пролёте стаи
 
