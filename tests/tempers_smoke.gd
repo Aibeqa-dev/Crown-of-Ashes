@@ -171,6 +171,7 @@ func check_helper() -> void:
 		live(STEP)
 		helped = helped or helper.job_status == Rescuers.HELPING
 	_check(helped and not brave.has("raid_recover_at") and float(brave.health) > 0.0, "the kind soul lifts the wounded: %s" % helper.job_status)
+	_check(sim.Chronicle.results(sim).village.saved == 1, "the results of the game remember it")
 	live(1.0)
 	_check(helper.get("priority") == "shelter", "and hides after that")
 	calm()

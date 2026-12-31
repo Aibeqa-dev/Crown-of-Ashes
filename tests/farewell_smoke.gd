@@ -27,6 +27,7 @@ func _run() -> void:
 		_lose_a_guard()
 		await _watch()
 		await _interrupt()
+		await _win()
 	client.session.close()
 	for suffix in ["", ".bak"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(saved + suffix))
@@ -96,6 +97,29 @@ func _interrupt() -> void:
 	sim.intents[client.own_id].combat_hits = int(sim.intents[client.own_id].get("combat_hits", 0)) + 1
 	_check(await _until(func() -> bool: return not client.farewell.active, 1.5), "a blow ends it at once")
 	_check(client.hud.visible and not client.view.quiet, "and the hero can fight")
+
+## The results of a victory wait for the end of the farewell, even if a friend has already let the world go on.
+func _win() -> void:
+	var results: Control = client.game_over_screen
+	_start_raid("raid-final")
+	sim.data.first_raid.merge({"scenario": "final", "day": 30, "lost": [{"name": "Радим", "x": 40.0, "y": 40.0}]}, true)
+	await _until(func() -> bool: return client.news.observed_raid_id == "raid-final", 5.0)
+	sim.raid.finish_raid(sim, sim.data.first_raid, true)
+	if not _check(await _until(func() -> bool: return client.frame.has("victory"), 12.0), "the great assault is won"):
+		return
+	await _until(func() -> bool: return false, 1.0)
+	_check(client.farewell.active and not results.visible, "the farewell comes before the results")
+	_check(await _until(func() -> bool: return not client.farewell.active, 12.0), "the farewell ends while the world stands still")
+	_check(await _until(func() -> bool: return results.visible, 1.0) and not client.view.quiet, "and the results follow")
+	results.dismiss()
+	client.farewell.remember([{"name": "Радим", "x": 40.0, "y": 40.0}], "ru")
+	client.farewell._waited = Farewell.PAUSE
+	_check(await _until(func() -> bool: return client.farewell.active, 1.0), "the farewell of a friend")
+	await _until(func() -> bool: return false, 1.0)
+	sim.command(1, "play_on", [])
+	await _until(func() -> bool: return not client.frame.has("victory"), 2.0)
+	_check(client.farewell.active and not results.visible, "a friend plays on, and the farewell is not disturbed")
+	_check(await _until(func() -> bool: return results.visible, 16.0) and client.news.others_play_on, "the results are still shown")
 
 func _shoot(title: String) -> void:
 	if folder.is_empty():

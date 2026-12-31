@@ -62,8 +62,11 @@ static func is_boss(variant: Variant) -> bool:
 	return variant is String and BOSSES.has(variant)
 
 ## Who leads the raid of this strength. Leaders take turns and come back stronger.
-static func leaders(wave: int) -> Array[String]:
+static func leaders(wave: int, scenario := "") -> Array[String]:
 	var found: Array[String] = []
+	if scenario == Scenarios.FINAL:
+		found.assign(ORDER)
+		return found
 	if wave >= FIRST_WAVE:
 		found.append(ORDER[(wave - FIRST_WAVE) % ORDER.size()])
 	if wave >= PAIR_WAVE:

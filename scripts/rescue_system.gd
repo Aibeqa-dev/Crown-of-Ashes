@@ -388,6 +388,8 @@ func release(owner: String, player: Dictionary, id: String) -> String:
 	var camp: Dictionary = sim.data.rescue_camps[captive.camp_id]
 	if not camp.guards.is_empty():
 		return "captive_guarded"
+	if captive.owner.is_empty():
+		sim.Chronicle.add(sim, sim.hero_id(player), "saved")
 	captive.owner = owner
 	var result := admit(sim, id, captive)
 	return WAITING_FEEDBACK.get(result, result)

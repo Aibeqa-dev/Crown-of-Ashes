@@ -135,6 +135,7 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 	}
 	result.skill_ready = sim.intents[id].get("skill_ready", {}).duplicate()
 	result.input = sim._input_summary(id, player)
+	_tell(result, "victory", GameOver.victory(sim))
 	var cracks: Dictionary = sim.ice.visible(point, sim.SNAPSHOT_RANGE * 0.5)
 	for cell: Vector2i in cracks.keys():
 		if not Fog.is_in_sight(cell, sight):

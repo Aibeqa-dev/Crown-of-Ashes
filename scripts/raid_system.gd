@@ -18,6 +18,8 @@ const Village = preload("res://scripts/lost_village.gd")
 const Traces = preload("res://scripts/battle_traces.gd")
 const Wounded = preload("res://scripts/wounded_guards.gd")
 const Tempers = preload("res://scripts/tempers.gd")
+const GameOver = preload("res://scripts/game_over.gd")
+const Chronicle = preload("res://scripts/chronicle.gd")
 const STRUCTURE_DAMAGE := 4.0
 ## Raiders tear down what stands so near to the town hall. Larger buildings make a village wider than its TERRITORY.
 const VILLAGE_REACH := 12.0
@@ -83,11 +85,11 @@ func summary() -> Dictionary:
 	var public := {"id": raid.id, "state": raid.state, "day": int(raid.day), "minute": int(raid.minute),
 		"due_minute": int(raid.due_minute), "due_at": float(raid.due_at), "size": _group_size(sim, raid) if raid.state in ["scheduled", "awaiting_settlement"] else int(raid.size), "remaining": 0,
 		"owner": raid.owner, "target": raid.target, "wave": int(raid.get("wave", 1)),
-		"post": bool(raid.get("post", false)) if raid.state in ["active", "completed"] else not Village.raid_target(sim, int(raid.get("serial", 1))).is_empty()}
-	public.front_count = Rules.front_count(int(public.wave))
+		"post": bool(raid.get("post", false)) if raid.state in ["active", "completed"] else not _raid_post(sim, raid).is_empty()}
+	public.front_count = _front_count(raid)
 	public.scenario = str(raid.get("scenario", ""))
 	public.mist = raid.state == "active" and public.scenario == "mist"
-	for field in ["spawned_at", "spawned_minute", "completed_at", "repelled", "way", "side", "fronts", "lost"]:
+	for field in ["spawned_at", "spawned_minute", "completed_at", "repelled", "way", "side", "fronts", "won", "lost"]:
 		if raid.has(field):
 			public[field] = raid[field]
 	if raid.state == "active":
@@ -115,13 +117,15 @@ func advance(delta: float) -> void:
 	retry_loot(sim, raid)
 	if raid.state == "completed":
 		if sim.clock >= float(raid.get("completed_at", 0.0)) + Rules.AFTERMATH:
+			if Rules.is_won(raid):
+				GameOver.declare_victory(sim, raid)
 			sim.data.first_raid = Rules.schedule_next(raid,
 				Calendar.minutes(sim.calendar_time() + 0.000001), str(sim.data.get("world_id", "")))
 		return
 	if raid.state != "active":
 		var minute := Calendar.minutes(sim.calendar_time() + 0.000001)
 		if not raid.has("way") and sim.calendar_time() >= float(raid.due_at) - Rules.WARNING:
-			var altar := raid_altar(sim, int(raid.get("serial", 1)))
+			var altar := _altar_of(sim, raid)
 			if not altar.is_empty():
 				raid.way = march.foresee(self, sim, raid.id, sim.data.buildings[altar], altar)
 				raid.way_target = altar
@@ -250,7 +254,7 @@ func _take_turns(sim: RefCounted, raid: Dictionary, count: int, sparing := false
 			break
 
 func start_raid(sim: RefCounted, raid: Dictionary, minute: int) -> void:
-	var altar := raid_altar(sim, int(raid.get("serial", 1)))
+	var altar := _altar_of(sim, raid)
 	if altar.is_empty():
 		raid.state = "awaiting_settlement"
 		return
@@ -261,7 +265,7 @@ func start_raid(sim: RefCounted, raid: Dictionary, minute: int) -> void:
 		raid.way = {}
 		raid.erase("side")
 	raid.size = _group_size(sim, raid)
-	var engine_count := Engines.train(int(raid.wave)).size()
+	var engine_count := _engine_count(raid)
 	var first_count := mini(int(raid.size), _active_limit - engine_count)
 	var fronts := _gather_fronts(sim, raid, center, altar, first_count, raid.get("way", {}))
 	if fronts.is_empty():
@@ -290,10 +294,10 @@ func _gather_fronts(sim: RefCounted, raid: Dictionary, center: Dictionary, targe
 	var approach: Vector2i = sim.entrance_of(center)
 	var anchor := Vector2i(point(center).round())
 	var blockers := siege_blockers(sim, center.owner, Vector2(anchor), target)
-	var desired := mini(Rules.front_count(int(raid.wave)), count)
+	var desired := mini(_front_count(raid), count)
 	var share := ceili(float(count) / desired)
 	if desired > 1 and not raid.has("spawned_count"):
-		var crew_count := Engines.train(int(raid.wave)).size() * Engines.CREW
+		var crew_count := _engine_count(raid) * Engines.CREW
 		share = clampi(maxi(share, crew_count + 1), 1, count - desired + 1)
 	var primary: Array[Vector2i] = []
 	if way.is_empty() and raid.has("side"):
@@ -348,7 +352,7 @@ func _spawn_group(sim: RefCounted, raid: Dictionary, cells: Array[Vector2i], app
 		var facing := Vector2(approach - cell).normalized()
 		var index := start + offset
 		var id := ("bandit_first_%02d" % (index + 1)) if serial == 1 else "bandit_%d_%02d" % [serial, index + 1]
-		sim.data.bandits[id] = Rules.warrior(int(raid.wave), index, int(raid.size), int(raid.get("first_batch_size", 0)))
+		sim.data.bandits[id] = Rules.warrior(int(raid.wave), index, int(raid.size), int(raid.get("first_batch_size", 0)), str(raid.get("scenario", "")))
 		sim.data.bandits[id].merge({"raid_id": raid.id, "x": cell.x, "y": cell.y, "state": "advance",
 			"swing_until": 0.0, "attack_at": sim.clock + float(offset) * 0.16, "facing_x": facing.x, "facing_y": facing.y,
 			"front_x": direction.x, "front_y": direction.y})
@@ -387,14 +391,29 @@ func _reinforce(sim: RefCounted, raid: Dictionary, living: int) -> void:
 
 ## Everybody who plays right now brings raiders of his own.
 static func _group_size(sim: RefCounted, raid: Dictionary) -> int:
-	return Rules.group_size(int(raid.get("wave", 1)), int(raid.day), sim.sessions.size())
+	return Rules.force(int(raid.get("wave", 1)), int(raid.day), sim.sessions.size(), str(raid.get("scenario", "")))
+
+static func _front_count(raid: Dictionary) -> int:
+	return Rules.front_count(int(raid.get("wave", 1)), str(raid.get("scenario", "")))
+
+static func _engine_count(raid: Dictionary) -> int:
+	return Engines.train(int(raid.wave), str(raid.get("scenario", ""))).size()
+
+## The great assault never turns aside to the second post.
+static func _raid_post(sim: RefCounted, raid: Dictionary) -> String:
+	return "" if Rules.is_final(raid) else Village.raid_target(sim, int(raid.get("serial", 1)))
+
+func _altar_of(sim: RefCounted, raid: Dictionary) -> String:
+	var post := _raid_post(sim, raid)
+	return _settlement_altar(sim, 1 if Rules.is_final(raid) else int(raid.get("serial", 1))) if post.is_empty() else post
 
 ## The oldest settlement meets the first raid, then the raids go round every settlement in turn.
 ## Now and then a raid goes to the second post instead.
 func raid_altar(sim: RefCounted, serial: int) -> String:
 	var post := Village.raid_target(sim, serial)
-	if not post.is_empty():
-		return post
+	return _settlement_altar(sim, serial) if post.is_empty() else post
+
+func _settlement_altar(sim: RefCounted, serial: int) -> String:
 	var altars: Array[Array] = []
 	for owner: String in sim.data.settlements:
 		var altar: String = sim.altar_id(owner)
@@ -565,7 +584,7 @@ func advance_siege(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: Strin
 	var plan: Dictionary = _siege_plans.get(id, {})
 	var objective := str(raid.target)
 	var next_goal: Dictionary = sim.data.buildings.get(plan.get("objective", ""), {})
-	if Rules.front_count(int(raid.wave)) > 1 and not next_goal.is_empty() \
+	if _front_count(raid) > 1 and not next_goal.is_empty() \
 			and Placement.is_fence(next_goal.type) and not Placement.gate_open(next_goal) \
 			and local_structure(sim, raid.owner, anchor, next_goal):
 		objective = plan.objective
@@ -574,7 +593,7 @@ func advance_siege(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: Strin
 	if plan.get("objective") != objective or (not waiting and not local_structure(sim, raid.owner, anchor, target)) \
 			or (plan.get("breach", false) and (Placement.gate_open(target) or sim.clock >= float(plan.retry_at))):
 		var attack_axis := Vector2i(int(bandit.get("front_x", 0)), int(bandit.get("front_y", 0)))
-		if Rules.front_count(int(raid.wave)) > 1 and attack_axis != Vector2i.ZERO:
+		if _front_count(raid) > 1 and attack_axis != Vector2i.ZERO:
 			objective = _flank_goal(sim, raid, anchor, attack_axis)
 		plan = plan_attack(sim, raid.owner, anchor, objective, position, false, id)
 		if plan.is_empty() and objective != raid.target:
@@ -953,6 +972,8 @@ func hit(id: String, damage: float, attacker_position: Vector2, ranged := false,
 	var variant := str(bandit.get("variant", ""))
 	var loot := Rules.loot(int(sim.data.seed), id, variant)
 	sim.RaidStats.damage(raid, damage, source, device, true, Bosses.is_boss(variant), Engines.is_engine(variant), loot)
+	if source != "hero" and not Engines.is_engine(variant):
+		Chronicle.add(sim, "", "kills")
 	if not sim.drop_materials(where, loot, id):
 		var pending: Dictionary = raid.get("loot_pending", {})
 		pending[id] = {"x": where.x, "y": where.y, "items": loot}

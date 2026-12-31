@@ -129,6 +129,9 @@ func overview(sim: RefCounted) -> Dictionary:
 	return result
 
 func _raise(sim: RefCounted, id: String) -> void:
+	for helper: String in _helping:
+		if _helping[helper].target == id:
+			sim.Chronicle.add(sim, helper, "saved")
 	forget(id)
 	var player: Dictionary = sim.data.players[id]
 	player.health = maxf(1.0, roundf(sim.Heroes.max_health(player) * HEALTH_SHARE))
