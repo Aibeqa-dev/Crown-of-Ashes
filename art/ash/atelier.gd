@@ -10,7 +10,8 @@ const PEOPLE := {
 	"miner":"Шахтёр", "hunter":"Охотник", "farmer":"Земледелец", "smith":"Кузнец",
 	"cook":"Повар", "medic":"Знахарь", "merchant":"Торговец", "fisher":"Рыбак",
 	"commander":"Предводитель", "rival":"Разбойник", "sentry":"Часовой", "enforcer":"Громила",
-	"swordsman":"Мечник", "archer":"Лучник", "captive":"Пленник", "elshibek":"Елшибек"
+	"swordsman":"Мечник", "archer":"Лучник", "captive":"Пленник", "elshibek":"Елшибек",
+	"asylbek":"Асылбек", "gulzhan":"Гульжан"
 }
 const EXTRAS := {"gate_wide":"Широкие ворота", "gate":"Узкие ворота", "site":"Стройплощадка", "captive_cage":"Клетка"}
 var models := Models.new()

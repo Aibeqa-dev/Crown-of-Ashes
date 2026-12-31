@@ -6,6 +6,7 @@ const Station = preload("res://scripts/station_work.gd")
 const World = preload("res://scripts/world_system.gd")
 const Jobs = preload("res://scripts/resident_jobs.gd")
 const Village = preload("res://scripts/lost_village.gd")
+const Tempers = preload("res://scripts/tempers.gd")
 
 const COVER_TYPES := ["shelter", "house", "player_house"]
 const STATUSES := ["seeking_shelter", "sheltered", "shelter_unreachable",
@@ -14,7 +15,6 @@ const CRITICAL_HEALTH := 35.0
 const RECOVERED_HEALTH := 70.0
 const COVER_DANGER_DISTANCE := 4.0
 const WALK_SPEED := 3.2
-const FLEE_SPEED := 4.0
 const REPLAN_SECONDS := 1.0
 const ARRIVAL_TOLERANCE := 0.06
 const FALLBACK_SEARCH_NODES := 1600
@@ -32,8 +32,8 @@ func tick(sim: RefCounted, id: String, npc: Dictionary, interval: float) -> bool
 	elif health <= CRITICAL_HEALTH:
 		npc.needs_care = true
 	var raid: Dictionary = sim.data.first_raid
-	var guard: bool = npc.get("role") == "guard" or npc.get("task", {}).get("kind") == "guard"
-	var attacked: bool = raid.state == "active" and raid.owner == npc.owner and (guard or Village.concerns(raid, npc))
+	var guard := Tempers.defends(npc)
+	var attacked: bool = raid.state == "active" and raid.owner == npc.owner and (guard or npc.has("hides") or Village.concerns(raid, npc))
 	if attacked and guard:
 		clear(id, npc)
 		return false
@@ -79,7 +79,7 @@ func seek_shelter(sim: RefCounted, id: String, npc: Dictionary, interval: float)
 	if not route.has("goal"):
 		status(npc, "shelter_unreachable")
 		return
-	var reached := move(sim, id, npc, route, sim.snow_speed(id, FLEE_SPEED) * interval)
+	var reached := move(sim, id, npc, route, sim.snow_speed(id, Tempers.flee_speed(npc)) * interval)
 	if reached:
 		status(npc, "sheltered" if route.kind == "shelter" else "shelter_unreachable")
 	else:

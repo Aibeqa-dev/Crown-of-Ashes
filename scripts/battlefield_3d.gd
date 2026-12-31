@@ -2,6 +2,7 @@ extends Node3D
 ## Shows what a raid has left: craters, charred logs, broken spears, crows over the field, ash in the air and the graves.
 ## Everything of one kind is a single multimesh, see battle_traces.gd and wounded_guards.gd for what lies where.
 
+const Tempers = preload("res://scripts/tempers.gd")
 const Traces = preload("res://scripts/battle_traces.gd")
 const Rampart = preload("res://scripts/rampart_mesh_3d.gd")
 const BirdFlock = preload("res://scripts/bird_flock_3d.gd")
@@ -38,6 +39,7 @@ const NAME_COLOR := Color("d8cfbd")
 ## Called as caw.call(cue, place, gain_db, kind).
 var caw: Callable
 var caw_kind := 0
+var language := "ru"
 var _ground: Callable
 var _fires: Dictionary
 var _layers: Dictionary[int, MultiMeshInstance3D] = {}
@@ -236,7 +238,8 @@ func _name_nearest() -> void:
 		var at := Vector2(grave.x, grave.y)
 		if at.distance_to(_hero) < nearest:
 			nearest = at.distance_to(_hero)
-			_name.text = "%s" % grave.name
+			var epitaph := Tempers.epitaph(grave.get("temper", ""), language)
+			_name.text = "%s" % grave.name + ("" if epitaph.is_empty() else "\n" + epitaph)
 			_name.position = _ground.call(at) + Vector3.UP * NAME_HEIGHT
 			_name.show()
 

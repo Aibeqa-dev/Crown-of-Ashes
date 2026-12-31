@@ -50,6 +50,8 @@ func _entity_spec(group: String, id: String, data: Dictionary) -> String:
 			if data.has("fighter"):
 				return str(Clans.FIGHTERS[data.fighter].body)
 			var role := str(data.get("role", ""))
+			if data.has("persona"):
+				return str(data.persona)
 			# The clothes of a craft are worn until the hero gives another duty.
 			if role in ["", "idle"] and data.has("craft"):
 				return str(Newcomers.CRAFTS[data.craft].body)

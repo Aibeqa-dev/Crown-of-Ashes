@@ -17,6 +17,7 @@ const Trenches = preload("res://scripts/trench_system.gd")
 const Village = preload("res://scripts/lost_village.gd")
 const Traces = preload("res://scripts/battle_traces.gd")
 const Wounded = preload("res://scripts/wounded_guards.gd")
+const Tempers = preload("res://scripts/tempers.gd")
 const GameOver = preload("res://scripts/game_over.gd")
 const Chronicle = preload("res://scripts/chronicle.gd")
 const STRUCTURE_DAMAGE := 4.0
@@ -38,7 +39,6 @@ const REINFORCEMENT_SECONDS := 18.0
 const SPAWN_BLOCKED_SECONDS := 60.0
 const TURN_BUDGET_USEC := 6000
 ## So long before the raiders come everybody without a weapon runs home.
-const HIDE_BEFORE := 35.0
 ## A small group is enough to learn from which side the raid will come.
 const SCOUTS := 8
 const LOOK_SECONDS := 4.0
@@ -175,7 +175,7 @@ func _foresee_side(sim: RefCounted, raid: Dictionary, center: Dictionary, altar:
 func is_dreaded_by(npc: Dictionary) -> bool:
 	var sim: RefCounted = _simulation.get_ref()
 	var raid: Dictionary = sim.data.first_raid
-	if raid.state != "scheduled" or not raid.has("way_target") or sim.calendar_time() < float(raid.due_at) - HIDE_BEFORE:
+	if raid.state != "scheduled" or not raid.has("way_target") or sim.calendar_time() < float(raid.due_at) - Tempers.hides_before(npc):
 		return false
 	var target: Dictionary = sim.data.buildings.get(raid.way_target, {})
 	return target.get("owner") == npc.owner and (raid.way_target == Village.hall(sim)) == bool(npc.get("post", false))
@@ -1009,6 +1009,7 @@ func finish_raid(sim: RefCounted, raid: Dictionary, repelled: bool) -> void:
 		sim.grant_settlement_xp(raid.owner, sim.Heroes.XP.raid + sim.Heroes.XP.raid_wave * int(raid.get("wave", 1)), true)
 		sim.RaidRewards.award(sim, raid)
 		sim.newcomers.raid_repelled(raid)
+	sim.newcomers.raid_over(raid)
 	raid.completed_at = sim.clock
 	Traces.raid_over(sim, raid)
 	Wounded.raid_over(sim)
@@ -1120,7 +1121,7 @@ static func living_ids(sim: RefCounted, raid_id: String) -> Array[String]:
 	return live
 
 static func is_guard(npc: Dictionary) -> bool:
-	return npc.get("role") == "guard" or npc.get("task", {}).get("kind") == "guard"
+	return Tempers.defends(npc)
 
 static func open_cell(sim: RefCounted, tile: Vector2i) -> bool:
 	return not sim.navigation_blockers().has(tile) and sim.can_cross(Vector2(tile))
