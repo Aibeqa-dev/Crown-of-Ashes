@@ -129,7 +129,7 @@ func check_raider(puddle: Vector2i) -> bool:
 	sim.data.bandits["stray"] = {"raid_id": "none", "variant": "", "x": float(puddle.x), "y": float(puddle.y), "health": 42.0, "max_health": 42.0,
 		"state": "waiting", "swing_until": 0.0, "attack_at": 0.0}
 	for tick in 120:
-		sim._advance_sunk(STEP)
+		sim.river_people._advance_sunk(STEP)
 		sim.clock += STEP
 	var bandit: Dictionary = sim.data.bandits.get("stray", {})
 	var safe := _check(not bandit.is_empty() and is_equal_approx(float(bandit.health), 42.0) and not sim.in_water(Sim.position(bandit)),

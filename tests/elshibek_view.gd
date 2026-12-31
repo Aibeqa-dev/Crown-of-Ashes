@@ -58,8 +58,8 @@ func _run() -> void:
 	_place(guest, _free(Sim.position(enemy), 1.4, 1.2))
 	await _pass(20)
 	var view: Node = guest.client.view
-	_check(view.bandit_at_point(Sim.position(enemy)) == ID, "the pointer finds him on the ground")
-	guest.client._act_on({"action": "talk", "id": ID})
+	_check(view.picks.bandit_at_point(Sim.position(enemy)) == ID, "the pointer finds him on the ground")
+	guest.client.interaction._act_on({"action": "talk", "id": ID})
 	await _until(func() -> bool: return heard.Guest.has("sitting") and heard.Host.has("sitting"), "both hear his answer")
 	await _shoot("3-talks")
 	await _until(func() -> bool: return enemy.state == "rise", "an hour passes")

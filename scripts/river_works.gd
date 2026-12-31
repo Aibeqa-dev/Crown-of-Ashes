@@ -315,7 +315,7 @@ func _run(sim: RefCounted, site_id: String, state: Dictionary) -> void:
 		for cell: Vector2i in bed:
 			if is_high(bed[cell], age) and sim.ice.is_solid(cell):
 				reached.append(cell)
-		sim.break_ice(sim.ice.burst(reached, sim.clock))
+		sim.river_people.break_ice(sim.ice.burst(reached, sim.clock))
 	for id: String in sim.data.bandits.keys():
 		var bandit: Dictionary = sim.data.bandits[id]
 		var hit := _hit_at(sim, site, bandit, age)
@@ -372,13 +372,13 @@ func _lay(sim: RefCounted) -> void:
 	for site: Dictionary in before:
 		for cell: Vector2i in site.cells:
 			passable[cell] = sim.world.is_walkable(cell)
-	var low: Dictionary = sim.people_in_river()
+	var low: Dictionary = sim.river_people.people_in_river()
 	if not lay(sim.world, plan, sim.data.river_works):
 		return
-	sim.keep_below(low)
+	sim.river_people.keep_below(low)
 	revision += 1
 	var gone := {}
 	for cell: Vector2i in passable:
 		if passable[cell] and not sim.world.is_walkable(cell):
 			gone[cell] = true
-	sim.crossings_changed(gone)
+	sim.gates.crossings_changed(gone)

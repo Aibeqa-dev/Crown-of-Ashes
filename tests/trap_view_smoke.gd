@@ -19,7 +19,7 @@ func _run() -> void:
 		print("%.0f s, %s" % [Time.get_ticks_msec() * 0.001, state])
 		for id: String in sim.data.buildings.keys():
 			if sim.data.buildings[id].type in Traps.Placement.TRAP_KINDS:
-				sim._destroy_building(id, sim.data.buildings[id])
+				sim.ruins._destroy_building(id, sim.data.buildings[id])
 		sim.data.bandits.clear()
 		_put(sim.data.players[hero], ground + Vector2(0.0, 2.0))
 		await call("_show_" + state)

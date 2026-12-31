@@ -8,9 +8,7 @@ const LaunchMenu = preload("res://scripts/launch_menu.gd")
 const PortholeTunnel = preload("res://scripts/porthole_tunnel.gd")
 const SteamLink = preload("res://scripts/steam_link.gd")
 const Fortifications = preload("res://scripts/fortifications.gd")
-const GateDefenses = preload("res://scripts/gate_defenses.gd")
 const PlayerPrediction = preload("res://scripts/player_prediction.gd")
-const PortholeSetup = preload("res://scripts/porthole_setup.gd")
 const LastServer = preload("res://scripts/last_server.gd")
 const QUIET_LINK_SECONDS := 3.0
 const Settings = preload("res://scripts/settings_system.gd")
@@ -25,26 +23,6 @@ const Fallen = preload("res://scripts/fallen_heroes.gd")
 const MapEvents = preload("res://scripts/map_events.gd")
 const Newcomers = preload("res://scripts/newcomers.gd")
 const MapChart = preload("res://scripts/map_chart.gd")
-const EVENT_NEWS := {
-	"caravan": {
-		"start": ["Обоз Серых Плащей встал на отдых %s от деревни. Через день он уйдёт. Метка на карте (%s).",
-			"A Greycloak convoy full of plunder rests to the %s of the village. It leaves in a day. See the map (%s)."],
-		"won": ["Обоз разграблен. Все герои получили опыт.", "The convoy is plundered. All heroes gain experience."],
-		"lost": ["Обоз Серых Плащей ушёл вместе с добычей.", "The Greycloak convoy has left with its plunder."]},
-	"trader": {
-		"start": ["Раненый коробейник ждёт помощи %s от деревни. Возьмите бинт, у вас один день. Метка на карте (%s).",
-			"A wounded peddler waits for help to the %s of the village. Bring a bandage within a day. See the map (%s)."],
-		"won": ["Коробейник спасён, все герои получили опыт. Есть свободный дом? Подойдите к нему ещё раз и позовите жить в деревню.",
-			"The peddler is saved, all heroes gain experience. Is there a free house? Go up to him again and invite him to live in the village."],
-		"lost": ["Коробейник не дождался помощи.", "Nobody came in time to help the peddler."]},
-	"wolves": {
-		"start": ["Стая с пустошей устроила логово %s от деревни. Через два дня она уйдёт. Метка на карте (%s).",
-			"A wasteland pack has settled to the %s of the village. It leaves in two days. See the map (%s)."],
-		"won": ["Стая с пустошей перебита. Заберите добычу из логова. Все герои получили опыт.", "The wasteland pack is slain. Take the spoils from the den. All heroes gain experience."],
-		"lost": ["Стая с пустошей ушла от деревни.", "The wasteland pack has left the village."]},
-}
-const Prologue = preload("res://scripts/prologue.gd")
-const Drifts = preload("res://scripts/snow_drifts.gd")
 const GameAudio = preload("res://scripts/game_audio.gd")
 const InventoryUI = preload("res://scripts/inventory_ui.gd")
 const ChestUI = preload("res://scripts/chest_ui.gd")
@@ -59,10 +37,6 @@ const Calendar = preload("res://scripts/game_calendar.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const Engines = preload("res://scripts/siege_engines.gd")
 const Warriors = preload("res://scripts/raid_warriors.gd")
-const RaidRules = preload("res://scripts/raid_rules.gd")
-# Seconds of calendar time before a raid when the lookouts speak up. Six hours of a game day.
-const RAID_WARNING := 120.0
-const RIVER_NEWS_DISTANCE := 16.0
 const Pack = preload("res://scripts/pack_inventory.gd")
 const Items = preload("res://scripts/inventory_system.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
@@ -73,26 +47,15 @@ const Profiles = preload("res://scripts/character_profiles.gd")
 const Resources = preload("res://scripts/resource_rules.gd")
 const Trenches = preload("res://scripts/trench_system.gd")
 const Drawbridge = preload("res://scripts/drawbridge.gd")
-const RiverSites = preload("res://scripts/river_sites.gd")
-const RiverWorks = preload("res://scripts/river_works.gd")
 const Obstacles = preload("res://scripts/obstacles.gd")
 const Places = preload("res://scripts/rare_places.gd")
 const Village = preload("res://scripts/lost_village.gd")
-const PLACE_HINTS := {
-	"smithy": ["Серые Плащи стерегут сундук с чертежом баллисты.", "Greycloaks guard a chest with the drawing of a ballista."],
-	"mine": ["Серые Плащи стерегут клинок, который не выковать в деревне.", "Greycloaks guard a blade that no village smith can forge."],
-	"shrine": ["Духов берёт только огонь. Зажгите все жаровни.", "Only fire hurts the spirits. Light all the braziers."],
-	"den": ["Медведь стережёт тёплый мех. Ночью и зимой он спит: подкрадитесь на корточках.", "A bear guards warm furs. It sleeps at night and in winter: creep up to it crouching."],
-}
-const BOON_NEWS := {
-	"ballista": ["Найден чертёж баллисты «Стриж»! Постройте Кузницу угольщиков и откройте раздел «Забор и охрана».", "You found the Swift ballista plan! Build a Charcoal forge and open Fence and lookout."],
-	"blade": ["Найден клинок «Угасший венец»! Он сильнее любого оружия из кузницы.", "You found the Blade of the Fallen Crown! It is stronger than any forged weapon."],
-	"walls": ["Святилище очищено! Заборы, ворота, башни и баллисты теперь в полтора раза прочнее.", "The shrine is clean! Fences, gates, towers and ballistas are now half again as strong."],
-}
+const FriendLinks = preload("res://scripts/friend_links.gd")
+const WorldNews = preload("res://scripts/world_news.gd")
+const BuildingActions = preload("res://scripts/building_actions.gd")
+const Interaction = preload("res://scripts/interaction.gd")
 const BOW_DRAW_SECONDS := preload("res://scripts/simulation.gd").BOW_DRAW_SECONDS
 const RANGE_SQUARED := 2.25 * 2.25
-const FOE_NEAR := 6.0
-const FAR_HINT := 10.0
 const DEMOLISH_ASK_MSEC := 4000
 # A nervous double click is not an answer.
 const DEMOLISH_PAUSE_MSEC := 350
@@ -413,6 +376,10 @@ class BowReticle extends Control:
 		draw_circle(CENTER, 1.25, color, true, -1.0, true)
 
 
+var interaction := Interaction.new(self)
+var building_actions := BuildingActions.new(self)
+var news := WorldNews.new(self)
+var links := FriendLinks.new(self)
 var session: Node
 var options: Dictionary
 var language := "ru"
@@ -433,23 +400,6 @@ var hero_view: Control
 var clan_offered := false
 ## The clan is being chosen from the ledger, which opens again afterwards.
 var clan_from_book := false
-var raid_warned := ""
-var known_captive_camps: Array[String] = []
-var known_refugees := {}
-var known_places := {}
-var known_village := {}
-var known_boons := {}
-## Results of the map events that the player has heard of, empty while an event lasts.
-var known_events := {}
-var observed_season := ""
-# What the client last told about the ice: that it bears people or that it melts.
-var observed_ice := ""
-var ice_warned_at := -INF
-var observed_winter := {}
-var winter_warned := -1
-var blizzard_seen := -1
-var storm_seen := -1
-var house_burning := false
 var resident_zone_selecting := false
 var strategy_before_zone := false
 var layer: CanvasLayer
@@ -472,12 +422,7 @@ var bow_cancelled_right := false
 var active_building := ""
 var active_storage_id := ""
 var active_resident_id := ""
-var observed_raid_id := ""
-var observed_raid_state := ""
-var observed_bosses: Array[String] = []
-var observed_engines := {}
 var pointer_position := Vector2.INF
-var interaction_mark: Array[String] = ["", ""]
 var preview_cell := Vector2i(1000000, 1000000)
 var preview_kind := ""
 var preview_turns := -1
@@ -529,15 +474,6 @@ var quiet_notice_at := QUIET_LINK_SECONDS
 var guest_needs_character := false
 var pending_host := {}
 var discovery_active := false
-var porthole := PortholeTunnel.new()
-var porthole_setup := PortholeSetup.new()
-var porthole_role := ""
-var porthole_bind_ip := ""
-var porthole_join_invite := ""
-var porthole_host_invite := ""
-var porthole_host_status := ""
-var steam := SteamLink.new()
-var steam_status := ""
 
 func bind(network: Node, params: Dictionary) -> void:
 	session = network
@@ -555,19 +491,19 @@ func _ready() -> void:
 	session.feedback.connect(_feedback)
 	session.disconnected.connect(_disconnected)
 	session.servers_changed.connect(_discovered_servers)
-	session.lobby_updated.connect(_lobby_updated)
-	add_child(porthole)
-	porthole.ready_to_host.connect(_porthole_host_ready)
-	porthole.ready_to_join.connect(_porthole_guest_ready)
-	porthole.failed.connect(_porthole_failed)
-	add_child(steam)
-	steam.ready_to_join.connect(_steam_guest_ready)
-	steam.failed.connect(_steam_failed)
-	steam.invited.connect(_steam_invited)
-	steam.join_asked.connect(_steam_join_asked)
-	steam.friends_changed.connect(_update_steam_menu)
-	add_child(porthole_setup)
-	porthole_setup.finished.connect(_porthole_setup_finished)
+	session.lobby_updated.connect(links._lobby_updated)
+	add_child(links.porthole)
+	links.porthole.ready_to_host.connect(links._porthole_host_ready)
+	links.porthole.ready_to_join.connect(links._porthole_guest_ready)
+	links.porthole.failed.connect(links._porthole_failed)
+	add_child(links.steam)
+	links.steam.ready_to_join.connect(links._steam_guest_ready)
+	links.steam.failed.connect(links._steam_failed)
+	links.steam.invited.connect(links._steam_invited)
+	links.steam.join_asked.connect(links._steam_join_asked)
+	links.steam.friends_changed.connect(links._update_steam_menu)
+	add_child(links.porthole_setup)
+	links.porthole_setup.finished.connect(links._porthole_setup_finished)
 	join_timeout = Timer.new()
 	join_timeout.one_shot = true
 	join_timeout.wait_time = 10.0
@@ -616,9 +552,9 @@ func _build_overlays() -> void:
 	prologue_view = PrologueUI.new()
 	overlay.add_child(prologue_view)
 	prologue_view.setup(language)
-	prologue_view.answered.connect(_training_answered)
+	prologue_view.answered.connect(news._training_answered)
 	prologue_view.wake_requested.connect(func() -> void: session.send_action("wake_up"))
-	prologue_view.finished.connect(_prologue_finished)
+	prologue_view.finished.connect(news._prologue_finished)
 	tutorial = Tutorial.new()
 	layer.add_child(tutorial)
 	tutorial.setup(self, language)
@@ -675,8 +611,8 @@ func _settings_changed(prefs: Dictionary) -> void:
 		tutorial.set_language(language)
 		if is_instance_valid(menu):
 			menu.set_language(language)
-			_update_porthole_menu()
-			_update_steam_menu()
+			links._update_porthole_menu()
+			links._update_steam_menu()
 		if is_instance_valid(view):
 			view.set_language(language)
 			_build_hud()
@@ -693,7 +629,7 @@ func _link_summary() -> String:
 	if ping < 0:
 		return ""
 	var text := loc(" · пинг %d мс", " · ping %d ms") % ping
-	if porthole.relayed:
+	if links.porthole.relayed:
 		text += loc(" · через ретранслятор", " · relayed")
 	return text
 
@@ -704,7 +640,7 @@ func _key_labels(keys: Dictionary) -> Dictionary:
 	return labels
 
 func show_menu(reason := "") -> void:
-	_stop_tunnels()
+	links._stop_tunnels()
 	_cancel_strategy_drag()
 	_end_bow_draw()
 	death_screen.dismiss()
@@ -743,14 +679,14 @@ func show_menu(reason := "") -> void:
 		menu.world_delete_requested.connect(_delete_world)
 		menu.continue_requested.connect(_show_saved_worlds)
 		menu.rejoin_requested.connect(_rejoin)
-		menu.server_requested.connect(_reserve_server)
-		menu.lobby_enter_requested.connect(_enter_lobby_world)
-		menu.lobby_left.connect(_leave_lobby)
+		menu.server_requested.connect(links._reserve_server)
+		menu.lobby_enter_requested.connect(links._enter_lobby_world)
+		menu.lobby_left.connect(links._leave_lobby)
 		menu.network_join_requested.connect(_join_from_creator)
-		menu.porthole_join_requested.connect(_join_porthole)
-		menu.porthole_download_requested.connect(_setup_porthole)
-		menu.steam_join_requested.connect(_join_steam)
-		menu.steam_invite_requested.connect(_invite_steam_friend)
+		menu.porthole_join_requested.connect(links._join_porthole)
+		menu.porthole_download_requested.connect(links._setup_porthole)
+		menu.steam_join_requested.connect(links._join_steam)
+		menu.steam_invite_requested.connect(links._invite_steam_friend)
 		menu.discovery_requested.connect(_refresh_discovery)
 		menu.page_changed.connect(_menu_page_changed)
 		menu.language_changed.connect(change_language)
@@ -769,25 +705,7 @@ func show_menu(reason := "") -> void:
 	active_building = ""
 	active_storage_id = ""
 	active_resident_id = ""
-	observed_raid_id = ""
-	observed_raid_state = ""
-	observed_bosses.clear()
-	observed_engines.clear()
-	raid_warned = ""
-	known_captive_camps.clear()
-	known_refugees = {}
-	known_places = {}
-	known_village = {}
-	known_boons = {}
-	known_events.clear()
-	observed_season = ""
-	observed_ice = ""
-	ice_warned_at = -INF
-	observed_winter = {}
-	winter_warned = -1
-	blizzard_seen = -1
-	storm_seen = -1
-	house_burning = false
+	news.forget()
 	clan_offered = false
 	preview_kind = ""
 	fence_drag_start = Vector2i.MAX
@@ -884,12 +802,12 @@ func _show_network_setup(selected_id := "") -> void:
 	menu.show_network_setup(profiles.list_worlds("network"), session.local_ipv4_addresses(), session.default_port(), selected_id)
 
 func _menu_page_changed(page: String) -> void:
-	if page != "network" and porthole_role.is_empty():
-		porthole_join_invite = ""
-	_update_porthole_menu()
+	if page != "network" and links.porthole_role.is_empty():
+		links.porthole_join_invite = ""
+	links._update_porthole_menu()
 	if page == "network" and DisplayServer.get_name() != "headless":
-		steam.start()
-	_update_steam_menu()
+		links.steam.start()
+	links._update_steam_menu()
 	if page == "network" and not joining:
 		_refresh_discovery()
 	else:
@@ -909,250 +827,6 @@ func _discovered_servers(rows: Array) -> void:
 	if is_instance_valid(menu) and menu.page == "network":
 		menu.set_discovered_servers(rows)
 
-func _reserve_server(title: String, bind_ip: String, port: int, id: String) -> void:
-	if joining or not pending_host.is_empty():
-		return
-	var character := profiles.preferred_character("network")
-	if id.is_empty() and character.is_empty():
-		_edit_character("network", _reserve_server.bind(title, bind_ip, port, id))
-		return
-	var record := profiles.make_world("network", title.strip_edges(), character) if id.is_empty() else profiles.saved_world(id)
-	if record.is_empty() or record.mode != "network":
-		menu.set_status(message("world_missing"), false)
-		return
-	record.title = title.strip_edges()
-	record.bind_ip = bind_ip
-	record.port = port
-	var details := Profiles.login_details(record.character, record.token)
-	stop_discovery()
-	var error_text: String = session.host_named(record.title, bind_ip, port, details.name, details.token, details.appearance,
-		Profiles.world_path(record), int(record.seed))
-	if not error_text.is_empty():
-		menu.set_status(message(error_text), false)
-		_refresh_discovery()
-		return
-	pending_host = record
-	porthole_bind_ip = bind_ip
-	_start_porthole_host()
-	if steam.active():
-		steam_status = "steam_opening"
-		steam.start_host(record.title, bind_ip, port)
-	_update_steam_menu()
-
-func _update_porthole_menu() -> void:
-	if not is_instance_valid(menu):
-		return
-	menu.set_porthole_available(porthole.available() or not PortholeTunnel.supported())
-	var status := "" if porthole_host_status.is_empty() else message(porthole_host_status)
-	menu.set_porthole_invite(porthole_host_invite, status)
-
-func _setup_porthole() -> void:
-	if not PortholeTunnel.supported():
-		menu.set_status(message("porthole_unsupported"), false)
-		return
-	if menu.page == "lobby" and session.server_mode:
-		porthole_host_status = "porthole_installing"
-		_update_porthole_menu()
-	else:
-		menu.set_status(message("porthole_installing"), false)
-	if not porthole_setup.is_installing():
-		porthole_setup.install()
-
-func _porthole_setup_finished(success: bool) -> void:
-	if quitting or not is_instance_valid(menu):
-		return
-	if menu.page == "lobby" and session.server_mode:
-		if success:
-			_start_porthole_host()
-		else:
-			porthole_host_status = "porthole_install_failed"
-			_update_porthole_menu()
-	elif menu.page == "network" and not joining:
-		_update_porthole_menu()
-		if success and not porthole_join_invite.is_empty():
-			_connect_porthole_invite()
-		else:
-			porthole_join_invite = ""
-			menu.set_status(message("porthole_installed" if success else "porthole_install_failed"), false)
-
-func _start_porthole_host() -> void:
-	if not porthole_role.is_empty() or not PortholeTunnel.supported() or session.hosted_server.is_empty():
-		return
-	if not porthole.available():
-		porthole_host_status = "porthole_installing" if porthole_setup.is_installing() else "porthole_unavailable"
-		_update_porthole_menu()
-		return
-	porthole_role = "host"
-	porthole_host_status = "porthole_opening"
-	_update_porthole_menu()
-	porthole.start_host(porthole_bind_ip, int(session.hosted_server.port))
-
-func _porthole_host_ready(invite: String) -> void:
-	if porthole_role == "host":
-		porthole_host_invite = invite
-		porthole_host_status = ""
-		_update_porthole_menu()
-
-func _join_porthole(invite: String) -> void:
-	if joining:
-		return
-	if not PortholeTunnel.valid_invite(invite):
-		menu.set_status(message("porthole_invalid_invite"), false)
-		return
-	porthole_join_invite = invite
-	if porthole.available():
-		_connect_porthole_invite()
-	else:
-		_setup_porthole()
-
-func _connect_porthole_invite() -> void:
-	porthole_role = "guest"
-	joining = true
-	stop_discovery()
-	menu.set_status(message("porthole_connecting"), true)
-	porthole.start_join(porthole_join_invite)
-
-func _porthole_guest_ready(port: int) -> void:
-	if porthole_role != "guest" or porthole_join_invite.is_empty():
-		return
-	joining = false
-	_join_from_creator("127.0.0.1", port, porthole_join_invite)
-
-func _porthole_failed(reason: String) -> void:
-	var role := porthole_role
-	_stop_porthole()
-	if quitting:
-		return
-	if role == "host":
-		porthole_host_status = reason
-		if is_instance_valid(hud):
-			hud.notify(message(reason))
-		_update_porthole_menu()
-	elif role == "guest":
-		session.close(false)
-		_disconnected(reason)
-
-func _update_steam_menu() -> void:
-	if not is_instance_valid(menu):
-		return
-	menu.set_steam_worlds(steam.worlds())
-	menu.set_steam_note("" if steam.problem.is_empty() else message(steam.problem))
-	var open: bool = steam.role == "host" and steam.lobby != 0
-	if open and steam_status == "steam_opening":
-		steam_status = "steam_open"
-	var status: String = steam_status if not steam_status.is_empty() else steam.problem
-	menu.set_steam_friends(steam.friends(), open, "" if status.is_empty() else message(status))
-
-func _invite_steam_friend(friend: int) -> void:
-	menu.set_status(message("steam_invited" if steam.invite(friend) else "steam_lobby_failed"), false)
-
-func _join_steam(id: String) -> void:
-	if joining:
-		return
-	if not steam.start():
-		rejoining = false
-		_update_steam_menu()
-		menu.set_status(message(steam.problem), false)
-		return
-	if not SteamLink.valid_lobby(id):
-		menu.set_status(message("steam_no_worlds" if id.is_empty() else "steam_lobby_closed"), false)
-		return
-	joining = true
-	stop_discovery()
-	guest_target = {"steam": id}
-	menu.set_status(message("steam_connecting"), true)
-	steam.start_join(id.to_int())
-
-func _steam_guest_ready(port: int) -> void:
-	if steam.role != "guest":
-		return
-	joining = false
-	_join_from_creator(SteamLink.LOCAL_ADDRESS, port, "", str(steam.lobby))
-
-func _steam_failed(reason: String) -> void:
-	if quitting:
-		return
-	if session.server_mode:
-		steam_status = reason
-		_update_steam_menu()
-	else:
-		session.close(false)
-		_disconnected(reason)
-
-func _steam_invited(friend: String, id: int) -> void:
-	if is_instance_valid(menu) and menu.page == "network" and not joining:
-		menu.address.text = SteamLink.INVITE_PREFIX + str(id)
-		menu.set_status(loc("%s зовёт вас в свой мир. Нажмите «Подключиться».", "%s invites you to their world. Press Connect.") % friend, false)
-	elif is_instance_valid(hud):
-		hud.notify(loc("%s зовёт вас в свой мир через Steam.", "%s invites you to their world on Steam.") % friend)
-
-# The player has already agreed in the Steam window.
-func _steam_join_asked(id: int) -> void:
-	if is_instance_valid(menu) and menu.page != "lobby" and not joining:
-		menu.show_network_page()
-		_join_steam(str(id))
-	elif is_instance_valid(hud):
-		hud.notify(loc("Выйдите в главное меню, чтобы войти в мир друга.", "Leave to the main menu to join your friend's world."))
-
-func _stop_tunnels() -> void:
-	_stop_porthole()
-	steam.stop()
-	steam_status = ""
-
-func _stop_porthole() -> void:
-	porthole.stop()
-	porthole_role = ""
-	porthole_bind_ip = ""
-	porthole_join_invite = ""
-	porthole_host_invite = ""
-	porthole_host_status = ""
-
-func _lobby_updated(state: Dictionary) -> void:
-	if not is_instance_valid(menu):
-		return
-	if menu.page != "lobby":
-		join_timeout.stop()
-		joining = false
-	var endpoint := ""
-	if bool(state.host) and not session.hosted_server.is_empty():
-		var server: Dictionary = session.hosted_server
-		endpoint = "%s:%d" % [server.address, server.port]
-	menu.show_lobby(state, endpoint)
-	_update_porthole_menu()
-	if rejoining:
-		rejoining = false
-		if bool(state.started):
-			_enter_lobby_world()
-
-func _enter_lobby_world() -> void:
-	if joining or session.lobby_state.is_empty():
-		return
-	if session.server_mode:
-		if not pending_host.is_empty() and not save_new_world(pending_host):
-			return
-		if not session.confirm_host_start():
-			_disconnected("unreachable")
-			return
-		pending_host = {}
-	elif session.lobby_state.started:
-		session.enter_running_world()
-	else:
-		return
-	joining = true
-	menu.set_status(loc("Открываем сетевой мир…", "Opening the multiplayer world…"), true)
-	join_timeout.start(10.0)
-
-func _leave_lobby() -> void:
-	_stop_tunnels()
-	session.close(false)
-	join_timeout.stop()
-	pending_host = {}
-	retry_guest = Callable()
-	guest_target = {}
-	rejoining = false
-	joining = false
-	_refresh_discovery()
-
 func save_new_world(record: Dictionary) -> bool:
 	if session.simulation.save() != OK:
 		menu.set_status(message("local_save_error"), false)
@@ -1169,15 +843,15 @@ func _join_from_creator(address: String, port: int, invite := "", steam_lobby :=
 	if address.is_empty() or port < 1 or port > 65535:
 		menu.set_status(message("unreachable"), false)
 		return
-	porthole_join_invite = ""
+	links.porthole_join_invite = ""
 	if not steam_lobby.is_empty():
-		retry_guest = _join_steam.bind(steam_lobby)
+		retry_guest = links._join_steam.bind(steam_lobby)
 		guest_target = {"steam": steam_lobby}
 	elif invite.is_empty():
 		retry_guest = _join_from_creator.bind(address, port)
 		guest_target = {"address": address, "port": port}
 	else:
-		retry_guest = _join_porthole.bind(invite)
+		retry_guest = links._join_porthole.bind(invite)
 		guest_target = {"invite": invite}
 	guest_needs_character = false
 	joining = true
@@ -1199,9 +873,9 @@ func _rejoin() -> void:
 		return
 	rejoining = true
 	if target.has("steam"):
-		_join_steam(target.steam)
+		links._join_steam(target.steam)
 	elif target.has("invite"):
-		_join_porthole(target.invite)
+		links._join_porthole(target.invite)
 	else:
 		_join_from_creator(target.address, target.port)
 
@@ -1305,7 +979,7 @@ func _welcomed(id: String, seed: int) -> void:
 	add_child(view)
 	view.setup(world, language, not session.multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
 	GraphicsOverhaul.apply(view)
-	view.prepare_battle()
+	view.rehearsal.prepare_battle()
 	audio.set_in_world(true)
 	audio.field = view.sounds
 	_build_hud()
@@ -1330,7 +1004,7 @@ func _build_hud() -> void:
 	hud.add_child(fallen_view)
 	hud.move_child(fallen_view, 0)
 	fallen_view.setup(language)
-	fallen_view.place_of = view.above_fallen
+	fallen_view.place_of = view.picks.above_fallen
 	fallen_view.camera = view.camera
 	fallen_view.gave_up.connect(func() -> void: session.send_action("give_up"))
 	inventory_view = InventoryUI.new()
@@ -1445,40 +1119,40 @@ func _snapshot(next: Dictionary) -> void:
 		camera_anchor = player_position()
 		view.snap_focus(camera_anchor)
 		if not initial:
-			_show_death(current)
+			news._show_death(current)
 	var dug: Dictionary = previous.get("digging", {})
 	var was_trench: bool = not dug.is_empty() and world.is_trench(dug.cell)
 	var river: Dictionary = view.river.states
 	view.set_snapshot(frame, own_id)
-	_observe_river(river, frame.get("river", {}))
+	interaction._observe_river(river, frame.get("river", {}))
 	if not dug.is_empty() and world.is_trench(dug.cell) != was_trench:
 		hud.notify(loc("Ров засыпан.", "The trench is filled in.") if was_trench \
 			else loc("Клетка выкопана, вода пошла. Копайте следующую рядом.", "The tile is dug and water flows in. Dig the next one beside it."))
 	if frame.get("game_over", {}).is_empty():
-		_observe_prologue(current, initial)
+		news._observe_prologue(current, initial)
 	if not session.server_mode:
 		prediction.observe(frame, current)
-	_observe_house_fire()
-	_observe_repair(worked_on)
+	news._observe_house_fire()
+	news._observe_repair(worked_on)
 	hud.set_weather(view.weather.kind, Calendar.is_night(float(frame.get("calendar_time", 0.0))))
 	audio.observe_world_sounds(frame.get("sound_events", []), player_position(), initial)
 	hud.refresh(frame, own_id)
-	_observe_fallen(lay, stood, initial)
+	news._observe_fallen(lay, stood, initial)
 	var raid: Dictionary = frame.get("raid", {})
 	var over: bool = not frame.get("game_over", {}).is_empty()
 	var raid_on_our_settlement: bool = not over and raid.get("state") == "active" and raid.get("owner") == settlement_owner()
 	# A host of an older version does not tell when the fight begins.
 	var fighting: bool = raid_on_our_settlement and raid.get("engaged", true)
-	audio.observe_danger(_raid_nears(raid) or (raid_on_our_settlement and not fighting), fighting, took_hit, float(frame.get("game_time", 0.0)))
-	hud.warn_of_raid(_raid_countdown(raid) if _raid_nears(raid) else -1.0, raid.get("post", false))
-	_observe_raid(raid)
+	audio.observe_danger(news._raid_nears(raid) or (raid_on_our_settlement and not fighting), fighting, took_hit, float(frame.get("game_time", 0.0)))
+	hud.warn_of_raid(news._raid_countdown(raid) if news._raid_nears(raid) else -1.0, raid.get("post", false))
+	news._observe_raid(raid)
 	if is_instance_valid(raid_reward_view):
 		raid_reward_view.refresh(frame.get("raid_reward", {}), own_id, frame.get("raid_report", {}))
-	_observe_season()
-	_observe_ice(current)
-	_observe_captives(initial)
-	_observe_refugees()
-	_observe_events(initial)
+	news._observe_season()
+	news._observe_ice(current)
+	news._observe_captives(initial)
+	news._observe_refugees()
+	news._observe_events(initial)
 	hud.set_map(world, frame, own_id, view.fog)
 	inventory_view.refresh(frame, own_id)
 	clan_view.refresh(frame)
@@ -1487,17 +1161,17 @@ func _snapshot(next: Dictionary) -> void:
 		hud.notify(loc("Уровень %d! Здоровье и силы восстановлены. Новое очко умений ждёт вас (%s).",
 			"Level %d! Health and stamina are restored. A new skill point is waiting (%s).") % [Heroes.level(current), OS.get_keycode_string(settings.key("hero"))])
 	# A treasure is rarer than a new level, so its notice comes last and stays.
-	_observe_places(initial)
-	_observe_village(initial)
+	news._observe_places(initial)
+	news._observe_village(initial)
 	if over:
-		_show_game_over()
+		news._show_game_over()
 		return
 	if frame.has("clan") and not clan_offered and not prologue_view.active and not tutorial.active:
 		clan_offered = true
 		if frame.clan.is_empty() and panel.is_empty():
 			toggle_panel("clan")
 	if not active_building.is_empty() and panel == "building_use":
-		_refresh_building_use()
+		building_actions._refresh_building_use()
 	if panel == "storage":
 		_refresh_storage()
 	if panel == "resident_book":
@@ -1508,391 +1182,14 @@ func _snapshot(next: Dictionary) -> void:
 	if panel == "resident_inventory":
 		_refresh_resident_inventory()
 	_update_starter_hint()
-	_update_interaction_hint()
-	felling = _tree_to_fell()
+	interaction._update_interaction_hint()
+	felling = interaction._tree_to_fell()
 	if rebuilding and (not same_settlement or not was_rebuilding):
 		hud.notify(loc("Вечевой двор разрушен. Восстановите его, чтобы снова строить.",
 			"The council yard was destroyed. Rebuild it to resume construction."))
 	elif not rebuilding and was_rebuilding and same_settlement:
 		hud.notify(loc("Вечевой двор восстановлен. Строительство снова доступно.",
 			"The council yard has been rebuilt. Construction can resume."))
-
-## A hero who has just been created falls asleep, unless the game was started for a quick look from the command line.
-func _observe_prologue(hero: Dictionary, initial: bool) -> void:
-	prologue_view.stage = str(hero.get("snow", ""))
-	if not initial:
-		return
-	var known: String = Tutorial.progress(own_id)
-	var asleep: bool = hero.get("snow", "") == Drifts.SLEEP
-	var quick := (options.has("local") or options.has("connect") or options.has("skip-prologue")) and not options.has("prologue")
-	if asleep or (hero.get("fresh", false) and not quick):
-		if not asleep:
-			session.send_action("begin_prologue")
-		prologue_view.reduced_motion = settings.values.reduce_motion
-		hud.hide()
-		view.quiet = true
-		view.close_up(prologue_view.zoom())
-		prologue_view.begin(known.is_empty())
-	else:
-		_resume_training()
-		# Keep the existing loading cover until the first occlusion pass is complete.
-		var arriving := view
-		await arriving.prepare_occlusion()
-		if is_instance_valid(arriving) and view == arriving and not prologue_view.active:
-			prologue_view.cancel()
-
-func _training_answered(wanted: bool) -> void:
-	Tutorial.remember(own_id, Tutorial.STEPS[0] if wanted else Tutorial.DECLINED)
-	audio.play_cue("ui")
-
-func _prologue_finished() -> void:
-	if not is_instance_valid(view) or frame.is_empty():
-		return
-	view.back_away()
-	view.quiet = false
-	hud.show()
-	_resume_training()
-
-## Goes on with the task where the hero has left it. Whoever declined only gets the way to the shorts.
-func _resume_training() -> void:
-	var known: String = Tutorial.progress(own_id)
-	if known in Tutorial.STEPS:
-		tutorial.start(known)
-	elif frame.get("drops", {}).has(Prologue.DROP_ID):
-		tutorial.point_to_shorts()
-	_update_starter_hint()
-
-func _observe_fallen(before: Dictionary, players: Dictionary, initial: bool) -> void:
-	var now: Dictionary = frame.get("fallen", {})
-	fallen_view.give_up_key = OS.get_keycode_string(settings.key("interact"))
-	fallen_view.refresh(now, own_id, player_position())
-	if now.has(own_id) and not before.has(own_id):
-		_end_bow_draw()
-		_close_world_panels()
-		if strategy:
-			toggle_mode()
-	for id: String in now:
-		if id != own_id and not before.has(id) and not initial:
-			audio.play_cue("hit")
-			hud.notify(loc("Нужна помощь: %s. Подойдите и поднимите (%s).", "%s needs help. Come close and help them up (%s).") % [now[id].name, fallen_view.give_up_key])
-	for id: String in before:
-		if now.has(id) or not players.has(id) or not frame.players.has(id):
-			continue
-		if int(frame.players[id].get("respawns", 0)) > int(players[id].get("respawns", 0)):
-			continue
-		hud.notify(loc("Вас подняли! Отойдите и подлечитесь.", "You are back on your feet! Step back and heal.") if id == own_id
-			else loc("%s снова в бою.", "%s is back in the fight.") % before[id].name)
-
-func _is_down() -> bool:
-	return frame.get("fallen", {}).has(own_id)
-
-func _fallen_friend() -> String:
-	var lifted := str(player_record().get("lifting", ""))
-	if not lifted.is_empty():
-		return lifted
-	var nearest := Fallen.REACH
-	var result := ""
-	for id: String in frame.get("fallen", {}):
-		var distance := player_position().distance_to(point(frame.fallen[id]))
-		if id != own_id and distance <= nearest:
-			nearest = distance
-			result = id
-	return result
-
-func _show_game_over() -> void:
-	if not game_over_screen.visible:
-		_close_world_panels()
-		_end_bow_draw()
-		death_screen.dismiss()
-		pause_view.hide()
-		prologue_view.cancel()
-		tutorial.dismiss()
-		if settings_view.visible:
-			settings_view.dismiss()
-	game_over_screen.present(language, frame.game_over)
-
-func _show_death(player: Dictionary) -> void:
-	_close_world_panels()
-	death_screen.present(language, not frame.get("own_settlement", {}).is_empty(),
-		bool(player.get("respawn_dropped_bag", false)))
-
-func _close_world_panels() -> void:
-	_cancel_strategy_drag()
-	if _pointer_builds():
-		clear_build()
-	if not panel.is_empty():
-		toggle_panel("")
-	pause_view.hide()
-	settings_view.dismiss()
-	get_viewport().gui_release_focus()
-
-## Calendar seconds before the raiders come out of the forest.
-func _raid_countdown(raid: Dictionary) -> float:
-	return maxf(0.0, float(raid.get("due_at", 0.0)) - float(frame.get("calendar_time", 0.0)))
-
-## The lookouts have seen the raiders, but they are not here yet.
-func _raid_nears(raid: Dictionary) -> bool:
-	return raid.get("state") == "scheduled" and not frame.get("own_settlement", {}).is_empty() and _raid_countdown(raid) <= RAID_WARNING
-
-func _observe_raid(raid: Dictionary) -> void:
-	var id := str(raid.get("id", ""))
-	var state := str(raid.get("state", ""))
-	if id != raid_warned and _raid_nears(raid):
-		raid_warned = id
-		audio.play_cue("war-horn")
-		var omens := PackedStringArray([loc("Дозорные видят дым чужих костров: Серые Плащи близко.", "Smoke of strange campfires on the horizon: Greycloaks are near.")])
-		var scenario := str(raid.get("scenario", ""))
-		if not scenario.is_empty():
-			var name := RaidRules.Scenarios.title(scenario, language)
-			hud.notify(name)
-			omens.append(name + ". " + RaidRules.Scenarios.warning(scenario, language))
-		if raid.get("post", false):
-			omens.append(loc("Они идут на Вороний пост.", "They march on the Crow outpost."))
-		if RaidRules.is_army(int(raid.get("day", 1))):
-			omens.append(loc("Идёт целая армия.", "A whole army is coming."))
-		var fronts := int(raid.get("front_count", 1))
-		if fronts > 1:
-			omens.append(loc("Готовься к атаке с нескольких сторон. Направления появятся на карте.",
-				"Prepare for attacks from several sides. See the map as they arrive."))
-		match raid.get("way", {}).get("kind", ""):
-			RiverSites.BRIDGE: omens.append(loc("Они пойдут через мост. Он отмечен на карте.", "They will come over a bridge. It is marked on the map."))
-			RiverSites.FORD: omens.append(loc("Они пойдут через брод. Он отмечен на карте.", "They will come through a ford. It is marked on the map."))
-		for boss in Bosses.leaders(int(raid.get("wave", 1))):
-			omens.append(str(Clans.text(Bosses.BOSSES[boss], "omen", language)))
-		for engine in _kinds_of(Engines.train(int(raid.get("wave", 1)))):
-			omens.append(Engines.text(engine, "omen", language))
-		for kind in Warriors.newcomers(int(raid.get("wave", 1))):
-			omens.append(Warriors.text(kind, "omen", language))
-		hud.notify("\n".join(omens))
-	var bosses: Array[String] = []
-	for boss: Dictionary in raid.get("bosses", []):
-		bosses.append(str(boss.variant))
-	if id == observed_raid_id:
-		for boss in observed_bosses:
-			if boss not in bosses and (state == "active" or raid.get("repelled", false)):
-				hud.notify(loc("%s: вождь повержен! Серые Плащи дрогнули.", "%s has fallen! The Greycloaks waver.") % Bosses.title(boss, language))
-	observed_bosses = bosses
-	var engines := {}
-	for engine: Dictionary in raid.get("engines", []):
-		engines[str(engine.id)] = str(engine.variant)
-	if id == observed_raid_id:
-		for engine: String in observed_engines:
-			if not engines.has(engine) and (state == "active" or raid.get("repelled", false)):
-				hud.notify(Engines.text(observed_engines[engine], "broken", language))
-	observed_engines = engines
-	if id.is_empty() or (id == observed_raid_id and state == observed_raid_state):
-		return
-	if state == "active":
-		var calls := PackedStringArray([loc("Серые Плащи нападают на Вороний пост!", "Greycloaks are attacking the Crow outpost!") if raid.get("post", false)
-			else loc("Серые Плащи нападают на поселение!", "Greycloaks are attacking the settlement!")])
-		for boss in bosses:
-			calls.append("%s. %s." % [Bosses.title(boss, language), Clans.text(Bosses.BOSSES[boss], "tip", language)])
-		for engine in _kinds_of(engines.values()):
-			calls.append("%s. %s." % [Engines.text(engine, "", language), Engines.text(engine, "tip", language)])
-		for kind in Warriors.newcomers(int(raid.get("wave", 1))):
-			calls.append("%s. %s." % [Warriors.text(kind, "", language), Warriors.text(kind, "tip", language)])
-		hud.notify("\n".join(calls))
-		if not bosses.is_empty():
-			audio.play_cue("war-horn")
-	elif state == "completed" and id == observed_raid_id:
-		hud.notify(loc("Набег отражён. Следующий будет сильнее.", "Raid repelled. The next one will be stronger.") if raid.get("repelled", true)
-			else loc("Серые Плащи разорили поселение и ушли.", "The Greycloaks ravaged the settlement and left."))
-	observed_raid_id = id
-	observed_raid_state = state
-
-static func _kinds_of(engines: Array) -> Array[String]:
-	var kinds: Array[String] = []
-	for kind: String in engines:
-		if kind not in kinds:
-			kinds.append(kind)
-	return kinds
-
-## Tells when the ice bears people, when it melts, and that it cracks under the hero.
-func _captive_camps() -> Array:
-	var camps: Dictionary = frame.get("camps", {})
-	return camps.keys().filter(func(id: String) -> bool: return int(camps[id].captives) > 0)
-
-## A new captive appears every four days, so the hero hears of a camp that was not there before.
-func _observe_captives(initial: bool) -> void:
-	for id: String in _captive_camps():
-		if id in known_captive_camps:
-			continue
-		known_captive_camps.append(id)
-		if not initial and int(frame.camps[id].remaining) > 0:
-			var craft: Dictionary = Newcomers.CRAFTS.get(frame.camps[id].get("craft", ""), {})
-			var key := OS.get_keycode_string(settings.key("map"))
-			if craft.is_empty():
-				hud.notify(loc("Серые Плащи держат пленного неподалёку. Лагерь отмечен на карте (%s).",
-					"Greycloaks hold a captive nearby. The camp is marked on the map (%s).") % key)
-			else:
-				hud.notify(loc("Серые Плащи держат пленного с ремеслом: %s. %s Лагерь отмечен на карте (%s).",
-					"Greycloaks hold a captive who knows a craft: %s. %s The camp is marked on the map (%s).")
-					% [loc(craft.ru, craft.en).to_lower(), loc(craft.about_ru, craft.about_en), key])
-
-## Everybody hears when refugees come to the gate and when they give up.
-func _observe_refugees() -> void:
-	var refugees: Dictionary = frame.get("refugees", {})
-	if refugees.is_empty():
-		known_refugees = {}
-		return
-	if known_refugees.is_empty() and not refugees.leaving:
-		var news := loc("К деревне пришли беженцы: %d. Подойдите и примите их, они ждут до вечера. Метка на карте (%s).",
-			"Refugees have come to the village: %d. Go and take them in, they wait until the evening. See the map (%s).") \
-			% [int(refugees.count), OS.get_keycode_string(settings.key("map"))]
-		if int(refugees.room) < int(refugees.count):
-			news += " " + loc("Свободных изб: %d.", "Free cottages: %d.") % int(refugees.room)
-		hud.notify(news)
-	elif refugees.leaving and not known_refugees.get("leaving", true):
-		hud.notify(loc("Беженцам не нашлось места, они уходят.", "There was no place for the refugees, and they are leaving."))
-	known_refugees = refugees
-
-## Everybody hears what one of the heroes has found in a rare place.
-func _observe_places(initial: bool) -> void:
-	var places: Dictionary = frame.get("places", {})
-	var boons: Dictionary = frame.get("boons", {})
-	if not initial:
-		for id: String in places:
-			var kind: String = places[id].kind
-			if not kind.is_empty() and str(known_places.get(id, {}).get("kind", "")).is_empty() and not places[id].taken:
-				hud.notify("%s. %s" % [Places.text(kind, "title", language), loc(PLACE_HINTS[kind][0], PLACE_HINTS[kind][1])])
-			elif kind == "den" and known_places.get(id, {}).get("taken", false) and not places[id].taken:
-				hud.notify(loc("В Медвежьем распадке снова лежит мех, и его стережёт медведь.", "There are furs in Bear hollow again, and a bear guards them."))
-		for boon: String in boons:
-			if not known_boons.has(boon):
-				hud.notify(loc(BOON_NEWS[boon][0], BOON_NEWS[boon][1]))
-				audio.play_cue("level-up")
-	known_places = places
-	known_boons = boons
-
-## The abandoned village: found, taken from the barbarians, or lost again.
-func _observe_village(initial: bool) -> void:
-	var village: Dictionary = frame.get("village", {})
-	if not initial and not village.is_empty() and not known_village.is_empty():
-		if village.held and not known_village.held:
-			var news := loc("Воронья слобода теперь ваш пост. Там есть дома, амбар и вышка. Почините их и отправьте туда жителей через книгу.",
-				"The village is yours! It is a Crow outpost with houses, a warehouse and a tower. Repair them and send residents there with the ledger.")
-			if int(village.settlers) > 0 and int(known_village.settlers) == 0:
-				news += " " + loc("Прежние жители вернулись: %d.", "Its people are back: %d.") % int(village.settlers)
-			hud.notify(news)
-			audio.play_cue("level-up")
-		elif known_village.held and not village.held:
-			hud.notify(loc("Серые Плащи снова заняли Вороний пост.", "Greycloaks hold the Crow outpost again."))
-		elif village.seen and not known_village.seen:
-			hud.notify("%s. %s" % [Village.text(Village.TITLE, language), loc("Её держат Серые Плащи. Победите всех, и деревня станет вашим Вороньим постом.",
-				"Greycloaks hold it. Defeat them all, and the village becomes your Crow outpost.")])
-	known_village = village
-
-## An event comes unexpectedly and does not wait long, so the hero hears of it at once and of its end as well.
-func _observe_events(initial: bool) -> void:
-	var events: Dictionary = frame.get("events", {})
-	for id: String in known_events.keys():
-		if not events.has(id):
-			known_events.erase(id)
-	for id: String in events:
-		var event: Dictionary = events[id]
-		var result: String = event.result
-		if known_events.get(id) == result:
-			continue
-		var heard := known_events.has(id)
-		known_events[id] = result
-		if initial and not result.is_empty() or not EVENT_NEWS.has(event.kind):
-			continue
-		var news: Array = EVENT_NEWS[event.kind].get("start" if result.is_empty() else result, [])
-		if news.is_empty() or (not heard and not result.is_empty()):
-			continue
-		var text := loc(news[0], news[1])
-		if result.is_empty():
-			text = text % [MapEvents.side(event.side_from, Vector2(event.x, event.y), language), OS.get_keycode_string(settings.key("map"))]
-		hud.notify(text)
-
-func _observe_ice(hero: Dictionary) -> void:
-	var elapsed := float(frame.get("calendar_time", 0.0))
-	var ice: RefCounted = view.motion.ice
-	var state := "" if Calendar.ice(elapsed) <= 0.0 else observed_ice
-	if ice.firm:
-		state = "melts" if Calendar.season_left(elapsed) < 60.0 else "bears"
-	if state != observed_ice:
-		observed_ice = state
-		if state == "bears":
-			hud.notify(loc("Река замёрзла, по льду можно перейти. Четверых рядом он не выдержит.", "The river has frozen and you can cross it. The ice will not bear four people side by side."))
-		elif state == "melts":
-			hud.notify(loc("Лёд тает! Уходите на берег.", "The ice is melting! Get to the bank."))
-	if hero.is_empty():
-		return
-	var cell := Vector2i(roundi(float(hero.x)), roundi(float(hero.y)))
-	var now := float(frame.get("game_time", 0.0))
-	var damage := float(ice.cells.get(cell, 0.0))
-	if damage >= 1.0 and ice.is_open_water(cell):
-		if ice_warned_at != INF:
-			ice_warned_at = INF
-			hud.notify(loc("Лёд проломился! Плывите к краю и выбирайтесь к огню.", "The ice broke! Swim to the edge and get to a fire."))
-	elif ice_warned_at == INF:
-		ice_warned_at = now
-	elif damage >= 0.25 and now - ice_warned_at > 12.0:
-		ice_warned_at = now
-		hud.notify(loc("Лёд трещит! Разойдитесь.", "The ice is cracking! Spread out."))
-
-## Tells about the turn of the seasons, the first blizzard of the day and the moment when stores run out.
-func _observe_season() -> void:
-	var elapsed := float(frame.get("calendar_time", 0.0))
-	var season := Calendar.season(elapsed)
-	var winter: Dictionary = frame.get("winter", {})
-	var previous := observed_winter
-	observed_winter = winter
-	var mild: bool = winter.get("mild", false)
-	var feeds := int(winter.get("firewood_need", 0)) > 0
-	var stores := ""
-	if feeds:
-		stores = loc("\nДрова %d из %d, еда %d из %d.", "\nFirewood %d of %d, food %d of %d.") % [
-			int(winter.firewood), int(winter.firewood_need), int(winter.food), int(winter.food_need)]
-	if season != observed_season:
-		var opening := observed_season.is_empty()
-		observed_season = season
-		match season:
-			"spring":
-				if not opening:
-					hud.notify(loc("Весна! Зима позади, земля оттаяла: пора сеять.", "Spring! Winter is over and the ground has thawed: time to sow."))
-			"summer":
-				if not opening:
-					hud.notify(loc("Лето. Ночи тёплые и без снега.", "Summer. The nights are warm and free of snow."))
-			"autumn":
-				hud.notify(loc("Осень. Скоро зима: сложите в мирской амбар дрова и готовую еду.", "Autumn. Winter is near: put firewood and cooked food into the village storehouse.") + stores)
-			"winter":
-				if mild:
-					hud.notify(loc("Зима в этом году мягкая. Следующая потребует дров и еды.", "This winter is mild. The next one will ask for firewood and food."))
-				else:
-					hud.notify(loc("Зима! Мороз не отпускает и днём, грядки замёрзли. Держитесь ближе к огню и носите одежду.", "Winter! The frost holds even by day and the gardens are frozen. Stay near a fire and wear clothes.") + stores)
-		return
-	var day := floori(elapsed / Calendar.DAY_SECONDS)
-	if season == "autumn" and feeds and not mild and winter_warned != Calendar.year(elapsed) and Calendar.until_winter(elapsed) <= Calendar.DAY_SECONDS:
-		winter_warned = Calendar.year(elapsed)
-		hud.notify(loc("Завтра зима!", "Winter comes tomorrow!") + stores)
-	elif season == "winter" and blizzard_seen != day and view.weather.kind == "blizzard":
-		blizzard_seen = day
-		hud.notify(loc("Метель! Идти труднее, холод сильнее, а дров уходит вдвое больше.", "A blizzard! Walking is harder, the cold bites and fires burn twice the wood."))
-	elif storm_seen != day and view.weather.kind == "storm":
-		storm_seen = day
-		hud.notify(loc("Гроза! Против ветра идти труднее. Держитесь дальше от деревьев: их валит ветер и поджигает молния.", "A thunderstorm! Walking into the wind is harder. Keep away from trees: the wind fells them and lightning sets them on fire."))
-	elif winter.get("cold", false) and not previous.get("cold", false):
-		hud.notify(loc("Дрова кончились! Жители мёрзнут, слабеют и болеют.", "The firewood has run out! Residents are freezing, weakening and falling ill."))
-	elif winter.get("hungry", false) and not previous.get("hungry", false):
-		hud.notify(loc("Еда кончилась! Жители голодают, слабеют и болеют.", "The food has run out! Residents are starving, weakening and falling ill."))
-
-## The work stops by itself when the materials run out, so the player has to hear why.
-func _observe_repair(worked_on: String) -> void:
-	if worked_on.is_empty() or not str(frame.get("manual_work", "")).is_empty() or not _building_within_reach(worked_on):
-		return
-	var building: Dictionary = frame.buildings[worked_on]
-	if _building_needs_repair(building) and not _can_pay_repair(building):
-		hud.notify(message("repair_cost"))
-
-func _observe_house_fire() -> void:
-	var owner := settlement_owner()
-	var burning: bool = frame.get("buildings", {}).values().any(func(building: Dictionary) -> bool:
-		return building.has("burning") and building.get("owner") == owner)
-	if burning and not house_burning:
-		hud.notify(loc("Пожар! В поселении горит здание. После огня его нужно починить.", "Fire! A building in the settlement is burning. It will need repairs."))
-	house_burning = burning
 
 func _update_starter_hint() -> void:
 	if resident_zone_selecting:
@@ -1908,7 +1205,7 @@ func _update_starter_hint() -> void:
 	if not frame.get("own_settlement", {}).is_empty() or bag.any(func(slot: Dictionary) -> bool: return slot.get("item") in ["pickaxe", "iron_pickaxe"]):
 		starter_hint_active = false
 		hud.set_starter_hint("")
-		if int(frame.get("population", 0)) == 0 and not _captive_camps().is_empty():
+		if int(frame.get("population", 0)) == 0 and not news._captive_camps().is_empty():
 			var map_key := OS.get_keycode_string(settings.key("map"))
 			hud.notify(loc("Неподалёку Серые Плащи держат пленного. Их лагерь отмечен на карте (%s).",
 				"Greycloaks hold a captive nearby. Their camp is marked on the map (%s).") % map_key)
@@ -1922,7 +1219,7 @@ func _update_starter_hint() -> void:
 	if int(materials.get("log", 0)) > 0:
 		hud.set_starter_hint(loc("Для кирки распилите бревно на древесину в инвентаре (%s).", "Saw a log into timber in the inventory (%s) to make a pickaxe.") % inventory_key)
 		return
-	var nearby_drop: Dictionary = frame.get("drops", {}).get(view.get_nearby_drop_id(), {})
+	var nearby_drop: Dictionary = frame.get("drops", {}).get(view.picks.get_nearby_drop_id(), {})
 	if nearby_drop.get("item") == "log":
 		hud.set_starter_hint(loc("%s — подобрать бревно рядом с упавшим деревом", "%s — pick up a log near the fallen tree") % interact_key)
 		return
@@ -1944,7 +1241,7 @@ func _update_starter_hint() -> void:
 		hud.set_starter_hint(loc("Подойдите к веткам и камням. %s — подобрать", "Move close to branches and stones. %s — pick up") % interact_key)
 
 func _disconnected(reason: String) -> void:
-	_stop_tunnels()
+	links._stop_tunnels()
 	pending_host = {}
 	if connecting_after_bind_failure:
 		if reason == "unreachable":
@@ -2077,9 +1374,9 @@ func _physics_process(delta: float) -> void:
 		var path := _fence_drag_path(cell) if dragging else ([] as Array[Vector2i])
 		var reason := _fence_line_code(cell, path) if dragging else placement_code(cell)
 		if dragging and not path.is_empty():
-			view.set_fence_preview(path, selected_build, reason.is_empty())
+			view.preview.set_fence_preview(path, selected_build, reason.is_empty())
 		else:
-			view.set_preview(cell, selected_build, reason.is_empty(), build_turns)
+			view.preview.set_preview(cell, selected_build, reason.is_empty(), build_turns)
 		var description := _placement_description(reason)
 		hud.show_placement(selected_build, frame.get("available_materials", frame.get("inventory", {})),
 			description, reason.is_empty(), maxi(1, path.size()))
@@ -2111,7 +1408,7 @@ func _pause_action(action: String) -> void:
 	if action == "desktop":
 		_quit_client()
 	elif action == "tutorial" and not prologue_view.active:
-		_close_world_panels()
+		news._close_world_panels()
 		if strategy:
 			toggle_mode()
 		tutorial.start()
@@ -2128,7 +1425,7 @@ func _quit_client() -> void:
 	if is_instance_valid(view):
 		LastServer.forget()
 	_end_bow_draw()
-	_stop_tunnels()
+	links._stop_tunnels()
 	session.close()
 	audio.stop_playback()
 	await get_tree().create_timer(0.1).timeout
@@ -2273,7 +1570,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif selection_start.is_finite():
 				_cancel_strategy_drag()
 			elif strategy:
-				var resident: String = view.selected_strategy_resident()
+				var resident: String = view.selection.selected_strategy_resident()
 				if not resident.is_empty():
 					session.send_action("order", [resident, cursor_cell()])
 
@@ -2363,9 +1660,9 @@ func _end_bow_draw(released := false) -> void:
 	if not fire:
 		session.send_action("bow_cancel", [bow_gesture])
 		return
-	var target := _combat_target()
+	var target := interaction._combat_target()
 	var point: Vector2 = target.get("point", pointer_on_map())
-	_attack_target(str(target.get("id", "")), point, true)
+	interaction._attack_target(str(target.get("id", "")), point, true)
 
 func _update_selection_box(screen: Vector2) -> void:
 	var area := Rect2(selection_start, screen - selection_start).abs()
@@ -2381,7 +1678,7 @@ func _cancel_strategy_drag() -> void:
 		selection_box.hide()
 
 func _apply_strategy_selection(screen: Vector2, area: Rect2, dragged: bool) -> void:
-	var building: String = view.select_strategy_targets(screen, area, dragged)
+	var building: String = view.selection.select_strategy_targets(screen, area, dragged)
 	if building.is_empty():
 		if panel == "building_use":
 			toggle_panel("")
@@ -2394,7 +1691,7 @@ func _play_key(code: int) -> bool:
 	if panel in ["resident_book", "storage", "resident_inventory"]:
 		return false
 	# A fallen hero can only look at the map and wait.
-	if _is_down() and code not in [settings.key("map"), settings.key("reset_camera")]:
+	if news._is_down() and code not in [settings.key("map"), settings.key("reset_camera")]:
 		return false
 	if code == KEY_ALT and (Placement.is_fence(selected_build) or trench_drag_start != Vector2i.MAX):
 		fence_horizontal_first = not fence_horizontal_first
@@ -2428,7 +1725,7 @@ func _play_key(code: int) -> bool:
 	if panel != "inventory" and code == settings.key("interact"):
 		var resident := _selected_resident_for_inspection() if strategy else ""
 		if resident.is_empty():
-			gather()
+			interaction.gather()
 		else:
 			_open_resident_inventory(resident)
 		return true
@@ -2489,7 +1786,7 @@ func _place_fence_drag(cell: Vector2i) -> void:
 	session.send_action("fence_line", [selected_build, [first, cell], fence_horizontal_first])
 
 func primary() -> void:
-	if _is_down():
+	if news._is_down():
 		return
 	if resident_zone_selecting:
 		resident_book.set_zone(cursor_cell())
@@ -2514,37 +1811,37 @@ func primary() -> void:
 		_open_resident_inventory(resident)
 		return
 	var pointer := pointer_on_map()
-	var sitter := _sitter_at_pointer()
+	var sitter := interaction._sitter_at_pointer()
 	if not sitter.is_empty():
-		_act_on({"action": "talk", "id": sitter})
+		interaction._act_on({"action": "talk", "id": sitter})
 		return
-	var target := _combat_target()
+	var target := interaction._combat_target()
 	if not target.is_empty():
 		if equipped_item() == "bow":
 			_start_bow_draw()
 		else:
-			_attack_target(target.id, target.point)
+			interaction._attack_target(target.id, target.point)
 		return
-	if equipped_item() != "bow" and not _foe_near():
-		var aimed := _aimed_target()
+	if equipped_item() != "bow" and not interaction._foe_near():
+		var aimed := interaction._aimed_target()
 		if aimed.get("action") == "work" and frame.get("manual_work", "") == aimed.id:
 			_open_building_use(aimed.id)
 			return
 		if aimed.get("action", "resource") != "resource":
-			_act_on(aimed)
+			interaction._act_on(aimed)
 			return
 	var fence_id: String = view.fence_at_point(pointer, settlement_owner())
 	if not fence_id.is_empty():
 		_open_building_use(fence_id)
 		return
-	var building_id: String = view.building_at_point(pointer)
+	var building_id: String = view.picks.building_at_point(pointer)
 	if _direct_storage(frame.get("buildings", {}).get(building_id, {})):
 		_open_storage(building_id)
 		return
 	if equipped_item() == "bow":
 		_start_bow_draw()
 		return
-	var resource: Dictionary = view.resource_at_point(pointer)
+	var resource: Dictionary = view.picks.resource_at_point(pointer)
 	if not resource.is_empty():
 		view.face_target(Vector2(resource.cell))
 		session.send_action("mine" if resource.source in MINE_SOURCES else "gather", [resource.cell])
@@ -2558,13 +1855,13 @@ func primary() -> void:
 
 ## Whether a press of the left button may begin a line of trench. Whatever stands under the pointer comes first.
 func _can_mark_trench() -> bool:
-	if strategy or not panel.is_empty() or resident_zone_selecting or _pointer_builds() or _is_down() \
-			or not Resources.tool_matches("shovel", equipped_item()) or _foe_near():
+	if strategy or not panel.is_empty() or resident_zone_selecting or _pointer_builds() or news._is_down() \
+			or not Resources.tool_matches("shovel", equipped_item()) or interaction._foe_near():
 		return false
 	var pointer := pointer_on_map()
-	var source: String = view.resource_at_point(pointer).get("source", "")
+	var source: String = view.picks.resource_at_point(pointer).get("source", "")
 	return (source.is_empty() or source in Placement.COVERED_SOURCES) and _resident_at_pointer().is_empty() \
-		and _combat_target().is_empty()
+		and interaction._combat_target().is_empty()
 
 func _cancel_unhandled_trench(id: int) -> void:
 	if id == trench_drag_id:
@@ -2626,8 +1923,8 @@ func _mark_trench(blocked: bool) -> void:
 			cells = Trenches.line_cells(world, trench_drag_start, cell, fence_horizontal_first)
 		view.trench_works.mark(cells, _trench_line_code(cell, cells).is_empty(), view.surface_revision())
 		return
-	if blocked or strategy or not panel.is_empty() or _pointer_builds() or _is_down() \
-			or not Resources.tool_matches("shovel", equipped_item()) or not view.resource_at_point(pointer_on_map()).is_empty() \
+	if blocked or strategy or not panel.is_empty() or _pointer_builds() or news._is_down() \
+			or not Resources.tool_matches("shovel", equipped_item()) or not view.picks.resource_at_point(pointer_on_map()).is_empty() \
 			or player_position().distance_to(Vector2(cell)) > Trenches.REACH * 2.0 or player_record().get("digging", {}).get("cell") == cell \
 			or (_is_marked_trench(cell) and not _trench_code(cell).is_empty()):
 		view.trench_works.clear_mark()
@@ -2655,362 +1952,6 @@ func _trench_hint() -> String:
 		return line if reason == "too_far" else ""
 	return (loc("ЛКМ · Засыпать ров · 30 с", "LMB · Fill in the trench · 30 s") if world.is_trench(cursor_cell())
 		else loc("ЛКМ · Копать ров · 30 с", "LMB · Dig a trench · 30 s")) + "\n" + line
-
-func _combat_target() -> Dictionary:
-	var pointer := pointer_on_map()
-	var aim: Dictionary = view.building_attack_target(pointer_on_screen())
-	var before_distance := float(aim.get("distance", INF))
-	var bandit_id: String = view.bandit_at_point(pointer, before_distance)
-	var bandit: Dictionary = frame.get("bandits", {}).get(bandit_id, {})
-	if not bandit.is_empty() and float(bandit.get("health", 100.0)) > 0.0:
-		return {"id": bandit_id, "point": point(bandit)}
-	var animal_id: String = view.animal_at_point(pointer, before_distance)
-	var animal: Dictionary = frame.get("animals", {}).get(animal_id, {})
-	if not animal.is_empty() and animal.get("state") != "dead" and float(animal.get("health", 100.0)) > 0.0:
-		return {"id": animal_id, "point": point(animal)}
-	var tar_id: String = view.building_at_point(pointer) if equipped_item() == "bow" else ""
-	var tar: Dictionary = frame.get("buildings", {}).get(tar_id, {})
-	if tar.get("type") == "tar_patch" and float(tar.progress) >= 100.0 and not tar.has("alight"):
-		return {"id": tar_id, "point": point(tar)}
-	return {}
-
-func _attack_target(id: String, target: Vector2, bow_release := false) -> void:
-	var direction := target - player_position()
-	if direction.is_zero_approx():
-		direction = Vector2.DOWN
-	view.face_target(target)
-	if bow_release:
-		session.send_action("bow_release", [direction.normalized(), id, bow_gesture])
-	else:
-		session.send_action("attack", [direction.normalized(), id])
-
-func gather() -> void:
-	_act_on(_interaction_target())
-
-func _act_on(target: Dictionary) -> void:
-	var id := str(target.get("id", ""))
-	match target.action:
-		"rescue", "open_chest", "tend", "welcome", "pickup", "lift", "talk": session.send_action(target.action, [id])
-		"light_brazier":
-			view.face_target(target.at)
-			session.send_action("light_brazier", target.brazier)
-		"book": _open_resident_book()
-		"work": _manual_build(id)
-		"storage": _open_storage(id)
-		"building": _open_building_use(id)
-		"resource":
-			var cell: Vector2i = target.cell
-			view.face_target(Vector2(cell))
-			session.send_action("mine" if target.source in MINE_SOURCES else "gather", [cell])
-		"river":
-			view.face_target(RiverWorks.work_point(view.river.sites[id], player_position()))
-			session.send_action("river", [id])
-		"feedback": hud.notify(message(target.code))
-
-func _interaction_target() -> Dictionary:
-	var friend := _fallen_friend()
-	if not friend.is_empty():
-		return {"action": "lift", "id": friend}
-	if player_record().has("river_work"):
-		return {"action": "river", "id": player_record().river_work.site}
-	var working: String = frame.get("manual_work", "")
-	if not working.is_empty() and _building_within_reach(working) and not str(frame.buildings[working].get("fence_line", "")).is_empty():
-		return {"action": "work", "id": working}
-	var captive_id: String = view.get_nearby_captive_id()
-	var captive: Dictionary = frame.get("captives", {}).get(captive_id, {})
-	if not captive.is_empty() and int(captive.get("remaining", 0)) == 0:
-		return {"action": "rescue", "id": captive_id}
-	var brazier: Array = view.get_nearby_brazier()
-	if not brazier.is_empty():
-		return {"action": "light_brazier", "brazier": brazier, "at": Places.braziers(frame.camps[brazier[0]])[brazier[1]]}
-	var chest_id: String = view.get_nearby_chest_id()
-	var chest_camp: Dictionary = frame.get("camps", {}).get(chest_id, {})
-	if not chest_camp.is_empty() and int(chest_camp.remaining) == 0:
-		return {"action": "open_chest", "id": chest_id}
-	var refugee: String = view.get_nearby_refugee_id()
-	if not refugee.is_empty():
-		return {"action": "welcome", "id": refugee}
-	var stranger: String = view.get_nearby_stranger_id()
-	if not stranger.is_empty():
-		if not frame.events[stranger].has("invite"):
-			return {"action": "tend", "id": stranger}
-		if view.get_nearby_drop_id().is_empty():
-			return {"action": "welcome", "id": stranger}
-	var sitter := _sitter_at_pointer()
-	if not sitter.is_empty():
-		return {"action": "talk", "id": sitter}
-	var target := _aimed_target()
-	if target.is_empty():
-		target = _target_by_pointer()
-	# Whoever stands at a bridge or a dam came for it, not for the grass on the bank.
-	if target.get("action", "resource") == "resource":
-		var crossing := RiverWorks.nearby(view.river.sites, player_position())
-		if not crossing.is_empty() and not world.is_bridged(Vector2i(player_position().round())):
-			return {"action": "river", "id": crossing}
-	if not target.is_empty():
-		return target
-	# A fence or a trap in good order answers only when nothing else is at hand.
-	var building := _near_building()
-	if not building.is_empty():
-		return {"action": "building", "id": building}
-	if not captive.is_empty() or not chest_camp.is_empty():
-		return {"action": "feedback", "code": "captive_guarded"}
-	var held := equipped_item()
-	if held in ["pickaxe", "iron_pickaxe"]:
-		return {"action": "feedback", "code": "mine_control"}
-	if held == "axe":
-		return {"action": "feedback", "code": "no_tree_nearby"}
-	return {"action": "feedback", "code": "nothing_to_pick_up"}
-
-## Elshibek under the pointer, while he sits and does not fight.
-func _sitter_at_pointer() -> String:
-	var id: String = view.bandit_at_point(pointer_on_map())
-	return id if frame.get("bandits", {}).get(id, {}).get("state", "") == "sit" else ""
-
-## What the pointer rests on, if the hero can reach it.
-func _aimed_target() -> Dictionary:
-	var screen := pointer_on_screen()
-	if _book_available() and view.book_at_screen_point(screen):
-		return {"action": "book"}
-	var drop: String = view.drop_under_cursor(screen)
-	if not drop.is_empty():
-		return {"action": "pickup", "id": drop}
-	var drawn := str(view.building_attack_target(screen).get("id", ""))
-	if _building_within_reach(drawn):
-		return _building_target(drawn, true)
-	var pointer := pointer_on_map()
-	var covered: String = view.building_at_point(pointer)
-	var resource := _pointed_resource(pointer)
-	# Grass and stones in front of a building do not hide it. A tree does.
-	if resource.get("source", "") != "wood" and _building_within_reach(covered):
-		return _building_target(covered, true)
-	return resource
-
-## With the pointer on nothing, everything within reach competes, and the closest to the pointer wins.
-func _target_by_pointer() -> Dictionary:
-	var pointer := pointer_on_map()
-	var best := {}
-	var closest := INF
-	for id: String in view.drops_in_reach():
-		var distance := pointer.distance_to(point(frame.drops[id]))
-		if distance < closest:
-			closest = distance
-			best = {"action": "pickup", "id": id}
-	var buildings: Dictionary = frame.get("buildings", {})
-	for id: String in buildings:
-		var building: Dictionary = buildings[id]
-		if not _building_within_reach(id) or (Placement.is_open_sided(str(building.type)) and not Placement.is_gate(building)
-				and not building.has("sprung") and not _building_needs_work(building)):
-			continue
-		for cell in Placement.building_cells(building):
-			var distance := pointer.distance_to(Vector2(cell))
-			if distance < closest:
-				closest = distance
-				best = _building_target(id, false)
-	if _book_available() and pointer.distance_to(view.book_position()) < closest:
-		best = {"action": "book"}
-	# Plants grow everywhere, so they do not compete with a door or a thing on the ground.
-	return best if not best.is_empty() else _near_resource()
-
-func _building_target(id: String, aimed: bool) -> Dictionary:
-	var building: Dictionary = frame.buildings[id]
-	if building.has("sprung"):
-		return {"action": "work", "id": id}
-	# Pointing at a damaged warehouse or house offers the repair. Otherwise its door opens.
-	if aimed and _building_needs_repair(building):
-		return {"action": "building", "id": id}
-	if _building_needs_work(building):
-		return {"action": "work", "id": id}
-	if _direct_storage(building) and (aimed or _storage_in_reach(id)):
-		return {"action": "storage", "id": id}
-	return {"action": "building", "id": id}
-
-## In a fight a click has to strike, whatever lies under the pointer.
-func _foe_near() -> bool:
-	var origin := player_position()
-	for foe: Dictionary in frame.get("bandits", {}).values():
-		if float(foe.get("health", 100.0)) > 0.0 and origin.distance_to(point(foe)) <= FOE_NEAR:
-			return true
-	return false
-
-func _pointed_resource(pointer: Vector2) -> Dictionary:
-	var pointed: Dictionary = view.resource_at_point(pointer)
-	if not pointed.is_empty() and player_position().distance_squared_to(Vector2(pointed.cell)) <= RANGE_SQUARED \
-			and _resource_tool_ready(pointed.source, equipped_item()):
-		return {"action": "resource", "cell": pointed.cell, "source": pointed.source}
-	return {}
-
-func _near_resource() -> Dictionary:
-	var origin := player_position()
-	var held := equipped_item()
-	var cell := Vector2i(origin.round())
-	var best := RANGE_SQUARED + 0.0001
-	var target := {}
-	for y in range(-2, 3):
-		for x in range(-2, 3):
-			var candidate := cell + Vector2i(x, y)
-			var distance := Vector2(candidate).distance_squared_to(origin)
-			if distance > RANGE_SQUARED or distance >= best:
-				continue
-			var source: String = world.resource_at(candidate)
-			if not _resource_tool_ready(source, held):
-				continue
-			var key := "%d,%d" % [candidate.x, candidate.y]
-			if int(frame.deposits.get(key, {}).get("left", 1)) <= 0:
-				continue
-			target = {"action": "resource", "cell": candidate, "source": source}
-			best = distance
-	return target
-
-func _resource_tool_ready(source: String, held: String) -> bool:
-	var rule: Dictionary = Resources.RULES.get(source, {})
-	if rule.is_empty():
-		return false
-	return Resources.tool_matches(rule.tool, held)
-
-## The tree that the axe in the hand would strike now.
-func _tree_to_fell() -> Vector2i:
-	if strategy or not panel.is_empty() or _pointer_builds() or _modal_open() or _is_down() \
-			or not Resources.tool_matches("axe", equipped_item()):
-		return Vector2i.MAX
-	var target := _pointed_resource(pointer_on_map())
-	if target.is_empty():
-		target = _near_resource()
-	return target.cell if target.get("source") == "wood" else Vector2i.MAX
-
-func _update_interaction_hint() -> void:
-	interaction_mark = ["", ""]
-	_refresh_interaction_hint()
-	view.set_interaction_target(interaction_mark[0], interaction_mark[1], hud.interaction_hint.replace(" · ", "  ") if interaction_mark[0] == "buildings" else "")
-
-func _refresh_interaction_hint() -> void:
-	var hint := ""
-	if not frame.is_empty() and panel.is_empty() and not _pointer_builds() and not _modal_open():
-		if _is_down():
-			hud.set_interaction_hint("")
-			return
-		if strategy:
-			if not _selected_resident_for_inspection().is_empty():
-				var key := OS.get_keycode_string(settings.key("interact"))
-				hint = "%s · %s" % [key, loc("Инвентарь жителя", "Resident inventory")]
-			hud.set_interaction_hint(hint)
-			return
-		if not _resident_at_pointer().is_empty() and _fallen_friend().is_empty():
-			hud.set_interaction_hint(loc("ЛКМ · Инвентарь жителя", "LMB · Resident inventory"))
-			return
-		if player_record().has("digging") or trench_drag_start != Vector2i.MAX:
-			hud.set_interaction_hint(_trench_hint())
-			return
-		var target := _interaction_target()
-		var key := OS.get_keycode_string(settings.key("interact"))
-		if target.action in ["work", "storage", "building"]:
-			interaction_mark = ["buildings", target.id]
-		elif target.action == "pickup":
-			interaction_mark = ["drops", target.id]
-		match target.action:
-			"lift":
-				var verb := loc("Отпустить", "Let go") if player_record().has("lifting") else loc("Поднять друга", "Help up")
-				hint = "%s · %s · %s" % [key, verb, frame.fallen.get(target.id, {}).get("name", "")]
-			"work":
-				var site: Dictionary = frame.buildings[target.id]
-				var upgrading := not str(site.get("upgrade_to", "")).is_empty()
-				var progress := float(site.get("upgrade_progress", 0.0)) if upgrading else float(site.progress)
-				var verb := loc("Строить", "Build") if not upgrading else loc("Улучшить", "Upgrade")
-				if site.has("sprung"):
-					verb = _rearm_label(site.type)
-					progress = 100.0 * float(site.hp) / float(Economy.BUILDINGS[site.type].hit_points)
-				if _is_center_rebuild_site(target.id, site):
-					verb = loc("Достроить", "Finish")
-				if _construction_waits_for_center(target.id, site):
-					verb = loc("Осмотреть стройплощадку", "Inspect construction site")
-				elif frame.get("manual_work", "") == target.id:
-					verb = loc("Остановить работу", "Stop work")
-				hint = "%s · %s · %s %d%%" % [key, verb, hud.building_name(site.type), floori(progress)]
-			"resource": hint = _resource_hint(target, key)
-			"talk": hint = loc("ЛКМ · Поговорить с Елшибеком", "LMB · Talk to Elshibek")
-			"river": hint = _river_hint(target.id, key)
-			"feedback": hint = _hover_hint()
-			# Pickups, captives and chests already display a prompt next to their sprites.
-			"storage": hint = "%s · %s" % [key, loc("Открыть амбар", "Open storehouse")
-				if frame.buildings.get(target.id, {}).get("type") == "warehouse" else loc("Открыть свой дом", "Open your house")]
-			"book": hint = "%s · %s" % [key, loc("Открыть книгу поселения", "Open the settlement ledger")]
-			"building":
-				var building: Dictionary = frame.buildings[target.id]
-				var caption: String = hud.building_name(building.type)
-				if _building_needs_repair(building):
-					caption = loc("Осмотреть и ремонтировать · %s", "Inspect and repair · %s") % caption
-				hint = "%s · %s" % [key, caption]
-	hud.set_interaction_hint(hint)
-
-func _river_hint(id: String, key: String) -> String:
-	var state: Dictionary = view.river.states.get(id, {})
-	var kind: String = view.river.sites[id].kind
-	var work: Dictionary = player_record().get("river_work", {})
-	if work.get("site") == id:
-		var verb := loc("Чиним плотину", "Mending the dam")
-		if kind == RiverSites.BRIDGE:
-			verb = loc("Чиним мост", "Mending the bridge") if state.broken else loc("Ломаем мост", "Breaking the bridge")
-		return "%s · %d%% · %s · %s" % [verb, floori(100.0 * float(work.share)), key, loc("Остановиться", "Stop")]
-	var price: String = hud.cost_text(RiverWorks.price(kind))
-	if kind == RiverSites.BRIDGE:
-		return "%s · %s" % [key, loc("Починить мост · ", "Mend the bridge · ") + price if state.broken else loc("Сломать мост", "Break the bridge")]
-	match str(state.state):
-		RiverWorks.FILLING: return loc("Плотина набирает воду · %d%%", "The dam is filling up · %d%%") % floori(100.0 * float(state.share))
-		RiverWorks.READY: return "%s · %s" % [key, loc("Открыть плотину", "Open the dam")]
-		RiverWorks.FLOOD: return loc("Вода идёт вниз по реке", "The water runs down the river")
-	return "%s · %s" % [key, loc("Починить старую плотину · ", "Mend the old dam · ") + price]
-
-## Whoever is near hears what has become of a bridge or a dam.
-func _observe_river(before: Dictionary, now: Dictionary) -> void:
-	for id: String in now:
-		if not before.has(id) or not view.river.sites.has(id):
-			continue
-		var near := player_position().distance_to(Vector2(view.river.sites[id].near)) <= RIVER_NEWS_DISTANCE
-		if now[id].has("broken"):
-			if near and now[id].broken != before[id].broken:
-				hud.notify(loc("Мост сломан. Серым Плащам придётся идти в обход.", "The bridge is down. The Greycloaks have to go around.") if now[id].broken
-					else loc("Мост снова цел.", "The bridge is whole again."))
-		elif now[id].state != before[id].state:
-			if near and now[id].state == RiverWorks.FILLING:
-				hud.notify(loc("Плотина закрыта. Вода наберётся примерно за две минуты.", "The dam is shut. It fills up in about two minutes."))
-			elif now[id].state == RiverWorks.READY:
-				hud.notify(loc("Плотина полна. Откройте её, когда Серые Плащи пойдут вброд.", "The dam is full. Open it when the Greycloaks wade through the ford."))
-
-func _resource_hint(target: Dictionary, key: String) -> String:
-	var source: String = target.source
-	var item: String = Resources.RULES[source].item
-	var verb := loc("Собрать", "Gather")
-	if source == "wood":
-		verb = loc("Рубить дерево", "Chop tree")
-	elif source in MINE_SOURCES:
-		verb = loc("Добывать %s", "Mine %s") % InventoryUI.item_name(item, language).to_lower()
-	else:
-		verb = "%s · %s" % [verb, InventoryUI.item_name(item, language)]
-	var cell: Vector2i = target.cell
-	var deposit: Dictionary = frame.deposits.get("%d,%d" % [cell.x, cell.y], {})
-	var hits := int(deposit.get("chop_hits_left", deposit.get("mine_hits_left", 0)))
-	if hits > 0:
-		verb += " · " + loc("Ударов осталось %d", "%d hits left") % hits
-	return "%s · %s" % [key, verb]
-
-func _hover_hint() -> String:
-	var pointer := pointer_on_map()
-	var site: Dictionary = frame.buildings.get(view.building_at_point(pointer), {})
-	if site.get("owner") == settlement_owner() and _building_needs_work(site):
-		return loc("Подойдите ко входу на стройплощадку", "Approach the construction site entrance")
-	if site.get("owner") == settlement_owner() and not Placement.is_open_sided(str(site.type)) \
-			and player_position().distance_to(point(site)) <= FAR_HINT:
-		return loc("Подойдите ко входу · %s", "Approach the entrance · %s") % hud.building_name(site.type)
-	var resource: Dictionary = view.resource_at_point(pointer)
-	if resource.is_empty():
-		var trench := _trench_hint()
-		return trench if not trench.is_empty() else _nearby_resident_hint()
-	if player_position().distance_squared_to(Vector2(resource.cell)) > RANGE_SQUARED:
-		return loc("Подойдите ближе к ресурсу", "Move closer to the resource")
-	var tool: String = Resources.RULES[resource.source].tool
-	if not tool.is_empty() and not _resource_tool_ready(resource.source, equipped_item()):
-		return loc("Возьмите инструмент · %s", "Equip a tool · %s") % InventoryUI.item_name(tool, language)
-	return ""
 
 func _nearby_resident_hint() -> String:
 	var origin := player_position()
@@ -3139,7 +2080,7 @@ func _open_building_use(id: String) -> void:
 	active_building = id
 	var building: Dictionary = frame.get("buildings", {}).get(id, {})
 	view.set_building_selected(id if not strategy and Placement.is_fence(str(building.get("type", ""))) else "")
-	_refresh_building_use()
+	building_actions._refresh_building_use()
 
 func _direct_storage(building: Dictionary) -> bool:
 	return building.get("owner") == settlement_owner() and float(building.get("progress", 0.0)) >= 100.0 \
@@ -3192,286 +2133,6 @@ func _manual_build(id: String) -> void:
 		session.send_action("work", [id])
 	_open_building_use(id)
 
-func _trap_detail(building: Dictionary) -> String:
-	match str(building.type):
-		"log_trap":
-			if building.has("sprung"):
-				var wait := ceili(float(building.get("reload_at", 0.0)) - float(frame.get("game_time", 0.0)))
-				if wait > 0:
-					return loc("Перезарядка · ещё %d с", "Reloading · %d s left") % wait
-				var pocket: Dictionary = frame.get("available_materials", {})
-				if int(pocket.get("wood", 0)) < 2 and float(building.hp) <= 1.0:
-					return loc("Не хватает двух единиц древесины", "Two wood are needed to reload")
-				return loc("После срабатывания · зарядите брёвна повторно", "Triggered · reload the logs")
-			return loc("Готово · брёвна поражают группу и отбрасывают врагов", "Ready · logs damage and knock back a group")
-		"stake_trench":
-			return loc("Колья замедляют и ранят врагов. Прочность %d / %d", "Stakes slow and wound enemies. Durability %d / %d") % [
-				roundi(float(building.hp)), roundi(float(Economy.BUILDINGS.stake_trench.hit_points))]
-		"spike_pit":
-			if building.has("sprung"):
-				return loc("Яма открыта, враги её обходят. Накройте её снова.", "The pit is open and enemies walk around it. Cover it again.")
-			return loc("Яма накрыта ветками. Первый враг, который наступит, упадёт на колья. Свои знают о ней и не падают.",
-				"The pit is covered with branches. The first enemy to step on it falls onto the stakes. Friends know about it.")
-		"jaw_trap":
-			if building.has("sprung"):
-				return loc("Капкан захлопнулся. Взведите его снова.", "The trap has snapped shut. Set it again.")
-			return loc("Капкан взведён. Он держит врага на месте, пока тот не вырвется. Своих не трогает.",
-				"The trap is set. It holds an enemy in place until they break free. It does not harm friends.")
-	if building.has("alight"):
-		return loc("Смола горит. Огонь ранит и своих.", "The tar is burning. The fire hurts friends too.")
-	return loc("Враги вязнут в смоле. Выстрелите в неё из лука, и она загорится. Соседние лужи загорятся следом. Огонь ранит и своих.",
-		"Enemies get stuck in tar. Shoot it with a bow to set it on fire. Patches next to it catch fire too. The fire hurts friends as well.")
-
-func _refresh_building_use() -> void:
-	var building: Dictionary = frame.get("buildings", {}).get(active_building, {})
-	var near := _building_within_reach(active_building)
-	var fence := Placement.is_fence(str(building.get("type", "")))
-	var finished_fence := fence and float(building.get("progress", 0.0)) >= 100.0
-	if building.get("owner") != settlement_owner() or (not strategy and not near and not finished_fence):
-		toggle_panel("")
-		return
-	var kind: String = building.type
-	var definition: Resource = Economy.BUILDINGS[kind]
-	var function_id: String = definition.function_id
-	var actions := []
-	var detail := ""
-	var progress := float(building.get("progress", 100.0))
-	var working := str(frame.get("manual_work", "")) == active_building
-	var upgrade_to := str(building.get("upgrade_to", ""))
-	var sections_left := _fence_sections_left(building)
-	var needs_repair := _building_needs_repair(building)
-	if not upgrade_to.is_empty() and not needs_repair:
-		var project: Dictionary = building.get("fort_project", {})
-		var upgrade_title := loc("Установка баллисты", "Mounting a ballista") if project.get("mount", false) else (
-			loc("Улучшение до уровня %d", "Upgrading to level %d") % int(project.get("tier", 2)))
-		detail = loc("%s · %s\nГотовность %d%%", "%s · %s\nProgress %d%%") % [
-			upgrade_title, hud.building_name(upgrade_to), roundi(float(building.get("upgrade_progress", 0.0)))]
-		var label := loc("Остановить улучшение", "Stop upgrade") if working else loc("Продолжить улучшение", "Continue upgrade")
-		actions.append([label, "work_stop" if working else "work"])
-	elif sections_left > 0 and not needs_repair:
-		detail = loc("Осталось секций: %d. Стройте с этой клетки.", "Sections left: %d. Build from here.") % sections_left
-		actions.append([loc("Остановить строительство", "Stop building") if working else loc("Строить линию", "Build fence line"),
-			"work_stop" if working else "work"])
-	elif progress < 100.0:
-		detail = loc("Готовность %d%%. Стройте у входа.", "Progress %d%%. Work at the entrance.") % roundi(progress)
-		var work_label := loc("Строить", "Build")
-		if _is_center_rebuild_site(active_building, building):
-			detail = loc("Восстановление вечевого двора · %d%%. Достройте его у входа.", "Rebuilding the council yard · %d%%. Work at the entrance to finish it.") % roundi(progress)
-			work_label = loc("Достроить вечевой двор", "Finish the council yard")
-		actions.append([loc("Остановить строительство", "Stop building") if working else work_label, "work_stop" if working else "work"])
-	else:
-		var max_hp := float(building.get("max_hp", definition.hit_points))
-		var hp := float(building.get("hp", max_hp))
-		detail = loc("Состояние %d / %d", "Condition %d / %d") % [roundi(hp), roundi(max_hp)]
-		if needs_repair:
-			var repair := _rearm_label(kind) if building.has("sprung") else loc("Ремонтировать", "Repair")
-			actions.append([loc("Остановить ремонт", "Stop repair") if working else repair, "work_stop" if working else "work",
-				not working and not _can_pay_repair(building)])
-			var price := RepairCost.full_price(building, float(frame.get("repair_share", 1.0)))
-			if not price.is_empty():
-				detail += "\n" + loc("Ремонт · есть / нужно\n%s", "Repair · have / need\n%s") % hud.cost_text(price, frame.get("available_materials", {}))
-		match function_id:
-			"management":
-				if _book_available() and Placement.entrance_of(building) == frame.resident_book.altar:
-					actions.append([loc("Открыть книгу поселения", "Open the settlement ledger"), "resident_book"])
-			"builder": actions.append([loc("Поселение", "Settlement"), "settlement"])
-			"storage":
-				actions.append([loc("Открыть амбар", "Open storehouse"), "open_storage"])
-			"rest", "housing", "home":
-				var own_house := _opens_house(building)
-				actions.append([loc("Отдохнуть и закрепить кровать", "Rest and claim bed") if own_house else loc("Отдохнуть", "Rest"), "rest"])
-				if own_house:
-					actions.push_front([loc("Открыть свои вещи", "Open your belongings"), "open_storage"])
-				elif function_id == "home":
-					detail += "\n" + message("not_your_house")
-			"water": actions.append([loc("Набрать воду", "Draw water"), "draw_water"])
-			"hygiene": actions.append([loc("Помыться", "Wash"), "wash"])
-			"hearth", "light":
-				actions.append([loc("Согреться", "Warm up"), "warm"])
-			"guard": actions.append([loc("Занять пост", "Take watch"), "watch"])
-			"tavern": actions.append([loc("Угостить жителей блюдом", "Serve a meal to residents"), "feast"])
-			"morale": actions.append([loc("Поднять мораль жителей", "Raise resident morale"), "pray"])
-			"sanitation": actions.append([loc("Провести санитарные работы за дрова", "Improve sanitation with firewood"), "sanitize"])
-			"livestock":
-				detail += "\n" + loc("Куры %d", "Hens %d") % int(building.get("population", 0))
-				var fed_until := float(building.get("fed_until", 0.0))
-				if fed_until > float(frame.get("game_time", 0.0)):
-					detail += " · " + loc("Накормлены", "Fed")
-				elif fed_until > 0.0:
-					detail += " · " + loc("Яйца готовы", "Eggs ready")
-				actions.append([loc("Накормить семенами", "Feed with seeds"), "feed"])
-				actions.append([loc("Собрать яйца", "Collect eggs"), "collect"])
-			"trap":
-				detail = _trap_detail(building)
-			"ballista":
-				detail += "\n" + loc("Сама стреляет по Серым Плащам во время набега. Достаёт на 14 клеток, перезаряжается 5 секунд.",
-					"Shoots at Greycloaks by itself during a raid. It reaches 14 tiles and reloads in 5 seconds.")
-			"marker":
-				actions.append([loc("Убрать отметку", "Hide marker") if building.get("marked", true) else loc("Показать отметку", "Show marker"), "mark"])
-		if Pack.is_workstation(kind):
-			actions.append([loc("Открыть грядку", "Open plot") if kind == "garden" else loc("Открыть рецепты", "Open recipes"), "recipes"])
-	if progress >= 100.0 and kind in Places.BLESSED and frame.get("boons", {}).has("walls"):
-		detail += "\n" + loc("Благословение святилища: выдерживает в полтора раза больше ударов", "Blessing of the shrine: takes half again as many blows")
-	var title := ""
-	if kind == "player_house" and not str(building.get("keeper_name", "")).is_empty():
-		title = loc("Дом хранителя · %s", "Keeper’s house · %s") % building.keeper_name
-	var forts = Fortifications
-	if forts.supports(building) and progress >= 100.0:
-		var tier: int = forts.level(building)
-		if tier < forts.MAX_LEVEL and upgrade_to.is_empty():
-			var next_hp: int = roundi(forts.new_strength(building, tier + 1))
-			detail += "\n" + loc("Уровень %d → %d · прочность %d → %d", "Level %d → %d · durability %d → %d") % [
-				tier, tier + 1, roundi(forts.new_strength(building, tier)), next_hp]
-			detail += "\n" + hud.cost_text(forts.upgrade_price(building), frame.get("available_materials", {}))
-			actions.append([loc("Укрепить", "Fortify"), "fortify"])
-		var archers := 0
-		if forts.deck_height(building) > 0.0:
-			var hero := player_record()
-			var aboard: bool = hero.get("fort_stand") == active_building
-			var climb_action := "descend_fort" if aboard else "ascend_fort"
-			if not forts.is_wall_deck(building):
-				actions.append([loc("Спуститься", "Descend") if aboard else loc("Подняться", "Climb"), climb_action])
-			elif building.has("fort_ladder"):
-				var at_foot: bool = player_position().distance_to(point(building) + Vector2(forts.WallLadder.direction(building))) <= forts.WallLadder.FOOT_REACH
-				var label := loc("Спуститься по лестнице", "Walk down the stairs") if aboard else loc("Подняться по лестнице", "Walk up the stairs")
-				actions.append([label, climb_action, strategy or (not aboard and (not at_foot or hero.has("fort_stand")))])
-				if near and at_foot and not hero.has("fort_stand") and not strategy:
-					actions.append([loc("Снять лестницу", "Remove stairs"), "remove_fort_ladder"])
-				elif not aboard and not strategy:
-					detail += "\n" + loc("Подойдите к основанию лестницы.", "Stand at the foot of the stairs.")
-			else:
-				detail += "\n" + loc("Лестница с разворотом · %s", "Switchback stairs · %s") % hud.cost_text(forts.LADDER_COST, frame.get("available_materials", {}))
-				detail += "\n" + loc("Подойдите к стене с той стороны, где нужна лестница.", "Approach the wall from the side where you want the stairs.")
-				actions.append([loc("Поставить лестницу", "Build stairs"), "install_fort_ladder", strategy or not near or hero.has("fort_stand")])
-			if forts.is_wall_deck(building):
-				# Residents include archers still travelling outside the player's view.
-				var orders := Fortifications.guards_at(frame.get("residents", frame.get("npcs", {})), building.owner, active_building)
-				archers = orders.size()
-				var capacity: int = forts.WALL_GUARD_OFFSETS.size()
-				if forts.wall_armed(building):
-					detail += "\n" + message("fort_guard_armed")
-				else:
-					detail += "\n" + loc("Назначено лучников · %d/%d", "Archers assigned · %d/%d") % [archers, capacity]
-					var pending := 0
-					for guard: Dictionary in orders:
-						if not guard.has("fort_stand"):
-							pending += 1
-					if pending > 0:
-						detail += " · " + loc("В пути %d", "On the way %d") % pending
-					actions.append([loc("Добавить лучника", "Post archer"), "post_wall_guard", archers >= capacity])
-				if archers > 0:
-					actions.append([loc("Отозвать лучника", "Recall archer"), "recall_wall_guard"])
-			else:
-				actions.append([loc("Назначить или отозвать лучника", "Post or recall archer"), "post_wall_guard"])
-		if forts.can_mount(building) and upgrade_to.is_empty():
-			detail += "\n" + loc("Крепление для баллисты · %s", "Ballista mount · %s") % hud.cost_text(forts.MOUNT_COST, frame.get("available_materials", {}))
-			actions.append([loc("Установить баллисту", "Mount ballista"), "mount_ballista", archers > 0])
-	if fence:
-		var ladder: Dictionary = frame.get("raid", {}).get("ladders", {}).get(active_building, {})
-		if not ladder.is_empty():
-			detail += "\n" + loc("Осадная лестница · прочность %d", "Siege ladder · durability %d") % int(ladder.hp)
-			actions.push_front([loc("Ударить по лестнице", "Strike ladder"), "break_ladder"])
-		var level: int = Fortifications.level(building)
-		detail = loc("Уровень %d", "Level %d") % level + "\n" + detail
-		if Placement.is_gate(building):
-			title = loc("Деревянные ворота", "Wooden gate") if kind == "wood_fence" else loc("Каменные ворота", "Stone gate")
-			var span := Placement.gate_span(building)
-			if span > 1:
-				detail += "\n" + loc("Ширина 3 секции", "Width 3 sections")
-			elif progress >= 100.0 and upgrade_to.is_empty():
-				if view.fence_gate_axis(active_building).is_empty():
-					detail += "\n" + message("gate_straight_required")
-				else:
-					actions.push_front([loc("Расширить до трёх секций", "Widen to three sections"), "convert_gate"])
-			if building.get("oil_cauldron", false):
-				var wait := ceili(maxf(0.0, float(building.get("oil_ready_at", 0.0)) - float(frame.get("game_time", 0.0))))
-				detail += "\n" + (loc("Котёл готов", "Cauldron ready") if wait == 0 else loc("Котёл · перезарядка %d с", "Cauldron · reload %d s") % wait)
-				actions.append([loc("Вылить масло", "Pour oil"), "pour_oil", wait > 0])
-				actions.append([loc("Перейти на ручное управление", "Set manual control") if building.get("oil_guard", false)
-					else loc("Разрешить стражнику выливать масло", "Let a guard pour oil"), "oil_guard"])
-			elif GateDefenses.can_install(building):
-				detail += "\n" + hud.cost_text(GateDefenses.INSTALL, frame.get("available_materials", {}))
-				actions.append([loc("Установить котёл", "Install cauldron"), "install_oil"])
-			var open := Placement.gate_open(building)
-			if view.bridges.has(active_building):
-				detail += "\n" + (loc("Мост опущен", "The bridge is down") if open else loc("Мост поднят", "The bridge is up"))
-			elif Drawbridge.is_out_of_reach(world, building):
-				detail += "\n" + _too_wide_for_bridge()
-			detail = (loc("Открыто", "Open") if open else loc("Закрыто", "Closed")) + "\n" + detail
-			var caption := loc("Закрыть", "Close") if open else loc("Открыть", "Open")
-			actions.push_front([caption, "gate_toggle"])
-		elif progress >= 100.0 and upgrade_to.is_empty():
-			if view.fence_gate_axis(active_building).is_empty():
-				detail += "\n" + message("gate_straight_required")
-			else:
-				var cost: Dictionary = Placement.GATE_COSTS[kind]
-				var materials: Dictionary = frame.get("available_materials", frame.get("inventory", {}))
-				detail += "\n" + loc("Ворота · есть / нужно\n%s", "Gate · have / need\n%s") % hud.cost_text(cost, materials)
-				var missing := false
-				for item: String in cost:
-					missing = missing or int(materials.get(item, 0)) < int(cost[item])
-				actions.push_front([loc("Превратить три секции в ворота", "Convert three sections to a gate"), "convert_gate", missing])
-				var planned := building.duplicate()
-				planned.merge({"gate_axis": view.fence_gate_axis(active_building), "gate_span": Placement.WIDE_GATE_SPAN}, true)
-				if not view.bridges_of(planned).is_empty():
-					detail += "\n" + loc("Рядом вода: у ворот будет подъёмный мост.", "There is water beside it: the gate will have a drawbridge.")
-				elif Drawbridge.is_out_of_reach(world, planned):
-					detail += "\n" + _too_wide_for_bridge()
-	if frame.get("center_rebuild_required", false):
-		var locked := false
-		for action: Array in actions:
-			if action[1] in ["upgrade_fence", "convert_gate"] \
-					or (action[1] == "work" and _construction_waits_for_center(active_building, building)):
-				if action.size() < 3:
-					action.append(true)
-				else:
-					action[2] = true
-				locked = true
-		if locked:
-			detail += "\n" + message("rebuild_center_first")
-	# A gate can also be opened from the far end of its bridge.
-	var across := Drawbridge.is_at_far_end(view.bridges.get(active_building, []), player_position())
-	if not near:
-		if not across:
-			detail += "\n" + (loc("Подойдите к секции забора.", "Approach the fence segment.") if fence
-				else loc("Подойдите ко входу.", "Approach the entrance."))
-		for action: Array in actions:
-			if across and action[1] == "gate_toggle":
-				continue
-			if action.size() < 3:
-				action.append(true)
-			else:
-				action[2] = true
-	hud.update_interaction(kind, detail, actions, title)
-
-func _too_wide_for_bridge() -> String:
-	return loc("Мост не достанет до другого берега: он длиной до %d клеток.",
-		"A bridge cannot reach the other bank: it is up to %d tiles long.") % Drawbridge.LONGEST
-
-func _building_action(action: String) -> void:
-	if active_building.is_empty():
-		return
-	match action:
-		"recipes":
-			var station_id := active_building
-			if not frame.get("craft_stations", {}).has(station_id):
-				hud.notify(message("station_required"))
-				return
-			toggle_panel("inventory")
-			inventory_view.open_station(station_id, frame, own_id)
-		"settlement": toggle_panel("settlement")
-		"resident_book": _open_resident_book()
-		"open_storage": _open_storage(active_building)
-		"work": session.send_action("work", [active_building])
-		"work_stop": session.send_action("work_stop")
-		"upgrade_fence": session.send_action("upgrade_fence", [active_building])
-		"convert_gate": session.send_action("convert_gate", [active_building])
-		"gate_toggle":
-			var building: Dictionary = frame.get("buildings", {}).get(active_building, {})
-			if Placement.is_gate(building):
-				session.send_action("set_gate", [active_building, not Placement.gate_open(building)])
-		_: session.send_action("use_building", [active_building, action])
-
 func cursor_cell() -> Vector2i:
 	return Vector2i(pointer_on_map().round())
 
@@ -3512,14 +2173,14 @@ func _waits_for_second_click(id: String) -> bool:
 
 func _mark_demolition() -> void:
 	var controls := loc("ЛКМ снести · ПКМ выйти", "LMB demolish · RMB leave")
-	var id: String = "" if _bow_over_ui(pointer_on_screen()) else view.building_under_cursor(pointer_on_screen())
+	var id: String = "" if _bow_over_ui(pointer_on_screen()) else view.preview.building_under_cursor(pointer_on_screen())
 	var building: Dictionary = frame.get("buildings", {}).get(id, {})
 	if building.is_empty():
-		view.clear_preview()
+		view.preview.clear_preview()
 		hud.show_demolition(loc("Снос построек", "Demolition"), {}, loc("Наведите мышь на постройку · ПКМ выйти", "Point at a building · RMB leave"), true)
 		return
 	var problem := _demolition_code(id)
-	view.set_demolition(id, problem.is_empty())
+	view.preview.set_demolition(id, problem.is_empty())
 	var status := controls
 	if not problem.is_empty():
 		status = message(problem)
@@ -3535,7 +2196,7 @@ func _demolition_title(building: Dictionary) -> String:
 	return hud.building_name(kind)
 
 func _demolish_under_pointer() -> void:
-	var id: String = view.building_under_cursor(pointer_on_screen())
+	var id: String = view.preview.building_under_cursor(pointer_on_screen())
 	var building: Dictionary = frame.get("buildings", {}).get(id, {})
 	if building.is_empty():
 		return
@@ -3559,13 +2220,13 @@ func clear_build() -> void:
 	build_turns = 0
 	preview_kind = ""
 	_cancel_fence_drag()
-	view.clear_preview()
+	view.preview.clear_preview()
 	hud.show_placement("", {}, "", false)
 
 func toggle_mode() -> void:
 	_cancel_strategy_drag()
 	_end_bow_draw()
-	view.clear_strategy_selection()
+	view.selection.clear_strategy_selection()
 	if panel == "building_use":
 		toggle_panel("")
 	strategy = not strategy
@@ -3607,10 +2268,10 @@ func _resident_inventories() -> Dictionary:
 	return frame.get("resident_inventories", {})
 
 func _resident_at_pointer() -> String:
-	return view.resident_under_cursor(pointer_on_screen(), _resident_inventories())
+	return view.picks.resident_under_cursor(pointer_on_screen(), _resident_inventories())
 
 func _selected_resident_for_inspection() -> String:
-	var id: String = view.selected_strategy_resident()
+	var id: String = view.selection.selected_strategy_resident()
 	return id if _resident_inventories().has(id) else ""
 
 func _open_resident_inventory(id: String) -> void:
@@ -3657,7 +2318,7 @@ func _open_resident_book() -> void:
 	if panel == "resident_book":
 		return
 	_refresh_resident_book()
-	var resident: String = view.selected_strategy_resident()
+	var resident: String = view.selection.selected_strategy_resident()
 	if not resident.is_empty():
 		resident_book.select_resident(resident)
 	resident_book.show_message("")
@@ -3711,7 +2372,7 @@ func _ui_action(action: String, value: String) -> void:
 			var parts := value.split(":", false, 1)
 			if parts.size() == 2:
 				session.send_action("job", [parts[0], parts[1]])
-		"building_action": _building_action(value)
+		"building_action": building_actions._building_action(value)
 		"pause_menu":
 			_cancel_strategy_drag()
 			_end_bow_draw()

@@ -154,7 +154,7 @@ func check_burning_home() -> void:
 		sim.storms.advance(sim, 0.25) if sim.storms.has_method("advance") else null
 	_check(sim.data.buildings.has(home) and building.stock == {"plank": 7} and building.keeper == village.id, "the belongings survive the fire")
 	var drops: int = sim.data.drops.size()
-	sim._destroy_building(home, building)
+	sim.ruins._destroy_building(home, building)
 	_check(sim.data.drops.size() > drops, "a house that falls leaves the belongings on the ground")
 
 func check_reload_together() -> void:

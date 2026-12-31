@@ -40,8 +40,8 @@ func _case(quality: String, count: int) -> void:
 	root.add_child(view)
 	view.setup(World.new(1848))
 	Overhaul.apply(view)
-	if view.has_method("prepare_battle"):
-		view.prepare_battle()
+	if view.get("rehearsal") != null:
+		view.rehearsal.prepare_battle()
 	view.set_process(false)
 	view.motion.set_process(false)
 	view.set_display_preferences(quality, false, "E")

@@ -330,7 +330,7 @@ func _clear() -> void:
 	sim.data.bandits.clear()
 	for name: String in sim.data.buildings.keys():
 		if sim.data.buildings[name].type != "settlement_center":
-			sim._destroy_building(name, sim.data.buildings[name])
+			sim.ruins._destroy_building(name, sim.data.buildings[name])
 	sim.data.drops.clear()
 
 func _command(action: String, args: Array) -> String:

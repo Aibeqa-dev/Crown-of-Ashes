@@ -26,7 +26,7 @@ func _run() -> void:
 	var main := Main.instantiate()
 	root.add_child(main)
 	client = main.get_node("Client")
-	client.session.lobby_updated.connect(func(_state: Dictionary) -> void: client._enter_lobby_world(), CONNECT_ONE_SHOT)
+	client.session.lobby_updated.connect(func(_state: Dictionary) -> void: client.links._enter_lobby_world(), CONNECT_ONE_SHOT)
 	if not await wait_for(func() -> bool: return not client.frame.is_empty(), "fresh local game"):
 		return
 	if not _check(client.panel == "clan" and client.clan_view.visible and client.clan_view.join_buttons.size() == 4,
@@ -256,7 +256,7 @@ func advance_village() -> bool:
 		for ingredient in recipe:
 			if not _check(before[ingredient] - amount(ingredient) == recipe[ingredient], "charge the exact recipe for " + item):
 				return false
-	if not equip("iron_shovel") or not _check(client._resource_tool_ready("clay", "iron_shovel"), "the client accepts an iron shovel for clay"):
+	if not equip("iron_shovel") or not _check(client.interaction._resource_tool_ready("clay", "iron_shovel"), "the client accepts an iron shovel for clay"):
 		return false
 	if not collect("clay", amount("clay") + 1, 40):
 		return false
@@ -389,7 +389,7 @@ func mine_with_interact() -> bool:
 					"camera reaches the mining position"):
 				return false
 			await pointer(cell, Vector2(0, -12))
-			var target: Dictionary = client._interaction_target()
+			var target: Dictionary = client.interaction._interaction_target()
 			if target.get("cell") != cell:
 				continue
 			rest_if_needed()

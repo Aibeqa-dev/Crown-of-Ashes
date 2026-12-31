@@ -102,7 +102,7 @@ func _after_loading() -> void:
 	_check(["day", "wave", "repelled", "kills"].all(func(key: String) -> bool: return int(seen[key]) == int(record[key])), "a friend who comes later sees the same end")
 
 func _break(id: String) -> void:
-	sim._damage_building(id, 1.0e6)
+	sim.ruins._damage_building(id, 1.0e6)
 	_check(not sim.data.buildings.has(id), "the building falls")
 
 func _plays() -> bool:

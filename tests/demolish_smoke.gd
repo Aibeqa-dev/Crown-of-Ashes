@@ -91,9 +91,9 @@ func _gate(cell: Vector2i) -> void:
 	var gate := raise("wood_fence", cell)
 	raise("wood_fence", cell + Vector2i.LEFT)
 	raise("wood_fence", cell + Vector2i.RIGHT)
-	sim._widen_gate(gate, "x")
+	sim.gates._widen_gate(gate, "x")
 	sim.data.buildings[gate].gate_open = true
-	sim._sync_gate_passage(sim.data.buildings[gate])
+	sim.gates._sync_gate_passage(sim.data.buildings[gate])
 	var expected := {}
 	for item: String in Sim.BUILDINGS.wood_fence.cost():
 		expected[item] = 3 * int(Sim.BUILDINGS.wood_fence.cost()[item])

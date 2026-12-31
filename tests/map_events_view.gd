@@ -20,7 +20,7 @@ func _begin(kind: String) -> Dictionary:
 	sim.data.map_events.active.clear()
 	_check(sim.map_events.begin(kind), kind + " begins")
 	var id: String = sim.data.map_events.active.keys()[0]
-	await _until(func() -> bool: return guest.client.known_events.has(id) and host.client.known_events.has(id), "both hear of it")
+	await _until(func() -> bool: return guest.client.news.known_events.has(id) and host.client.news.known_events.has(id), "both hear of it")
 	var notice: String = guest.client.hud.toast_label.text
 	_check(not notice.is_empty() and not notice.contains("%"), "the guest reads: " + notice)
 	_check(guest.client.hud.mini_map.events.has(id) and host.client.hud.mini_map.events.has(id), "it is on the small maps")
@@ -51,9 +51,9 @@ func _caravan() -> void:
 	for guard: String in sim.data.rescue_camps[event.camp].guards.duplicate():
 		sim.rescue.hit(guard, 999.0, Vector2.ZERO, true)
 	await _visit(event, Vector2(0.0, 1.1))
-	var target: Dictionary = guest.client._interaction_target()
+	var target: Dictionary = guest.client.interaction._interaction_target()
 	_check(target.get("action") == "open_chest", "the guest is offered the chest")
-	guest.client.gather()
+	guest.client.interaction.gather()
 	await _until(func() -> bool: return sim.data.rescue_camps[event.camp].chest.opened, "the guest opens it")
 	await _pass(40)
 	await _shoot("caravan-open")
@@ -64,13 +64,13 @@ func _trader() -> void:
 	for game in [host, guest]:
 		game.client.view.zoom_by(2.2)
 	await _pass(20)
-	_check(guest.client._interaction_target().get("action") == "tend", "the guest is offered to help")
+	_check(guest.client.interaction._interaction_target().get("action") == "tend", "the guest is offered to help")
 	await _shoot("trader-hurt")
-	guest.client.gather()
+	guest.client.interaction.gather()
 	await _until(func() -> bool: return guest.client.hud.toast_label.text.contains("бинт"), "without a bandage the guest learns what to bring")
-	host.client.gather()
+	host.client.interaction.gather()
 	await _until(func() -> bool: return event.get("result") == "won", "the host helps")
-	await _until(func() -> bool: return guest.client.known_events.values().has("won"), "the guest hears of it")
+	await _until(func() -> bool: return guest.client.news.known_events.values().has("won"), "the guest hears of it")
 	await _pass(60)
 	await _shoot("trader-saved")
 

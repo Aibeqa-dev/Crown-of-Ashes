@@ -93,11 +93,11 @@ static func settle(sim: RefCounted, chests: Dictionary) -> void:
 		var paid: Dictionary = chest.get("paid", {})
 		for item: String in paid:
 			goods[item] = int(goods.get(item, 0)) + int(paid[item])
-		sim.forget_building(id, chest.owner)
+		sim.ruins.forget_building(id, chest.owner)
 		var store: String = sim.storage_for(chest.owner, sim.position(chest), true)
 		if store.is_empty():
 			# Without a warehouse the goods lie where the chest stood.
-			sim.leave_goods(id, sim.position(chest), goods)
+			sim.ruins.leave_goods(id, sim.position(chest), goods)
 		else:
 			_put(sim, store, goods)
 	for player_id: String in sim.data.players:
@@ -106,7 +106,7 @@ static func settle(sim: RefCounted, chests: Dictionary) -> void:
 			enter(sim, house, player_id)
 	for id: String in sim.data.buildings:
 		if is_house(sim.data.buildings[id]):
-			sim.release_store_tasks(id)
+			sim.ruins.release_store_tasks(id)
 
 ## Workshops and building sites once held things too. What an older world left in them goes to the nearest warehouse.
 static func empty_workshops(sim: RefCounted) -> void:
@@ -120,7 +120,7 @@ static func empty_workshops(sim: RefCounted) -> void:
 			var goods: Dictionary = building.stock
 			building.stock = {}
 			if store.is_empty():
-				sim.leave_goods(id, entrance, goods)
+				sim.ruins.leave_goods(id, entrance, goods)
 			else:
 				_put(sim, store, goods)
 		if not store.is_empty():
@@ -128,7 +128,7 @@ static func empty_workshops(sim: RefCounted) -> void:
 				for order: Dictionary in [npc.get("task", {}), npc.get("pending_task", {})]:
 					if order.get("destination") == id and order.get("source") != store:
 						order.destination = store
-		sim.release_store_tasks(id)
+		sim.ruins.release_store_tasks(id)
 
 static func _put(sim: RefCounted, store: String, goods: Dictionary) -> void:
 	var stock: Dictionary = sim.data.buildings[store].stock

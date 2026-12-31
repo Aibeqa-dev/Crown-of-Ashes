@@ -79,7 +79,7 @@ func use(id: String, label: String) -> bool:
 	if label == "foreign":
 		var middle := Vector2(entrance) - Vector2(0.0, 1.2)
 		client.pointer_position = client.view.camera.unproject_position(client.view._ground(middle))
-	client._update_interaction_hint()
+	client.interaction._update_interaction_hint()
 	print(label, " hint: ", client.hud.interaction_hint)
 	if label == "own":
 		await picture("podskazka")

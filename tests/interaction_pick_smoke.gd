@@ -18,7 +18,7 @@ func _run() -> void:
 	client.view.close_up(9.0)
 	client.view.snap_focus(entrance)
 	aim(fire)
-	if not _check(client._interaction_target() == {"action": "building", "id": camp}, "the campfire under the pointer wins over a log beside the hero"):
+	if not _check(client.interaction._interaction_target() == {"action": "building", "id": camp}, "the campfire under the pointer wins over a log beside the hero"):
 		return
 	await picture("koster")
 	await press()
@@ -26,21 +26,21 @@ func _run() -> void:
 		return
 	client.toggle_panel("")
 	aim(beside)
-	if not _check(client._interaction_target() == {"action": "pickup", "id": "log"}, "the log under the pointer is picked up"):
+	if not _check(client.interaction._interaction_target() == {"action": "pickup", "id": "log"}, "the log under the pointer is picked up"):
 		return
 	await picture("brevno")
 	# The pointer rests on bare ground: the closer of the two answers.
 	aim(fire + (fire - beside).normalized() * 4.0)
-	if not _check(client._interaction_target().get("id") == camp, "bare ground on the side of the campfire"):
+	if not _check(client.interaction._interaction_target().get("id") == camp, "bare ground on the side of the campfire"):
 		return
 	aim(beside + Vector2(3.0, 0.0))
-	if not _check(client._interaction_target().get("id") == "log", "bare ground on the side of the log"):
+	if not _check(client.interaction._interaction_target().get("id") == "log", "bare ground on the side of the log"):
 		return
 	aim(fire)
 	client.primary()
 	if not _check(client.panel == "building_use" and client.active_building == camp, "a click opens the campfire"):
 		return
-	client._building_action("recipes")
+	client.building_actions._building_action("recipes")
 	if not _check(client.panel == "inventory", "and its recipes"):
 		return
 	client.toggle_panel("")
@@ -63,7 +63,7 @@ func _run() -> void:
 	client.view.close_up(9.0)
 	client.view.snap_focus(entrance)
 	aim(Vector2(sim.data.buildings[forge].x, sim.data.buildings[forge].y))
-	if not _check(client._interaction_target() == {"action": "building", "id": forge}, "the forge under the pointer wins over stones"):
+	if not _check(client.interaction._interaction_target() == {"action": "building", "id": forge}, "the forge under the pointer wins over stones"):
 		return
 	await picture("verstak")
 	print("INTERACTION_PICK_OK campfire and log by pointer, key and click")
@@ -71,7 +71,7 @@ func _run() -> void:
 
 func aim(place: Vector2) -> void:
 	client.pointer_position = client.view.camera.unproject_position(client.view._ground(place))
-	client._update_interaction_hint()
+	client.interaction._update_interaction_hint()
 	print("hint: ", client.hud.interaction_hint, " | ", client.view._hint.text if client.view._hint.visible else "")
 
 func press() -> void:

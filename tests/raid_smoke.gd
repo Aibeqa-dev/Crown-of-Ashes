@@ -201,7 +201,7 @@ func check_siege(path: String) -> bool:
 	finish_building(sim, owner, "wood_fence", Vector2i(1, 1))
 	Pack.add(player.bag, "wood", 4)
 	Pack.add(player.bag, "rope", 1)
-	if not _check(sim.convert_gate(sim.settlement_owner(owner), player, gate) == "gate_converted", "build a wide gate across the only passage"):
+	if not _check(sim.gates.convert_gate(sim.settlement_owner(owner), player, gate) == "gate_converted", "build a wide gate across the only passage"):
 		return false
 	var barrier: Dictionary = sim.data.buildings[gate]
 	var gate_cells := Placement.building_cells(barrier)

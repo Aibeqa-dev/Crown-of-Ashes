@@ -136,7 +136,7 @@ func _client_button() -> bool:
 	client._join_from_creator("127.0.0.1", port)
 	if not await _wait_for(func() -> bool: return client.menu.page == "lobby", "the first visit stops in the lobby"):
 		return false
-	client._enter_lobby_world()
+	client.links._enter_lobby_world()
 	if not await _wait_for(func() -> bool: return not client.frame.is_empty(), "enter through the lobby"):
 		return false
 	var id: String = client.own_id

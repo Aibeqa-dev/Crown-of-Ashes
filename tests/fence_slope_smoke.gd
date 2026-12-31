@@ -208,12 +208,12 @@ func check_preview(start: Vector2i, along: Vector2i) -> bool:
 	var path: Array[Vector2i] = []
 	for index in LENGTH:
 		path.append(start + along * index)
-	view.set_fence_preview(path, "wood_fence", true)
+	view.preview.set_fence_preview(path, "wood_fence", true)
 	var joints := {}
-	for part in view._preview.get_children():
+	for part in view.preview._preview.get_children():
 		if part.has_method("has_junction") and not check_section(part, joints, 1, "preview"):
 			return false
-	view.clear_preview()
+	view.preview.clear_preview()
 	return _check(joints.size() == LENGTH + 1, "the preview draws the same line")
 
 func draw(title: String) -> void:

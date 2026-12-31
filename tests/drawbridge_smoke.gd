@@ -78,9 +78,9 @@ func _check_bridge() -> void:
 			break
 	sim.input_for(1, Vector2.ZERO, false, false)
 	_check(below, "a hero in the moat stays below the bridge")
-	_check(sim.set_gate(owner, {"x": float(inside.x), "y": float(inside.y)}, gate, false) == "bridge_raised", "it goes up over a swimmer")
+	_check(sim.gates.set_gate(owner, {"x": float(inside.x), "y": float(inside.y)}, gate, false) == "bridge_raised", "it goes up over a swimmer")
 	_check(sim.is_swimming(player), "who stays in the water")
-	_check(sim.set_gate(owner, {"x": float(inside.x), "y": float(inside.y)}, gate, true) == "bridge_lowered" and sim.is_swimming(player), "and comes down over him")
+	_check(sim.gates.set_gate(owner, {"x": float(inside.x), "y": float(inside.y)}, gate, true) == "bridge_lowered" and sim.is_swimming(player), "and comes down over him")
 	_stand(outside)
 	player.erase("below_deck")
 
@@ -99,8 +99,8 @@ func _check_bridge() -> void:
 
 	var helper := "npc_on_bridge"
 	sim.data.npcs[helper] = {"x": float((middle + out).x), "y": float((middle + out).y), "owner": owner, "name": "Тихон", "role": "worker", "health": 100.0}
-	sim._destroy_building(gate, sim.data.buildings[gate])
-	sim._lay_bridges()
+	sim.ruins._destroy_building(gate, sim.data.buildings[gate])
+	sim.gates._lay_bridges()
 	_check(sim.afloat(Vector2(middle + out)) and sim.can_move(Sim.position(sim.data.npcs[helper])), "a resident gets ashore when the gate breaks down")
 
 func _check_raid(open: bool) -> void:
@@ -195,7 +195,7 @@ func _place_gate(width: int) -> bool:
 				sim.data.buildings[id].progress = 100.0
 				if lane == 0:
 					gate = id
-			sim._widen_gate(gate, "x" if side.x == 0 else "z")
+			sim.gates._widen_gate(gate, "x" if side.x == 0 else "z")
 			return true
 	return false
 
@@ -213,13 +213,13 @@ func _fill(cell: Vector2i, wide := 0) -> void:
 func _flood() -> void:
 	sim.world.set_trenches(Trenches.saved(sim.data))
 	sim.land_changed()
-	sim._lay_bridges()
+	sim.gates._lay_bridges()
 
 func _way(from: Vector2i, to: Vector2i) -> Array[Vector2i]:
 	return sim.find_way(from, to, sim.navigation_blockers())
 
 func _toggle(open: bool) -> String:
-	return sim.set_gate(owner, player, gate, open)
+	return sim.gates.set_gate(owner, player, gate, open)
 
 func _stand(cell: Vector2i) -> void:
 	player.x = float(cell.x)

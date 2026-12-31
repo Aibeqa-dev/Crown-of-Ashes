@@ -188,32 +188,32 @@ func _open() -> bool:
 	probe.bind(0, "127.0.0.1")
 	var port := probe.get_local_port()
 	probe.close()
-	host.steam.start()
-	guest.steam.start()
+	host.links.steam.start()
+	guest.links.steam.start()
 	guest.menu.show_network_page()
-	host._reserve_server("Steam world", "", port, "")
-	if not await _until(func() -> bool: return host.steam.lobby == LOBBY, "the host opens a lobby"):
+	host.links._reserve_server("Steam world", "", port, "")
+	if not await _until(func() -> bool: return host.links.steam.lobby == LOBBY, "the host opens a lobby"):
 		return false
 	if not _check(shared.app == 480 and shared.lobbies[LOBBY].limit == 9, "Spacewar with room for the host and 8 guests"):
 		return false
 	if not await _until(func() -> bool: return host.menu.lobby_steam_row.visible and guest.menu.steam_worlds.size() == 1, "both see each other"):
 		return false
 	host.menu.lobby_steam_friends.select(0)
-	host._invite_steam_friend(int(host.menu.lobby_steam_friends.get_selected_metadata()))
+	host.links._invite_steam_friend(int(host.menu.lobby_steam_friends.get_selected_metadata()))
 	return await _until(func() -> bool: return guest.menu.address.text == "steam:%d" % LOBBY, "the invitation arrives")
 
 func _join() -> bool:
 	guest.menu._submit_direct()
 	if not await _until(func() -> bool: return host.session.lobby_state.get("rows", []).size() == 2 and guest.menu.page == "lobby", "the guest reaches the lobby"):
 		return false
-	host._enter_lobby_world()
+	host.links._enter_lobby_world()
 	return await _until(func() -> bool: return not guest.frame.is_empty() and not host.frame.is_empty(), "both enter the world")
 
 func _stranger() -> bool:
 	var intruder := Account.new(STRANGER, shared)
 	intruder.sendMessageToUser(HOST, PackedByteArray([1, 2, 3, 4, 5]), 0, 0)
 	await create_timer(0.5).timeout
-	if not _check(not host.steam._guests.has(STRANGER) and not host.steam.api.accepted.has(STRANGER), "ignore whoever is not in the lobby"):
+	if not _check(not host.links.steam._guests.has(STRANGER) and not host.links.steam.api.accepted.has(STRANGER), "ignore whoever is not in the lobby"):
 		return false
 	shared.accounts.erase(STRANGER)
 	return true
@@ -225,7 +225,7 @@ func _crash_and_return() -> bool:
 	# A crash says no goodbye: the program and its sockets just stop.
 	var crashed := guest.get_parent()
 	crashed.process_mode = Node.PROCESS_MODE_DISABLED
-	guest.steam.process_mode = Node.PROCESS_MODE_DISABLED
+	guest.links.steam.process_mode = Node.PROCESS_MODE_DISABLED
 	shared.accounts[GUEST].inbox.clear()
 	set_multiplayer(null, crashed.get_path())
 	guest = _player("Returned", GUEST)
@@ -242,7 +242,7 @@ func _closed() -> bool:
 		return false
 	shared.lobbies.clear()
 	guest.menu.show_network_page()
-	guest._join_steam(str(LOBBY))
+	guest.links._join_steam(str(LOBBY))
 	return await _until(func() -> bool: return not guest.joining and guest.menu.status.text == guest.message("steam_lobby_closed"), "explain that the world is closed")
 
 func _player(label: String, id: int) -> Node:
@@ -254,7 +254,7 @@ func _player(label: String, id: int) -> Node:
 	session.name = "Session"
 	branch.add_child(session)
 	var client := ClientScene.instantiate()
-	client.steam.api = Account.new(id, shared)
+	client.links.steam.api = Account.new(id, shared)
 	client.bind(session, {"lang": "en"})
 	branch.add_child(client)
 	client.profiles.remember_draft("network", Profiles.profile({"name": "Rowan"}))

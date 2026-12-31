@@ -135,7 +135,7 @@ func _check_reload() -> void:
 	_check(_living().all(func(id: String) -> bool: return Sim.position(sim.data.bandits[id]).distance_to(middle) < before[id]), "A loaded group runs on")
 	# The goal falls while they are still far away.
 	var raid: Dictionary = sim.data.first_raid
-	sim._damage_building(raid.target, 100000.0)
+	sim.ruins._damage_building(raid.target, 100000.0)
 	_raid_step()
 	_check(raid.state == "active" and sim.data.buildings.has(raid.target), "They choose another goal from afar")
 

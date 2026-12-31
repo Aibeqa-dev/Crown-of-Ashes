@@ -288,7 +288,7 @@ func check_things() -> void:
 	_check(Pack.RECIPES.bear_cloak.bear_hide == 2 and Pack.recipe_stations("bear_cloak") == ["tailor"], "a tailor makes it from two pelts")
 	for code: String in ["bear_guards", "furs_taken"]:
 		_check(Client.RESULTS.has(code), "words for " + code)
-	_check(Client.PLACE_HINTS.has("den"), "words for the den")
+	_check(Client.WorldNews.PLACE_HINTS.has("den"), "words for the den")
 	for cue: String in ["bear-growl", "bear-roar"]:
 		_check(Sounds.cue(cue) != null, "a sound for " + cue)
 	var models := Models.new()

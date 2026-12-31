@@ -84,15 +84,15 @@ func _check_occupied_wall() -> void:
 	for lane: int in [-1, 0, 1]:
 		var section: Dictionary = sim.data.buildings[walls[lane]]
 		section.mounted_ballista = true
-		_check(sim.convert_gate(owner, builder, walls[0]) == "gate_armed" and sim.data.buildings.has(walls[lane])
+		_check(sim.gates.convert_gate(owner, builder, walls[0]) == "gate_armed" and sim.data.buildings.has(walls[lane])
 			and Pack.summary(builder.bag) == before, "Protect a paid ballista on lane %d" % lane)
 		section.erase("mounted_ballista")
 
 func _check_gate() -> void:
-	_check(sim.convert_gate(owner, builder, walls[0]) == "gate_converted", "Convert free sections")
+	_check(sim.gates.convert_gate(owner, builder, walls[0]) == "gate_converted", "Convert free sections")
 	_walk(37, Vector2.RIGHT)
 	_check(walker.get("fort_stand") == walls[2] and Forts.has_exit(sim, walls[2]), "Walk across the span")
-	_check(sim.set_gate(owner, builder, walls[0], true) == "gate_opened", "Open below the gallery")
+	_check(sim.gates.set_gate(owner, builder, walls[0], true) == "gate_opened", "Open below the gallery")
 	var gate: Dictionary = sim.data.buildings[walls[0]]
 	var predicted := Prediction.new()
 	predicted.setup(sim.world)
@@ -113,7 +113,7 @@ func _check_gate() -> void:
 		sim.input_for(2, Vector2.DOWN, false, false)
 		sim.advance(0.05)
 	_check(builder.y <= site.y - 0.5, "An open gate cannot be crossed through its pier")
-	_check(sim._damage_building(walls[0], 10000.0) == "building_destroyed", "Destroy gallery")
+	_check(sim.ruins._damage_building(walls[0], 10000.0) == "building_destroyed", "Destroy gallery")
 	_check(not walker.has("fort_stand") and not walker.has("fort_height") and sim.can_move(Sim.position(walker)),
 		"Hero across the gap returns to safe ground when the only route breaks")
 	# If the severed side has its own descent the hero should stay there.
@@ -123,7 +123,7 @@ func _check_gate() -> void:
 	walker.fort_stand = walls[2]
 	walker.fort_height = Forts.WALK_HEIGHT
 	var link := _section(site + Vector2i.RIGHT)
-	sim._damage_building(link, 10000.0)
+	sim.ruins._damage_building(link, 10000.0)
 	_check(walker.get("fort_stand") == walls[2] and Forts.has_exit(sim, walls[2]), "An alternate exit keeps the hero on the deck")
 
 func _check_legacy(path: String) -> void:
