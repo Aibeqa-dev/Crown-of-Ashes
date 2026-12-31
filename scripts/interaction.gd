@@ -8,6 +8,12 @@ const Resources = preload("res://scripts/resource_rules.gd")
 const RiverSites = preload("res://scripts/river_sites.gd")
 const RiverWorks = preload("res://scripts/river_works.gd")
 const Places = preload("res://scripts/rare_places.gd")
+const Teamwork = preload("res://scripts/teamwork.gd")
+const Bosses = preload("res://scripts/raid_bosses.gd")
+const Engines = preload("res://scripts/siege_engines.gd")
+const Elshibek = preload("res://scripts/elshibek.gd")
+const Fortifications = preload("res://scripts/fortifications.gd")
+const MELEE_REACH := preload("res://scripts/simulation.gd").MELEE_REACH
 
 const RIVER_NEWS_DISTANCE := 16.0
 const FOE_NEAR := 6.0
@@ -69,6 +75,101 @@ func _act_on(target: Dictionary) -> void:
 			_client.view.face_target(RiverWorks.work_point(_client.view.river.sites[id], _client.player_position()))
 			_client.session.send_action("river", [id])
 		"feedback": _client.hud.notify(_client.message(target.code))
+
+## One key for everything that friends do with their hands. What it means depends on who is near.
+func help_friends() -> void:
+	var deed := _team_deed()
+	match deed.get("action", ""):
+		"push":
+			var place: Vector2 = _client.point(_client.frame.bandits[deed.id])
+			var direction: Vector2 = place - _client.player_position()
+			_client._end_bow_draw()
+			_client.view.face_target(place)
+			_client.session.send_action("push", [direction.normalized() if not direction.is_zero_approx() else Vector2.DOWN, deed.id])
+		"jump_down":
+			_client.session.send_action("jump_down", [(_client.pointer_on_map() - _client.player_position()).normalized()])
+		"boost":
+			_client.view.face_target(_client.point(_client.frame.players[deed.id]))
+			_client.session.send_action("boost", [deed.id])
+		"carry":
+			_client._end_bow_draw()
+			_client.session.send_action("carry", [deed.id])
+		_:
+			_client.hud.notify(_client.loc("Здесь пригодится друг у стены, раненый или враг вплотную.",
+				"This needs a friend at a wall, somebody wounded or an enemy right next to you."))
+
+func _team_deed() -> Dictionary:
+	var own: Dictionary = _client.player_record()
+	if own.is_empty() or own.has("fort_climb") or own.get("swimming", false) or _client.strategy or _client.news._is_down():
+		return {}
+	if own.has("carrying"):
+		return {"action": "carry", "id": own.carrying}
+	if own.has("fort_stand"):
+		var below: Dictionary = _client.frame.get("buildings", {}).get(own.fort_stand, {})
+		return {"action": "jump_down"} if Fortifications.is_wall_deck(below) else {}
+	# An enemy under the pointer comes first, and one who only stands near comes last.
+	var aimed: String = _client.view.picks.bandit_at_point(_client.pointer_on_map())
+	if _can_push(aimed):
+		return {"action": "push", "id": aimed}
+	var wounded: String = _client.news._fallen_friend()
+	if not wounded.is_empty() and not own.has("lifting"):
+		return {"action": "carry", "id": wounded}
+	var friend := _friend_at_wall()
+	if not friend.is_empty():
+		return {"action": "boost", "id": friend}
+	var nearest := MELEE_REACH
+	var foe := ""
+	for id: String in _client.frame.get("bandits", {}):
+		var distance: float = _client.player_position().distance_to(_client.point(_client.frame.bandits[id]))
+		if distance <= nearest and _can_push(id):
+			nearest = distance
+			foe = id
+	return {} if foe.is_empty() else {"action": "push", "id": foe}
+
+func _can_push(id: String) -> bool:
+	var foe: Dictionary = _client.frame.get("bandits", {}).get(id, {})
+	if foe.is_empty() or float(foe.get("health", 0.0)) <= 0.0 or foe.has("climb_wall") or foe.has("held") or foe.get("state") == "sunk":
+		return false
+	var variant := str(foe.get("variant", ""))
+	return not Bosses.is_boss(variant) and not Engines.is_engine(variant) and variant != Elshibek.VARIANT \
+		and _client.player_position().distance_to(_client.point(foe)) <= MELEE_REACH
+
+func _friend_at_wall() -> String:
+	var nearest := Teamwork.FRIEND_REACH
+	var found := ""
+	for id: String in _client.frame.get("players", {}):
+		var friend: Dictionary = _client.frame.players[id]
+		var distance: float = _client.player_position().distance_to(_client.point(friend))
+		if id == _client.own_id or distance > nearest or friend.has("fort_stand") or friend.has("fort_climb") \
+				or friend.has("fallen") or friend.get("swimming", false) or not _wall_near(_client.point(friend)):
+			continue
+		nearest = distance
+		found = id
+	return found
+
+func _wall_near(place: Vector2) -> bool:
+	for wall: Dictionary in _client.frame.get("buildings", {}).values():
+		if _client.point(wall).distance_to(place) < Teamwork.WALL_REACH and Fortifications.is_wall_deck(wall) \
+				and wall.get("owner") == _client.settlement_owner():
+			return true
+	return false
+
+func _team_hint() -> String:
+	if _client.frame.is_empty() or not _client.panel.is_empty() or _client._pointer_builds() or _client._modal_open():
+		return ""
+	var deed := _team_deed()
+	var words := ""
+	match deed.get("action", ""):
+		"push":
+			var arms: Dictionary = _client.player_record().get("arms", {})
+			if arms.get("act") != Teamwork.PUSH:
+				words = _client.loc("Толкнуть врага", "Push the enemy")
+		"jump_down": words = _client.loc("Спрыгнуть со стены", "Jump off the wall")
+		"boost": words = _client.loc("Подкинуть на стену", "Throw up onto the wall") + " · " + str(_client.frame.players[deed.id].get("name", ""))
+		"carry":
+			words = _client.loc("Положить раненого", "Lay the wounded down") if _client.player_record().has("carrying") \
+				else _client.loc("Взять на руки", "Carry") + " · " + str(_client.frame.fallen.get(deed.id, {}).get("name", ""))
+	return "" if words.is_empty() else "%s · %s" % [OS.get_keycode_string(_client.settings.key("team")), words]
 
 func _interaction_target() -> Dictionary:
 	var friend: String = _client.news._fallen_friend()
@@ -243,27 +344,25 @@ func _tree_to_fell() -> Vector2i:
 
 func _update_interaction_hint() -> void:
 	interaction_mark = ["", ""]
-	_refresh_interaction_hint()
-	_client.view.picks.set_interaction_target(interaction_mark[0], interaction_mark[1], _client.hud.interaction_hint.replace(" · ", "  ") if interaction_mark[0] == "buildings" else "")
+	var hint := _interaction_hint()
+	var lines: Array[String] = [hint, _team_hint()]
+	_client.hud.set_interaction_hint("\n".join(lines.filter(func(line: String) -> bool: return not line.is_empty())))
+	_client.view.picks.set_interaction_target(interaction_mark[0], interaction_mark[1], hint.replace(" · ", "  ") if interaction_mark[0] == "buildings" else "")
 
-func _refresh_interaction_hint() -> void:
+func _interaction_hint() -> String:
 	var hint := ""
 	if not _client.frame.is_empty() and _client.panel.is_empty() and not _client._pointer_builds() and not _client._modal_open():
 		if _client.news._is_down():
-			_client.hud.set_interaction_hint("")
-			return
+			return ""
 		if _client.strategy:
 			if not _client._selected_resident_for_inspection().is_empty():
 				var key := OS.get_keycode_string(_client.settings.key("interact"))
 				hint = "%s · %s" % [key, _client.loc("Инвентарь жителя", "Resident inventory")]
-			_client.hud.set_interaction_hint(hint)
-			return
+			return hint
 		if not _client._resident_at_pointer().is_empty() and _client.news._fallen_friend().is_empty():
-			_client.hud.set_interaction_hint(_client.loc("ЛКМ · Инвентарь жителя", "LMB · Resident inventory"))
-			return
+			return _client.loc("ЛКМ · Инвентарь жителя", "LMB · Resident inventory")
 		if _client.player_record().has("digging") or _client.trench_drag_start != Vector2i.MAX:
-			_client.hud.set_interaction_hint(_client._trench_hint())
-			return
+			return _client._trench_hint()
 		var target := _interaction_target()
 		var key := OS.get_keycode_string(_client.settings.key("interact"))
 		if target.action in ["work", "storage", "building"]:
@@ -305,7 +404,7 @@ func _refresh_interaction_hint() -> void:
 				if _client._building_needs_repair(building):
 					caption = _client.loc("Осмотреть и ремонтировать · %s", "Inspect and repair · %s") % caption
 				hint = "%s · %s" % [key, caption]
-	_client.hud.set_interaction_hint(hint)
+	return hint
 
 func _river_hint(id: String, key: String) -> String:
 	var state: Dictionary = _client.view.river.states.get(id, {})

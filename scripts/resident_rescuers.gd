@@ -41,7 +41,7 @@ func tick(sim: RefCounted, id: String, npc: Dictionary, interval: float) -> bool
 			return false
 		_errands[id] = errand
 	var wounded: Dictionary = sim.data.npcs.get(errand.id, {})
-	if not _needs_help(wounded) or _is_danger(sim, wounded) or _is_danger(sim, npc):
+	if not _needs_help(sim, errand.id, wounded) or _is_danger(sim, wounded) or _is_danger(sim, npc):
 		_errands.erase(id)
 		return false
 	Priorities.status(npc, HELPING)
@@ -71,7 +71,7 @@ func _find(sim: RefCounted, id: String, npc: Dictionary) -> Dictionary:
 	var nearest := REACH
 	for other: String in sim.data.npcs:
 		var wounded: Dictionary = sim.data.npcs[other]
-		if not _needs_help(wounded) or wounded.owner != npc.owner or here.distance_to(sim.position(wounded)) >= nearest \
+		if not _needs_help(sim, other, wounded) or wounded.owner != npc.owner or here.distance_to(sim.position(wounded)) >= nearest \
 				or _errands.values().any(func(errand: Dictionary) -> bool: return errand.id == other) or _is_danger(sim, wounded):
 			continue
 		best = other
@@ -85,8 +85,9 @@ func _find(sim: RefCounted, id: String, npc: Dictionary) -> Dictionary:
 		return {}
 	return {"id": best, "path": path, "held": 0.0}
 
-static func _needs_help(npc: Dictionary) -> bool:
-	return npc.has("raid_recover_at") and npc.has("fell_at") and not npc.has("fort_stand")
+## Whom a hero already carries away, nobody runs after, see teamwork.gd.
+static func _needs_help(sim: RefCounted, id: String, npc: Dictionary) -> bool:
+	return npc.has("raid_recover_at") and npc.has("fell_at") and not npc.has("fort_stand") and sim.teamwork.carrier_of(id).is_empty()
 
 static func _is_danger(sim: RefCounted, npc: Dictionary) -> bool:
 	var at: Vector2 = sim.position(npc)

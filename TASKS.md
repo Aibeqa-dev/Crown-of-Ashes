@@ -1,5 +1,11 @@
 # Crown of Ashes — задачи и статус
 
+## FRIENDS-126 · Веселье с друзьями
+
+- Готово к проверке. Ветка claude/friends-fun поверх claude/atmosphere (PR 122), просьба Айбека 2026-12-31 «доделай сперва что ты предложил». Новые scripts/teamwork.gd (правила на сервере), teamwork_3d.gd и teamwork_pose_3d.gd (движения), проверка tests/friends_fun_smoke.gd и две игры рядом tests/friends_fun_view.gd. Затронуты fallen_heroes, wounded_guards, fortifications, fort_ladder_path, simulation, interaction, client, world_news, fallen_ui, settings_system, settings_ui, world_view_3d, network_system и документы.
+- Критерии: по клавише V друг взлетает на свой забор без лестницы и может спрыгнуть; раненого героя или стражника можно унести из боя; толчок сбрасывает варвара в ров или в ловушку; всё видно обоим игрокам. Протокол 89 (88 занят в WIN-125), JSON v16 прежний, соединение и проверка попаданий не менялись.
+- Проверено 2026-12-31 в облаке: полный прогон 140 из 140, затем смена номера протокола и friends_fun_smoke, character_network_smoke, unused_code_smoke; две игры по сети с отрисовкой прошли все три дела у обоих игроков. После слияния с main (PR 125) 140 из 141, trench_smoke превысила предел шага под нагрузкой (443 мс при пределе 400) и отдельно прошла. На настоящей видеокарте и через Steam не проверено.
+
 ## PEOPLE-125 · Характеры жителей, Асылбек и Гульжан
 
 - На проверке. Ветка claude/resident-characters от claude/atmosphere (PR 122, уже в main), просьба Айбека 2026-12-31. Новые scripts/tempers.gd, married_couple.gd, couple_lines.gd, resident_rescuers.gd, resident_lines.gd, модели art/ash/people/asylbek и gulzhan. Затронуты worker_system, resident_priorities, resident_routine, raid_system, wounded_guards, newcomers, simulation, fireside_talk, battlefield_3d, world_view_3d, view_models, world_models_3d, world_avatar_3d, world_voices, world_news, resident_book_ui, проверки и документы.
