@@ -215,8 +215,22 @@ func _verify_input() -> bool:
 			"falling cancels the draw"):
 		return false
 	client.fallen_view.gave_up.emit()
-	if not await _wait_for(func() -> bool: return int(client.player_record().get("respawns", 0)) > old_respawns,
-			"receive the respawn snapshot"):
+	if not await _wait_for(func() -> bool: return client.death_screen.is_open, "the death screen opens"):
+		return false
+	var fell_at: Vector2 = client.player_position()
+	_key(KEY_ESCAPE)
+	_key(KEY_ENTER)
+	if not _check(client.death_screen.title.text == "WASTED" and client.death_screen.recovery.visible and not client.pause_view.visible
+			and client.death_screen.return_button.disabled, "death screen reports the backpack and blocks input at first"):
+		return false
+	if not await _wait_for(func() -> bool: return not client.death_screen.return_button.disabled, "the button comes"):
+		return false
+	if not _check(int(archer.respawns) == old_respawns and client.player_position() == fell_at and client.camera_anchor == fell_at,
+			"the hero and the camera stay where it happened"):
+		return false
+	_key(KEY_ENTER)
+	if not await _wait_for(func() -> bool: return int(client.player_record().get("respawns", 0)) > old_respawns and not client.death_screen.is_open,
+			"the button returns the hero"):
 		return false
 	_mouse(neutral_pointer, MOUSE_BUTTON_LEFT, false)
 	if not await _wait_for(func() -> bool:
@@ -224,10 +238,6 @@ func _verify_input() -> bool:
 			"dying cancels the draw"):
 		return false
 	if not _check(archer.bag.all(func(slot: Dictionary) -> bool: return slot.is_empty()), "respawn without held gear"):
-		return false
-	_key(KEY_ESCAPE)
-	if not _check(client.death_screen.visible and client.death_screen.title.text == "WASTED"
-			and client.death_screen.recovery.visible and not client.pause_view.visible, "death screen reports the backpack and blocks input"):
 		return false
 	archer.x = 0.0
 	archer.y = 0.0

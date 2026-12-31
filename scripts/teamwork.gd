@@ -122,7 +122,7 @@ func carry(sim: RefCounted, id: String, target: String) -> String:
 		put_down(sim, id)
 		return "carry_down"
 	var npc: Dictionary = sim.data.npcs.get(target, {})
-	if not sim.fallen.has(target) and not npc.has("raid_recover_at"):
+	if not sim.fallen.can_be_saved(target) and not npc.has("raid_recover_at"):
 		return "lift_late"
 	if not carrier_of(target).is_empty():
 		return "carry_taken"

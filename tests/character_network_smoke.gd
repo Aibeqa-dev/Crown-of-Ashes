@@ -322,7 +322,8 @@ func _morale_combat(sim: RefCounted) -> bool:
 	var respawns_before := int(victim.respawns)
 	victim.health = 1.0
 	if not _check(sim.damage_player(guest_id, 2.0) == "fallen" and int(victim.respawns) == respawns_before
-			and sim.command(sim.sessions.find_key(guest_id), "give_up", []) == "" and int(victim.respawns) == respawns_before + 1,
+			and sim.command(sim.sessions.find_key(guest_id), "give_up", []) == ""
+			and sim.command(sim.sessions.find_key(guest_id), "return_home", []) == "" and int(victim.respawns) == respawns_before + 1,
 			"a lethal hit fells the player, and giving up returns them to the start"):
 		return false
 	sim.refresh_spatial()

@@ -4,6 +4,7 @@ extends "res://tests/checks.gd"
 
 const Sim = preload("res://scripts/simulation.gd")
 const Fallen = preload("res://scripts/fallen_heroes.gd")
+const Chronicle = preload("res://scripts/chronicle.gd")
 const STEP := 0.05
 
 var _paths: Array[String] = []
@@ -13,6 +14,7 @@ func _run() -> void:
 	_check_interruptions()
 	_check_time_runs_out()
 	_check_alone()
+	_check_return()
 	_check_leaving()
 	_check_enemies()
 	for path in _paths:
@@ -84,8 +86,12 @@ func _check_interruptions() -> void:
 	_run_for(sim, 0.5)
 	sim.command(2, "lift", [id])
 	sim.damage_player(friend, 500.0)
-	_check(not sim.fallen.has(friend) and int(sim.data.players[friend].respawns) == 1 and sim.fallen.has(id) and not sim.fallen.is_helped(id),
+	_check(sim.fallen.is_dead(friend) and sim.fallen.can_be_saved(id) and not sim.fallen.is_helped(id),
 		"the last hero on their feet dies at once, and the fallen one waits for them to return")
+	_run_for(sim, 1.0)
+	_check(sim.fallen.can_be_saved(id), "the wait goes on")
+	sim.command(2, "return_home", [])
+	_check(not sim.fallen.has(friend) and sim.fallen.can_be_saved(id), "and the friend comes from the village")
 	var three := _team(3)
 	sim = three.sim
 	id = three.ids[0]
@@ -106,20 +112,61 @@ func _check_time_runs_out() -> void:
 	_run_for(sim, Fallen.BLEED_SECONDS - 1.0)
 	_check(sim.fallen.has(id), "the hero still waits after nineteen seconds")
 	_run_for(sim, 1.2)
-	_check(not sim.fallen.has(id) and int(hurt.respawns) == 1 and hurt.health > 0.0 and sim.data.death_packs.size() == 1, "then the hero dies and leaves the backpack")
+	_check(sim.fallen.is_dead(id) and int(hurt.respawns) == 0 and sim.data.death_packs.is_empty(), "then the hero dies and stays there")
+	_check(sim.command(1, "return_home", []) == "" and int(hurt.respawns) == 1 and hurt.health > 0.0 and sim.data.death_packs.size() == 1, "returns and leaves the backpack")
 	_run_for(sim, 6.0)
 	sim.damage_player(id, 500.0)
-	_check(sim.fallen.has(id) and sim.command(1, "give_up", []) == "" and int(hurt.respawns) == 2, "a hero may give up")
-	_check(sim.command(1, "give_up", []) != "" or int(hurt.respawns) == 2, "a standing hero cannot give up")
+	_check(sim.fallen.has(id) and sim.command(1, "give_up", []) == "" and sim.fallen.is_dead(id), "a hero may give up")
+	_run_for(sim, 0.6)
+	sim.command(1, "return_home", [])
+	_run_for(sim, 0.6)
+	_check(int(hurt.respawns) == 2 and sim.command(1, "give_up", []) != "" and sim.command(1, "return_home", []) != "" and int(hurt.respawns) == 2,
+		"a standing hero cannot give up or return")
 
 func _check_alone() -> void:
 	var team := _team(1)
 	var sim: RefCounted = team.sim
-	_check(sim.damage_player(team.ids[0], 500.0) == "defeated" and int(sim.data.players[team.ids[0]].respawns) == 1, "a hero who plays alone dies as before")
+	_check(sim.damage_player(team.ids[0], 500.0) == "defeated" and sim.fallen.is_dead(team.ids[0]), "a hero who plays alone dies at once")
 	team = _team(2)
 	sim = team.sim
 	sim.data.players[team.ids[1]].x += Fallen.HELP_RANGE + 5.0
 	_check(sim.damage_player(team.ids[0], 500.0) == "defeated", "a friend who is too far away does not count")
+
+## The dead lie where it happened until the player asks to return, see death_screen.gd.
+func _check_return() -> void:
+	var team := _team(3)
+	var sim: RefCounted = team.sim
+	var id: String = team.ids[0]
+	var friend: String = team.ids[1]
+	var hero: Dictionary = sim.data.players[id]
+	var fell := func() -> int: return int(sim.data[Chronicle.KEY].deeds.get(id, {}).get("fell", 0))
+	hero.bag[0] = {"item": "axe", "qty": 1, "durability": 10}
+	sim.damage_player(id, 500.0)
+	sim.command(1, "give_up", [])
+	_check(fell.call() == 1, "the death counts at once")
+	var place := Sim.position(hero)
+	_run_for(sim, 30.0, {1: Vector2.RIGHT})
+	_check(sim.fallen.is_dead(id) and Sim.position(hero) == place and hero.health == 0.0 and hero.bag[0].item == "axe", "the dead stay where they fell, with their things")
+	_check(sim.damage_player(id, 500.0) == "miss" and sim.command(1, "attack", [Vector2.RIGHT]) == "fallen", "nobody hits them, and they do nothing")
+	_place(sim, friend, place + Vector2(0.8, 0.0))
+	_check(sim.command(2, "lift", [id]) == "lift_late" and sim.command(2, "carry", [id]) == "lift_late", "nobody can help them any more")
+	sim.refresh_spatial()
+	var frame: Dictionary = sim.snapshot(friend)
+	_check(not frame.get("fallen", {}).has(id) and frame.players[id].fallen.get("dead", false) and frame.players[id].fallen.things and not frame.players[id].has("died"),
+		"a friend sees the body and no call for help")
+	_check(sim.raid.combat_targets(sim, place, place).all(func(target: Dictionary) -> bool: return target.id != id), "enemies leave the body alone")
+	_check(sim.command(1, "return_home", []) == "" and int(hero.respawns) == 1 and fell.call() == 1 and hero.health == sim.Heroes.max_health(hero)
+		and Sim.position(sim.data.death_packs.values()[0]) == place, "the hero returns, and the backpack stays where the body lay")
+	_run_for(sim, 6.0)
+	sim.damage_player(id, 500.0)
+	sim.command(1, "give_up", [])
+	_check(sim.save() == OK, "save while a hero is dead")
+	var again := Sim.new()
+	_check(again.open(1848, team.path).is_empty() and again.login(1, _key(0), "Hero") == id, "come back to the world")
+	hero = again.data.players[id]
+	_check(hero.health > 0.0 and int(hero.respawns) == 2 and int(again.data[Chronicle.KEY].deeds[id].fell) == 2, "already in the village, and the death counts once")
+	sim.logout(1)
+	_check(not sim.fallen.has(id) and int(sim.data.players[id].respawns) == 2 and fell.call() == 2, "leaving the game returns the dead too")
 
 func _check_leaving() -> void:
 	var team := _team(2)
@@ -134,7 +181,7 @@ func _check_leaving() -> void:
 	sim.damage_player(id, 500.0)
 	sim.logout(2)
 	_run_for(sim, 0.1)
-	_check(int(sim.data.players[id].respawns) == 1, "without friends in the game the wait ends")
+	_check(sim.fallen.is_dead(id), "without friends in the game the wait ends")
 	team = _team(2)
 	sim = team.sim
 	id = team.ids[0]
