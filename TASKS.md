@@ -1,9 +1,10 @@
 # Crown of Ashes — задачи и статус
 
-## FRIENDS-125 · Веселье с друзьями
+## FRIENDS-126 · Веселье с друзьями
 
-- В работе. Ветка claude/friends-fun поверх claude/atmosphere (PR 122), просьба Айбека 2026-12-31 «доделай сперва что ты предложил». Новые scripts/teamwork.gd (правила на сервере), teamwork_3d.gd и teamwork_pose_3d.gd (движения), проверка tests/friends_fun_smoke.gd и две игры рядом tests/friends_fun_view.gd. Затронуты fallen_heroes, wounded_guards, fortifications, fort_ladder_path, simulation, interaction, client, world_news, fallen_ui, settings_system, settings_ui, world_view_3d, network_system и документы.
-- Критерии: по клавише V друг взлетает на свой забор без лестницы и может спрыгнуть; раненого героя или стражника можно унести из боя; толчок сбрасывает варвара в ров или в ловушку; всё видно обоим игрокам. Протокол 88, JSON v16 прежний, соединение и проверка попаданий не менялись.
+- Готово к проверке. Ветка claude/friends-fun поверх claude/atmosphere (PR 122), просьба Айбека 2026-12-31 «доделай сперва что ты предложил». Новые scripts/teamwork.gd (правила на сервере), teamwork_3d.gd и teamwork_pose_3d.gd (движения), проверка tests/friends_fun_smoke.gd и две игры рядом tests/friends_fun_view.gd. Затронуты fallen_heroes, wounded_guards, fortifications, fort_ladder_path, simulation, interaction, client, world_news, fallen_ui, settings_system, settings_ui, world_view_3d, network_system и документы.
+- Критерии: по клавише V друг взлетает на свой забор без лестницы и может спрыгнуть; раненого героя или стражника можно унести из боя; толчок сбрасывает варвара в ров или в ловушку; всё видно обоим игрокам. Протокол 89 (88 занят в WIN-125), JSON v16 прежний, соединение и проверка попаданий не менялись.
+- Проверено 2026-12-31 в облаке: полный прогон 140 из 140, затем смена номера протокола и friends_fun_smoke, character_network_smoke, unused_code_smoke; две игры по сети с отрисовкой прошли все три дела у обоих игроков. На настоящей видеокарте и через Steam не проверено.
 
 ## MOOD-119 · Атмосфера вокруг набегов
 

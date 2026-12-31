@@ -103,24 +103,25 @@ func _look_at_wounded() -> void:
 		_place(guest, middle)
 		await _pass(25)
 
+## West of the heroes the camera sees the trench; to the east a house of the village hides it.
 func _look_at_push() -> void:
 	var ditch: Array[Vector2i] = []
-	var edge := Vector2i(middle.round()) + Vector2i(2, 0)
+	var edge := Vector2i(middle.round()) - Vector2i(2, 0)
 	for y in range(-1, 2):
 		for x in 2:
-			ditch.append(edge + Vector2i(x, y))
+			ditch.append(edge + Vector2i(-x, y))
 	for cell in ditch:
 		sim.data.excavations[Sim.cell_key(cell)] = {"x": cell.x, "y": cell.y, "water": true}
 	sim.world.set_trenches(ditch)
 	sim.land_changed()
-	_place(host, Vector2(edge) + Vector2(-2.0, 1.0))
-	_place(guest, Vector2(edge) + Vector2(-2.0, 0.0))
+	_place(host, Vector2(edge) + Vector2(2.0, 1.0))
+	_place(guest, Vector2(edge) + Vector2(2.0, 0.0))
 	await _until(func() -> bool: return guest.client.world.is_trench(edge), "the guest knows the trench")
 	await _pass(60)
 	for game: Dictionary in [guest, host]:
 		var lane := 0 if game == guest else 1
-		_place(game, Vector2(edge) + Vector2(-2.0, lane))
-		var foe := Foes.post(sim, Vector2(edge) + Vector2(-1.0, lane))
+		_place(game, Vector2(edge) + Vector2(2.0, lane))
+		var foe := Foes.post(sim, Vector2(edge) + Vector2(1.0, lane))
 		sim.data.bandits[foe].merge({"variant": "", "max_health": 100.0}, true)
 		await _until(func() -> bool: return "Толкнуть" in game.client.hud.interaction_hint, "the hint names the push")
 		await _shoot("7-vrag-u-rva" if game == guest else "7-vrag-u-rva-hozyain")
@@ -132,7 +133,7 @@ func _look_at_push() -> void:
 		await _pass(25)
 		_check(guest.client.world.is_water(Vector2i(guest.client.point(guest.client.frame.bandits[foe]).round())), "the guest sees him in the trench")
 		await _shoot("9-vo-rvu" if game == guest else "9-vo-rvu-hozyain")
-		sim.data.bandits[foe].merge({"x": middle.x - 30.0, "y": middle.y}, true)
+		sim.data.bandits[foe].merge({"x": middle.x + 30.0, "y": middle.y}, true)
 		sim.sunk.erase(foe)
 		await _pass(80)
 
