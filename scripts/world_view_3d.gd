@@ -198,6 +198,9 @@ var _quality := "high"
 var _detail := GraphicsDetail.level("high")
 var _world_share := 1.0
 var _reduced_motion := false
+## The camera leaves out this layer when it shows only the world.
+const NAMES_LAYER := 20
+
 var _focus := Vector2.ZERO
 var _camera_center := Vector2.ZERO
 # How far the camera is turned around its center, and the turn that it is easing to.
@@ -214,6 +217,7 @@ var _glow: OmniLight3D
 var quiet := false:
 	set(value):
 		quiet = value
+		camera.set_cull_mask_value(NAMES_LAYER, not quiet)
 		_update_hint()
 		if quiet and _glow == null:
 			_glow = OmniLight3D.new()
@@ -338,6 +342,7 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	_omens.preferences(_quality == "low", _reduced_motion)
 	add_child(_omens)
 	_battlefield.setup(_ground, _wildfire._fires, _label("", Battlefield.NAME_COLOR, 34))
+	_battlefield.blaze = _hearths.blaze
 	_battlefield.caw = sounds.play_at
 	_battlefield.caw_kind = sounds.NATURE
 	_battlefield.preferences(_quality == "low", _reduced_motion)
@@ -538,6 +543,10 @@ func close_up(extent: float) -> void:
 func back_away() -> void:
 	_zoom = START_ZOOM
 	_gliding = true
+
+## Lights candles on these graves, or puts them out.
+func light_candles(graves: Array) -> void:
+	_battlefield.light_candles(graves)
 
 func ground_at(point: Vector2) -> Vector3:
 	return _ground(point)
@@ -1844,10 +1853,13 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		entity.labor = SnowMotion.SIT
 	elif entity.group == "npcs" and data.get("job_status") == Routine.AT_FIRE:
 		entity.labor = FiresideTalk.clip_of(entity.id, float(_frame.get("game_time", 0.0)), _frame.get("mourning", false))
-	var hand := "hammer" if entity.labor == &"Build" else ("" if entity.lifting or entity.labor in SnowMotion.SEATED else held)
+	var hand := "hammer" if entity.labor == &"Build" and held != Sim.Items.TORCH else ("" if entity.lifting or entity.labor in SnowMotion.SEATED else held)
 	entity.held_item = hand
 	if player:
 		Avatar.set_held_item(entity.visual, "" if not climb.is_empty() or entity.get("swim_pose", false) or entity.prone else hand)
+		var holding := Avatar.held_node(entity.visual)
+		if holding != null:
+			holding.torch_low = data.get("torch_low", false)
 	elif entity.look != "" and (not native_props or data.has("fighter") or boss):
 		Avatar.set_held_item(entity.visual, hand)
 	if snap:
@@ -2585,6 +2597,7 @@ func _pick_bounds(base: Vector3, extent: Vector3) -> AABB:
 func _label(value: String, color: Color, font_size: int) -> Label3D:
 	var label := Label3D.new()
 	label.text = value
+	label.layers = 1 << (NAMES_LAYER - 1)
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size = font_size
 	label.outline_size = 6

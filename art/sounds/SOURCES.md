@@ -171,3 +171,5 @@
 ## Тревожная музыка
 
 `art/audio/alarm-theme.ogg` сочинена для этой игры скриптом `art/forge/alarm_music.py`, чужих мелодий и записей музыки в ней нет. Инструменты взяты из набора FluidR3 GM (Frank Wen, 2000–2002, 2008; Toby Smithe, 2008) с лицензией MIT: она разрешает продажу.
+
+`art/audio/farewell-theme.ogg` (прощание у могилы) сочинена так же, скриптом `art/forge/farewell_music.py`, на тех же инструментах FluidR3 GM.

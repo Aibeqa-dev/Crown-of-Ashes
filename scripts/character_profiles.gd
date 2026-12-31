@@ -2,6 +2,7 @@ extends RefCounted
 
 const Saves = preload("res://scripts/save_system.gd")
 const Appearance = preload("res://art/character_sprites.gd")
+const WorldSummary = preload("res://scripts/world_summary.gd")
 const PROFILES_DIR := "user://character_profiles/"
 const HOSTED_DIR := PROFILES_DIR + "worlds/"
 const GUEST_DIR := PROFILES_DIR + "guests/"
@@ -97,6 +98,7 @@ func saved_world(id: String) -> Dictionary:
 				return record
 	return {}
 
+## The last played world comes first.
 func list_worlds(mode: String) -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
 	var ids := {}
@@ -113,7 +115,8 @@ func list_worlds(mode: String) -> Array[Dictionary]:
 	if mode in ["solo", "continue"]:
 		for record in legacy_worlds():
 			rows.append(world_row(record))
-	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a.title).naturalnocasecmp_to(str(b.title)) < 0)
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return a.saved_at > b.saved_at if a.saved_at != b.saved_at else str(a.title).naturalnocasecmp_to(str(b.title)) < 0)
 	return rows
 
 func legacy_worlds() -> Array[Dictionary]:
@@ -152,7 +155,8 @@ func legacy_worlds() -> Array[Dictionary]:
 
 func world_row(record: Dictionary) -> Dictionary:
 	var row := {"id": record.id, "title": record.title, "name": record.character.name,
-		"mode": record.mode, "bind_ip": str(record.get("bind_ip", ""))}
+		"mode": record.mode, "bind_ip": str(record.get("bind_ip", "")),
+		"path": world_path(record), "saved_at": WorldSummary.saved_at(world_path(record))}
 	if record.has("port"):
 		row.port = int(record.port)
 	return row

@@ -77,6 +77,7 @@ func setup(terrain: Node3D, lamps: bool) -> void:
 func preferences(low: bool, calm: bool, entities: Dictionary) -> void:
 	_low = low
 	_calm = calm
+	HeldItem.calm = calm
 	_flame.set_shader_parameter(&"pace", 0.0 if calm else 1.0)
 	_hearth.set_shader_parameter(&"pace", 0.0 if calm else 1.0)
 	_sheet.set_shader_parameter(&"pace", 0.0 if calm else 1.0)
@@ -127,6 +128,7 @@ func furnish(entity: Dictionary) -> void:
 
 ## day: 0 at night, 1 at noon.
 func update(day: float, cloud: float, entities: Dictionary, fog: RefCounted) -> void:
+	HeldItem.day = day
 	var dusk := clampf(1.0 - smoothstep(0.28, 0.62, day) + 0.30 * cloud, 0.0, 1.0)
 	if not is_equal_approx(dusk, _dusk):
 		_dusk = dusk

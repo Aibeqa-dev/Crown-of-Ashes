@@ -4,12 +4,13 @@ const Library = preload("res://scripts/sound_library.gd")
 const Elshibek = preload("res://scripts/elshibek.gd")
 
 ## A fight has no music: only its own sounds and voices are heard.
-enum Track { SILENCE = -1, MENU, WORLD, ALARM }
+enum Track { SILENCE = -1, MENU, WORLD, ALARM, FAREWELL }
 
 const AUDIO_PATH := "res://art/audio/"
 const MUSIC_TRACKS := ["menu-theme", "world-theme"]
 const ALARM_TRACK := "alarm-theme.ogg"
-const MUSIC_LEVELS := [-10.0, -12.0, -12.0]
+const FAREWELL_TRACK := "farewell-theme.ogg"
+const MUSIC_LEVELS := [-10.0, -12.0, -12.0, -7.0]
 ## Seconds without a blow before the music comes back.
 const FIGHT_HOLD := 10.0
 const CUES := ["ui", "page", "gather", "craft", "anvil", "drop", "pickup", "hit", "build", "eat"]
@@ -33,6 +34,7 @@ var _last_world_sound := 0
 var field: Node3D
 var _track := Track.SILENCE
 var _in_world := false
+var _mourning := false
 var _fight_until := -INF
 var _music_fade: Tween
 
@@ -52,6 +54,7 @@ func _ready() -> void:
 	if alarm != null:
 		alarm.loop = true
 	_music.append(_add_player(alarm, &"Music", SILENT_DB))
+	_music.append(_add_player(load(AUDIO_PATH + FAREWELL_TRACK), &"Music", SILENT_DB))
 	for cue: String in CUES + WORLD_CUES:
 		var stream := Library.cue(cue)
 		if stream != null:
@@ -138,12 +141,13 @@ func set_in_world(active: bool) -> void:
 			var player: AudioStreamPlayer = _cues.get(cue)
 			if player != null:
 				player.stop()
+	_mourning = false
 	_select_music(Track.WORLD if active else Track.MENU)
 
 
 ## The alarm plays while raiders draw near. It stops with the first blow, and any fight goes on without music.
 func observe_danger(approaching: bool, fighting: bool, took_hit: bool, world_time: float) -> void:
-	if not _in_world:
+	if not _in_world or _mourning:
 		return
 	if took_hit:
 		_fight_until = world_time + FIGHT_HOLD
@@ -151,6 +155,13 @@ func observe_danger(approaching: bool, fighting: bool, took_hit: bool, world_tim
 		_select_music(Track.SILENCE)
 	else:
 		_select_music(Track.ALARM if approaching else Track.WORLD)
+
+
+## The farewell after a raid has a melody of its own.
+func mourn(active: bool) -> void:
+	_mourning = active
+	if _in_world:
+		_select_music(Track.FAREWELL if active else Track.WORLD)
 
 
 func _select_music(index: Track) -> void:

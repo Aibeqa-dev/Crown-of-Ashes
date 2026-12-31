@@ -2,6 +2,7 @@ extends RefCounted
 ## The way to a friend's game besides a plain address: Steam.
 
 const SteamLink = preload("res://scripts/steam_link.gd")
+const FriendCode = preload("res://scripts/friend_code.gd")
 const Profiles = preload("res://scripts/character_profiles.gd")
 
 var steam := SteamLink.new()
@@ -40,6 +41,7 @@ func _reserve_server(title: String, bind_ip: String, port: int, id: String) -> v
 	_update_steam_menu()
 
 func _update_steam_menu() -> void:
+	_client.pause_view.set_friend_code(steam.code)
 	if not is_instance_valid(_client.menu):
 		return
 	_client.menu.set_steam_worlds(steam.worlds())
@@ -48,11 +50,13 @@ func _update_steam_menu() -> void:
 	if open and steam_status == "steam_opening":
 		steam_status = "steam_open"
 	var status: String = steam_status if not steam_status.is_empty() else steam.problem
+	_client.menu.set_friend_code(steam.code if open else "")
 	_client.menu.set_steam_friends(steam.friends(), open, "" if status.is_empty() else _client.message(status))
 
 func _invite_steam_friend(friend: int) -> void:
 	_client.menu.set_status(_client.message("steam_invited" if steam.invite(friend) else "steam_lobby_failed"), false)
 
+## Joins by the number of a lobby or by a friend's code.
 func _join_steam(id: String) -> void:
 	if _client.joining:
 		return
@@ -61,20 +65,24 @@ func _join_steam(id: String) -> void:
 		_update_steam_menu()
 		_client.menu.set_status(_client.message(steam.problem), false)
 		return
-	if not SteamLink.valid_lobby(id):
+	var code := FriendCode.tidy(id)
+	if code.is_empty() and not SteamLink.valid_lobby(id):
 		_client.menu.set_status(_client.message("steam_no_worlds" if id.is_empty() else "steam_lobby_closed"), false)
 		return
 	_client.joining = true
 	_client.stop_discovery()
 	_client.guest_target = {"steam": id}
 	_client.menu.set_status(_client.message("steam_connecting"), true)
-	steam.start_join(id.to_int())
+	if code.is_empty():
+		steam.start_join(id.to_int())
+	else:
+		steam.start_code(code)
 
 func _steam_guest_ready(port: int) -> void:
 	if steam.role != "guest":
 		return
 	_client.joining = false
-	_client._join_from_creator(SteamLink.LOCAL_ADDRESS, port, str(steam.lobby))
+	_client._join_from_creator(SteamLink.LOCAL_ADDRESS, port, steam.destination)
 
 func _steam_failed(reason: String) -> void:
 	if _client.quitting:
@@ -104,6 +112,7 @@ func _steam_join_asked(id: int) -> void:
 func _stop_steam() -> void:
 	steam.stop()
 	steam_status = ""
+	_client.pause_view.set_friend_code("")
 
 func _lobby_updated(state: Dictionary) -> void:
 	if not is_instance_valid(_client.menu):

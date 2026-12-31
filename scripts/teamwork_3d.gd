@@ -10,7 +10,7 @@ const Pose = preload("res://scripts/teamwork_pose_3d.gd")
 const SHOULDERS := 0.64
 const BEHIND := 0.13
 const TURN_RATE := 14.0
-const NAME_GAP := 0.24
+const NAME_GAP := 0.34
 
 ## Takes the news of a snapshot about one person.
 static func observe(entity: Dictionary, data: Dictionary, spawned: bool) -> void:
