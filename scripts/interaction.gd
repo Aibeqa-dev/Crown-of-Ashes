@@ -21,17 +21,17 @@ func _init(client: Node) -> void:
 
 func _combat_target() -> Dictionary:
 	var pointer: Vector2 = _client.pointer_on_map()
-	var aim: Dictionary = _client.view.building_attack_target(_client.pointer_on_screen())
+	var aim: Dictionary = _client.view.picks.building_attack_target(_client.pointer_on_screen())
 	var before_distance := float(aim.get("distance", INF))
-	var bandit_id: String = _client.view.bandit_at_point(pointer, before_distance)
+	var bandit_id: String = _client.view.picks.bandit_at_point(pointer, before_distance)
 	var bandit: Dictionary = _client.frame.get("bandits", {}).get(bandit_id, {})
 	if not bandit.is_empty() and float(bandit.get("health", 100.0)) > 0.0:
 		return {"id": bandit_id, "point": _client.point(bandit)}
-	var animal_id: String = _client.view.animal_at_point(pointer, before_distance)
+	var animal_id: String = _client.view.picks.animal_at_point(pointer, before_distance)
 	var animal: Dictionary = _client.frame.get("animals", {}).get(animal_id, {})
 	if not animal.is_empty() and animal.get("state") != "dead" and float(animal.get("health", 100.0)) > 0.0:
 		return {"id": animal_id, "point": _client.point(animal)}
-	var tar_id: String = _client.view.building_at_point(pointer) if _client.equipped_item() == "bow" else ""
+	var tar_id: String = _client.view.picks.building_at_point(pointer) if _client.equipped_item() == "bow" else ""
 	var tar: Dictionary = _client.frame.get("buildings", {}).get(tar_id, {})
 	if tar.get("type") == "tar_patch" and float(tar.progress) >= 100.0 and not tar.has("alight"):
 		return {"id": tar_id, "point": _client.point(tar)}
@@ -79,25 +79,25 @@ func _interaction_target() -> Dictionary:
 	var working: String = _client.frame.get("manual_work", "")
 	if not working.is_empty() and _client._building_within_reach(working) and not str(_client.frame.buildings[working].get("fence_line", "")).is_empty():
 		return {"action": "work", "id": working}
-	var captive_id: String = _client.view.get_nearby_captive_id()
+	var captive_id: String = _client.view.picks.get_nearby_captive_id()
 	var captive: Dictionary = _client.frame.get("captives", {}).get(captive_id, {})
 	if not captive.is_empty() and int(captive.get("remaining", 0)) == 0:
 		return {"action": "rescue", "id": captive_id}
-	var brazier: Array = _client.view.get_nearby_brazier()
+	var brazier: Array = _client.view.picks.get_nearby_brazier()
 	if not brazier.is_empty():
 		return {"action": "light_brazier", "brazier": brazier, "at": Places.braziers(_client.frame.camps[brazier[0]])[brazier[1]]}
-	var chest_id: String = _client.view.get_nearby_chest_id()
+	var chest_id: String = _client.view.picks.get_nearby_chest_id()
 	var chest_camp: Dictionary = _client.frame.get("camps", {}).get(chest_id, {})
 	if not chest_camp.is_empty() and int(chest_camp.remaining) == 0:
 		return {"action": "open_chest", "id": chest_id}
-	var refugee: String = _client.view.get_nearby_refugee_id()
+	var refugee: String = _client.view.picks.get_nearby_refugee_id()
 	if not refugee.is_empty():
 		return {"action": "welcome", "id": refugee}
-	var stranger: String = _client.view.get_nearby_stranger_id()
+	var stranger: String = _client.view.picks.get_nearby_stranger_id()
 	if not stranger.is_empty():
 		if not _client.frame.events[stranger].has("invite"):
 			return {"action": "tend", "id": stranger}
-		if _client.view.get_nearby_drop_id().is_empty():
+		if _client.view.picks.get_nearby_drop_id().is_empty():
 			return {"action": "welcome", "id": stranger}
 	var sitter := _sitter_at_pointer()
 	if not sitter.is_empty():
@@ -127,7 +127,7 @@ func _interaction_target() -> Dictionary:
 
 ## Elshibek under the pointer, while he sits and does not fight.
 func _sitter_at_pointer() -> String:
-	var id: String = _client.view.bandit_at_point(_client.pointer_on_map())
+	var id: String = _client.view.picks.bandit_at_point(_client.pointer_on_map())
 	return id if _client.frame.get("bandits", {}).get(id, {}).get("state", "") == "sit" else ""
 
 ## What the pointer rests on, if the hero can reach it.
@@ -135,14 +135,14 @@ func _aimed_target() -> Dictionary:
 	var screen: Vector2 = _client.pointer_on_screen()
 	if _client._book_available() and _client.view.book_at_screen_point(screen):
 		return {"action": "book"}
-	var drop: String = _client.view.drop_under_cursor(screen)
+	var drop: String = _client.view.picks.drop_under_cursor(screen)
 	if not drop.is_empty():
 		return {"action": "pickup", "id": drop}
-	var drawn := str(_client.view.building_attack_target(screen).get("id", ""))
+	var drawn := str(_client.view.picks.building_attack_target(screen).get("id", ""))
 	if _client._building_within_reach(drawn):
 		return _building_target(drawn, true)
 	var pointer: Vector2 = _client.pointer_on_map()
-	var covered: String = _client.view.building_at_point(pointer)
+	var covered: String = _client.view.picks.building_at_point(pointer)
 	var resource := _pointed_resource(pointer)
 	# Grass and stones in front of a building do not hide it. A tree does.
 	if resource.get("source", "") != "wood" and _client._building_within_reach(covered):
@@ -154,7 +154,7 @@ func _target_by_pointer() -> Dictionary:
 	var pointer: Vector2 = _client.pointer_on_map()
 	var best := {}
 	var closest := INF
-	for id: String in _client.view.drops_in_reach():
+	for id: String in _client.view.picks.drops_in_reach():
 		var distance: float = pointer.distance_to(_client.point(_client.frame.drops[id]))
 		if distance < closest:
 			closest = distance
@@ -170,7 +170,7 @@ func _target_by_pointer() -> Dictionary:
 			if distance < closest:
 				closest = distance
 				best = _building_target(id, false)
-	if _client._book_available() and pointer.distance_to(_client.view.book_position()) < closest:
+	if _client._book_available() and pointer.distance_to(_client.view.picks.book_position()) < closest:
 		best = {"action": "book"}
 	# Plants grow everywhere, so they do not compete with a door or a thing on the ground.
 	return best if not best.is_empty() else _near_resource()
@@ -197,7 +197,7 @@ func _foe_near() -> bool:
 	return false
 
 func _pointed_resource(pointer: Vector2) -> Dictionary:
-	var pointed: Dictionary = _client.view.resource_at_point(pointer)
+	var pointed: Dictionary = _client.view.picks.resource_at_point(pointer)
 	if not pointed.is_empty() and _client.player_position().distance_squared_to(Vector2(pointed.cell)) <= _client.RANGE_SQUARED \
 			and _resource_tool_ready(pointed.source, _client.equipped_item()):
 		return {"action": "resource", "cell": pointed.cell, "source": pointed.source}
@@ -244,7 +244,7 @@ func _tree_to_fell() -> Vector2i:
 func _update_interaction_hint() -> void:
 	interaction_mark = ["", ""]
 	_refresh_interaction_hint()
-	_client.view.set_interaction_target(interaction_mark[0], interaction_mark[1], _client.hud.interaction_hint.replace(" · ", "  ") if interaction_mark[0] == "buildings" else "")
+	_client.view.picks.set_interaction_target(interaction_mark[0], interaction_mark[1], _client.hud.interaction_hint.replace(" · ", "  ") if interaction_mark[0] == "buildings" else "")
 
 func _refresh_interaction_hint() -> void:
 	var hint := ""
@@ -358,13 +358,13 @@ func _resource_hint(target: Dictionary, key: String) -> String:
 
 func _hover_hint() -> String:
 	var pointer: Vector2 = _client.pointer_on_map()
-	var site: Dictionary = _client.frame.buildings.get(_client.view.building_at_point(pointer), {})
+	var site: Dictionary = _client.frame.buildings.get(_client.view.picks.building_at_point(pointer), {})
 	if site.get("owner") == _client.settlement_owner() and _client._building_needs_work(site):
 		return _client.loc("Подойдите ко входу на стройплощадку", "Approach the construction site entrance")
 	if site.get("owner") == _client.settlement_owner() and not Placement.is_open_sided(str(site.type)) \
 			and _client.player_position().distance_to(_client.point(site)) <= FAR_HINT:
 		return _client.loc("Подойдите ко входу · %s", "Approach the entrance · %s") % _client.hud.building_name(site.type)
-	var resource: Dictionary = _client.view.resource_at_point(pointer)
+	var resource: Dictionary = _client.view.picks.resource_at_point(pointer)
 	if resource.is_empty():
 		var trench: String = _client._trench_hint()
 		return trench if not trench.is_empty() else _client._nearby_resident_hint()

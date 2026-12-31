@@ -982,7 +982,7 @@ func _welcomed(id: String, seed: int) -> void:
 	add_child(view)
 	view.setup(world, language, not session.multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
 	GraphicsOverhaul.apply(view)
-	view.prepare_battle()
+	view.rehearsal.prepare_battle()
 	audio.set_in_world(true)
 	audio.field = view.sounds
 	_build_hud()
@@ -1007,7 +1007,7 @@ func _build_hud() -> void:
 	hud.add_child(fallen_view)
 	hud.move_child(fallen_view, 0)
 	fallen_view.setup(language)
-	fallen_view.place_of = view.above_fallen
+	fallen_view.place_of = view.picks.above_fallen
 	fallen_view.camera = view.camera
 	fallen_view.gave_up.connect(func() -> void: session.send_action("give_up"))
 	inventory_view = InventoryUI.new()
@@ -1222,7 +1222,7 @@ func _update_starter_hint() -> void:
 	if int(materials.get("log", 0)) > 0:
 		hud.set_starter_hint(loc("Для кирки распилите бревно на древесину в инвентаре (%s).", "Saw a log into timber in the inventory (%s) to make a pickaxe.") % inventory_key)
 		return
-	var nearby_drop: Dictionary = frame.get("drops", {}).get(view.get_nearby_drop_id(), {})
+	var nearby_drop: Dictionary = frame.get("drops", {}).get(view.picks.get_nearby_drop_id(), {})
 	if nearby_drop.get("item") == "log":
 		hud.set_starter_hint(loc("%s — подобрать бревно рядом с упавшим деревом", "%s — pick up a log near the fallen tree") % interact_key)
 		return
@@ -1377,9 +1377,9 @@ func _physics_process(delta: float) -> void:
 		var path := _fence_drag_path(cell) if dragging else ([] as Array[Vector2i])
 		var reason := _fence_line_code(cell, path) if dragging else placement_code(cell)
 		if dragging and not path.is_empty():
-			view.set_fence_preview(path, selected_build, reason.is_empty())
+			view.preview.set_fence_preview(path, selected_build, reason.is_empty())
 		else:
-			view.set_preview(cell, selected_build, reason.is_empty(), build_turns)
+			view.preview.set_preview(cell, selected_build, reason.is_empty(), build_turns)
 		var description := _placement_description(reason)
 		hud.show_placement(selected_build, frame.get("available_materials", frame.get("inventory", {})),
 			description, reason.is_empty(), maxi(1, path.size()))
@@ -1573,7 +1573,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif selection_start.is_finite():
 				_cancel_strategy_drag()
 			elif strategy:
-				var resident: String = view.selected_strategy_resident()
+				var resident: String = view.selection.selected_strategy_resident()
 				if not resident.is_empty():
 					session.send_action("order", [resident, cursor_cell()])
 
@@ -1681,7 +1681,7 @@ func _cancel_strategy_drag() -> void:
 		selection_box.hide()
 
 func _apply_strategy_selection(screen: Vector2, area: Rect2, dragged: bool) -> void:
-	var building: String = view.select_strategy_targets(screen, area, dragged)
+	var building: String = view.selection.select_strategy_targets(screen, area, dragged)
 	if building.is_empty():
 		if panel == "building_use":
 			toggle_panel("")
@@ -1837,14 +1837,14 @@ func primary() -> void:
 	if not fence_id.is_empty():
 		_open_building_use(fence_id)
 		return
-	var building_id: String = view.building_at_point(pointer)
+	var building_id: String = view.picks.building_at_point(pointer)
 	if _direct_storage(frame.get("buildings", {}).get(building_id, {})):
 		_open_storage(building_id)
 		return
 	if equipped_item() == "bow":
 		_start_bow_draw()
 		return
-	var resource: Dictionary = view.resource_at_point(pointer)
+	var resource: Dictionary = view.picks.resource_at_point(pointer)
 	if not resource.is_empty():
 		view.face_target(Vector2(resource.cell))
 		session.send_action("mine" if resource.source in MINE_SOURCES else "gather", [resource.cell])
@@ -1862,7 +1862,7 @@ func _can_mark_trench() -> bool:
 			or not Resources.tool_matches("shovel", equipped_item()) or interaction._foe_near():
 		return false
 	var pointer := pointer_on_map()
-	var source: String = view.resource_at_point(pointer).get("source", "")
+	var source: String = view.picks.resource_at_point(pointer).get("source", "")
 	return (source.is_empty() or source in Placement.COVERED_SOURCES) and _resident_at_pointer().is_empty() \
 		and interaction._combat_target().is_empty()
 
@@ -1927,7 +1927,7 @@ func _mark_trench(blocked: bool) -> void:
 		view.trench_works.mark(cells, _trench_line_code(cell, cells).is_empty(), view.surface_revision())
 		return
 	if blocked or strategy or not panel.is_empty() or _pointer_builds() or news._is_down() \
-			or not Resources.tool_matches("shovel", equipped_item()) or not view.resource_at_point(pointer_on_map()).is_empty() \
+			or not Resources.tool_matches("shovel", equipped_item()) or not view.picks.resource_at_point(pointer_on_map()).is_empty() \
 			or player_position().distance_to(Vector2(cell)) > Trenches.REACH * 2.0 or player_record().get("digging", {}).get("cell") == cell \
 			or (_is_marked_trench(cell) and not _trench_code(cell).is_empty()):
 		view.trench_works.clear_mark()
@@ -2176,14 +2176,14 @@ func _waits_for_second_click(id: String) -> bool:
 
 func _mark_demolition() -> void:
 	var controls := loc("ЛКМ снести · ПКМ выйти", "LMB demolish · RMB leave")
-	var id: String = "" if _bow_over_ui(pointer_on_screen()) else view.building_under_cursor(pointer_on_screen())
+	var id: String = "" if _bow_over_ui(pointer_on_screen()) else view.preview.building_under_cursor(pointer_on_screen())
 	var building: Dictionary = frame.get("buildings", {}).get(id, {})
 	if building.is_empty():
-		view.clear_preview()
+		view.preview.clear_preview()
 		hud.show_demolition(loc("Снос построек", "Demolition"), {}, loc("Наведите мышь на постройку · ПКМ выйти", "Point at a building · RMB leave"), true)
 		return
 	var problem := _demolition_code(id)
-	view.set_demolition(id, problem.is_empty())
+	view.preview.set_demolition(id, problem.is_empty())
 	var status := controls
 	if not problem.is_empty():
 		status = message(problem)
@@ -2199,7 +2199,7 @@ func _demolition_title(building: Dictionary) -> String:
 	return hud.building_name(kind)
 
 func _demolish_under_pointer() -> void:
-	var id: String = view.building_under_cursor(pointer_on_screen())
+	var id: String = view.preview.building_under_cursor(pointer_on_screen())
 	var building: Dictionary = frame.get("buildings", {}).get(id, {})
 	if building.is_empty():
 		return
@@ -2223,13 +2223,13 @@ func clear_build() -> void:
 	build_turns = 0
 	preview_kind = ""
 	_cancel_fence_drag()
-	view.clear_preview()
+	view.preview.clear_preview()
 	hud.show_placement("", {}, "", false)
 
 func toggle_mode() -> void:
 	_cancel_strategy_drag()
 	_end_bow_draw()
-	view.clear_strategy_selection()
+	view.selection.clear_strategy_selection()
 	if panel == "building_use":
 		toggle_panel("")
 	strategy = not strategy
@@ -2271,10 +2271,10 @@ func _resident_inventories() -> Dictionary:
 	return frame.get("resident_inventories", {})
 
 func _resident_at_pointer() -> String:
-	return view.resident_under_cursor(pointer_on_screen(), _resident_inventories())
+	return view.picks.resident_under_cursor(pointer_on_screen(), _resident_inventories())
 
 func _selected_resident_for_inspection() -> String:
-	var id: String = view.selected_strategy_resident()
+	var id: String = view.selection.selected_strategy_resident()
 	return id if _resident_inventories().has(id) else ""
 
 func _open_resident_inventory(id: String) -> void:
@@ -2321,7 +2321,7 @@ func _open_resident_book() -> void:
 	if panel == "resident_book":
 		return
 	_refresh_resident_book()
-	var resident: String = view.selected_strategy_resident()
+	var resident: String = view.selection.selected_strategy_resident()
 	if not resident.is_empty():
 		resident_book.select_resident(resident)
 	resident_book.show_message("")

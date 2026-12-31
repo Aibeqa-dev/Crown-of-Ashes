@@ -114,7 +114,7 @@ func _observe_prologue(hero: Dictionary, initial: bool) -> void:
 		_resume_training()
 		# Keep the existing loading cover until the first occlusion pass is complete.
 		var arriving: Node3D = _client.view
-		await arriving.prepare_occlusion()
+		await arriving.rehearsal.prepare_occlusion()
 		if is_instance_valid(arriving) and _client.view == arriving and not _client.prologue_view.active:
 			_client.prologue_view.cancel()
 

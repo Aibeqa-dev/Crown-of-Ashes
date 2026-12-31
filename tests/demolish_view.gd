@@ -77,4 +77,4 @@ func _run() -> void:
 func _point_at(client: Node, id: String) -> void:
 	var node: Node3D = client.view._entities["buildings:" + id].node
 	client.pointer_position = client.view.camera.unproject_position(node.position + Vector3.UP * 0.4)
-	_check(client.view.building_under_cursor(client.pointer_position) == id, "the pointer finds the building")
+	_check(client.view.preview.building_under_cursor(client.pointer_position) == id, "the pointer finds the building")

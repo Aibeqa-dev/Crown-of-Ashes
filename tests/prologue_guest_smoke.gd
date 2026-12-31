@@ -52,7 +52,7 @@ func _run() -> void:
 	var sim: RefCounted = host.session.simulation
 	var hero: Dictionary = sim.data.players[id]
 	hero.merge({"x": hero.shorts.x, "y": hero.shorts.y}, true)
-	await _until(func() -> bool: return guest.client.view.get_nearby_drop_id() == Prologue.DROP_ID, "the shorts are at hand")
+	await _until(func() -> bool: return guest.client.view.picks.get_nearby_drop_id() == Prologue.DROP_ID, "the shorts are at hand")
 	guest.client.interaction.gather()
 	await _until(func() -> bool: return host.client.frame.players[id].clothing == "shorts", "the host sees them on the guest")
 	await _until(func() -> bool: return guest.client.tutorial.step == "camera", "the next task comes")

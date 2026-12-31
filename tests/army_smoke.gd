@@ -108,7 +108,7 @@ func _check_crowd(full: Dictionary) -> void:
 ## Everything a battle needs is ready when the world opens, and blows share their paint.
 func _check_rehearsal() -> void:
 	var Avatar := preload("res://scripts/world_avatar_3d.gd")
-	view.prepare_battle()
+	view.rehearsal.prepare_battle()
 	for body: String in ["archer", "guard", "shieldman", "farmer"]:
 		_check(Avatar._bodies.has(body) and Avatar._cloth.has(Avatar._bodies[body][0]), "the %s is ready" % body)
 	for hero: String in ["hero_m0", "hero_f3"]:

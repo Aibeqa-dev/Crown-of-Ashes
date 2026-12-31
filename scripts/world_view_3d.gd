@@ -23,8 +23,6 @@ const Character = preload("res://art/character_sprites.gd")
 const Gatehouse = preload("res://scripts/gatehouse_3d.gd")
 const Rampart = preload("res://scripts/rampart_mesh_3d.gd")
 const FenceLine = preload("res://scripts/fence_line.gd")
-const FENCE_SCENE = preload("res://FenceSegment.tscn")
-const GATE_SCENE = preload("res://GateSegment.tscn")
 const GateNavigation = preload("res://scripts/gate_navigation_3d.gd")
 const BuildingFade = preload("res://scripts/building_fade_3d.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
@@ -35,9 +33,6 @@ const Clans = preload("res://scripts/clans.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const BossMarks = preload("res://scripts/boss_marks_3d.gd")
 const Engines = preload("res://scripts/siege_engines.gd")
-const CampChest = preload("res://scripts/camp_chest_3d.gd")
-const FurHeap = preload("res://scripts/fur_heap_3d.gd")
-const SiegeEngine = preload("res://scripts/siege_engine_3d.gd")
 const SiegeStones = preload("res://scripts/siege_stones_3d.gd")
 const Warriors = preload("res://scripts/raid_warriors.gd")
 const RaidMissiles = preload("res://scripts/raid_missiles_3d.gd")
@@ -78,7 +73,6 @@ const GLOW_RANGE := 3.4
 const GLOW_ENERGY := 1.5
 const PICKUP_REACH := 2.25
 # Things lie low, so a pointer on what stands behind them does not catch them.
-const DROP_EXTENT := Vector3(0.6, 0.22, 0.6)
 const HEALTH_BAR_WIDTH := 56
 const BUILDING_FADE_RANGE := 8.0
 const BUILDING_FADE_RAY_LENGTH := 12.0
@@ -93,7 +87,6 @@ const HIDDEN_FRAMES := 4
 # How far beyond the picture a raider still counts as seen, so that shadows and heads do not freeze at the edge.
 const SEEN_MARGIN := 2.5
 # Fighters that are drawn once while the world opens.
-const REHEARSAL_DEPTH := 300.0
 const REHEARSAL_FRAMES := 4
 const PICTURE_MSAA := {"high": Viewport.MSAA_4X, "medium": Viewport.MSAA_2X}
 # Model simplification error allowed on screen, in pixels.
@@ -105,29 +98,26 @@ const NIGHT_EXPOSURE := 1.45
 const LEAN := 0.13
 const MOSS := 0.5
 const Newcomers = preload("res://scripts/newcomers.gd")
+const Rehearsal = preload("res://scripts/view_rehearsal.gd")
+const Selection = preload("res://scripts/view_selection.gd")
+const Preview = preload("res://scripts/view_preview.gd")
+const Picks = preload("res://scripts/view_picks.gd")
+const Casts = preload("res://scripts/view_casts.gd")
+const Spawner = preload("res://scripts/view_models.gd")
 const GROUPS := ["players", "npcs", "bandits", "animals", "buildings", "drops", "settlements", "camps", "chests", "captives", "sites", "places", "strangers"]
 const PLACE_MODELS := {"smithy": "old_smithy", "mine": "lost_mine", "shrine": "shrine", "den": "bear_den"}
-const PLACE_WIDTH := 3.0
-const PLACE_NAME_HEIGHT := 2.5
-## With this width the pack is a little over a third of the height of a hero.
-const BACKPACK_WIDTH := 0.28
-const STRATEGY_GROUPS := ["npcs", "buildings"]
 # Work repeats these clips, a blow or a shot plays them once.
-const WORK_CLIPS := [&"Chop", &"Mine", &"Shoot"]
 const SWING_CLIPS := {"axe": &"Chop", "pickaxe": &"Mine", "iron_pickaxe": &"Mine", "bow": &"Shoot"}
 # When the string and the torch leave the hand in the clips Shoot and Attack.
 const BOW_LOOSED := 0.55
 const TORCH_LOOSED := 0.30
 ## Light of a standing torch against the one of a campfire.
-const TORCH_LIGHT := 0.6
 const ACTION_CLIPS := [&"Chop", &"Mine", &"Attack", &"Shoot", &"Hit", &"Howl", &"Charge", &"Slam", &"Cast"]
 const TALL_SOURCES := ["wood", "stone", "iron_ore"]
 # A standing founder is the reference: a door is a little higher than a person and a floor holds one easily.
 const FENCE_HEIGHT := 2.0 * Avatar.HERO_HEIGHT
 const WIDE_GATE_HEIGHT := FENCE_HEIGHT
 const STRUCTURE_HEIGHT := 4.3 * Avatar.HERO_HEIGHT
-const SPRUNG := {"spike_pit": "spike_pit_open", "jaw_trap": "jaw_trap_shut", "log_trap": "log_trap_spent"}
-const TRAP_HEIGHT := 0.14
 ## Heights of buildings of the full size. A building of an older world that had no room to grow is lower.
 const BUILDING_HEIGHTS := {
 	"shelter": 2.9 * Avatar.HERO_HEIGHT,
@@ -157,9 +147,7 @@ const LOWEST_SHARE := 0.65
 const LARGEST_MODEL := 2.2
 const SITE_MODEL := 3.0
 const PLAYER_NAME_HEIGHT := 1.32
-const RESIDENT_NAME_HEIGHT := 1.22
 const BOSS_NAME := Color("ffb347")
-const BOSS_NAME_GAP := 0.42
 # The paint of a leader is already in the model, so the skin and hair stay as drawn.
 const BOSS_LOOK := {"skin": 1, "hair_color": 1}
 const SWIMMERS := ["players", "bandits"]
@@ -180,6 +168,12 @@ const FIGHTER_DELAY := 0.20
 const CLIMB_SETTLE_SPEED := 0.7
 const RUN_PACE := 3.4
 
+var spawner := Spawner.new(self)
+var strikes := Casts.new(self)
+var picks := Picks.new(self)
+var preview := Preview.new(self)
+var selection := Selection.new(self)
+var rehearsal := Rehearsal.new(self)
 var _world: RefCounted
 var _terrain: Terrain
 var _models := Models.new()
@@ -192,7 +186,6 @@ var _boss_marks := BossMarks.new()
 var _siege_stones := SiegeStones.new()
 var _shrines := ShrineView.new()
 var _missiles := RaidMissiles.new()
-var _raid_ladders := {}
 var _tremor := 0.0
 # Set only when the game runs on the Forward+ renderer.
 var _look: ForwardLook
@@ -236,10 +229,7 @@ var _late := {}
 var _late_at_once := 0
 var _frame_count := 0
 var _rehearsal: Node3D
-var _rehearsal_frames := 0
-var _battle_rehearsed := false
 # Keep the alpha shader alive when the rehearsal mesh leaves the tree.
-var _fade_materials: Array[Material] = []
 var _warming_fades := false
 var _warm_fades: Array[BuildingFade] = []
 # Somebody has already appeared with the snapshot of this frame.
@@ -270,21 +260,12 @@ var _selected_building := ""
 var _target: Array[String] = ["", ""]
 var _target_known := false
 var _target_caption := ""
-var _target_mark: Node3D
-var _target_stamp := []
 var _target_ring: MeshInstance3D
 var _target_paint: StandardMaterial3D
-var _demolition_stamp := []
-var _strategy_markers: Dictionary[String, MeshInstance3D] = {}
 var _hint: Label3D
 var _book: Node3D
 var _preview: Node3D
-var _preview_cell := Vector2i.MAX
-var _preview_type := ""
-var _preview_valid := false
-var _preview_surface_revision := -1
 var _preview_turns := -1
-var _preview_connections: Array[Vector2i] = []
 var _preview_line: Array[Vector2i] = []
 var _sound_serial := 0
 var _calendar := 0.0
@@ -414,8 +395,8 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	_book.hide()
 	add_child(_book)
 	if DisplayServer.get_name() != "headless" and RenderingServer.render_loop_enabled:
-		_begin_rehearsal()
-		_rehearse_occlusion()
+		rehearsal._begin_rehearsal()
+		rehearsal._rehearse_occlusion()
 
 func set_language(language: String) -> void:
 	_language = language
@@ -604,136 +585,6 @@ func face_target(target: Vector2) -> void:
 	if not actor.is_empty():
 		motion.aim(actor, target - _point(_frame.get("players", {}).get(_own_id, {})))
 
-## Loads the models of a fight while the world opens. Otherwise the first raider, guard or engine of each kind
-## stops the picture for a moment in the middle of the battle.
-func prepare_battle() -> void:
-	var tools: Array = ["stone_knife"] + Avatar.ROLE_TOOLS.values() + Avatar.OFFHAND.values()
-	var bodies := ["rival", "commander", "enforcer", "sentry", "guard"]
-	bodies.append_array(Bosses.BOSSES.keys() + [Elshibek.VARIANT])
-	bodies.append_array(Warriors.KINDS.keys())
-	for fighter: Dictionary in Clans.FIGHTERS.values():
-		bodies.append(fighter.body)
-		tools.append(fighter.weapon)
-	for body: String in Models.RESIDENTS.values():
-		if body not in bodies:
-			bodies.append(body)
-	Avatar.prepare(bodies, tools)
-	_prepare_landscape()
-	WorldSounds.Library.prepare()
-	for model in ["rival"] + Engines.KINDS.keys():
-		_models.instantiate_model(model, true).free()
-	var hero := _models.instantiate_model("player", true)
-	var rigs := hero.find_children("*", "Skeleton3D", true, false)
-	if not rigs.is_empty():
-		Avatar.prepare_heroes(rigs[0])
-	hero.free()
-	_rehearse(bodies)
-
-## Load the small set of harvestable models under the loading cover. The
-## transform depends on the resource, while rotation and growth vary by cell.
-func _prepare_landscape() -> void:
-	for tree: String in Models.TREES:
-		for asset: String in Models.VARIANTS[tree]:
-			_prepare_resource(asset, "wood")
-	for source: String in Models.RESOURCES:
-		var kind: String = Models.RESOURCES[source]
-		for asset: String in Models.VARIANTS.get(kind, [kind]):
-			_prepare_resource(asset, source)
-	for kind: String in PLACE_MODELS.values():
-		var place := _models.instantiate_model(kind)
-		if place != null:
-			place.free()
-
-func _prepare_resource(asset: String, source: String) -> void:
-	var model := _models.instantiate_model(asset)
-	if model == null:
-		return
-	_models.fit_model(model, _resource_size(source), 0.0, source == "wood")
-	_resource_fits[asset] = model.transform
-	model.free()
-
-func _begin_rehearsal() -> void:
-	_rehearsal_frames = REHEARSAL_FRAMES
-	if is_instance_valid(_rehearsal):
-		return
-	_rehearsal = Node3D.new()
-	_rehearsal.name = "Rehearsal"
-	_rehearsal.position.y = -REHEARSAL_DEPTH
-	add_child(_rehearsal)
-
-## Draws one fighter of every kind deep under the ground, so that the graphics driver builds their shaders now and not in battle.
-func _rehearse(bodies: Array) -> void:
-	if _battle_rehearsed:
-		return
-	_battle_rehearsed = true
-	_begin_rehearsal()
-	for body: String in bodies:
-		for clan: String in ["", Clans.FIGHTERS.keys()[0]]:
-			var figure := _models.instantiate_model("rival", true)
-			_rehearsal.add_child(figure)
-			Avatar.apply(figure, _resident_look(body), "", body, true, false, clan)
-	for undressed: bool in [false, true]:
-		var hero := _models.instantiate_model("player", true)
-		_rehearsal.add_child(hero)
-		Avatar.apply(hero, {}, "", "", false, undressed)
-	_rehearsal.add_child(_models.instantiate_model("loot_death_backpack"))
-	for animal: String in Models.ANIMAL_SCALE:
-		_rehearsal.add_child(_models.animal_model(animal))
-	for cue: String in ["stone-break", "tree-fall"]:
-		var burst := Impact.new()
-		_rehearsal.add_child(burst)
-		burst.burst(cue, 0, false)
-	var arrow := WorldMotion.Arrow.new()
-	_rehearsal.add_child(arrow)
-	arrow.setup(Vector3.ZERO, Vector3.FORWARD * 20.0, null, func(_at: Vector3) -> void: pass)
-	arrow.kindle(null)
-	for engine: String in Engines.KINDS:
-		_rehearsal.add_child(_models.instantiate_model(engine, true))
-
-func _rehearse_occlusion() -> void:
-	# Use the same meshes, surfaces and pass as a building obscuring the hero.
-	_fade_materials.clear()
-	var samples: Array[Node3D] = [Gatehouse.create(WIDE_GATE_HEIGHT)]
-	for stone: bool in [false, true]:
-		var wall := MeshInstance3D.new()
-		wall.mesh = Rampart.section(stone, FENCE_HEIGHT, 1.0, Rampart.NORTH)
-		samples.append(wall)
-	for kind in ["house", "town_hall"]:
-		samples.append(_models.instantiate_model(kind))
-	for building in samples:
-		_rehearsal.add_child(building)
-		var surfaces := _meshes(building)
-		BuildingFade.new(surfaces, true).update(true, 0.0, true)
-		for mesh in surfaces:
-			# Force only the rehearsal instances to submit even if the camera
-			# jumps to a distant saved position before the first draw.
-			RenderingServer.instance_set_ignore_culling(mesh.get_instance(), true)
-			for surface in mesh.mesh.get_surface_count():
-				_fade_materials.append(mesh.get_active_material(surface))
-
-## Once the initial terrain and lighting have been drawn, exercise the real
-## building surfaces for one covered frame. Their alpha pass can have different
-## specializations from the unloaded scene, even with the same materials.
-func prepare_occlusion() -> void:
-	if DisplayServer.get_name() == "headless" or not RenderingServer.render_loop_enabled:
-		return
-	await RenderingServer.frame_post_draw
-	await RenderingServer.frame_post_draw
-	_warming_fades = true
-	await RenderingServer.frame_post_draw
-	_warming_fades = false
-	for fade in _warm_fades:
-		fade.update(false, 0.0, true)
-	_warm_fades.clear()
-
-func _end_rehearsal() -> void:
-	if _rehearsal == null:
-		return
-	_rehearsal_frames -= 1
-	if _rehearsal_frames <= 0:
-		_rehearsal.queue_free()
-		_rehearsal = null
-
 func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 	var initial := _frame.is_empty()
 	var previous := _frame
@@ -792,7 +643,7 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 		_terrain.set_visibility(fog)
 	if camera_warp:
 		_update_camera()
-	_observe_casts(snapshot)
+	strikes._observe_casts(snapshot)
 	_wildfire.observe(snapshot, _resources, _entities)
 	_trap_fires.observe(snapshot, _entities)
 	_building_damage.observe(snapshot, _entities, _camera_center, float(_radius))
@@ -800,7 +651,7 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 	sounds.observe(previous, snapshot, own_id, _language)
 	_hero_lines.observe(snapshot, _language)
 	_fireside.observe(snapshot, _language)
-	_prune_strategy_selection()
+	selection._prune_strategy_selection()
 	_update_gate_navigation()
 	_observe_world_sounds(snapshot.get("sound_events", []), initial)
 	var altar: Variant = snapshot.get("resident_book", {}).get("altar")
@@ -908,100 +759,6 @@ func _flood(snapshot: Dictionary, later: bool) -> bool:
 func surface_revision() -> int:
 	return _surface_revision
 
-func select_strategy_targets(screen_point: Vector2, area: Rect2, dragged: bool) -> String:
-	clear_strategy_selection()
-	var owner: String = _frame.get("settlement_owner", _own_id)
-	var ray_origin := camera.project_ray_origin(screen_point)
-	var ray_direction := camera.project_ray_normal(screen_point)
-	var closest := INF
-	var hit := ""
-	for key: String in _entities:
-		var entity: Dictionary = _entities[key]
-		if entity.group not in STRATEGY_GROUPS or entity.owner != owner:
-			continue
-		var node: Node3D = entity.node
-		if camera.is_position_behind(node.global_position):
-			continue
-		var bounds := _entity_bounds(entity)
-		if dragged:
-			if area.intersects(_projected_bounds(bounds)):
-				_add_strategy_marker(key, entity)
-		else:
-			var intersection: Variant = bounds.intersects_ray(ray_origin, ray_direction)
-			if intersection is Vector3:
-				var distance := ray_origin.distance_squared_to(intersection)
-				if distance < closest:
-					closest = distance
-					hit = key
-	var ray: Array[Vector3] = [ray_origin, ray_direction]
-	if not hit.is_empty() and closest < _ground_hit_distance(ray):
-		var entity: Dictionary = _entities[hit]
-		_add_strategy_marker(hit, entity)
-		if entity.group == "buildings":
-			return entity.id
-	return ""
-
-func selected_strategy_resident() -> String:
-	const RESIDENT_PREFIX := "npcs:"
-	var resident := ""
-	for key: String in _strategy_markers:
-		if key.begins_with(RESIDENT_PREFIX):
-			if not resident.is_empty():
-				return ""
-			resident = key.substr(RESIDENT_PREFIX.length())
-	return resident
-
-func clear_strategy_selection() -> void:
-	for marker: MeshInstance3D in _strategy_markers.values():
-		marker.hide()
-		marker.queue_free()
-	_strategy_markers.clear()
-
-func _add_strategy_marker(key: String, entity: Dictionary) -> void:
-	var building: bool = entity.group == "buildings"
-	var marker := _tile(Vector2.ONE, Color("eac879bb"), 0.055) if building else _flat_marker(ImmediateMesh.new(), Color("eac879ac"))
-	if building:
-		_fit_building_marker(marker, _frame.buildings[entity.id])
-		marker.position = entity.node.position
-	else:
-		_place_ring(marker, entity.node.position)
-	add_child(marker)
-	_strategy_markers[key] = marker
-
-func _prune_strategy_selection() -> void:
-	var owner: String = _frame.get("settlement_owner", _own_id)
-	for key: String in _strategy_markers.keys():
-		var group := key.get_slice(":", 0)
-		var record: Dictionary = _frame.get(group, {}).get(key.substr(group.length() + 1), {})
-		var marker: MeshInstance3D = _strategy_markers[key]
-		if record.get("owner") != owner or float(record.get("health", record.get("hp", 100.0))) <= 0.0:
-			marker.hide()
-			marker.queue_free()
-			_strategy_markers.erase(key)
-		elif group == "buildings":
-			_fit_building_marker(marker, record)
-
-func _fit_building_marker(marker: MeshInstance3D, record: Dictionary) -> void:
-	var size := Placement.size_of(record)
-	marker.scale = Vector3(size.x + 0.28, 1.0, size.y + 0.28)
-
-func _update_strategy_markers() -> void:
-	for key: String in _strategy_markers:
-		var marker: MeshInstance3D = _strategy_markers[key]
-		var entity: Dictionary = _entities.get(key, {})
-		marker.visible = not entity.is_empty()
-		if marker.visible:
-			if entity.group == "buildings":
-				marker.position = entity.node.position
-			else:
-				_place_ring(marker, entity.node.position)
-
-func _projected_bounds(bounds: AABB) -> Rect2:
-	var rect := Rect2(camera.unproject_position(bounds.position), Vector2.ZERO)
-	for index in range(1, 8):
-		rect = rect.expand(camera.unproject_position(bounds.get_endpoint(index)))
-	return rect
-
 func set_building_selected(id: String) -> void:
 	_selected_building = id
 	_update_building_selection()
@@ -1061,255 +818,6 @@ func _update_gate_navigation() -> void:
 			return
 	_gate_navigation.clear_tiles()
 
-func set_preview(cell: Vector2i, kind: String, valid: bool, turns: int = 0) -> void:
-	var fence := Placement.is_fence(kind)
-	var connections: Array[Vector2i] = []
-	if fence:
-		connections = _fence_connections(cell)
-	if _preview_cell == cell and _preview_type == kind and _preview_valid == valid \
-			and _preview_turns == turns and _preview_connections == connections \
-			and _preview_surface_revision == _surface_revision:
-		return
-	clear_preview()
-	var definition: Resource = Economy.BUILDINGS.get(kind)
-	if definition == null or not _world.contains_cell(cell):
-		return
-	_preview_cell = cell
-	_preview_type = kind
-	_preview_valid = valid
-	_preview_turns = turns
-	_preview_connections = connections
-	_preview_surface_revision = _surface_revision
-	_preview = Node3D.new()
-	_preview.name = "BuildingPreview"
-	add_child(_preview)
-	var tint := Color("82cf9490") if valid else Color("e7796790")
-	var original_size: Vector2i = definition.footprint
-	var footprint := Placement.rotated_size(original_size, turns)
-	for square in Placement.cells(cell, footprint):
-		_preview.add_child(_surface_tile(Vector2(square), 0.96, tint, 0.025))
-	var holder := Node3D.new()
-	holder.position = _ground(_foundation(Vector2(cell), footprint))
-	_preview.add_child(holder)
-	var model_id := _models.building_model(kind, true)
-	var ghost: Node3D
-	if fence:
-		ghost = FENCE_SCENE.instantiate()
-		holder.add_child(ghost)
-		ghost.setup(_models, model_id, FENCE_HEIGHT, false, false)
-		holder.rotation.y = _fence_yaw(connections, turns)
-		ghost.set_connections(connections, _outer_edge(holder, cell))
-		_lay_fence(ghost, holder, cell, connections)
-	else:
-		var entrance := Vector2(cell + Placement.rotated_offset(definition.entrance, original_size, turns))
-		_preview.add_child(_surface_tile(entrance, 0.72, Color("e7c879b0") if valid else tint, 0.032))
-		ghost = _models.instantiate_model(model_id)
-		if ghost == null:
-			return
-		_models.fit_model(ghost, Vector2(original_size) * 0.97, _building_height(kind, footprint), false, _largest_model(kind, model_id))
-		holder.rotation.y = Placement.building_yaw(turns)
-		holder.add_child(ghost)
-	var material := _flat_material(tint.lightened(0.16))
-	for mesh in _meshes(ghost):
-		mesh.material_override = material
-		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
-## Paints the building that a click would take down: red when it can go, grey when it cannot.
-func set_demolition(id: String, allowed: bool) -> void:
-	var entity: Dictionary = _entities.get("buildings:" + id, {})
-	var record: Dictionary = _frame.get("buildings", {}).get(id, {})
-	if entity.is_empty() or record.is_empty():
-		clear_preview()
-		return
-	# The model changes while people build, and the mark follows it.
-	var stamp := [id, allowed, entity.visual.get_instance_id(), Placement.building_cells(record), _surface_revision]
-	if _demolition_stamp == stamp:
-		return
-	clear_preview()
-	_demolition_stamp = stamp
-	_preview = Node3D.new()
-	_preview.name = "DemolitionMark"
-	add_child(_preview)
-	var tint := Color("e0452ea0") if allowed else Color("8c8c8c90")
-	for cell in Placement.building_cells(record):
-		_preview.add_child(_surface_tile(Vector2(cell), 0.96, tint, 0.03))
-	var paint := _flat_material(tint)
-	paint.albedo_color.a = 0.45
-	paint.grow = true
-	paint.grow_amount = 0.015
-	_wrap(_meshes(entity.visual), paint, _preview)
-
-## The building that is drawn under the pointer, or the one that covers the cell on the ground.
-func building_under_cursor(screen_point: Vector2) -> String:
-	var hit: String = building_attack_target(screen_point).get("id", "")
-	return hit if not hit.is_empty() else building_at_point(pick_map(screen_point))
-
-func clear_preview() -> void:
-	_demolition_stamp = []
-	_preview_cell = Vector2i.MAX
-	_preview_type = ""
-	_preview_line = []
-	if is_instance_valid(_preview):
-		_preview.hide()
-		_preview.queue_free()
-		_preview = null
-
-func set_fence_preview(path: Array[Vector2i], kind: String, valid: bool) -> void:
-	if _preview_line == path and _preview_type == kind and _preview_valid == valid \
-			and _preview_surface_revision == _surface_revision:
-		return
-	clear_preview()
-	_preview_line = path
-	_preview_type = kind
-	_preview_valid = valid
-	_preview_surface_revision = _surface_revision
-	_preview = Node3D.new()
-	_preview.name = "FenceLinePreview"
-	add_child(_preview)
-	var tint := Color("82cf9490") if valid else Color("e7796790")
-	var material := _flat_material(tint.lightened(0.16))
-	var model_id := _models.building_model(kind, true)
-	for cell in path:
-		_preview.add_child(_surface_tile(Vector2(cell), 0.96, tint, 0.025))
-		var connections := _fence_connections(cell)
-		for direction in World.DIRECTIONS:
-			if cell + direction in path and direction not in connections:
-				connections.append(direction)
-		var ghost: Node3D = FENCE_SCENE.instantiate()
-		ghost.position = _ground(Vector2(cell))
-		ghost.rotation.y = _fence_yaw(connections, 0)
-		_preview.add_child(ghost)
-		ghost.setup(_models, model_id, FENCE_HEIGHT, false, false)
-		ghost.set_connections(connections, _outer_edge(ghost, cell))
-		_lay_fence(ghost, ghost, cell, connections)
-		for mesh in _meshes(ghost):
-			mesh.material_override = material
-			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
-func resource_at_point(cursor: Vector2) -> Dictionary:
-	var direct := Vector2i(cursor.round())
-	var record: Dictionary = _resources.get(direct, {})
-	if not record.is_empty() and record.available:
-		return {"cell": direct, "source": record.source}
-	var ray := _cursor_ray(cursor)
-	var best := INF
-	var result := {}
-	for cell: Vector2i in _resources:
-		if Vector2(cell).distance_squared_to(cursor) > 49.0:
-			continue
-		record = _resources[cell]
-		if not record.available:
-			continue
-		var distance := _resource_hit_distance(ray, cell, record.source)
-		if distance < best:
-			best = distance
-			result = {"cell": cell, "source": record.source}
-	return result if not result.is_empty() and best < _ground_hit_distance(ray) else {}
-
-func resident_under_cursor(screen_point: Vector2, eligible: Dictionary) -> String:
-	if eligible.is_empty():
-		return ""
-	var ray: Array[Vector3] = [camera.project_ray_origin(screen_point), camera.project_ray_normal(screen_point)]
-	var owner: String = _frame.get("settlement_owner", _own_id)
-	var closest := INF
-	var resident := ""
-	for entity: Dictionary in _entities.values():
-		var group: String = entity.group
-		if group not in ACTORS and group not in ["buildings", "captives"]:
-			continue
-		var node: Node3D = entity.node
-		if not node.is_visible_in_tree():
-			continue
-		var distance := _bounds_distance(ray, _entity_bounds(entity))
-		if distance < closest:
-			closest = distance
-			resident = entity.id if group == "npcs" and entity.owner == owner else ""
-	if resident.is_empty() or not eligible.has(resident):
-		return ""
-	var terrain_hit: Variant = _terrain.intersect_ray(ray[0], ray[1])
-	if terrain_hit is Vector3 and ray[0].distance_squared_to(terrain_hit) < closest:
-		return ""
-	var cursor := Vector2(terrain_hit.x, terrain_hit.z) if terrain_hit is Vector3 else _focus
-	return "" if _resource_blocks_ray(ray, cursor, closest) else resident
-
-func bandit_at_point(cursor: Vector2, before_distance := INF) -> String:
-	return _pick_entity(cursor, "bandits", "", "", before_distance)
-
-func animal_at_point(cursor: Vector2, before_distance := INF) -> String:
-	return _pick_entity(cursor, "animals", "", "", before_distance)
-
-func building_at_point(cursor: Vector2) -> String:
-	var direct: String = _occupied.get(Vector2i(cursor.round()), "")
-	return direct if not direct.is_empty() else _pick_entity(cursor, "buildings")
-
-func building_attack_target(screen_point: Vector2) -> Dictionary:
-	var ray: Array[Vector3] = [camera.project_ray_origin(screen_point), camera.project_ray_normal(screen_point)]
-	var closest := INF
-	var closest_opaque := INF
-	var building_id := ""
-	var surface := Vector3.ZERO
-	for entity: Dictionary in _entities.values():
-		# A trap on the ground hides nobody.
-		if entity.group != "buildings" or entity.has("trap"):
-			continue
-		var node: Node3D = entity.node
-		if not node.is_visible_in_tree():
-			continue
-		var intersection: Variant = _entity_bounds(entity).intersects_ray(ray[0], ray[1])
-		if not intersection is Vector3:
-			continue
-		var distance := ray[0].distance_squared_to(intersection)
-		if not entity.get("showing_occluded_actor", false):
-			closest_opaque = minf(closest_opaque, distance)
-		if distance < closest:
-			closest = distance
-			surface = intersection
-			building_id = entity.id
-	if building_id.is_empty():
-		return {}
-	var ground_hit: Variant = _terrain.intersect_ray(ray[0], ray[1])
-	if ground_hit is Vector3:
-		if ray[0].distance_squared_to(ground_hit) < closest:
-			return {}
-		if _resource_blocks_ray(ray, Vector2(ground_hit.x, ground_hit.z), closest):
-			return {}
-	var cells := Placement.building_cells(_frame.buildings[building_id])
-	# Use the surface point's column so tall roofs and wide gates aim at the clicked part of the footprint.
-	var cell := Vector2i(Vector2(surface.x, surface.z).round()).clamp(cells.front(), cells.back())
-	return {"id": building_id, "point": Vector2(cell), "distance": closest_opaque}
-
-## Marks what the interaction key would use, so that the player sees it before pressing.
-func set_interaction_target(group: String, id: String, caption := "") -> void:
-	_target_known = true
-	if _target != ([group, id] as Array[String]) or _target_caption != caption:
-		_target = [group, id]
-		_target_caption = caption
-		_update_hint()
-	_update_target_mark()
-
-func _update_target_mark() -> void:
-	var entity: Dictionary = _entities.get("%s:%s" % _target, {})
-	_target_ring.visible = _target[0] == "drops" and not entity.is_empty() and not quiet
-	if _target_ring.visible:
-		_place_ring(_target_ring, entity.node.position)
-	if _target[0] != "buildings" or entity.is_empty() or quiet:
-		_clear_target_mark()
-		return
-	# The model changes while people build, and the mark follows it.
-	var stamp := [_target[1], entity.visual.get_instance_id(), _surface_revision, entity.get("bridge_down", false)]
-	if stamp == _target_stamp:
-		return
-	_clear_target_mark()
-	_target_stamp = stamp
-	_target_mark = Node3D.new()
-	_target_mark.name = "InteractionMark"
-	add_child(_target_mark)
-	var parts := _meshes(entity.visual)
-	if entity.spec == "gate":
-		# The paint on a lowered bridge would hide whoever swims below it.
-		parts = entity.visual.fading_parts(parts)
-	_wrap(parts, _target_paint, _target_mark)
-
 ## Paints over every shown part of a model with a thin shell.
 func _wrap(parts: Array[MeshInstance3D], paint: Material, holder: Node3D) -> void:
 	for mesh in parts:
@@ -1322,126 +830,6 @@ func _wrap(parts: Array[MeshInstance3D], paint: Material, holder: Node3D) -> voi
 		holder.add_child(shell)
 		shell.global_transform = mesh.global_transform
 
-func _clear_target_mark() -> void:
-	_target_stamp = []
-	if is_instance_valid(_target_mark):
-		_target_mark.queue_free()
-		_target_mark = null
-
-## Everything on the ground that the hero can pick up from where they stand.
-func drops_in_reach() -> Array[String]:
-	var found: Array[String] = []
-	var player: Dictionary = _frame.get("players", {}).get(_own_id, {})
-	if player.is_empty():
-		return found
-	var drops: Dictionary = _frame.get("drops", {})
-	for id: String in drops:
-		if not _is_foreign_pack(drops[id]) and _point(player).distance_squared_to(_point(drops[id])) <= PICKUP_REACH * PICKUP_REACH + 0.0001:
-			found.append(id)
-	return found
-
-## A thing within reach that is drawn under the pointer and is not behind a building.
-func drop_under_cursor(screen_point: Vector2) -> String:
-	var reach := drops_in_reach()
-	if reach.is_empty():
-		return ""
-	var ray: Array[Vector3] = [camera.project_ray_origin(screen_point), camera.project_ray_normal(screen_point)]
-	var closest := float(building_attack_target(screen_point).get("distance", INF))
-	var result := ""
-	for id in reach:
-		var entity: Dictionary = _entities.get("drops:" + id, {})
-		if entity.is_empty():
-			continue
-		var distance := _hit_distance(ray, entity.node.position, DROP_EXTENT)
-		if distance < closest:
-			closest = distance
-			result = id
-	return result
-
-func book_position() -> Vector2:
-	return Vector2(_book.global_position.x, _book.global_position.z)
-
-func get_nearby_drop_id() -> String:
-	return _nearby_id("drops")
-
-## A point above a fallen hero, whether or not the hero is close enough to be drawn.
-func above_fallen(id: String, record: Dictionary) -> Vector3:
-	var node: Node3D = _entities.get("players:" + id, {}).get("node")
-	return (node.position if node != null else _ground(_point(record))) + Vector3.UP * 1.35
-
-func get_nearby_captive_id() -> String:
-	return _nearby_id("captives")
-
-func get_nearby_chest_id() -> String:
-	return _nearby_id("chests")
-
-## Chests of the camps. They come with the camps in a snapshot.
-func _chests() -> Dictionary:
-	var chests := {}
-	var camps: Dictionary = _frame.get("camps", {})
-	for id: String in camps:
-		if camps[id].has("chest"):
-			chests[id] = {"x": camps[id].chest.x, "y": camps[id].chest.y, "opened": camps[id].opened, "remaining": camps[id].remaining, "place": camps[id].get("place", "")}
-			if camps[id].has("carts"):
-				chests[id].carts = camps[id].carts
-	return chests
-
-## The houses of the rare places. They come with the camps too.
-func _places() -> Dictionary:
-	var places := {}
-	var camps: Dictionary = _frame.get("camps", {})
-	for id: String in camps:
-		if camps[id].has("place"):
-			var where := Places.house(camps[id])
-			places[id] = {"x": where.x, "y": where.y, "kind": camps[id].place, "opened": camps[id].get("opened", false)}
-	return places
-
-## People who wait at the gate. They come among the residents of a snapshot.
-func _refugees() -> Dictionary:
-	var refugees := {}
-	var people: Dictionary = _frame.get("npcs", {})
-	for id: String in people:
-		if people[id].get("refugee", false) and people[id].state != "leaving":
-			refugees[id] = people[id]
-	return refugees
-
-func get_nearby_refugee_id() -> String:
-	return _nearby_id("refugees")
-
-func get_nearby_stranger_id() -> String:
-	return _nearby_id("strangers")
-
-## Wounded peddlers. They come with the events of the map in a snapshot.
-func _strangers() -> Dictionary:
-	var strangers := {}
-	var events: Dictionary = _frame.get("events", {})
-	for id: String in events:
-		if events[id].kind == "trader" and events[id].result != "lost" and not events[id].has("joined"):
-			strangers[id] = {"x": events[id].x, "y": events[id].y, "healed": events[id].result == "won",
-				"opened": events[id].result == "won" and not events[id].has("invite")}
-	return strangers
-
-func _records(group: String) -> Dictionary:
-	match group:
-		"chests": return _chests()
-		"places": return _places()
-		"strangers": return _strangers()
-		"refugees": return _refugees()
-	return _frame.get(group, {})
-
-## An unlit brazier of a haunted shrine within reach: its camp and number, or nothing.
-func get_nearby_brazier() -> Array:
-	var here := _point(_frame.get("players", {}).get(_own_id, {}))
-	for id: String in _frame.get("shrines", {}):
-		var camp: Dictionary = _frame.get("camps", {}).get(id, {})
-		if camp.is_empty():
-			continue
-		var spots := Places.braziers(camp)
-		for index in spots.size():
-			if not _frame.shrines[id].lit[index] and here.distance_to(spots[index]) <= Sim.Rescues.Spirits.LIGHT_REACH:
-				return [id, index]
-	return []
-
 func _process(delta: float) -> void:
 	var weight := 1.0 if _reduced_motion else 1.0 - exp(-11.0 * delta)
 	_gliding = _gliding and absf(camera.size - _zoom) > 0.05 and not _reduced_motion
@@ -1450,7 +838,7 @@ func _process(delta: float) -> void:
 	_tremor = move_toward(_tremor, 0.0, delta * 2.2)
 	_admit_newcomer()
 	motion.share_detail(_camera_center, delta, _entities)
-	_end_rehearsal()
+	rehearsal._end_rehearsal()
 	_update_late()
 	_frame_count += 1
 	var planes := camera.get_frustum()
@@ -1513,9 +901,9 @@ func _process(delta: float) -> void:
 	_reveal_swimmers(delta)
 	_update_building_snow()
 	yard_things.advance(delta, _entities, _frame.get("buildings", {}), _ground, _surface_revision, _models.snow_cap())
-	_update_strategy_markers()
+	selection._update_strategy_markers()
 	var selected: Dictionary = _entities.get("players:" + _own_id, {})
-	_selection.visible = _strategy_markers.is_empty() and not selected.is_empty() and not quiet
+	_selection.visible = selection._strategy_markers.is_empty() and not selected.is_empty() and not quiet
 	if _selection.visible:
 		_place_ring(_selection, selected.node.position, selected.get("below", false))
 
@@ -1887,14 +1275,14 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {}), at_once :
 	_newcomers.clear()
 	var drop_slots: Dictionary = {}
 	for group: String in GROUPS:
-		var records := _records(group)
+		var records := picks._records(group)
 		for raw_id: Variant in records:
 			var id := str(raw_id)
 			var data: Dictionary = records[raw_id]
 			var target := _point(data)
 			if not _entity_visible(group, id, data, target):
 				continue
-			var spec := _entity_spec(group, id, data)
+			var spec := spawner._entity_spec(group, id, data)
 			var key := group + ":" + id
 			var entity: Dictionary = _entities.get(key, {})
 			var just_built := group == "buildings" and str(entity.get("spec", "")) == "site" and spec != "site"
@@ -1915,7 +1303,7 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {}), at_once :
 						continue
 					arrivals += 1
 					_admitted = true
-				entity = _spawn_entity(group, id, data, spec, target, just_built)
+				entity = spawner._spawn_entity(group, id, data, spec, target, just_built)
 				if entity.is_empty():
 					continue
 				if previous_transform is Transform3D:
@@ -1987,7 +1375,7 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {}), at_once :
 	for key: String in _entities.keys():
 		if not seen.has(key):
 			if _entities[key].has("engine"):
-				_wreck_engine(_entities[key])
+				strikes._wreck_engine(_entities[key])
 			elif _entities[key].has("dying"):
 				motion.fall(_entities[key])
 			_entities[key].node.hide()
@@ -2041,7 +1429,7 @@ func _admit_newcomer() -> void:
 		var target := _point(data)
 		if not _entity_visible(group, id, data, target):
 			continue
-		var entity := _spawn_entity(group, id, data, _entity_spec(group, id, data), target, false)
+		var entity := spawner._spawn_entity(group, id, data, spawner._entity_spec(group, id, data), target, false)
 		if entity.is_empty():
 			continue
 		_entities[group + ":" + id] = entity
@@ -2075,250 +1463,6 @@ func _entity_visible(group: String, id: String, data: Dictionary, target: Vector
 	if not (fog.is_visible(tile) if group in Fog.MOVING_GROUPS else fog.is_explored(tile)):
 		return false
 	return target.distance_squared_to(_camera_center) <= float((_radius + 4) * (_radius + 4))
-
-func _entity_spec(group: String, id: String, data: Dictionary) -> String:
-	match group:
-		"players": return "player"
-		"npcs":
-			if data.has("fighter"):
-				return str(Clans.FIGHTERS[data.fighter].body)
-			var role := str(data.get("role", ""))
-			# The clothes of a craft are worn until the hero gives another duty.
-			if role in ["", "idle"] and data.has("craft"):
-				return str(Newcomers.CRAFTS[data.craft].body)
-			return _models.resident_model(role)
-		"bandits":
-			if _is_named(data.get("variant", "")) or Engines.is_engine(data.get("variant", "")) or Warriors.is_special(data.get("variant", "")):
-				return str(data.variant)
-			return "commander" if data.get("variant", "") in ["leader", "enforcer", "chief"] else "rival"
-		"animals": return str(data.get("species", "pig"))
-		"buildings":
-			if Placement.is_gate(data):
-				return "gate"
-			if data.has("sprung") and SPRUNG.has(data.type):
-				return SPRUNG[data.type]
-			return _models.building_model(str(data.get("type", "")), float(data.get("progress", 0.0)) >= 100.0)
-		"drops":
-			var item := str(data.get("item", ""))
-			return "loot_death_backpack" if item == "death_backpack" else _models.item_model(item)
-		"settlements": return "banner"
-		"camps": return "campfire"
-		"chests": return "fur_heap" if data.get("place", "") == "den" else "chest"
-		"captives": return "worker" if not str(data.get("owner", "")).is_empty() else "captive_cage"
-		"sites": return str(data.kind)
-		"places": return PLACE_MODELS[data.kind]
-		"strangers": return "merchant"
-	return id
-
-func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, target: Vector2, just_built: bool) -> Dictionary:
-	var siege := group == "bandits" and Engines.is_engine(spec)
-	var humanoid := group in ["players", "npcs", "bandits"] and not siege
-	var boss := group == "bandits" and _is_named(spec)
-	var ambient: StringName = &"Ambient" if spec in ["campfire", "bonfire", "torch"] else &""
-	var fence := group == "buildings" and Placement.is_fence(str(data.get("type", ""))) and spec in ["palisade", "stone_wall", "gate"]
-	var trap := group == "buildings" and spec != "site" and Placement.is_trap(str(data.get("type", "")))
-	var construct := just_built and not _reduced_motion and spec != "gate"
-	var visual: Node3D
-	if fence:
-		visual = (GATE_SCENE if spec == "gate" else FENCE_SCENE).instantiate()
-	elif group == "animals":
-		visual = _models.animal_model(spec)
-	elif group == "chests":
-		visual = FurHeap.new() if spec == "fur_heap" else CampChest.new()
-		visual.setup(_models.instantiate_model(spec))
-	elif siege:
-		visual = SiegeEngine.new()
-		visual.setup(_models.instantiate_model(spec), spec, _reduced_motion)
-	elif spec == "ballista":
-		visual = Ballista.new()
-		visual.setup(_models.instantiate_model(spec), _reduced_motion)
-	else:
-		visual = _models.instantiate_model(spec, humanoid or group in ["captives", "strangers"] or ambient != &"" or construct)
-	if visual == null:
-		return {}
-	var holder := Node3D.new()
-	holder.name = "%s_%s" % [group, id.validate_node_name()]
-	holder.position = _ground(target)
-	if group == "camps":
-		holder.position = _ground(_camp_fire_position(target, data))
-	var extent := Vector3(0.70, 1.48, 0.70)
-	var site_label: Label3D
-	holder.add_child(visual)
-	if group == "bandits":
-		RaidEquipment.dress(visual, spec)
-	if group == "buildings":
-		var footprint := Placement.size_of(data)
-		var kind := str(data.get("type", ""))
-		var height := 0.0 if spec == "site" else _building_height(kind, footprint)
-		holder.position = _surface(target if spec == "gate" else _foundation(target, footprint))
-		if trap:
-			holder.rotation.y = Placement.building_yaw(Placement.turns_of(data))
-		elif not fence:
-			var turns := Placement.turns_of(data)
-			var original_size := Placement.rotated_size(footprint, turns)
-			_models.fit_model(visual, Vector2(original_size) * 0.97, height, false, _largest_model(kind, spec))
-			holder.rotation.y = Placement.building_yaw(turns)
-		extent = Vector3(footprint.x, height if height > 0.0 else maxf(0.52, Vector2(footprint).length() * 0.88), footprint.y)
-		if spec == "gate" and Placement.gate_span(data) > 1:
-			extent.y = WIDE_GATE_HEIGHT
-			if data.gate_axis == "x":
-				extent.z = 1.26
-			else:
-				extent.x = 1.26
-		if spec == "site":
-			extent.y = 0.43 * visual.scale.y
-		elif trap:
-			extent.y = TRAP_HEIGHT
-	elif siege:
-		extent = SiegeEngine.EXTENT[spec]
-	elif humanoid:
-		visual.scale = Avatar.visual_scale(data.get("appearance", {}) if group == "players" else {})
-		extent = Vector3(0.58, Avatar.HERO_HEIGHT + 0.06, 0.58)
-		if boss:
-			var size := Elshibek.SIZE if spec == Elshibek.VARIANT else float(Bosses.BOSSES[spec].size)
-			visual.scale *= size
-			extent *= size
-	elif group == "animals":
-		visual.scale = Vector3.ONE * Models.ANIMAL_SCALE[spec]
-		extent = Models.ANIMAL_EXTENT[spec]
-	elif group == "sites":
-		_models.fit_model(visual, Vector2.ONE * 2.1)
-		visual.position.z -= 0.34
-		site_label = _label(_site_title(spec), Color("f0cf91"), 20)
-		site_label.name = "SiteTitle"
-		site_label.position.y = 1.79
-		holder.add_child(site_label)
-	elif group == "places":
-		_models.fit_model(visual, Vector2.ONE * PLACE_WIDTH)
-		extent = Vector3(PLACE_WIDTH, 2.0, PLACE_WIDTH)
-		site_label = _label(Places.text(data.kind, "title", _language), Color("f0cf91"), 32)
-		site_label.name = "PlaceTitle"
-		site_label.position.y = PLACE_NAME_HEIGHT
-		holder.add_child(site_label)
-	elif group == "camps" and data.has("village"):
-		_models.fit_model(visual, Vector2.ONE * 0.88)
-		site_label = _label(Village.text(Village.TITLE, _language), Color("f0cf91"), 32)
-		site_label.name = "VillageTitle"
-		site_label.position.y = PLACE_NAME_HEIGHT
-		holder.add_child(site_label)
-	elif group == "drops":
-		_models.fit_model(visual, Vector2.ONE * (BACKPACK_WIDTH if spec == "loot_death_backpack" else 0.78 if str(data.get("item", "")) == "log" else 0.54))
-		holder.rotation.y = _heading_for(Vector2i(target.round()))
-		if spec == "loot_death_backpack":
-			# The flap looks at the camera, a little to one side.
-			holder.rotation.y = atan2(CAMERA_OFFSET.x, CAMERA_OFFSET.z) + (holder.rotation.y / TAU - 0.5) * 1.2
-		else:
-			_remove_shadows(visual)
-	elif group == "chests":
-		holder.rotation.y = _heading_for(Vector2i(target.round())) * 0.12
-		extent = Vector3(0.74, 0.56, 0.46)
-		_park_carts(holder, data.get("carts", []))
-	elif group == "captives" and spec != "captive_cage":
-		visual.scale = Avatar.visual_scale()
-		extent = Vector3(0.58, Avatar.HERO_HEIGHT + 0.06, 0.58)
-		Avatar.apply(visual, _resident_look(id), "", "captive")
-	elif group == "strangers":
-		visual.scale = Avatar.visual_scale()
-		extent = Vector3(0.58, Avatar.HERO_HEIGHT + 0.06, 0.58)
-		holder.rotation.y = _heading_for(Vector2i(target.round()))
-		Avatar.apply(visual, _resident_look(id), "", "merchant")
-	else:
-		_models.fit_model(visual, Vector2.ONE * (1.1 if spec == "captive_cage" else 0.88))
-		if spec == "captive_cage":
-			var captive := _models.instantiate_model("worker", true)
-			captive.scale = Avatar.visual_scale()
-			holder.add_child(captive)
-			Avatar.apply(captive, _resident_look(id), "", "captive")
-			Motion.play(Motion.player_for(captive), &"Idle", true)
-	var motion_visual := visual
-	if fence and spec != "gate":
-		motion_visual = visual.setup(_models, spec, FENCE_HEIGHT, construct)
-	var animation := Motion.player_for(motion_visual)
-	if humanoid and animation != null:
-		# Keep all libraries installed before playback and transitions begin.
-		# Raiders do not work, so none of their clips is played both once and in a loop.
-		Motion.share_library(animation, &"", [] if group == "bandits" else WORK_CLIPS)
-		if group in SWIMMERS:
-			SwimMotion.install(visual, animation)
-		SnowMotion.install(visual, animation)
-	var fire: OmniLight3D
-	if group == "camps" or (group == "buildings" and spec in ["campfire", "bonfire", "torch"]):
-		fire = OmniLight3D.new()
-		fire.position.y = 0.88 if spec == "torch" else 0.46
-		fire.light_color = Color("ffad60")
-		fire.light_energy = 0.65
-		fire.omni_range = 5.0 if data.get("type") == "bonfire" else (2.2 if spec == "torch" else 3.2)
-		fire.visible = _quality != "low"
-		holder.add_child(fire)
-		if _look != null:
-			_look.kindle(fire, visual, TORCH_LIGHT if spec == "torch" else 1.0)
-	# A new building without a clip rises out of the ground. Its flame and smoke belong where it comes to rest.
-	var rest_y := visual.position.y
-	if group == "strangers":
-		# He lies on his back until somebody helps him.
-		if Motion.play(animation, &"Death", false, 0.0):
-			animation.seek(animation.current_animation_length, true)
-	elif humanoid or group in ["animals", "captives"]:
-		Motion.play(animation, &"Idle", true)
-	elif construct:
-		if Motion.play(animation, &"Construct", false, 0.0, 1.4):
-			if ambient != &"":
-				animation.animation_finished.connect(func(_clip: StringName) -> void: Motion.play(animation, ambient, true), CONNECT_ONE_SHOT)
-		else:
-			var top_y := motion_visual.position.y
-			motion_visual.position.y -= 0.24
-			create_tween().tween_property(motion_visual, "position:y", top_y, 0.24).set_trans(Tween.TRANS_SINE)
-			Motion.play(animation, ambient, true)
-	elif ambient != &"":
-		Motion.play(animation, ambient, true)
-	var nameplate: Label3D
-	if group in ["players", "npcs", "bandits", "captives"] and (group != "players" or id != _own_id or _show_own_name):
-		var hostile := group == "bandits"
-		var text := _barbarian_name(str(data.get("variant", ""))) if hostile else Newcomers.full_name(data, _language)
-		if data.has("fighter"):
-			text = "%s · %s" % [text, Clans.fighter_title(data.fighter, _language)]
-		if not text.is_empty():
-			var tint := Color("f69c83") if hostile else Color("fff2d1")
-			if boss:
-				tint = BOSS_NAME
-			nameplate = _label(text, Color("9be0db") if group == "players" else tint, 28 if group == "players" or boss else 21)
-			nameplate.name = "ActorName"
-			nameplate.position.y = PLAYER_NAME_HEIGHT if group == "players" else RESIDENT_NAME_HEIGHT
-			if boss:
-				nameplate.position.y = extent.y + BOSS_NAME_GAP
-			elif siege:
-				nameplate.position.y = SiegeEngine.NAME_HEIGHT[spec]
-			holder.add_child(nameplate)
-	add_child(holder)
-	if spec == "gate":
-		var span := Placement.gate_span(data)
-		visual.setup(_models, WIDE_GATE_HEIGHT if span > 1 else FENCE_HEIGHT, span)
-	var fade: BuildingFade
-	if group == "buildings" and spec != "site" and (fence or BUILDING_HEIGHTS.has(data.get("type"))):
-		fade = BuildingFade.new(_meshes(visual), not fence or spec == "gate")
-	var entity := {"node": holder, "visual": visual, "rest_y": rest_y, "spec": spec, "id": id, "group": group, "look": "", "gate_span": Placement.gate_span(data),
-		"target": target, "extent": extent, "animation": animation, "swing": false, "block": false, "crouch": false,
-		"labor": &"", "carry": false, "health": float(data.get("health", data.get("hp", 100.0))), "fire": fire, "fade": fade,
-		"owner": str(data.get("owner", "")), "nameplate": nameplate, "site_label": site_label,
-		"motion_at": float(_frame.get("game_time", 0.0)), "running": false, "swimming": false, "move_hold": 0.0,
-		"motion_speed": 0.0, "hurry": false, "has_aim": false, "prone": false, "snow_depth": 0.0, "snow_age": 0.0, "delay": FIGHTER_DELAY, "travel_from": holder.position, "travel_length": 0.0, "travel_elapsed": 0.0,
-		"stand_name_height": nameplate.position.y if nameplate != null else PLAYER_NAME_HEIGHT}
-	if trap:
-		entity.trap = true
-	if group == "camps" or (group == "buildings" and spec != "site" and not fence and not trap and not _is_deserted(data)):
-		_hearths.furnish(entity)
-		entity.lived_in = true
-	if spec == "shieldman":
-		entity.guard = true
-	if siege:
-		entity.engine = visual
-		entity.held_item = ""
-	if group in ACTORS:
-		motion.install(entity)
-		if group != "players":
-			entity.trail = Trail.new()
-			entity.trail.reset(target)
-	return entity
 
 ## Nobody lights a hearth in a house of the Vale of Crows.
 static func _is_deserted(data: Dictionary) -> bool:
@@ -2573,7 +1717,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	if entity.group == "animals":
 		entity.hurry = data.get("state") == "flee"
 		if entity.spec == "bear":
-			_play_bear(entity, data, sample_at)
+			strikes._play_bear(entity, data, sample_at)
 	elif entity.group == "npcs":
 		entity.hurry = data.get("job_status") == "seeking_shelter"
 	entity.delay = FIGHTER_DELAY if entity.group != "npcs" or data.get("job_status") in ["defending", "recovering_guard"] else RESIDENT_DELAY
@@ -2620,7 +1764,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		if health < float(entity.health):
 			entity.engine.hurt()
 	if boss:
-		_play_cast(entity, data, sample_at)
+		strikes._play_cast(entity, data, sample_at)
 	var aiming: bool = data.has("aim") and not entity.prone
 	if entity.group == "bandits" and Warriors.is_special(entity.spec):
 		_play_aim(entity, data, aiming)
@@ -2732,7 +1876,7 @@ func _observe_hero(entity: Dictionary, data: Dictionary, target: Vector2, spawne
 				fx.puff(&"dust", _ground(Vector2(entity.node.position.x, entity.node.position.z)) + Vector3.UP * 0.08, 14, Color("a89a80c8"), 0.25)
 		"whirl":
 			_boss_marks.flash(target, float(Heroes.SKILLS.whirl.radius), Color("e9dcc0"), 0.6)
-			_spin(entity)
+			strikes._spin(entity)
 			if lively:
 				for step in 14:
 					var out := Vector2.from_angle(TAU * step / 14.0)
@@ -2742,125 +1886,6 @@ func _observe_hero(entity: Dictionary, data: Dictionary, target: Vector2, spawne
 			if is_instance_valid(animation) and not entity.prone:
 				animation.speed_scale = 1.0
 				Motion.play(animation, Bosses.CAST_CLIPS.howl, false, 0.1, 1.5, true)
-
-# The engine breaks into its parts. One that was left behind out of sight just disappears.
-func _wreck_engine(entity: Dictionary) -> void:
-	if not entity.has("dying") or _reduced_motion:
-		return
-	var engine: SiegeEngine = entity.engine
-	var place: Transform3D = engine.global_transform
-	engine.get_parent().remove_child(engine)
-	add_child(engine)
-	engine.global_transform = place
-	engine.collapse(_ground)
-	for step in 4 if _quality == "low" else 12:
-		var out := Vector2.from_angle(TAU * step / 12.0)
-		motion.ground_fx.puff(&"dust", place.origin + Vector3(out.x * 0.4, 0.15, out.y * 0.4), 2, Color("8f8068c0"), 0.2, Vector3(out.x, 0.5, out.y))
-
-func _spin(entity: Dictionary) -> void:
-	var visual: Node3D = entity.visual
-	if _reduced_motion or entity.has("spin"):
-		return
-	entity.spin = true
-	var turn := visual.create_tween()
-	turn.tween_property(visual, "rotation:y", TAU, 0.42).from(0.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	turn.tween_callback(func() -> void:
-		visual.rotation.y = 0.0
-		entity.erase("spin"))
-
-# A leader winds up in step with the mark on the ground, even for a player who has just come into view.
-func _play_cast(entity: Dictionary, data: Dictionary, now: float) -> void:
-	var cast: Dictionary = data.get("cast", {})
-	var at := float(cast.get("at", 0.0))
-	if cast.is_empty() or float(entity.get("cast_at", -1.0)) == at:
-		return
-	entity.cast_at = at
-	var animation: AnimationPlayer = entity.animation
-	if not is_instance_valid(animation):
-		return
-	animation.speed_scale = 1.0
-	if Motion.play(animation, Bosses.CAST_CLIPS.get(cast.move, &"Attack"), false, 0.1, 1.0, true):
-		animation.seek(clampf(float(cast.wind) - (at - now), 0.0, float(cast.wind)), true)
-
-func _play_bear(entity: Dictionary, data: Dictionary, now: float) -> void:
-	var state := str(data.get("state", ""))
-	if state == "rise" and entity.get("bear_state", "") != "rise" and is_instance_valid(entity.animation):
-		entity.animation.speed_scale = 1.0
-		Motion.play(entity.animation, &"Howl", false, 0.15, 1.0, true)
-	entity.bear_state = state
-	_play_cast(entity, data, now)
-
-func _observe_casts(snapshot: Dictionary) -> void:
-	var casts := {}
-	for id: String in snapshot.get("animals", {}):
-		if snapshot.animals[id].has("cast") and _entities.has("animals:" + id):
-			casts[id] = snapshot.animals[id].cast
-	for id: String in snapshot.get("bandits", {}):
-		var bandit: Dictionary = snapshot.bandits[id]
-		if bandit.has("cast") and _entities.has("bandits:" + id):
-			casts[id] = bandit.cast
-		var entity: Dictionary = _entities.get("bandits:" + id, {})
-		if entity.is_empty():
-			continue
-		var ladder: Dictionary = snapshot.get("raid", {}).get("ladders", {}).get(bandit.get("climb_wall", ""), {})
-		if ladder.is_empty():
-			entity.erase("raid_climb")
-		else:
-			entity.raid_climb = {
-				"from": Vector2(float(ladder.x), float(ladder.y)), "to": Vector2(float(ladder.in_x), float(ladder.in_y)),
-				"phase": clampf(1.0 - (float(bandit.climb_until) - float(snapshot.get("game_time", 0.0))) / 1.6, 0.0, 1.0),
-			}
-		var angry := bool(bandit.get("frenzy", false))
-		if angry and _quality != "low" and not _reduced_motion:
-			motion.ground_fx.puff(&"leaf", entity.node.position + Vector3.UP * 0.5, 1, Color("ff5a2c"), 0.2)
-		if angry != entity.get("angry", false) and is_instance_valid(entity.nameplate):
-			entity.angry = angry
-			entity.nameplate.modulate = Color("ff4b35") if angry else (BOSS_NAME if _is_named(entity.spec) else Color("f69c83"))
-	raid_mist = bool(snapshot.get("raid", {}).get("mist", false))
-	_observe_ladders(snapshot.get("raid", {}).get("ladders", {}))
-	# Stones are known to everybody, even when their catapult is too far away to be seen.
-	var stones: Array = snapshot.get("raid", {}).get("stones", [])
-	for stone: Dictionary in stones:
-		casts[str(stone.id)] = stone
-	_siege_stones.observe(stones, float(snapshot.get("game_time", 0.0)))
-	var missiles: Array = snapshot.get("raid", {}).get("missiles", [])
-	_missiles.observe(missiles, float(snapshot.get("game_time", 0.0)))
-	for missile: Dictionary in missiles:
-		if missile.kind == "bolt":
-			var ballista: Dictionary = _entities.get("buildings:" + str(missile.id).get_slice("@", 0), {})
-			var direction := Vector2(missile.to[0] - missile.from[0], missile.to[1] - missile.from[1])
-			if is_instance_valid(ballista.get("mounted_ballista")):
-				ballista.mounted_ballista.shoot(str(missile.id), direction)
-			elif ballista.get("spec", "") == "ballista":
-				ballista.visual.shoot(str(missile.id), direction)
-	_shrines.observe(snapshot.get("shrines", {}), snapshot.get("camps", {}), fog.is_explored, fog.is_visible)
-	_boss_marks.observe(casts, float(snapshot.get("game_time", 0.0)))
-
-func _observe_ladders(ladders: Dictionary) -> void:
-	var visible_ladders := {}
-	for wall: String in ladders:
-		var ladder: Dictionary = ladders[wall]
-		var at := Vector2(float(ladder.x), float(ladder.y))
-		if not fog.is_visible(Vector2i(at.round())) or at.distance_squared_to(_camera_center) > float((_radius + 4) * (_radius + 4)):
-			continue
-		visible_ladders[wall] = true
-		if _raid_ladders.has(wall):
-			continue
-		var stand := Node3D.new()
-		var end := Vector2(float(ladder.in_x), float(ladder.in_y))
-		var rise := _deck_y((at + end) * 0.5, FENCE_HEIGHT + Rampart.PARAPET) - _ground(at).y
-		var reach := 1.0 - WallLadder.HALF_WIDTH
-		var rungs := RaidEquipment.ladder(Vector2(reach, rise).length())
-		stand.add_child(rungs)
-		rungs.rotation.x = -atan2(reach, rise)
-		add_child(stand)
-		stand.position = _ground(at)
-		stand.look_at(stand.position + Vector3(end.x - at.x, 0.0, end.y - at.y))
-		_raid_ladders[wall] = stand
-	for wall: String in _raid_ladders.keys():
-		if not visible_ladders.has(wall):
-			_raid_ladders[wall].queue_free()
-			_raid_ladders.erase(wall)
 
 func _shake(strength: float, at: Vector2) -> void:
 	if not _reduced_motion:
@@ -3248,7 +2273,7 @@ func _nearby_id(group: String, foreign_packs := false) -> String:
 	var origin := _point(player)
 	var selected := ""
 	var limit := PICKUP_REACH * PICKUP_REACH + 0.0001
-	var entries := _records(group)
+	var entries := picks._records(group)
 	for id: String in entries:
 		var record: Dictionary = entries[id]
 		if record.get("opened", false):
@@ -3270,11 +2295,11 @@ func _is_foreign_pack(drop: Dictionary) -> bool:
 func _update_hint() -> void:
 	if not is_instance_valid(_hint):
 		return
-	var captive: Dictionary = _frame.get("captives", {}).get(get_nearby_captive_id(), {})
-	var chest: Dictionary = _chests().get(get_nearby_chest_id(), {})
-	var stranger: Dictionary = _strangers().get(get_nearby_stranger_id(), {})
-	var refugee: Dictionary = _refugees().get(get_nearby_refugee_id(), {})
-	var drop_id := get_nearby_drop_id()
+	var captive: Dictionary = _frame.get("captives", {}).get(picks.get_nearby_captive_id(), {})
+	var chest: Dictionary = picks._chests().get(picks.get_nearby_chest_id(), {})
+	var stranger: Dictionary = picks._strangers().get(picks.get_nearby_stranger_id(), {})
+	var refugee: Dictionary = picks._refugees().get(picks.get_nearby_refugee_id(), {})
+	var drop_id := picks.get_nearby_drop_id()
 	if stranger.get("healed", false) and not drop_id.is_empty():
 		# His goods lie around him. They come first.
 		stranger = {}
@@ -3285,7 +2310,7 @@ func _update_hint() -> void:
 	var drop: Dictionary = _frame.get("drops", {}).get(drop_id, {})
 	var message := ""
 	var anchor := Vector3.ZERO
-	var brazier := get_nearby_brazier()
+	var brazier := picks.get_nearby_brazier()
 	if not brazier.is_empty():
 		var kindling := float(_frame.shrines[brazier[0]].kindling[brazier[1]])
 		message = "Зажечь жаровню" if _language == "ru" else "Light the brazier"

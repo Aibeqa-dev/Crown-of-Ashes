@@ -337,13 +337,13 @@ func _verify_ridge_targets() -> void:
 	var frame := {"settlement_owner": "p", "players": {"p": {"x": 7.0, "y": 6.0}},
 		"bandits": {"raider": {"x": point.x, "y": point.y}}}
 	view.set_snapshot(frame, "p")
-	_check(view._entities.has("bandits:raider") and view.bandit_at_point(front).is_empty(),
+	_check(view._entities.has("bandits:raider") and view.picks.bandit_at_point(front).is_empty(),
 		"Ridge occludes the raider's target")
 	frame.bandits = {}
 	frame.npcs = {"worker": {"x": point.x, "y": point.y, "owner": "p", "role": "idle"}}
 	frame.resident_book = {"altar": Vector2i(point), "available": true}
 	view.set_snapshot(frame, "p")
-	_check(view._entities.has("npcs:worker") and view.resident_under_cursor(screen, {"worker": {}}).is_empty(),
+	_check(view._entities.has("npcs:worker") and view.picks.resident_under_cursor(screen, {"worker": {}}).is_empty(),
 		"Ridge occludes the resident's target")
 	var book: Node3D = view._book
 	var book_screen := camera.unproject_position(book.global_position + Vector3.UP * 0.30)

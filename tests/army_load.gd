@@ -55,8 +55,8 @@ func _run() -> void:
 		root.add_child(view)
 		view.setup(sim.world)
 		Overhaul.apply(view)
-		if view.has_method("prepare_battle"):
-			view.prepare_battle()
+		if view.get("rehearsal") != null:
+			view.rehearsal.prepare_battle()
 		# The test moves the view itself to see how long that takes.
 		view.set_process(false)
 		view.set_display_preferences(options.quality, false, "E")
