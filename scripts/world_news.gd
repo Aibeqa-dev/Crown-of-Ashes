@@ -180,7 +180,7 @@ func _observe_fallen(before: Dictionary, players: Dictionary, initial: bool) -> 
 			_client.hud.notify(_client.loc("Боец не дождался помощи: %s. Могила будет за деревней.", "%s died of the wounds. The grave is behind the village.") % before[id].name)
 		if now.has(id) or not players.has(id) or not _client.frame.players.has(id):
 			continue
-		if int(_client.frame.players[id].get("respawns", 0)) > int(players[id].get("respawns", 0)):
+		if _client._lies_dead(_client.frame.players[id]) or int(_client.frame.players[id].get("respawns", 0)) > int(players[id].get("respawns", 0)):
 			continue
 		_client.hud.notify(_client.loc("Вас подняли! Отойдите и подлечитесь.", "You are back on your feet! Step back and heal.") if id == _client.own_id
 			else _client.loc("%s снова в бою.", "%s is back in the fight.") % before[id].name)
@@ -250,10 +250,17 @@ func _observe_play_on() -> void:
 		others_play_on = true
 		_client.game_over_screen.let_go_on(_client.language)
 
-func _show_death(player: Dictionary) -> void:
-	_close_world_panels()
-	_client.death_screen.present(_client.language, not _client.frame.get("own_settlement", {}).is_empty(),
-		bool(player.get("respawn_dropped_bag", false)))
+## The camera stays with the body until the player asks to return to the village.
+func _observe_death() -> void:
+	var hero: Dictionary = _client.player_record()
+	if not _client._lies_dead(hero):
+		_client.death_screen.leave()
+	elif not _client.death_screen.is_open and not _client.game_over_screen.visible:
+		_close_world_panels()
+		_client._end_bow_draw()
+		if _client.strategy:
+			_client.toggle_mode()
+		_client.death_screen.present(_client.language, not _client.frame.get("own_settlement", {}).is_empty(), hero.fallen.things)
 
 func _close_world_panels() -> void:
 	_client._cancel_strategy_drag()

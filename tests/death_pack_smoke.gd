@@ -57,8 +57,11 @@ func _verify() -> bool:
 	var worn_bag: Array = player.bag.duplicate(true)
 	if not _check(sim._apply_player_damage(id, player, 100.0), "lethal damage uses the normal death path"):
 		return false
+	if not _check(Sim.position(player).is_equal_approx(FALL) and player.bag == worn_bag and sim.data.death_packs.is_empty()
+			and sim.command(1, "return_home", []) == "", "stay there until the player returns"):
+		return false
 	if not _check(Sim.position(player) == Vector2(VILLAGE) and player.health == 100.0 and player.respawns == 1
-			and player.respawn_dropped_bag and player.bag == Pack.new_bag() and player.clothing == "" and player.equipped == 0,
+			and player.bag == Pack.new_bag() and player.clothing == "" and player.equipped == 0,
 			"respawn at the village with empty bags, quickbar and equipment"):
 		return false
 	if not _check(sim.data.death_packs.size() == 1, "spawn one backpack"):
@@ -106,7 +109,7 @@ func _verify() -> bool:
 	restored.data.settlements.erase(restored.settlement_owner(id))
 	player.bag = Pack.new_bag()
 	restored.respawn(id, player)
-	return _check(Sim.position(player) == Vector2(3, 2) and not player.respawn_dropped_bag
+	return _check(Sim.position(player) == Vector2(3, 2) and player.respawns == 2
 		and restored.data.death_packs.is_empty(), "use the original spawn before founding a village and skip empty backpacks")
 
 func _verify_avatar() -> bool:

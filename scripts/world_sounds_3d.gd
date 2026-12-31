@@ -188,14 +188,19 @@ func _observe_actor(entity: Dictionary, data: Dictionary, initial: bool) -> void
 	var before: Dictionary = entity.get("heard", {})
 	var swing: bool = entity.swing
 	var state := str(data.get("state", ""))
-	var now := {"health": health, "hits": hits, "swing": swing, "state": state, "respawns": int(data.get("respawns", 0))}
+	var now := {"health": health, "hits": hits, "swing": swing, "state": state, "respawns": int(data.get("respawns", 0)),
+		"dead": data.get("fallen", {}).has("dead")}
 	entity.heard = now
 	if initial or before.is_empty():
 		return
 	var place: Vector2 = entity.target
-	if entity.group == "players" and (now.respawns > int(before.respawns) or (health <= 0.0 and float(before.health) > 0.0)):
+	var died: bool = now.dead and not before.dead
+	var returned: bool = now.respawns > int(before.respawns)
+	if entity.group == "players" and returned and before.dead:
+		return
+	if entity.group == "players" and (died or returned or (health <= 0.0 and float(before.health) > 0.0)):
 		# Whoever only falls and waits for a friend cries out in pain, and dies later or not at all.
-		voices.cry(entity, "hurt" if data.has("fallen") else "death")
+		voices.cry(entity, "hurt" if data.has("fallen") and not now.dead else "death")
 		play_at("body-fall", place, 0.0, FIGHT, 0.5)
 		return
 	if entity.group == "npcs" and health <= 0.0 and float(before.health) > 0.0:

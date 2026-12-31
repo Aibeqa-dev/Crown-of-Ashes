@@ -115,7 +115,7 @@ const COMMAND_INTERVALS := {
 	"wear": 0.2, "unwear": 0.2,
 	"choose_clan": 0.5, "hire_fighter": 0.5,
 	"learn_skill": 0.2, "forget_skills": 0.5, "use_skill": 0.1,
-	"lift": 0.25, "give_up": 0.5,
+	"lift": 0.25, "give_up": 0.5, "return_home": 0.5,
 	"boost": 0.5, "jump_down": 0.5, "carry": 0.35, "push": 0.35,
 	"begin_prologue": 0.5, "wake_up": 0.2,
 	"work_stop": 0.15, "resident_task": 0.25, "resident_cancel": 0.25, "resident_gear": 0.25, "resident_post": 0.25,
@@ -1141,7 +1141,7 @@ func command(peer: int, action: String, args: Array) -> String:
 	var player: Dictionary = data.players[id]
 	var owner := settlement_owner(id)
 	var intent: Dictionary = intents[id]
-	if fallen.has(id) and action != "give_up":
+	if fallen.has(id) and action != ("return_home" if fallen.is_dead(id) else "give_up"):
 		return "" if action in ["bow_cancel", "work_stop"] else "fallen"
 	if prologue.holds(self, id) and action != "wake_up":
 		return ""
@@ -1238,6 +1238,10 @@ func command(peer: int, action: String, args: Array) -> String:
 				return teamwork.push(self, id, args[0], args[1])
 		"give_up":
 			if args.is_empty() and fallen.has(id):
+				die(id, player)
+				return ""
+		"return_home":
+			if args.is_empty() and fallen.is_dead(id):
 				respawn(id, player)
 				return ""
 		"begin_prologue":
@@ -3032,7 +3036,7 @@ func damage_player(id: String, damage: float) -> String:
 	var intent: Dictionary = intents[id]
 	intent.combat_hits = int(intent.get("combat_hits", 0)) + 1
 	if _apply_player_damage(id, victim, damage):
-		return "fallen" if fallen.has(id) else "defeated"
+		return "defeated" if fallen.is_dead(id) else "fallen"
 	return "blocked" if blocked else "hit"
 
 ## True when the hero falls or dies.
@@ -3045,7 +3049,7 @@ func _apply_player_damage(id: String, player: Dictionary, damage: float) -> bool
 	if float(player.health) > 0.0:
 		return false
 	if not fallen.fall(self, id):
-		respawn(id, player)
+		die(id, player)
 	return true
 
 func _adjust_morale(player: Dictionary, amount: float) -> void:
@@ -3107,18 +3111,31 @@ func flood_hit(slayer: String, bandit_id: String, damage: float) -> void:
 	else:
 		(rescue if data.bandits[bandit_id].has("camp_id") else raid).hit(bandit_id, damage, where, true)
 
-func respawn(id: String, player: Dictionary) -> void:
+## The hero lies where it happened, and nobody can help any more. The player chooses when to return to the village.
+func die(id: String, player: Dictionary) -> void:
+	_count_death(id, player)
+	player.died = true
+	teamwork.forget(self, id)
+	fallen.die(self, id)
+	combat_until.erase(id)
+
+func _count_death(id: String, player: Dictionary) -> void:
 	RaidStats.defender(data.first_raid, "%s/%d" % [id, int(player.get("respawns", 0))],
 		{"owner": settlement_owner(id)}, true)
-	teamwork.forget(self, id)
 	Chronicle.add(self, id, "fell")
+
+## Back in the village with full health. The things stay where the hero lay.
+func respawn(id: String, player: Dictionary) -> void:
+	if not player.erase("died"):
+		_count_death(id, player)
+	teamwork.forget(self, id)
 	fallen.forget(id)
 	prologue.forget(id)
 	player.erase("fort_climb")
 	player.erase("fort_stand")
 	player.erase("fort_height")
 	player.erase("asleep")
-	player.respawn_dropped_bag = _drop_death_pack(id, player)
+	_drop_death_pack(id, player)
 	player.equipped = 0
 	var owner := settlement_owner(id)
 	var anchor: Dictionary = data.settlements.get(owner, {"x": player.spawn_x, "y": player.spawn_y})
@@ -3144,16 +3161,19 @@ func respawn(id: String, player: Dictionary) -> void:
 	intents[id].erase("plunged_until")
 	combat_until.erase(id)
 
-func _drop_death_pack(id: String, player: Dictionary) -> bool:
+func _has_things(player: Dictionary) -> bool:
+	return not str(player.get("clothing", "")).is_empty() or not player.gear.is_empty() \
+		or player.bag.any(func(slot: Dictionary) -> bool: return not slot.is_empty())
+
+func _drop_death_pack(id: String, player: Dictionary) -> void:
+	if not _has_things(player):
+		return
 	var garment := str(player.get("clothing", ""))
-	if garment.is_empty() and player.gear.is_empty() and not player.bag.any(func(slot: Dictionary) -> bool: return not slot.is_empty()):
-		return false
 	var point := position(player)
 	data.death_packs[next_id("d")] = {"x": point.x, "y": point.y, "bag": player.bag, "clothing": garment, "gear": player.gear, "owner": id}
 	player.bag = Pack.new_bag()
 	player.clothing = ""
 	_change_gear(player, {})
-	return true
 
 func refresh_spatial() -> void:
 	refresh_still()
@@ -3196,6 +3216,7 @@ func refresh_moving() -> void:
 		record.erase("starter_stone")
 		record.erase("shorts")
 		record.erase("asleep")
+		record.erase("died")
 		if intents[id].get("fresh", false):
 			record.fresh = true
 		record.erase("starter_stone_refill_at")
@@ -3209,6 +3230,8 @@ func refresh_moving() -> void:
 		record.snow = snow_stage(id)
 		if fallen.has(id):
 			record.fallen = fallen.public(id)
+			if fallen.is_dead(id):
+				record.fallen.things = _has_things(player)
 		var friend := fallen.helped_by(id)
 		if not friend.is_empty():
 			record.lifting = friend

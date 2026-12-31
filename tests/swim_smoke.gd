@@ -146,6 +146,8 @@ func check_survival_on_land(player: Dictionary) -> bool:
 	player.health = 0.5
 	var respawns := int(player.respawns)
 	sim.advance(1.0)
+	if not _check(sim.fallen.is_dead(owner) and sim.command(1, "return_home", []) == "", "needs damage kills"):
+		return false
 	return _check(int(player.respawns) == respawns + 1 and float(player.health) == 100.0
 		and float(player.hygiene) > 0.0 and float(player.satiety) > 0.0, "needs damage uses normal respawn and restores both needs")
 

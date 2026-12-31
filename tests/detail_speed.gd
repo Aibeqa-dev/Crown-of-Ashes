@@ -1,7 +1,7 @@
 extends "res://tests/storm_speed.gd"
 ## Measures what every single part of the picture costs: first the whole level, then the level without one part at a time.
 ## Every state runs in real time, so do not pass --fixed-fps.
-## godot --path . --disable-vsync --resolution 1920x1080 -s tests/detail_speed.gd -- [--quality=high] [--weather=clear,storm] [--only=shadows,haze]
+## godot --path . --disable-vsync --resolution 1920x1080 -s tests/detail_speed.gd -- [--quality=high] [--weather=clear,storm] [--only=shadows,haze,smooth_edges:medium]
 
 const Detail = preload("res://scripts/graphics_detail.gd")
 
@@ -24,11 +24,13 @@ func _run() -> void:
 	for weather: String in options.get("weather", "clear,storm").split(","):
 		for option: String in ["whole"] + parts + ["everything"]:
 			var detail := Detail.level("low" if option == "everything" else quality)
-			if Detail.CHOICES.has(option):
+			if ":" in option:
+				detail[option.get_slice(":", 0)] = option.get_slice(":", 1)
+			elif Detail.CHOICES.has(option):
 				detail[option] = 67 if option == "render_scale" else "off"
 			elif detail.has(option):
 				detail[option] = false
 			view.set_display_preferences(quality, false, "E", detail)
-			await _time("%s %s" % [weather, "whole" if option == "whole" else "without " + option], _windiest(2, weather))
+			await _time("%s %s" % [weather, "whole" if option == "whole" else ("with " if ":" in option else "without ") + option], _windiest(2, weather))
 	print("DETAIL_SPEED_OK")
 	quit()

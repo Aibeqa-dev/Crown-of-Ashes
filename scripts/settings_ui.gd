@@ -260,6 +260,9 @@ func _build_graphics() -> void:
 	level_chooser = _select("effects", _t("Визуальные эффекты", "Visual effects"), [
 		["high", _t("Высокие", "High")], ["medium", _t("Средние", "Medium")], ["low", _t("Низкие", "Low")],
 	], _t("Задают сразу все параметры из списка «Подробно». На слабом компьютере выберите «Низкие».", "Sets everything in the Details list at once. Choose Low on a slower computer."))
+	_select("smooth_edges", _t("Сглаживание", "Edge smoothing"), [
+		["high", _t("Сильное", "Strong")], ["medium", _t("Быстрое", "Fast")], ["off", _t("Выкл.", "Off")],
+	], _t("Сильное убирает лесенку на краях и рябь на крышах и траве. Быстрое легче для видеокарты, но рябь остаётся.", "Strong removes jagged edges and shimmer on roofs and grass. Fast is lighter for the graphics card, but the shimmer stays."))
 	_toggle("reduce_motion", _t("Уменьшить движение", "Reduce motion"), _t("Уменьшает движение декоративных элементов.", "Reduces movement of decorative elements."))
 	_show_custom_level()
 	_build_frame_limit()
@@ -278,7 +281,6 @@ func _build_graphics() -> void:
 	_toggle("dense_weather", _t("Густые дождь и снег", "Dense rain and snow"), _t("Если выключить, капель и снежинок меньше, а брызг на земле нет.", "When off, there are fewer drops and flakes and no splashes."))
 	_toggle("screen_drops", _t("Капли на экране", "Drops on the screen"), _t("Вода стекает по экрану во время дождя.", "Water runs down the screen while it rains."))
 	_toggle("glow", _t("Свечение", "Glow"), _t("Сияние вокруг огня и ярких мест.", "A halo around fire and bright places."))
-	_toggle("smooth_edges", _t("Сглаживание краёв", "Edge smoothing"), _t("Убирает лесенку на краях предметов.", "Removes jagged edges."))
 
 ## A list of common limits and a slider for any other number. Both edit the same value.
 func _build_frame_limit() -> void:

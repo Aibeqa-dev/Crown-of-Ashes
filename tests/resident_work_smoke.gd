@@ -834,6 +834,9 @@ func fixture_fits(anchor: Vector2i, design: Resource) -> bool:
 	return entrance == origin or not sim.world.find_path(origin, entrance, blocked, 650).is_empty()
 
 func stand(building_id: String) -> void:
+	# A wild animal may have killed the hero, who stands alone for minutes.
+	if sim.fallen.is_dead(owner):
+		sim.respawn(owner, player)
 	var entry: Vector2i = sim.entrance_of(sim.data.buildings[building_id])
 	player.x = entry.x
 	player.y = entry.y
