@@ -1,5 +1,11 @@
 # Crown of Ashes — задачи и статус
 
+## DEBT-104 · Технический долг
+
+- В работе. Рабочая ветка каждого этапа `codex/104-…` от `codex/104-refactor-base`, где собраны PR 100–103. План и замеры в аудите: https://claude.ai/artifact/EsQCk2X43RHsPxpLBqaHs4.
+- Критерии: механики, баланс, картинка, протокол 86 и JSON v16 прежние; FPS, загрузка и память не хуже; ни одна проверка не убрана; каждая правка отдельным коммитом. Перенос строк между файлами сокращением не считается.
+- Все проверки запускает `python tests/run_checks.py --godot ПУТЬ`, с отрисовкой `--drawn`. `river_works_smoke` больше не зависит от случайного имени мира, из-за которого падал примерно раз в семь запусков.
+
 ## ROUTINE-035 · Распорядок дня жителей
 
 - На проверке. Ветка claude/resident-routine от claude/village-newcomers (PEOPLE-034). Новые resident_routine.gd и fireside_talk.gd, затронуты worker_system, simulation, trap_system, storm_system, newcomers, resident_book_ui, snow_motion_3d, held_item_3d, hero_lines, world_voices, world_view_3d и документы.

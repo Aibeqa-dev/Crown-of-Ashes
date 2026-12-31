@@ -244,6 +244,8 @@ func _begin(seed_value: int) -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(_path + suffix))
 	sim = Sim.new()
 	_check(sim.open(seed_value, _path).is_empty(), "open the world")
+	# The name of the world decides by which bridge a raid comes. A new world gets a random one.
+	sim.data.world_id = "river-works-%d" % seed_value
 	hero = sim.login(1, KEY, "Мирон")
 	player = sim.data.players[hero]
 	sim.data.bandits.clear()
