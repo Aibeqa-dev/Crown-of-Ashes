@@ -5,7 +5,6 @@ const Network = preload("res://scripts/network_system.gd")
 const SnapshotStream = preload("res://scripts/snapshot_stream.gd")
 const Prediction = preload("res://scripts/player_prediction.gd")
 const Obstacles = preload("res://scripts/obstacles.gd")
-const Tunnel = preload("res://scripts/porthole_tunnel.gd")
 const ClientScene = preload("res://Client.tscn")
 const Profiles = preload("res://scripts/character_profiles.gd")
 const Trail = preload("res://scripts/actor_trail_3d.gd")
@@ -60,7 +59,7 @@ var host: Dictionary
 var guest: Dictionary
 
 func _run() -> void:
-	if not _stream() or not _lost_updates() or not _hostile_updates() or not _tunnel_route() or not _led_trail():
+	if not _stream() or not _lost_updates() or not _hostile_updates() or not _led_trail():
 		return
 	if not await _connect() or not await _steady_frames() or not await _own_hero():
 		return
@@ -70,7 +69,7 @@ func _run() -> void:
 	host.session.close(false)
 	for suffix in ["", ".bak"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
-	print("BAD_LINK_OK changes, lost and damaged updates, steady snapshots with losses, own hero without delay in the session and the client, Porthole route")
+	print("BAD_LINK_OK changes, lost and damaged updates, steady snapshots with losses, own hero without delay in the session and the client")
 	quit(0)
 
 func _stream() -> bool:
@@ -134,16 +133,6 @@ func _hostile_updates() -> bool:
 	receiver.gather(2, 0, 2, PackedByteArray([1]))
 	receiver.gather(1, 0, 2, PackedByteArray([8]))
 	return _check(receiver.gather(2, 1, 2, PackedByteArray([2])) == PackedByteArray([1, 2]), "gather parts that overtake each other")
-
-func _tunnel_route() -> bool:
-	var tunnel := Tunnel.new()
-	tunnel._handle_event('{"event":"link","steam_id":"1","connecting":false,"relayed":true}')
-	if not _check(tunnel.relayed, "notice a relay"):
-		return false
-	tunnel._handle_event('{"event":"link","steam_id":"1","connecting":false,"relayed":false}')
-	var direct := not tunnel.relayed
-	tunnel.free()
-	return _check(direct, "notice a direct connection")
 
 func _led_trail() -> bool:
 	var trail := Trail.new()

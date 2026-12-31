@@ -1,7 +1,7 @@
 extends Node
 
-## Carries the game's UDP packets between Steam friends, like Porthole does with its own program.
-## ENet keeps talking to an address on this computer, so guests from Steam, Porthole and the local network share one lobby.
+## Carries the game's UDP packets between Steam friends.
+## ENet keeps talking to an address on this computer, so guests from Steam and the local network share one lobby.
 
 signal ready_to_join(port: int)
 signal failed(reason: String)
@@ -81,9 +81,6 @@ func start() -> bool:
 		problem = "steam_unsupported"
 		return false
 	var result: Dictionary = api.steamInitEx(app_id(), false)
-	# Porthole also uses Steam and would inherit our game number from these variables.
-	for variable in ["SteamAppId", "SteamGameId"]:
-		OS.unset_environment(variable)
 	if int(result.get("status", 1)) != 0:
 		problem = "steam_not_running" if int(result.get("status", 1)) == 2 else "steam_start_failed"
 		push_warning("Steam: %s" % result.get("verbal", result))
