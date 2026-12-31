@@ -2294,6 +2294,8 @@ func post_wall_guard(owner: String, id: String, recall := false, preferred := Ve
 	if building.get("owner") != owner or Fortifications.deck_height(building) <= 0.0:
 		return "denied"
 	var wall := Fortifications.is_wall_deck(building)
+	if wall and not Fortifications.takes_guards(building):
+		return "denied"
 	var guards := Fortifications.guards_at(data.npcs, owner, id)
 	if recall or (not wall and not guards.is_empty()):
 		if guards.is_empty():
@@ -2369,7 +2371,7 @@ func can_move(point: Vector2, allow_swimming := false) -> bool:
 func can_cross(point: Vector2, allow_swimming := false) -> bool:
 	return ice.is_solid(Vector2i(point.round())) or can_move(point, allow_swimming)
 
-## Like can_cross, but a hero does not step into a rising fence either. Whoever already stands there can leave.
+## Like can_cross, but a hero does not step into a rising building either. Whoever already stands there can leave.
 func _hero_passes(from: Vector2, to: Vector2, allow_swimming: bool) -> bool:
 	var cell := Vector2i(to.round())
 	if footprint.has(cell) and cell != Vector2i(from.round()) and Obstacles.is_wall(data.buildings[footprint[cell]]):

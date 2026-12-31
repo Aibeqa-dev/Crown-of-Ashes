@@ -15,6 +15,9 @@ const SHOTS := {
 	"close": [Vector2(-7, 9), 7.0, DAY * 2.0 + 60.0],
 	"wood": [Vector2(-22, 6), 13.0, DAY * 2.0 + 60.0],
 	"autumn": [Vector2(-7, 7), 13.0, DAY * 4.0 + 60.0],
+	"wood_autumn": [Vector2(-22, 6), 13.0, DAY * 4.0 + 60.0],
+	"wood_winter": [Vector2(-22, 6), 13.0, DAY * 7.0 + 60.0],
+	"deep_wood": [Vector2(-28, 3), 9.0, DAY * 2.0 + 60.0],
 	"winter": [Vector2(-7, 7), 13.0, DAY * 7.0 + 60.0],
 }
 

@@ -187,7 +187,7 @@ const RESULTS := {
 	"gate_armed": ["Для ворот выберите три секции без баллист.", "Choose three sections without ballistas for the gate."],
 	"gate_deck_busy": ["Попросите героев освободить все три секции стены.", "Wait for the heroes to clear all three wall sections."],
 	"gate_occupied": ["Дождитесь, пока в воротах и на мосту никого не будет.", "Wait until nobody is in the gate or on the bridge."],
-	"gate_straight_required": ["Для ворот нужны три готовые секции вашего забора в прямом ряду без ответвлений.", "A gate needs three finished sections of your fence in a straight row without branches."],
+	"gate_straight_required": ["Для ворот нужны три готовые секции вашего забора в прямом ряду без ответвлений и лестниц.", "A gate needs three finished sections of your fence in a straight row without branches or stairs."],
 	"build_in_progress": ["Улучшение уже начато. Продолжите работу у забора.", "The upgrade has started. Continue working beside the fence."],
 	"needs_home": ["Сначала достройте избу поселенца.", "Finish a settler’s cottage first."],
 	"post_missing": ["Вороньего поста пока нет. Отбейте Воронью слободу у Серых Плащей.", "There is no Crow outpost yet. Take the Vale of Crows from the Greycloaks."],

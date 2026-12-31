@@ -1,5 +1,17 @@
 # Crown of Ashes — задачи и статус
 
+## NATURE-114 · Реалистичный лес
+
+- На проверке. Ветка codex/114-nature-forest поверх codex/111-nature-ground (PR 112) и main (3033e81). Затронуты make_trees.py, leaves.py, plants.py, scans.py, модели деревьев и подлеска, foliage.gdshader, world_models_3d, world_terrain_3d, edge_hills, nature_views, terrain_relief_smoke и документы.
+- Критерии: дубы, липы, берёзы, ели, сосны и сухие стволы разных форм; пни, упавшие стволы, кусты и папоротник не мешают ходить и строить; кадр не дороже прежнего больше чем на несколько процентов. Правила, протокол 87 и JSON v16 прежние.
+- terrain_relief_smoke проверяет место всего подлеска и обоих концов упавшего ствола; `tests/nature_views.gd --only=wood,deep_wood,wood_winter` снимает лес.
+
+## LADDER-036 · Лестница у любого забора
+
+- На проверке. Ветка claude/ladder-any-fence от main (7013831). Затронуты fortifications, building_actions, simulation (post_wall_guard), client, network_system, проверки и документы.
+- Критерии: лестница на достроенном заборе любого уровня, кнопка рядом с воротами; лучники и баллиста с 4-го уровня; лестница переживает укрепление. Протокол 87, JSON v16.
+- fortifications_smoke проверяет уровни 1–3, fort_ladder_view_smoke ставит лестницу на частокол 1-го уровня через меню игры.
+
 ## DEBT-104 · Технический долг
 
 - В работе. Рабочая ветка каждого этапа `codex/104-…` от `codex/104-refactor-base`, где собраны PR 100–103. План и замеры в аудите: https://claude.ai/artifact/EsQCk2X43RHsPxpLBqaHs4.
@@ -21,6 +33,12 @@
 - На проверке. Ветка claude/resident-routine от claude/village-newcomers (PEOPLE-034). Новые resident_routine.gd и fireside_talk.gd, затронуты worker_system, simulation, trap_system, storm_system, newcomers, resident_book_ui, snow_motion_3d, held_item_3d, hero_lines, world_voices, world_view_3d и документы.
 - Критерии: с 20:00 ужин у костра, около 23:00 сон в избах, около шести утра выход на работу; поручение ночью выполняется сразу; стража не уходит; в набег спящие бегут в укрытие; дождь, нет костра и нет избы не ломают вечер; прежние миры открываются. Протокол 86 и JSON v16 прежние, новой озвучки нет.
 - resident_routine_smoke проверяет сутки, поручения, стражу, набег, потерю изб, сохранение, прежний мир, бурю и деревню без костра; resident_routine_view — хозяина и гостя по ENet с отрисовкой.
+
+## BUILD-037 · Стройка не застывает на 99%
+
+- На проверке. Ветка claude/finish-with-people-inside от main (54eec0d). Затронуты worker_system, obstacles, новый finish_inside_smoke и CHANGELOG. Правка не пересекается с DEBT-104 по строкам.
+- Критерии: в начатую стройку герой не заходит ни на хосте, ни у гостя; стоявший на её месте с первым ударом оказывается снаружи и может строить дальше; герой, житель и варвар внутри не останавливают достройку, у каждого есть путь ко входу. Протокол 87 и JSON v16 прежние.
+- finish_inside_smoke проверяет начатую избу на хосте и в расчёте гостя, первый удар, избу с каждой клетки, жителя, варвара, лестницу, избу у забора, забор и место без свободной земли; на прежнем коде падает.
 
 ## PEOPLE-034 · Как люди приходят в деревню
 

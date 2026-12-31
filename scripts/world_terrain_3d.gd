@@ -34,7 +34,14 @@ const BENT_BLADES := 7
 const SHORT_BLADES := 9
 # Keep in step with ICE_SIDE in overhaul_water.gdshader.
 const ICE_SIDE := 64
-const UNDERGROWTH := ["fern", "bush", "flowers", "tall_grass", "pebbles"]
+const UNDERGROWTH := ["fern", "bush", "shrub", "nettle", "sapling", "flowers", "tall_grass", "pebbles", "old_stump", "fallen_log", "old_log"]
+## Undergrowth that is tall or heavy enough for its shadow to show.
+const SHADED := ["bush", "shrub", "sapling", "old_stump", "fallen_log", "old_log"]
+## Half the length of a fallen trunk in cells, and how far the ground under it may bulge.
+const LOG_HALF := 0.85
+const LOG_BULGE := 0.06
+## Directions that a trunk tries before it gives the place up.
+const LOG_ATTEMPTS := 5
 ## Open pits. The rows of points around the middle of the cell go down, and the model of the pit lines the hole.
 const PIT_DEPTH := 0.80
 ## How deep somebody in the pit stands, and how far from the middle its walls begin and end.
@@ -981,7 +988,16 @@ func _plant_buffers(origin: Vector2i, bed: PackedFloat32Array, fields: Array[Pac
 				_plant(buffers.fern, bed, cell, rng, 2, 0.30 + 0.45 * wood, 0.46, 0.7, 1.1, 0.34)
 				continue
 			_plant(buffers.fern, bed, cell, rng, 2, 0.42 * wood, 0.45, 0.65, 1.15)
-			_plant(buffers.bush, bed, cell, rng, 1, 0.16 * wood + 0.10 * smoothstep(0.12, 0.40, patch), 0.35, 0.55, 0.95)
+			_plant(buffers.bush, bed, cell, rng, 1, 0.17 * wood + 0.08 * smoothstep(0.12, 0.40, patch), 0.35, 0.60, 1.0)
+			_plant(buffers.shrub, bed, cell, rng, 1, 0.16 * wood + 0.05 * smoothstep(0.12, 0.40, -patch), 0.35, 0.65, 1.15)
+			_plant(buffers.nettle, bed, cell, rng, 2, 0.45 * wood * smoothstep(0.05, 0.35, -bloom), 0.45, 0.65, 1.1)
+			_plant(buffers.sapling, bed, cell, rng, 1, 0.14 * wood * wood, 0.40, 0.55, 1.25)
+			_plant(buffers.old_stump, bed, cell, rng, 1, 0.08 * wood * wood, 0.30, 0.75, 1.15)
+			if rng.randf() < 0.17 * wood * wood:
+				var log_buffer: PackedFloat32Array = buffers.fallen_log if rng.randf() < 0.55 else buffers.old_log
+				for attempt in LOG_ATTEMPTS:
+					if _lay_log(log_buffer, origin, bed, fields, pads, cell, rng):
+						break
 			_plant(buffers.tall_grass, bed, cell, rng, 3, 0.85 * smoothstep(0.02, 0.34, patch) + 0.04, 0.48, 0.6, 1.1)
 			_plant(buffers.flowers, bed, cell, rng, 3, 0.75 * smoothstep(0.24, 0.42, bloom) * (1.0 - wood), 0.48, 0.6, 1.0)
 			_plant(buffers.pebbles, bed, cell, rng, 1, 0.05, 0.45, 0.7, 1.4)
@@ -1003,6 +1019,33 @@ func _plant(buffer: PackedFloat32Array, bed: PackedFloat32Array, cell: Vector2, 
 			0.0, size, 0.0, height - 0.012,
 			-turn.y, 0.0, turn.x, at.y]))
 
+# A fallen trunk needs free ground under its whole length: no road, water, building, find or standing tree.
+func _lay_log(buffer: PackedFloat32Array, origin: Vector2i, bed: PackedFloat32Array, fields: Array[PackedColorArray], pads: Dictionary,
+		cell: Vector2, rng: RandomNumberGenerator) -> bool:
+	var along := Vector2.from_angle(rng.randf() * TAU)
+	var size := rng.randf_range(0.8, 1.15)
+	var heights := PackedFloat32Array()
+	for step: float in [-1.0, 0.0, 1.0]:
+		var at := cell + along * LOG_HALF * size * step
+		var place := Vector2i(at.round())
+		var i := (place.y + MARGIN) * SIDE + place.x + MARGIN
+		if fields[0][i].r > 0.20 or fields[1][i] != Color(0.0, 0.0, 0.0, 0.0) or pads.has(origin + place) \
+				or not _has_turf(origin + place):
+			return false
+		heights.append(_sample(bed, at))
+	var rise := (heights[2] - heights[0]) * 0.5
+	if minf(heights[0], heights[2]) < WATER_LEVEL + 0.09 or absf((heights[0] + heights[2]) * 0.5 - heights[1]) > LOG_BULGE:
+		return false
+	var lie := Basis(Vector3(along.x, rise / (LOG_HALF * size), along.y).normalized(), Vector3.UP, Vector3.ZERO)
+	lie.z = lie.x.cross(Vector3.UP).normalized()
+	lie.y = lie.z.cross(lie.x)
+	lie = lie.scaled(Vector3.ONE * size)
+	buffer.append_array(PackedFloat32Array([
+		lie.x.x, lie.y.x, lie.z.x, cell.x,
+		lie.x.y, lie.y.y, lie.z.y, heights[1] - 0.012,
+		lie.x.z, lie.y.z, lie.z.z, cell.y]))
+	return true
+
 func _add_plants(chunk: MeshInstance3D, buffers: Dictionary) -> void:
 	for id: String in buffers:
 		if buffers[id].is_empty() or not _plants.has(id):
@@ -1016,7 +1059,7 @@ func _add_plants(chunk: MeshInstance3D, buffers: Dictionary) -> void:
 		field.name = "Plants_" + id
 		field.multimesh = plants
 		field.material_override = _plants[id][1]
-		if id != "bush":
+		if id not in SHADED:
 			field.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_show_grass(field)
 		chunk.add_child(field)
