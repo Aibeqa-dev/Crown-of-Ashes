@@ -481,7 +481,7 @@ func _exit_tree() -> void:
 		ForwardLook.release(get_viewport())
 
 func _apply_picture_quality() -> void:
-	get_viewport().msaa_3d = PICTURE_MSAA.get(_quality, Viewport.MSAA_DISABLED)
+	get_viewport().msaa_3d = PICTURE_MSAA.get(_quality, Viewport.MSAA_DISABLED) if _detail.smooth_edges != "off" else Viewport.MSAA_DISABLED
 	get_viewport().mesh_lod_threshold = PICTURE_LOD.get(_quality, MENU_LOD)
 	# Tone mapping runs inside the material shaders. Glow and grading need extra full-screen passes.
 	_environment.glow_enabled = _detail.glow and _quality == "high"
