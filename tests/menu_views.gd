@@ -41,6 +41,8 @@ func _run() -> void:
 	await _shot(given.out, "friends-empty")
 	menu.show_lobby({"title": "Волчий брод", "host": true, "started": false, "self": 1, "rows": [
 		{"peer": 1, "name": "Рогнеда", "playing": false}, {"peer": 2, "name": "Мирон", "playing": false}]}, "192.168.0.12:24680")
+	menu.set_friend_code("7K3QD-0XW5M")
+	menu.set_steam_friends([{"id": 1, "name": "Мирон", "playing": true}], true, "Друзья в Steam видят ваш мир на странице «Сетевая игра».")
 	await _shot(given.out, "lobby")
 	print("MENU_VIEWS_OK ", given.out)
 	quit()

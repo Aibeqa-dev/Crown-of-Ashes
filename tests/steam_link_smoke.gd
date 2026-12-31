@@ -5,13 +5,27 @@ extends "res://tests/checks_strict.gd"
 
 const Network = preload("res://scripts/network_system.gd")
 const SteamLink = preload("res://scripts/steam_link.gd")
+const FriendCode = preload("res://scripts/friend_code.gd")
 const LastServer = preload("res://scripts/last_server.gd")
 const Profiles = preload("res://scripts/character_profiles.gd")
 const ClientScene = preload("res://Client.tscn")
 const HOST := 76561198000000001
 const GUEST := 76561198000000002
 const STRANGER := 76561198000000003
+const FRIEND := 76561198000000004
 const LOBBY := 109775240000000001
+
+## All players of this check share one folder, so the third one keeps the profile in memory.
+class OwnProfiles extends Profiles:
+	var guest := {}
+
+	func saved_guest(_world_id: String) -> Dictionary:
+		return guest
+
+	func guest_for(_world_id: String, _title: String, character: Dictionary) -> Dictionary:
+		if guest.is_empty():
+			guest = login_details(profile(character), new_token())
+		return guest
 
 class Account extends RefCounted:
 	signal lobby_created(connect: int, lobby_id: int)
@@ -143,13 +157,13 @@ var guest: Node
 
 func _run() -> void:
 	shared.random.seed = 5
-	if not _free_names() or not _records() or not await _missing_steam():
+	if not _free_names() or not _codes() or not _records() or not await _missing_steam():
 		return
 	host = _player("Host", HOST)
 	guest = _player("Guest", GUEST)
-	if not await _open() or not await _join() or not await _stranger() or not await _crash_and_return() or not await _closed():
+	if not await _open() or not await _join() or not await _stranger() or not await _guesser() or not await _friend_with_code() or not await _crash_and_return() or not await _closed():
 		return
-	print("STEAM_LINK_OK lobby, friends list, invitation, entry through a lossy link, stranger, return after a crash and a closed world")
+	print("STEAM_LINK_OK lobby, friends list, invitation, entry through a lossy link, stranger, entry and return by a friend code, return after a crash and a closed world")
 	quit(0)
 
 ## The library exists only on Windows. A constant or variable named like one of its classes stops the script there, and the game closes after the opening film.
@@ -163,7 +177,36 @@ func _free_names() -> bool:
 				return false
 	return true
 
+func _codes() -> bool:
+	var random := RandomNumberGenerator.new()
+	random.seed = 11
+	for _index in 300:
+		var id := FriendCode.PERSON + maxi(1, random.randi())
+		var secret := random.randi_range(0, FriendCode.SECRETS - 1)
+		var code := FriendCode.make(id, secret)
+		if not _check(code.length() == 11 and FriendCode.read(code) == {"steam_id": id, "secret": secret}, "read back the code %s" % code):
+			return false
+		var spot := random.randi_range(0, 10)
+		if spot == FriendCode.GROUP:
+			continue
+		var typo := code
+		typo[spot] = FriendCode.SIGNS[(FriendCode.SIGNS.find(code[spot]) + random.randi_range(1, 31)) % 32]
+		if not _check(FriendCode.resembles(typo) and FriendCode.read(typo).is_empty(), "notice the mistake in %s, typed as %s" % [code, typo]):
+			return false
+	var sample := FriendCode.make(HOST, 1)
+	var sloppy := " %s " % sample.replace("-", "").to_lower().replace("0", "o").replace("1", "l")
+	if not _check(FriendCode.tidy(sloppy) == sample, "forgive small letters, look-alikes and a missing dash"):
+		return false
+	for address in ["", "192.168.0.12", "10.0.0.1", "10.0.0.1:5", "localhost", "my-server.net", "gaming-pc10", str(LOBBY)]:
+		if not _check(not FriendCode.resembles(address), "'%s' is not a code" % address):
+			return false
+	return _check(FriendCode.make(0, 1).is_empty() and FriendCode.make(HOST, FriendCode.SECRETS).is_empty(), "no code without an account")
+
 func _records() -> bool:
+	var code := FriendCode.make(HOST, 7)
+	LastServer.remember({"steam": code})
+	if not _check(LastServer.recall() == {"steam": code}, "remember the friend code"):
+		return false
 	LastServer.remember({"steam": str(LOBBY)})
 	if not _check(LastServer.recall() == {"steam": str(LOBBY)}, "remember the lobby without losing digits"):
 		return false
@@ -218,6 +261,70 @@ func _stranger() -> bool:
 	shared.accounts.erase(STRANGER)
 	return true
 
+## Guessing the secret is cut off after a few tries.
+func _guesser() -> bool:
+	var secret: int = FriendCode.read(host.links.steam.code).secret
+	var intruder := Account.new(STRANGER, shared)
+	var link: Node = host.links.steam
+	shared.loss = 0.0
+	for guess in SteamLink.WRONG_PASSES + 3:
+		var wrong := PackedByteArray([9, 9, 9, guess]) + SteamLink._pass_of((secret + 1 + guess) % FriendCode.SECRETS)
+		intruder.sendMessageToUser(HOST, wrong, 0, 0)
+		await create_timer(0.2).timeout
+	var tried: int = link._wrong_passes.get(STRANGER, {}).size()
+	intruder.sendMessageToUser(HOST, PackedByteArray([8, 8, 8, 8]) + SteamLink._pass_of(secret), 0, 0)
+	await create_timer(0.3).timeout
+	shared.loss = 0.05
+	var okay := _check(tried == SteamLink.WRONG_PASSES and not link._guests.has(STRANGER) and not link.api.accepted.has(STRANGER),
+		"stop listening after %d wrong codes, heard %d" % [SteamLink.WRONG_PASSES, tried])
+	shared.accounts.erase(STRANGER)
+	return okay
+
+## The friend is not in the Steam lobby. Typing the code into the address field is enough.
+func _friend_with_code() -> bool:
+	var code: String = host.links.steam.code
+	if not _check(host.pause_view.friend_code == code and guest.pause_view.friend_code.is_empty(), "only the host finds the code in the game menu"):
+		return false
+	var friend := _player("Friend", FRIEND)
+	var own := OwnProfiles.new()
+	friend.profiles = own
+	friend.menu.show_network_page()
+	var typo := code.left(-1) + ("0" if code[-1] != "0" else "2")
+	friend.menu.address.text = typo
+	friend.menu._submit_direct()
+	if not _check(not friend.joining and friend.menu.status.text == friend.message("steam_bad_code"), "point out a mistyped code at once"):
+		return false
+	friend.menu.address.text = code.to_lower()
+	friend.menu._submit_direct()
+	if not await _until(func() -> bool: return friend.menu.page == "lobby" and friend.menu.lobby_enter.visible, "the code leads into the lobby of the running world"):
+		return false
+	friend.links._enter_lobby_world()
+	if not await _until(func() -> bool: return not friend.frame.is_empty(), "the friend enters the world"):
+		return false
+	if not _check(not FRIEND in shared.lobbies[LOBBY].members and LastServer.recall() == {"steam": code}, "come in without the Steam lobby and remember the code") \
+			or not _check(friend.own_id != guest.own_id and host.session.simulation.sessions.size() == 3, "three people play together"):
+		return false
+	var hero: String = friend.own_id
+	# The game was cut off and starts again.
+	friend.session.close(false)
+	friend.links._stop_steam()
+	friend.get_parent().free()
+	friend = _player("Friend again", FRIEND)
+	friend.profiles = own
+	friend._rejoin()
+	if not await _until(func() -> bool: return not friend.frame.is_empty(), "return by the same code") \
+			or not _check(friend.own_id == hero, "the same hero returns by the code"):
+		return false
+	# The goodbye has to get through, or the host waits for the friend for half a minute.
+	shared.loss = 0.0
+	friend.session.close(false)
+	await create_timer(0.5).timeout
+	shared.loss = 0.05
+	friend.links._stop_steam()
+	friend.get_parent().free()
+	LastServer.remember({"steam": str(LOBBY)})
+	return await _until(func() -> bool: return host.session.simulation.sessions.size() == 2, "the host notices that the friend has left")
+
 func _crash_and_return() -> bool:
 	var hero: String = guest.own_id
 	if not _check(LastServer.recall() == {"steam": str(LOBBY)}, "remember where the guest played"):
@@ -234,10 +341,13 @@ func _crash_and_return() -> bool:
 		and _check(guest.own_id == hero and host.session.simulation.sessions.size() == 2, "the same hero continues")
 
 func _closed() -> bool:
+	var code: String = host.links.steam.code
 	guest.session.close()
 	guest.show_menu()
 	host.session.close(false)
 	host.show_menu()
+	if not _check(host.links.steam.code.is_empty() and host.pause_view.friend_code.is_empty() and not code.is_empty(), "the code ends with the world"):
+		return false
 	if not _check(shared.lobbies.is_empty() or not HOST in shared.lobbies[LOBBY].members, "the host leaves the lobby"):
 		return false
 	shared.lobbies.clear()

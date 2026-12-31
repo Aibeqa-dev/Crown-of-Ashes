@@ -11,6 +11,12 @@
 - На проверке. Ветка claude/atmosphere от main (4cae6eb), просьба Айбека 2026-12-31 «делай всё потом оптимизируй». Новые scripts/battle_traces.gd, wounded_guards.gd, raid_omens_3d.gd, battlefield_3d.gd, damp_ground.gd, проверка tests/atmosphere_smoke.gd и снимки tests/atmosphere_views.gd, звуки лая, смеха и напева. Затронуты raid_system, resident_priorities, worker_system, siege_engines, ruins, simulation, player_report, fog_of_war_manager, fireside_talk, world_voices, world_view_3d, forward_look_3d, mist.gdshader и документы.
 - Критерии: рог, факелы и лай до набега, жители без оружия прячутся; следы боя убирают через день; раненого можно поднять за минуту, погибший лежит в могиле с именем; туман только утром, пепел только у пожара. Протокол 87 и JSON v16 прежние, новые поля сохранения необязательны.
 - atmosphere_smoke проверяет бегство, следы, раненых, могилы и сохранение; `tests/atmosphere_views.gd` снимает факелы, поле боя, могилы, туман и пепел. Полный прогон без окна 135 из 136, gate_smoke отдельно прошла 3 раза из 3; с картинкой 3 из 3. Снимок мира для следующего гостя (облако, набег из 65 варваров, вместе с новыми полями) 1,61 → 1,49 мс, в тихий день 1,79 → 1,62 мс. Видеокарта после правок не измерена: на RTX 3050 раньше такие туман и отражённый свет экономили около 0,5 и 0,85 мс на кадр из 10,5.
+## CODE-122 · Вход по коду друга
+
+- На проверке. Ветка claude/friend-code от claude/new-menu (PR 121), просьба Айбека 2026-12-31. Новый scripts/friend_code.gd, затронуты steam_link, friend_links, last_server, launch_menu, pause_menu, client, проверки и документы.
+- Критерии: хозяин видит код в лобби и в меню игры; друг входит без лобби и дружбы в Steam; опечатка видна сразу; старый код не открывает новый мир; переподключение по коду работает; вход из списка друзей и по приглашению прежний. Протокол 87 и JSON v16 прежние.
+- steam_link_smoke на подменном Steam проверяет код, опечатки, вход третьего игрока, возврат, чужих и подбор кода; main_menu_smoke — что лобби помещается на экран. С настоящим Steam и двумя аккаунтами не проверялось.
+
 ## MENU-120 · Новое главное меню
 
 - На проверке. Ветка claude/new-menu от claude/remove-porthole (PR 119), просьба Айбека 2026-12-31, вид выбран им по макету. Затронуты launch_menu, menu_landscape, client, character_profiles, новые world_card, world_card_list и world_summary, проверки и CHANGELOG.
