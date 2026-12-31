@@ -119,7 +119,7 @@ func _light() -> void:
 
 	_environment.volumetric_fog_ambient_inject = lerpf(HAZE_GLOW, STORM_GLOW, weather.gale)
 
-	_environment.tonemap_exposure = lerpf(1.22, lerpf(0.95, 1.03, cloud), day) * (1.0 - 0.22 * weather.snow)
+	_environment.tonemap_exposure = lerpf(1.31, lerpf(0.95, 1.03, cloud), day) * (1.0 - 0.22 * weather.snow)
 	_environment.adjustment_contrast = lerpf(1.05, 1.10, day) + 0.03 * low_sun
 	_environment.adjustment_saturation = lerpf(0.92, 0.96, day)
 
