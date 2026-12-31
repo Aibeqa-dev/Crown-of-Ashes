@@ -5,6 +5,7 @@
 - На проверке. Ветка claude/edge-smoothing от main (4446b11), просьба Айбека 2026-12-31. Затронуты graphics_detail, forward_look_3d, settings_ui, world_view_3d (только MSAA запасного рендера), tests/graphics_detail_smoke и detail_speed. Протокол и сохранения не менялись.
 - Критерии: на «Высоких» нет лесенки и ряби на крышах на месте и на ходу; сглаживание выключается в настройках графики; старый client.cfg читается.
 - Полный прогон без окна 142 из 142; graphics_detail_smoke с отрисовкой проверяет все три значения и перенос старого файла настроек. Снимки одной улицы при движении камеры: чёрные точки на черепице есть без сглаживания и с SMAA, с FSR 2 их нет.
+
 ## FRIENDS-126 · Веселье с друзьями
 
 - Готово к проверке. Ветка claude/friends-fun поверх claude/atmosphere (PR 122), просьба Айбека 2026-12-31 «доделай сперва что ты предложил». Новые scripts/teamwork.gd (правила на сервере), teamwork_3d.gd и teamwork_pose_3d.gd (движения), проверка tests/friends_fun_smoke.gd и две игры рядом tests/friends_fun_view.gd. Затронуты fallen_heroes, wounded_guards, fortifications, fort_ladder_path, simulation, interaction, client, world_news, fallen_ui, settings_system, settings_ui, world_view_3d, network_system и документы.
