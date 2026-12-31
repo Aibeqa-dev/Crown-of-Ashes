@@ -1,5 +1,11 @@
 # Crown of Ashes — задачи и статус
 
+## WIN-125 · Победа и итоги партии
+
+- На проверке. Ветка claude/victory-and-results от claude/atmosphere (PR 122) и main (92913f6), просьба Айбека 2026-12-31. Новый scripts/chronicle.gd, затронуты game_over, game_over_screen, raid_rules, raid_scenarios, raid_bosses, siege_engines, raid_system, simulation, client, world_news. Протокол 88, сохранения v16.
+- Критерии: набег 30-го дня ведут все вожди; победа останавливает мир, пока кто-нибудь не решит играть дальше; итоги видны после победы и поражения; старые миры открываются.
+- victory_smoke проверяет расписание, штурм, итоги, сохранение и бесконечный режим; `tests/victory_view.gd` проводит две игры по сети через победу и поражение и снимает экраны.
+
 ## MOOD-119 · Атмосфера вокруг набегов
 
 - На проверке. Ветка claude/atmosphere от main (4cae6eb), просьба Айбека 2026-12-31 «делай всё потом оптимизируй». Новые scripts/battle_traces.gd, wounded_guards.gd, raid_omens_3d.gd, battlefield_3d.gd, damp_ground.gd, проверка tests/atmosphere_smoke.gd и снимки tests/atmosphere_views.gd, звуки лая, смеха и напева. Затронуты raid_system, resident_priorities, worker_system, siege_engines, ruins, simulation, player_report, fog_of_war_manager, fireside_talk, world_voices, world_view_3d, forward_look_3d, mist.gdshader и документы.

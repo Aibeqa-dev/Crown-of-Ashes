@@ -404,6 +404,8 @@ func _fill_card(card: WorldCard, world: Dictionary) -> void:
 	var words: Array[String] = [str(world.get("name", ""))]
 	if facts.has("day"):
 		words.append(_t("день %d", "day %d") % facts.day)
+		if facts.get("won", false):
+			words.append(_t("победа", "victory"))
 		if facts.over:
 			words.append(_t("деревня пала", "the village fell"))
 		elif facts.wave > 0:

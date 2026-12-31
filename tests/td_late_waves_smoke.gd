@@ -20,7 +20,7 @@ func _run_raid(wave: int, heroes: int, expected: int) -> void:
 	var ally := ""
 	if heroes == 2:
 		ally = sim.login(2, "4".repeat(48), "Archer")
-	var raid := Rules._schedule_at({"state": "scheduled", "id": "test-late-raid", "serial": wave, "wave": wave,
+	var raid := Rules._schedule_at({"state": "scheduled", "id": "test-late-raid", "serial": wave, "wave": wave, "won": true,
 		"target": "", "owner": "", "loot_pending": {}}, 19 * 60, (2 * wave - 1) * 1440)
 	sim.data.first_raid = raid
 	sim.calendar_offset = float(raid.due_at) - sim.clock + 0.2

@@ -301,6 +301,7 @@ func tend(player: Dictionary, id: String) -> String:
 			return "chest_no_room"
 		Pack.remove(player.bag, item, 1)
 		_finish(sim, event, "won")
+		sim.Chronicle.add(sim, sim.hero_id(player), "saved")
 		event.stays_until = maxf(float(event.until), sim.clock + TRADER_STAYS)
 		return "trader_tended"
 	return "trader_needs_bandage"

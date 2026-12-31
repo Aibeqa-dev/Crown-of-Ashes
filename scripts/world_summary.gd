@@ -73,6 +73,7 @@ static func facts_of(world: Dictionary) -> Dictionary:
 		"season": Calendar.season(time),
 		"wave": int(raid.get("wave", 1)) if raid is Dictionary and not raid.is_empty() else 0,
 		"over": over is Dictionary and not over.is_empty(),
+		"won": world.get("victory") is Dictionary,
 	}
 
 ## "Сегодня, 18:40", "Вчера, 23:15", "28 декабря". `now` and `time` are Unix seconds, `shift` is the local time in minutes from UTC.
