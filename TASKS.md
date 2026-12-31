@@ -1,5 +1,11 @@
 # Crown of Ashes — задачи и статус
 
+## NATURE-114 · Реалистичный лес
+
+- На проверке. Ветка codex/114-nature-forest поверх codex/111-nature-ground (PR 112) и main (3033e81). Затронуты make_trees.py, leaves.py, plants.py, scans.py, модели деревьев и подлеска, foliage.gdshader, world_models_3d, world_terrain_3d, edge_hills, nature_views, terrain_relief_smoke и документы.
+- Критерии: дубы, липы, берёзы, ели, сосны и сухие стволы разных форм; пни, упавшие стволы, кусты и папоротник не мешают ходить и строить; кадр не дороже прежнего больше чем на несколько процентов. Правила, протокол 87 и JSON v16 прежние.
+- terrain_relief_smoke проверяет место всего подлеска и обоих концов упавшего ствола; `tests/nature_views.gd --only=wood,deep_wood,wood_winter` снимает лес.
+
 ## LADDER-036 · Лестница у любого забора
 
 - На проверке. Ветка claude/ladder-any-fence от main (7013831). Затронуты fortifications, building_actions, simulation (post_wall_guard), client, network_system, проверки и документы.
@@ -357,3 +363,5 @@
 - [x] Рывок на лестнице стены (просьба Айбека 2026-12-31). Ветка `claude/ladder-settle` от `claude/build-0.1.31`. Затронуты `scripts/world_view_3d.gd` и `tests/fort_ladder_view_smoke.gd`. Земля под новой стеной выравнивается в фоне и меняла высоту рывком на 0,27 прямо во время подъёма. Теперь герой догоняет новую высоту плавно. `fort_ladder_view_smoke` на прежнем коде падает, с правкой проходит 5 раз из 5.
 
 - [x] Проверка лестницы на заборе (просьба Айбека 2026-12-31). Ветка `codex/115-ladder-check` от `main`. Затронут только `tests/fortifications_smoke.gd`, игра не менялась. Проверка сохраняла мир, пока герой на лестнице, а первая игра шла дальше и через 1,6 с записывала в тот же файл мир, где герой уже наверху. Если эта запись успевала раньше чтения, проверка падала. Теперь она читает копию файла, снятую посреди подъёма. На прежней проверке с дождавшейся записью сбой 3 из 3, с правкой 3 из 3 проходит; под нагрузкой 32 из 32.
+
+- [ ] 111 · реалистичная природа, шаги 1 и 2 из 5: земля и трава (просьба Айбека 2026-12-31). Ветка `codex/111-nature-ground` от `main` после PR 110. Затронуты `art/nature/ground_*.jpg`, `art/nature/landscape.gdshaderinc`, `art/forge/ground.py`, `art/forge/scans.py`, `GraphicsOverhaul/Terrain/overhaul_ground.gdshader`, `GraphicsOverhaul/Vegetation/overhaul_grass.gdshader`, `scripts/world_terrain_3d.gd`, `tests/nature_views.gd`. Протокол 86 и сохранения прежние. Дальше по списку: лес, берега и скалы, цвет.

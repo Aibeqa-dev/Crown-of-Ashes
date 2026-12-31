@@ -83,7 +83,8 @@ void fragment() {
 			discard;
 		}
 	}
-	vec4 leaf = texture(leaf_tex, UV);
+	// A slightly sharper mipmap keeps single leaves apart from the game camera.
+	vec4 leaf = texture(leaf_tex, UV, -0.6);
 	// Mipmaps thin the leaves out, so distant ones get their coverage back.
 	vec2 texels = UV * vec2(textureSize(leaf_tex, 0));
 	float lod = log2(max(1.0, max(length(dFdx(texels)), length(dFdy(texels)))));

@@ -28,11 +28,20 @@ const SIDE := CHUNK_SIZE + 2 * MARGIN + 1
 const HALF := Vector2(0.5, 0.5)
 const MAX_RELIEF_HEIGHT := 4.0
 const GRASS_PER_CELL := 14
+## Steps between the passes over a cell. They fill it evenly after any number of passes.
+const GRASS_STEP := Vector2(0.754878, 0.569840)
 const BENT_BLADES := 7
 const SHORT_BLADES := 9
 # Keep in step with ICE_SIDE in overhaul_water.gdshader.
 const ICE_SIDE := 64
-const UNDERGROWTH := ["fern", "bush", "flowers", "tall_grass", "pebbles"]
+const UNDERGROWTH := ["fern", "bush", "shrub", "nettle", "sapling", "flowers", "tall_grass", "pebbles", "old_stump", "fallen_log", "old_log"]
+## Undergrowth that is tall or heavy enough for its shadow to show.
+const SHADED := ["bush", "shrub", "sapling", "old_stump", "fallen_log", "old_log"]
+## Half the length of a fallen trunk in cells, and how far the ground under it may bulge.
+const LOG_HALF := 0.85
+const LOG_BULGE := 0.06
+## Directions that a trunk tries before it gives the place up.
+const LOG_ATTEMPTS := 5
 ## Open pits. The rows of points around the middle of the cell go down, and the model of the pit lines the hole.
 const PIT_DEPTH := 0.80
 ## How deep somebody in the pit stands, and how far from the middle its walls begin and end.
@@ -979,7 +988,16 @@ func _plant_buffers(origin: Vector2i, bed: PackedFloat32Array, fields: Array[Pac
 				_plant(buffers.fern, bed, cell, rng, 2, 0.30 + 0.45 * wood, 0.46, 0.7, 1.1, 0.34)
 				continue
 			_plant(buffers.fern, bed, cell, rng, 2, 0.42 * wood, 0.45, 0.65, 1.15)
-			_plant(buffers.bush, bed, cell, rng, 1, 0.16 * wood + 0.10 * smoothstep(0.12, 0.40, patch), 0.35, 0.55, 0.95)
+			_plant(buffers.bush, bed, cell, rng, 1, 0.17 * wood + 0.08 * smoothstep(0.12, 0.40, patch), 0.35, 0.60, 1.0)
+			_plant(buffers.shrub, bed, cell, rng, 1, 0.16 * wood + 0.05 * smoothstep(0.12, 0.40, -patch), 0.35, 0.65, 1.15)
+			_plant(buffers.nettle, bed, cell, rng, 2, 0.45 * wood * smoothstep(0.05, 0.35, -bloom), 0.45, 0.65, 1.1)
+			_plant(buffers.sapling, bed, cell, rng, 1, 0.14 * wood * wood, 0.40, 0.55, 1.25)
+			_plant(buffers.old_stump, bed, cell, rng, 1, 0.08 * wood * wood, 0.30, 0.75, 1.15)
+			if rng.randf() < 0.17 * wood * wood:
+				var log_buffer: PackedFloat32Array = buffers.fallen_log if rng.randf() < 0.55 else buffers.old_log
+				for attempt in LOG_ATTEMPTS:
+					if _lay_log(log_buffer, origin, bed, fields, pads, cell, rng):
+						break
 			_plant(buffers.tall_grass, bed, cell, rng, 3, 0.85 * smoothstep(0.02, 0.34, patch) + 0.04, 0.48, 0.6, 1.1)
 			_plant(buffers.flowers, bed, cell, rng, 3, 0.75 * smoothstep(0.24, 0.42, bloom) * (1.0 - wood), 0.48, 0.6, 1.0)
 			_plant(buffers.pebbles, bed, cell, rng, 1, 0.05, 0.45, 0.7, 1.4)
@@ -1001,6 +1019,33 @@ func _plant(buffer: PackedFloat32Array, bed: PackedFloat32Array, cell: Vector2, 
 			0.0, size, 0.0, height - 0.012,
 			-turn.y, 0.0, turn.x, at.y]))
 
+# A fallen trunk needs free ground under its whole length: no road, water, building, find or standing tree.
+func _lay_log(buffer: PackedFloat32Array, origin: Vector2i, bed: PackedFloat32Array, fields: Array[PackedColorArray], pads: Dictionary,
+		cell: Vector2, rng: RandomNumberGenerator) -> bool:
+	var along := Vector2.from_angle(rng.randf() * TAU)
+	var size := rng.randf_range(0.8, 1.15)
+	var heights := PackedFloat32Array()
+	for step: float in [-1.0, 0.0, 1.0]:
+		var at := cell + along * LOG_HALF * size * step
+		var place := Vector2i(at.round())
+		var i := (place.y + MARGIN) * SIDE + place.x + MARGIN
+		if fields[0][i].r > 0.20 or fields[1][i] != Color(0.0, 0.0, 0.0, 0.0) or pads.has(origin + place) \
+				or not _has_turf(origin + place):
+			return false
+		heights.append(_sample(bed, at))
+	var rise := (heights[2] - heights[0]) * 0.5
+	if minf(heights[0], heights[2]) < WATER_LEVEL + 0.09 or absf((heights[0] + heights[2]) * 0.5 - heights[1]) > LOG_BULGE:
+		return false
+	var lie := Basis(Vector3(along.x, rise / (LOG_HALF * size), along.y).normalized(), Vector3.UP, Vector3.ZERO)
+	lie.z = lie.x.cross(Vector3.UP).normalized()
+	lie.y = lie.z.cross(lie.x)
+	lie = lie.scaled(Vector3.ONE * size)
+	buffer.append_array(PackedFloat32Array([
+		lie.x.x, lie.y.x, lie.z.x, cell.x,
+		lie.x.y, lie.y.y, lie.z.y, heights[1] - 0.012,
+		lie.x.z, lie.y.z, lie.z.z, cell.y]))
+	return true
+
 func _add_plants(chunk: MeshInstance3D, buffers: Dictionary) -> void:
 	for id: String in buffers:
 		if buffers[id].is_empty() or not _plants.has(id):
@@ -1014,7 +1059,7 @@ func _add_plants(chunk: MeshInstance3D, buffers: Dictionary) -> void:
 		field.name = "Plants_" + id
 		field.multimesh = plants
 		field.material_override = _plants[id][1]
-		if id != "bush":
+		if id not in SHADED:
 			field.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_show_grass(field)
 		chunk.add_child(field)
@@ -1024,39 +1069,44 @@ func _grass_buffer(origin: Vector2i, bed: PackedFloat32Array, fields: Array[Pack
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([_noise.seed, origin / CHUNK_SIZE, "meadow"])
 	var meadow: Array[Vector2i] = []
+	var shifts := PackedVector2Array()
 	for z in CHUNK_SIZE:
 		for x in CHUNK_SIZE:
 			var i := (z + MARGIN) * SIDE + x + MARGIN
 			var layer := fields[0][i]
 			var details := fields[1][i]
 			# Finds lying on the ground stay in the open. Trees may stand in grass.
-			if layer.r > 0.30 or layer.g > 0.16 or maxf(details.r, details.g) > 0.0 \
+			if layer.r > 0.30 or layer.g > 0.16 \
 					or (details.a > 0.0 and details.b == 0.0) or pads.has(origin + Vector2i(x, z)) \
 					or not _has_turf(origin + Vector2i(x, z)):
 				continue
 			meadow.append(Vector2i(x, z))
+			shifts.append(Vector2(rng.randf(), rng.randf()))
 	var across := CHUNK_SIZE / GRASS_PATCH
 	var buffers: Array[PackedFloat32Array] = []
 	for patch in across * across:
 		buffers.append(PackedFloat32Array())
 	# Each pass covers the whole chunk, so a lower quality can draw only the first passes.
 	for layer_index in GRASS_PER_CELL:
-		for cell in meadow:
-			var at := Vector2(cell) + Vector2(rng.randf() - 0.5, rng.randf() - 0.5)
-			var density := 0.70 + _noise.get_noise_2dv((Vector2(origin) + at) * 0.6)
+		for index in meadow.size():
+			var cell := meadow[index]
+			var at := Vector2(cell) + (shifts[index] + GRASS_STEP * layer_index).posmod(1.0) - HALF
+			var density := 0.92 + 0.6 * _noise.get_noise_2dv((Vector2(origin) + at) * 0.6)
 			if rng.randf() > density:
 				continue
 			var height := _sample(bed, at)
 			if height < WATER_LEVEL + 0.09:
 				continue
 			var shade := fields[0][(cell.y + MARGIN) * SIDE + cell.x + MARGIN]
-			var size := rng.randf_range(0.11, 0.21) * (0.75 + 0.5 * density)
+			# Both shares of the cart tracks in one number: whole fifteenths of one and nine tenths of the other.
+			var road := _blend(fields[1], at + Vector2.ONE * MARGIN)
+			var size := rng.randf_range(0.11, 0.21) * (0.60 + 0.5 * density)
 			var turn := Vector2.from_angle(rng.randf() * TAU) * size
 			buffers[cell.y / GRASS_PATCH * across + cell.x / GRASS_PATCH].append_array(PackedFloat32Array([
 				turn.x, 0.0, turn.y, at.x,
 				0.0, size, 0.0, height - 0.008,
 				-turn.y, 0.0, turn.x, at.y,
-				shade.a, shade.b, rng.randf(), 1.0]))
+				shade.a, shade.b, rng.randf(), roundf(road.r * 15.0) + 0.9 * road.g]))
 	return buffers
 
 func _has_turf(cell: Vector2i) -> bool:
