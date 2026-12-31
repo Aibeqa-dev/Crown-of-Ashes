@@ -3813,6 +3813,18 @@ func _survey_snapshot(id: String, player: Dictionary, owner: String) -> Dictiona
 	var bounds := Fog.snapshot_bounds(world, center)
 	return {"bounds": bounds, "sight": sight, "explored": Fog.chunks_in(history, bounds)}
 
+## People of a settlement without its fighters, also those who are still on the way.
+func population(owner: String) -> int:
+	return data.npcs.values().filter(func(npc: Dictionary) -> bool: return npc.owner == owner and not npc.has("fighter")).size()
+
+## How many people live in each house.
+func beds_taken() -> Dictionary:
+	var taken := {}
+	for npc: Dictionary in data.npcs.values():
+		var home := str(npc.get("home", ""))
+		taken[home] = int(taken.get(home, 0)) + 1
+	return taken
+
 func _clan_summary(owner: String) -> Dictionary:
 	var clan := clan_of(owner)
 	if clan.is_empty():
@@ -3879,38 +3891,18 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 		result.trench_plan = trenches.plan_list()
 	if not river.plan.is_empty():
 		result.river = river.public(self)
-	var strikes := storms.visible_strikes(point)
-	if not strikes.is_empty():
-		result.strikes = strikes
-	var friends := _friends_of(id)
-	if not friends.is_empty():
-		result.friends = friends
-	var killed := nearby_slain(point)
-	if not killed.is_empty():
-		result.slain = killed
-	var lying := fallen.overview(self)
-	if not lying.is_empty():
-		result.fallen = lying
-	var needs := _player_needs(player, Calendar.is_night(result.calendar_time) or Winter.is_harsh(self), true)
-	if not needs.is_empty():
-		result.needs = needs
-	var sites := Sites.known(self, explored, sight)
-	if not sites.is_empty():
-		result.sites = sites
+	_tell(result, "strikes", storms.visible_strikes(point))
+	_tell(result, "friends", _friends_of(id))
+	_tell(result, "slain", nearby_slain(point))
+	_tell(result, "fallen", fallen.overview(self))
+	_tell(result, "needs", _player_needs(player, Calendar.is_night(result.calendar_time) or Winter.is_harsh(self), true))
+	_tell(result, "sites", Sites.known(self, explored, sight))
 	result.places = Places.known(self, func(cell: Vector2i) -> bool: return Fog.is_in_sight(cell, sight))
 	result.boons = data.get("boons", {})
-	var village := Village.known(self, func(cell: Vector2i) -> bool: return Fog.is_in_sight(cell, sight))
-	if not village.is_empty():
-		result.village = village
-	var shrines: Dictionary = rescue.spirits.overview(self, point, rescue.CAMP_MARK_RANGE)
-	if not shrines.is_empty():
-		result.shrines = shrines
-	var events := map_events.overview()
-	if not events.is_empty():
-		result.events = events
-	var refugees := newcomers.overview()
-	if not refugees.is_empty():
-		result.refugees = refugees
+	_tell(result, "village", Village.known(self, func(cell: Vector2i) -> bool: return Fog.is_in_sight(cell, sight)))
+	_tell(result, "shrines", rescue.spirits.overview(self, point, rescue.CAMP_MARK_RANGE))
+	_tell(result, "events", map_events.overview())
+	_tell(result, "refugees", newcomers.overview())
 	if newcomers.repair_share(owner) < 1.0:
 		result.repair_share = newcomers.repair_share(owner)
 	var draw := _active_bow_draw(player, intents[id])
@@ -4039,6 +4031,11 @@ func _is_told(kind: String) -> bool:
 	if not _told_kinds.has(kind):
 		_told_kinds[kind] = kind in STATION_KINDS or kind in UNLIMITED_STORAGE_TYPES or kind in [Homes.HOUSE, "warning_sign"] or Pack.is_workstation(kind)
 	return _told_kinds[kind]
+
+## Leaves out what has nothing to tell, so that the network does not carry empty fields.
+static func _tell(result: Dictionary, field: String, value: Variant) -> void:
+	if not value.is_empty():
+		result[field] = value
 
 ## Everyone plays on one team, so the map shows the other players wherever they are.
 func _friends_of(id: String) -> Dictionary:

@@ -6,6 +6,7 @@ extends RefCounted
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const Village = preload("res://scripts/lost_village.gd")
+const Priorities = preload("res://scripts/resident_priorities.gd")
 const Drifts = preload("res://scripts/snow_drifts.gd")
 
 const TO_FIRE := "to_fire"
@@ -78,11 +79,7 @@ func leave(id: String, npc: Dictionary) -> void:
 	if not npc.has("rest"):
 		return
 	npc.erase("rest")
-	if npc.get("job_status", "") in STATUSES:
-		npc.job_status = "idle"
-		npc.job_detail = ""
-	if npc.get("state", "") in STATUSES:
-		npc.state = "idle"
+	Priorities.stand_down(npc, STATUSES)
 
 ## Returns whether the resident rests now. Otherwise the work goes on.
 func tick(sim: RefCounted, workers: RefCounted, id: String, npc: Dictionary, interval: float) -> bool:
@@ -264,7 +261,7 @@ func _follow(sim: RefCounted, id: String, npc: Dictionary, plan: Dictionary, int
 		if not sim.can_move(next) or sim.navigation_blockers().has(Vector2i(next)):
 			# A gate has closed or a wall has risen on the way.
 			plan.kind = ""
-			_status(npc, TO_BED if to_bed else TO_FIRE)
+			Priorities.status(npc, TO_BED if to_bed else TO_FIRE)
 			return
 		var step := here.move_toward(next, interval * sim.snow_speed(id, WALK_SPEED) * sim.Wind.pace(next - here, sim.wind))
 		npc.x = step.x
@@ -272,24 +269,17 @@ func _follow(sim: RefCounted, id: String, npc: Dictionary, plan: Dictionary, int
 		if not plan.path.is_empty() and step.is_equal_approx(next):
 			plan.path.pop_front()
 		npc.rest = {}
-		_status(npc, TO_BED if to_bed else TO_FIRE)
+		Priorities.status(npc, TO_BED if to_bed else TO_FIRE)
 		return
 	if to_bed:
 		npc.rest = {"indoors": plan.kind == "bed"}
-		_status(npc, SLEEPING)
+		Priorities.status(npc, SLEEPING)
 		return
 	var fire := _point(sim.data.buildings[plan.id])
 	npc.rest = {"x": fire.x, "y": fire.y}
-	_status(npc, AT_FIRE)
+	Priorities.status(npc, AT_FIRE)
 	var morale := float(npc.get("morale", 50.0))
 	npc.morale = maxf(morale, minf(HIGH_SPIRITS, morale + COMFORT * interval))
-
-static func _status(npc: Dictionary, value: String) -> void:
-	npc.state = value
-	npc.job_status = value
-	npc.job_detail = ""
-	npc.working = false
-	npc.swing = false
 
 static func _point(record: Dictionary) -> Vector2:
 	return Vector2(float(record.x), float(record.y))

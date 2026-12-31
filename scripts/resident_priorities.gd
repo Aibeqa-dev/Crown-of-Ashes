@@ -56,11 +56,7 @@ func clear(id: String, npc: Dictionary) -> void:
 	routes.erase(id)
 	npc.erase("priority")
 	npc.erase("priority_target")
-	if npc.get("job_status", "") in STATUSES:
-		npc.job_status = "idle"
-		npc.job_detail = ""
-	if npc.get("state", "") in STATUSES:
-		npc.state = "idle"
+	stand_down(npc, STATUSES)
 
 func enter(id: String, npc: Dictionary, priority: String) -> void:
 	if npc.get("priority") == priority:
@@ -307,6 +303,14 @@ static func status(npc: Dictionary, value: String) -> void:
 	npc.job_detail = ""
 	npc.working = false
 	npc.swing = false
+
+## Forgets one of these occupations, so that the resident is free for the next one.
+static func stand_down(npc: Dictionary, occupations: Array) -> void:
+	if npc.get("job_status", "") in occupations:
+		npc.job_status = "idle"
+		npc.job_detail = ""
+	if npc.get("state", "") in occupations:
+		npc.state = "idle"
 
 static func open_cell(sim: RefCounted, cell: Vector2i) -> bool:
 	return not sim.navigation_blockers().has(cell) and sim.can_move(Vector2(cell))

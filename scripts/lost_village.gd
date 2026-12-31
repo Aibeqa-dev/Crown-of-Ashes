@@ -203,7 +203,7 @@ static func _free(sim: RefCounted, place: Dictionary) -> void:
 
 static func _welcome(sim: RefCounted, place: Dictionary) -> void:
 	var owner: String = sim.SHARED_OWNER
-	var room: int = int(Clans.bonus(sim.clan_of(owner), "residents", Clans.BASE_RESIDENTS)) - _population(sim, owner)
+	var room: int = int(Clans.bonus(sim.clan_of(owner), "residents", Clans.BASE_RESIDENTS)) - sim.population(owner)
 	for index in mini(SETTLERS, room):
 		var home := free_house(sim, owner, true)
 		if home.is_empty():
@@ -216,15 +216,9 @@ static func _welcome(sim: RefCounted, place: Dictionary) -> void:
 		}
 	place.settlers = mini(SETTLERS, maxi(0, room))
 
-static func _population(sim: RefCounted, owner: String) -> int:
-	return sim.data.npcs.values().filter(func(npc: Dictionary) -> bool: return npc.owner == owner and not npc.has("fighter")).size()
-
 ## A finished house with a bed to spare, at the post or in the main village.
 static func free_house(sim: RefCounted, owner: String, at_post: bool) -> String:
-	var taken := {}
-	for npc: Dictionary in sim.data.npcs.values():
-		var home := str(npc.get("home", ""))
-		taken[home] = int(taken.get(home, 0)) + 1
+	var taken: Dictionary = sim.beds_taken()
 	for id: String in sim.by_owner.get(owner, []):
 		var building: Dictionary = sim.data.buildings[id]
 		if building.type == "house" and float(building.progress) >= 100.0 and is_near(sim, sim.position(building)) == at_post \
