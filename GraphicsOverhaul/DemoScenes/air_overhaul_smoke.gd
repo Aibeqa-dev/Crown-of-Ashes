@@ -19,6 +19,9 @@ func _run() -> void:
 		_check(maxf(absf(grey.r - grey.g), absf(grey.b - grey.g)) < 0.035, "the palette tints grey")
 	var grass := AirOverhaul.grade(Color(0.25, 0.60, 0.15))
 	_check(grass.r > 0.30 and grass.g < 0.60, "the green stays as it was")
+	_check(grass.s < Color(0.25, 0.60, 0.15).s * 0.80, "the green is still bright")
+	for bright: Color in [Color(0.75, 0.10, 0.08), Color(1.0, 0.55, 0.15)]:
+		_check(AirOverhaul.grade(bright).s > bright.s * 0.95, "blood or fire turns pale")
 	_check(AirOverhaul.grade(Color(0.8, 0.5, 0.3)).is_equal_approx(Color(0.8, 0.5, 0.3)) or absf(AirOverhaul.grade(Color(0.8, 0.5, 0.3)).r - 0.8) < 0.03, "skin changes its color")
 	_view = load("res://World3D.tscn").instantiate()
 	root.add_child(_view)

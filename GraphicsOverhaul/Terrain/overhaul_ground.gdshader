@@ -286,6 +286,8 @@ void fragment() {
 			NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(lean.x, 0.0, -lean.y, 0.0)).xyz);
 		}
 	}
+	// Clay and sand are as pale and cold as the grass around them.
+	tone = mix(tone, dot(tone, vec3(0.25, 0.65, 0.10)) * vec3(0.96, 0.97, 0.94), 0.17);
 	tone = pigment(tone);
 #if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 	if (ground_cover) {

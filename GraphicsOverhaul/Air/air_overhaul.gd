@@ -66,8 +66,8 @@ func _process(delta: float) -> void:
 	_environment.fog_depth_end = middle + reach * 1.25
 	# A close view shows a yard and not a landscape.
 	var wide := smoothstep(6.0, 16.0, _camera.size)
-	var haze := Color(0.055, 0.075, 0.125).lerp(Color(0.46, 0.54, 0.60), risen).lerp(Color(0.62, 0.50, 0.40), low_sun * 0.75) \
-		.lerp(Color(0.40, 0.45, 0.50), cloud * risen)
+	var haze := Color(0.055, 0.075, 0.125).lerp(Color(0.36, 0.43, 0.50), risen).lerp(Color(0.52, 0.44, 0.39), low_sun * 0.75) \
+		.lerp(Color(0.37, 0.42, 0.48), cloud * risen)
 	_environment.fog_light_color = haze
 	# Rain and storms already bring their own haze.
 	_environment.fog_density = HAZE * wide * lerpf(0.4, 1.0, risen) * (1.0 - 0.6 * cloud) * (1.0 - 0.5 * weather.gale)
@@ -136,7 +136,7 @@ func _place_beams() -> void:
 		beams.set_instance_transform(index, Transform3D(Basis.IDENTITY, _view._ground(at)))
 		beams.set_instance_color(index, Color(float(seed_value / 90000 % 1000) / 1000.0, 0.0, 0.0))
 
-## One palette: grass leans to olive, water to slate, shadows to blue and lights to straw.
+## One palette: grass leans to a grey olive, water to slate, shadows to blue. Fire, blood and skin keep their colors.
 static func _mix_palette() -> ImageTexture3D:
 	var slices: Array[Image] = []
 	for b in LUT_SIDE:
@@ -159,10 +159,10 @@ static func grade(color: Color) -> Color:
 	var to := from
 	# Poison green turns to olive and loses some of its strength.
 	to = to.lerp(Vector3(to.x + 0.35 * (to.y - to.x), to.y * 0.96, to.z), 0.55 * green)
-	to = to.lerp(Vector3.ONE * light, 0.16 * green + 0.14 * blue)
-	# Shadows take the blue of the sky, lights the straw of the sun. Grey in the middle stays grey.
+	to = to.lerp(Vector3.ONE * light, 0.24 * green + 0.24 * blue)
+	# Shadows take the blue of the sky, lights stay pale. Grey in the middle stays grey.
 	var shade := 1.0 - smoothstep(0.0, 0.42, light)
 	var glare := smoothstep(0.45, 1.0, light)
-	to += Vector3(-0.008, 0.001, 0.014) * shade * smoothstep(0.0, 0.08, light)
-	to += Vector3(0.016, 0.006, -0.022) * glare * (1.0 - smoothstep(0.92, 1.0, light))
+	to += Vector3(-0.008, 0.001, 0.010) * shade * smoothstep(0.0, 0.08, light)
+	to += Vector3(0.004, 0.003, -0.004) * glare * (1.0 - smoothstep(0.92, 1.0, light))
 	return Color(clampf(to.x, 0.0, 1.0), clampf(to.y, 0.0, 1.0), clampf(to.z, 0.0, 1.0))

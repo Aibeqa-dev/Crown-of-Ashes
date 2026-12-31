@@ -241,12 +241,12 @@ void fragment() {
 	float facing = clamp(dot(world_normal, water_view), 0.0, 1.0);
 	float reflection = 0.04 + 0.96 * pow(1.0 - facing, 3.6);
 
-	vec3 deep = mix(vec3(0.030, 0.072, 0.074), vec3(0.046, 0.098, 0.092), broad.r);
-	vec3 body = mix(vec3(0.115, 0.190, 0.158), deep, open_water);
+	vec3 deep = mix(vec3(0.028, 0.058, 0.064), vec3(0.042, 0.078, 0.080), broad.r);
+	vec3 body = mix(vec3(0.105, 0.152, 0.136), deep, open_water);
 	// A snowy sky and banks keep the water from turning black.
 	body += vec3(0.055, 0.070, 0.085) * snow;
 	vec3 mirrored = reflect(-water_view, world_normal);
-	vec3 sky = mix(vec3(0.48, 0.56, 0.58), vec3(0.22, 0.33, 0.40), clamp(mirrored.y, 0.0, 1.0));
+	vec3 sky = mix(vec3(0.39, 0.45, 0.48), vec3(0.165, 0.235, 0.285), clamp(mirrored.y, 0.0, 1.0));
 	sky = mix(sky, vec3(0.32, 0.36, 0.39), 0.7 * max(rain, snow));
 	vec3 tone = mix(body, sky, clamp(reflection * 1.9, 0.0, 0.8));
 
