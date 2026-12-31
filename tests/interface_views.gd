@@ -57,9 +57,7 @@ func _shot(id: String, frames := 6) -> void:
 
 func _menus() -> void:
 	await _shot("menu")
-	client.menu.show_worlds("solo", client.profiles.list_worlds("solo"))
-	client.menu.world_list.select(0)
-	client.menu._refresh_controls()
+	client.menu.show_worlds(client.profiles.list_worlds("continue"))
 	await _shot("worlds")
 	client.menu._request_delete(client.menu.worlds[0])
 	await _shot("dialog")

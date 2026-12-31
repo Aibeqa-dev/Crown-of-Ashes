@@ -589,6 +589,8 @@ func _sync_preferences() -> void:
 		inventory_view.set_bindings(key_labels)
 		hero_view.set_bindings(key_labels)
 		_update_starter_hint()
+	if is_instance_valid(menu):
+		menu.backdrop.set_motion(not prefs.reduce_motion)
 	if is_instance_valid(view):
 		view.set_display_preferences(prefs.effects, prefs.reduce_motion, key_labels.interact, prefs.merged({"world_share": settings.world_share()}))
 
@@ -664,7 +666,8 @@ func show_menu(reason := "") -> void:
 		menu.character_confirmed.connect(_character_confirmed)
 		menu.world_requested.connect(_world_requested)
 		menu.world_delete_requested.connect(_delete_world)
-		menu.continue_requested.connect(_show_saved_worlds)
+		menu.continue_requested.connect(_continue_world)
+		menu.worlds_requested.connect(_show_saved_worlds)
 		menu.rejoin_requested.connect(_rejoin)
 		menu.server_requested.connect(links._reserve_server)
 		menu.lobby_enter_requested.connect(links._enter_lobby_world)
@@ -677,7 +680,8 @@ func show_menu(reason := "") -> void:
 		menu.language_changed.connect(change_language)
 		menu.settings_requested.connect(_open_settings)
 		menu.exit_requested.connect(_quit_client)
-	menu.set_continue_available(not profiles.list_worlds("continue").is_empty())
+		menu.backdrop.set_motion(not settings.values.reduce_motion)
+	menu.set_worlds(profiles.list_worlds("continue"))
 	menu.set_rejoin_available(not LastServer.recall().is_empty())
 	menu.show_title_screen()
 	menu.set_status(reason, false)
@@ -707,7 +711,7 @@ func _open_game_mode(mode: String) -> void:
 		return
 	if mode == "solo":
 		stop_discovery()
-		menu.show_worlds("solo", profiles.list_worlds("solo"))
+		menu.show_new_world(profiles.preferred_character(mode).name, loc("Мир %d", "World %d") % (profiles.list_worlds("solo").size() + 1))
 	elif mode == "network":
 		_show_network_setup()
 
@@ -731,10 +735,19 @@ func _character_confirmed(mode: String, values: Dictionary) -> void:
 	menu.return_from_character()
 	if next_action.is_valid():
 		next_action.call()
+	elif mode == "solo":
+		menu.set_hero(chosen.name)
 
 func _show_saved_worlds() -> void:
 	stop_discovery()
-	menu.show_worlds("continue", profiles.list_worlds("continue"))
+	menu.show_worlds(profiles.list_worlds("continue"))
+
+func _continue_world(id: String) -> void:
+	var record := profiles.saved_world(id)
+	if record.is_empty():
+		menu.set_status(message("world_missing"), false)
+		return
+	_world_requested(record.mode, id, record.title)
 
 func _delete_world(id: String) -> void:
 	if joining or not pending_host.is_empty():
@@ -743,12 +756,8 @@ func _delete_world(id: String) -> void:
 	if result != OK:
 		menu.set_status(loc("Не удалось удалить мир.", "Could not delete the world."), false)
 		return
-	menu.set_continue_available(not profiles.list_worlds("continue").is_empty())
-	if menu.page == "network":
-		menu.worlds = profiles.list_worlds("continue")
-		_show_network_setup()
-	else:
-		menu.show_worlds(menu.world_mode, profiles.list_worlds(menu.world_mode))
+	menu.set_worlds(profiles.list_worlds("continue"))
+	_show_saved_worlds()
 	menu.set_status(loc("Мир удалён из списка.", "The world was removed from the saved list."), false)
 
 func _world_requested(mode: String, id: String, title: String) -> void:
