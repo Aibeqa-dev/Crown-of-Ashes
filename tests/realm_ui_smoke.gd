@@ -261,10 +261,10 @@ func _check_menu(stage: Control, language: String) -> void:
 	var menu := Menu.new()
 	stage.add_child(menu)
 	menu.setup(language)
-	menu.set_continue_available(true)
+	menu.set_worlds([{"id": "a", "title": "Realm", "name": "Alexandra", "mode": "solo"}])
 	await process_frame
 	await process_frame
-	_check(menu.play_button.text == ("Играть" if language == "ru" else "Play"), "menu language " + language)
+	_check(menu.play_button.text == ("Новая игра" if language == "ru" else "New game"), "menu language " + language)
 	_check(menu.title_page.get_rect().end.y <= stage.size.y, "title controls fit " + language)
 	menu.show_network_setup([], PackedStringArray(["127.0.0.1"]), 24680)
 	var requests: Array = []

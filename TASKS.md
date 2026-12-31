@@ -1,5 +1,11 @@
 # Crown of Ashes — задачи и статус
 
+## MENU-120 · Новое главное меню
+
+- На проверке. Ветка claude/new-menu от claude/remove-porthole (PR 119), просьба Айбека 2026-12-31, вид выбран им по макету. Затронуты launch_menu, menu_landscape, client, character_profiles, новые world_card, world_card_list и world_summary, проверки и CHANGELOG.
+- Критерии: последний мир открывается с первой кнопки, на карточках день, волна и дата; сперва персонаж, потом мир; герой на фоне не закрыт; все страницы помещаются на экран на двух языках. Протокол 87 и JSON v16 прежние.
+- main_menu_smoke проверяет порядок миров, карточки, кнопки, даты и размер страниц; character_ui_smoke проходит меню от начала до сетевой игры; `tests/menu_views.gd` снимает страницы.
+
 ## SOUND-118 · Птицы слышны только в пролёте стаи
 
 - На проверке. Ветка claude/no-birdsong от main (7ce2967), просьба Айбека 2026-12-31. Затронуты scripts/world_weather.gd, scripts/world_sounds_3d.gd, scripts/world_view_3d.gd, новые scripts/bird_flock_3d.gd и art/nature/birds.gdshader, art/sounds (удалена запись birds-loop), новая проверка tests/bird_flock_smoke.gd, tests/world_sounds_view_smoke.gd и документы.
