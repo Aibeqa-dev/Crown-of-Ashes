@@ -201,6 +201,7 @@ func _show_game_over() -> void:
 		_client.death_screen.dismiss()
 		_client.pause_view.hide()
 		_client.prologue_view.cancel()
+		_client.farewell.cancel()
 		_client.tutorial.dismiss()
 		if _client.settings_view.visible:
 			_client.settings_view.dismiss()
