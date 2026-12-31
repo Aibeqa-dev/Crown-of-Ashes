@@ -5,7 +5,6 @@ const Library = preload("res://scripts/sound_library.gd")
 const Voices = preload("res://scripts/world_voices.gd")
 const HeroLines = preload("res://scripts/hero_lines.gd")
 const Mixer = preload("res://scripts/game_audio.gd")
-const Weather = preload("res://scripts/world_weather.gd")
 const SURFACES := ["grass", "dirt", "stone", "snow", "mud", "water", "ice"]
 
 var log: Array[String] = []

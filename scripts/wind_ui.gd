@@ -35,8 +35,7 @@ func setup(selected_language: String) -> void:
 	language = selected_language
 	name = "Wind"
 	add_theme_stylebox_override("panel", Royal.card(Vector4(10, 8, 14, 8)))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 9)
+	var row := Royal.row(9, Control.MOUSE_FILTER_PASS)
 	add_child(row)
 	dial = Dial.new()
 	dial.custom_minimum_size = Vector2(36, 36)

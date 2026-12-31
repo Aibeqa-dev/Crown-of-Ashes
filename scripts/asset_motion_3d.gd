@@ -1,6 +1,5 @@
 extends RefCounted
 
-const Catalogue = preload("res://data/asset_catalog_3d.gd")
 const STATIC_PATH := "res://art/models/%s.glb"
 const MOTION_PATH := "res://art/motion_models/%s.glb"
 const LOCAL_LIBRARIES := &"local_motion_libraries"

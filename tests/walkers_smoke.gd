@@ -2,7 +2,6 @@ extends SceneTree
 ## Residents, raiders and animals go around trees, rocks, fires and cages, still work, and nobody is locked in.
 
 const Sim = preload("res://scripts/simulation.gd")
-const Obstacles = preload("res://scripts/obstacles.gd")
 const World = preload("res://scripts/world_system.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const STEP := 0.05

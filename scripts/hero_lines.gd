@@ -3,7 +3,6 @@ extends Node3D
 ## Only snapshots are read here, so friends hear and see it too, and the server and the network know nothing about it.
 
 const Voices = preload("res://scripts/world_voices.gd")
-const Looks = preload("res://art/character_sprites.gd")
 const Sim = preload("res://scripts/simulation.gd")
 
 ## The more urgent trouble stands first. A trouble begins below `low` and is over above `high`. The bounds are shares

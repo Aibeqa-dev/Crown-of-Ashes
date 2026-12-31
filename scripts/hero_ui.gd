@@ -35,18 +35,17 @@ func setup(selected_language: String) -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var frame_box := PanelContainer.new()
-	frame_box.add_theme_stylebox_override("panel", Royal.card(Vector4(24, 16, 24, 16)))
+	var frame_box := Royal.plate(Royal.card(Vector4(24, 16, 24, 16)))
 	center.add_child(frame_box)
-	var contents := _column(9)
+	var contents := Royal.column(9, Control.MOUSE_FILTER_PASS)
 	frame_box.add_child(contents)
-	var header := _row(14)
+	var header := Royal.row(14, Control.MOUSE_FILTER_PASS)
 	contents.add_child(header)
-	heading = _label("", 26, Royal.BONE)
+	heading = Royal.label("", 26, Royal.BONE)
 	heading.add_theme_font_override("font", Royal.FACE)
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(heading)
-	points_line = _label("", 17, Royal.GOLD)
+	points_line = Royal.label("", 17, Royal.GOLD)
 	header.add_child(points_line)
 	var close := _button("")
 	Royal.close(close)
@@ -57,15 +56,15 @@ func setup(selected_language: String) -> void:
 	progress_bar.custom_minimum_size = Vector2(0, 9)
 	Royal.bar(progress_bar, Color("cf9d43"))
 	contents.add_child(progress_bar)
-	progress_line = _label("", 14, Royal.DIM)
+	progress_line = Royal.label("", 14, Royal.DIM)
 	contents.add_child(progress_line)
-	var branches := _row(14)
+	var branches := Royal.row(14, Control.MOUSE_FILTER_PASS)
 	contents.add_child(branches)
 	for branch: String in Heroes.BRANCHES:
 		branches.add_child(_branch(branch))
-	var footer := _row(14)
+	var footer := Royal.row(14, Control.MOUSE_FILTER_PASS)
 	contents.add_child(footer)
-	var note := _label(_t("Забыть умения можно бесплатно вне боя: очки вернутся.", "Skills can be forgotten for free outside combat, and the points return."), 14, Royal.DIM)
+	var note := Royal.label(_t("Забыть умения можно бесплатно вне боя: очки вернутся.", "Skills can be forgotten for free outside combat, and the points return."), 14, Royal.DIM)
 	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(note)
 	forget_button = _button(_t("Забыть умения", "Forget skills"))
@@ -124,9 +123,9 @@ static func _amount(record: Dictionary, rank: int) -> String:
 
 func _branch(branch: String) -> Control:
 	var look: Dictionary = Heroes.BRANCHES[branch]
-	var stack := _column(8)
+	var stack := Royal.column(8, Control.MOUSE_FILTER_PASS)
 	stack.custom_minimum_size.x = 332
-	var title := _label(str(Clans.text(look, "", language)), 19, look.color.lightened(0.4))
+	var title := Royal.label(str(Clans.text(look, "", language)), 19, look.color.lightened(0.4))
 	title.add_theme_font_override("font", Royal.FACE)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	stack.add_child(title)
@@ -139,25 +138,25 @@ func _card(skill: String, tint: Color) -> Control:
 	var plate := PanelContainer.new()
 	plate.custom_minimum_size.y = 172 if Heroes.ACTIVE.has(skill) else 152
 	plate.add_theme_stylebox_override("panel", Royal.inset(Vector4(13, 11, 13, 11), Color(tint.lightened(0.2), 0.85) if Heroes.ACTIVE.has(skill) else Color("8c734f5c"), 15.0))
-	var stack := _column(6)
+	var stack := Royal.column(6, Control.MOUSE_FILTER_PASS)
 	plate.add_child(stack)
-	var top := _row(12)
+	var top := Royal.row(12, Control.MOUSE_FILTER_PASS)
 	top.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stack.add_child(top)
 	var icon := Royal.image("skill_" + skill, Vector2(60, 60))
 	icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	top.add_child(icon)
-	var words := _column(2)
+	var words := Royal.column(2, Control.MOUSE_FILTER_PASS)
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(words)
-	var line := _row(6)
+	var line := Royal.row(6, Control.MOUSE_FILTER_PASS)
 	words.add_child(line)
-	var title := _label(Heroes.title(skill, language), 16, Royal.BONE)
+	var title := Royal.label(Heroes.title(skill, language), 16, Royal.BONE)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	line.add_child(title)
-	var rank := _label("", 15, Royal.GOLD)
+	var rank := Royal.label("", 15, Royal.GOLD)
 	line.add_child(rank)
-	var about := _label("", 14, Royal.DIM)
+	var about := Royal.label("", 14, Royal.DIM)
 	about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	words.add_child(about)
 	var button := _button("")
@@ -173,24 +172,6 @@ func _button(caption: String) -> Button:
 	button.focus_mode = Control.FOCUS_NONE
 	Royal.button(button, true)
 	return button
-
-func _label(value: String, font_size: int, tint: Color) -> Label:
-	var label := Label.new()
-	label.text = value
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", tint)
-	return label
-
-func _column(gap: int) -> VBoxContainer:
-	var stack := VBoxContainer.new()
-	stack.add_theme_constant_override("separation", gap)
-	return stack
-
-func _row(gap: int) -> HBoxContainer:
-	var line := HBoxContainer.new()
-	line.add_theme_constant_override("separation", gap)
-	return line
 
 func _t(ru: String, en: String) -> String:
 	return ru if language == "ru" else en

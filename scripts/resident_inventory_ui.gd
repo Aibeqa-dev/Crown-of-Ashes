@@ -56,8 +56,7 @@ func setup(language: String) -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var frame := PanelContainer.new()
-	frame.add_theme_stylebox_override("panel", Royal.card(Vector4(22, 16, 22, 16)))
+	var frame := Royal.plate(Royal.card(Vector4(22, 16, 22, 16)))
 	center.add_child(frame)
 	var page := VBoxContainer.new()
 	page.custom_minimum_size.x = 690
@@ -65,7 +64,7 @@ func setup(language: String) -> void:
 	frame.add_child(page)
 
 	var heading := _row(page, 12)
-	_title = _label("", 25, Royal.GOLD)
+	_title = Royal.label("", 25, Royal.GOLD)
 	_title.add_theme_font_override("font", Royal.FACE)
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -75,7 +74,7 @@ func setup(language: String) -> void:
 	close_button.tooltip_text = _t("Закрыть", "Close")
 	close_button.pressed.connect(func() -> void: close_requested.emit())
 	heading.add_child(close_button)
-	status_label = _label("", 15, Royal.DIM)
+	status_label = Royal.label("", 15, Royal.DIM)
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	page.add_child(status_label)
 	page.add_child(HSeparator.new())
@@ -86,25 +85,25 @@ func setup(language: String) -> void:
 	_build_bag(bags, _t("Сумка жителя", "Resident's bag"), resident_slots, false)
 	page.add_child(HSeparator.new())
 	var equipment := _row(page, 9)
-	equipment.add_child(_label(_t("Снаряжение жителя", "Resident's equipment"), 15, Royal.GOLD))
+	equipment.add_child(Royal.label(_t("Снаряжение жителя", "Resident's equipment"), 15, Royal.GOLD))
 	tool_slot = _new_slot(TOOL_SLOT, false)
 	equipment.add_child(tool_slot)
-	_tool_label = _label("", 14, Royal.BONE)
+	_tool_label = Royal.label("", 14, Royal.BONE)
 	_tool_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	equipment.add_child(_tool_label)
 	clothing_slot = _new_slot(CLOTHING_SLOT, false)
 	equipment.add_child(clothing_slot)
-	_clothing_label = _label("", 14, Royal.BONE)
+	_clothing_label = Royal.label("", 14, Royal.BONE)
 	_clothing_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	equipment.add_child(_clothing_label)
 
 	page.add_child(HSeparator.new())
 	var controls := _row(page, 9)
-	_selection_label = _label("", 15, Royal.BONE)
+	_selection_label = Royal.label("", 15, Royal.BONE)
 	_selection_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_selection_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	controls.add_child(_selection_label)
-	controls.add_child(_label(_t("Кол-во", "Qty"), 14, Royal.DIM))
+	controls.add_child(Royal.label(_t("Кол-во", "Qty"), 14, Royal.DIM))
 	amount = SpinBox.new()
 	amount.min_value = 1
 	amount.max_value = 1
@@ -118,7 +117,7 @@ func setup(language: String) -> void:
 	Royal.button(transfer_button, true)
 	transfer_button.pressed.connect(_transfer)
 	controls.add_child(transfer_button)
-	_message = _label("", 14, Royal.GOLD)
+	_message = Royal.label("", 14, Royal.GOLD)
 	_message.custom_minimum_size.y = 19
 	page.add_child(_message)
 	_render_selection()
@@ -155,7 +154,7 @@ func _build_bag(parent: HBoxContainer, title: String, slots: Array[Inventory.Ite
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override("separation", 6)
 	parent.add_child(column)
-	column.add_child(_label(title, 17, Royal.GOLD))
+	column.add_child(Royal.label(title, 17, Royal.GOLD))
 	var grid := GridContainer.new()
 	grid.columns = 8
 	grid.add_theme_constant_override("h_separation", 5)
@@ -295,17 +294,9 @@ func _on_visibility_changed() -> void:
 	_render_selection()
 
 func _row(parent: VBoxContainer, gap: int) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", gap)
+	var row := Royal.row(gap, Control.MOUSE_FILTER_PASS)
 	parent.add_child(row)
 	return row
-
-func _label(value: String, font_size: int, tint: Color) -> Label:
-	var label := Label.new()
-	label.text = value
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", tint)
-	return label
 
 func _t(ru: String, en: String) -> String:
 	return ru if _language == "ru" else en

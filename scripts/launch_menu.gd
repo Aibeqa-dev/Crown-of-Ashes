@@ -152,7 +152,7 @@ func _build_title() -> void:
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_top", 35)
 	title_page.add_child(margin)
-	var nav := _column(10)
+	var nav := Royal.column(10, Control.MOUSE_FILTER_PASS)
 	nav.custom_minimum_size.x = 318
 	nav.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	margin.add_child(nav)
@@ -164,7 +164,7 @@ func _build_title() -> void:
 	continue_button.hide()
 	_navigation_button(nav, "Настройки", "Settings", "settings", func() -> void: settings_requested.emit())
 	_navigation_button(nav, "Выход", "Exit", "exit", func() -> void: exit_requested.emit())
-	title_status = label("", 14, GOLD)
+	title_status = Royal.label("", 14, GOLD)
 	title_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title_page.add_child(title_status)
 	title_status.hide()
@@ -184,8 +184,7 @@ func _build_worlds() -> void:
 	resume_button = _action(world_actions, "Продолжить выбранный мир", "Continue selected world", _resume_world)
 	resume_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	delete_world_button = _action(world_actions, "Удалить мир", "Delete world", _delete_selected_world)
-	new_world_row = HBoxContainer.new()
-	new_world_row.add_theme_constant_override("separation", 8)
+	new_world_row = Royal.row(8, Control.MOUSE_FILTER_PASS)
 	form.add_child(new_world_row)
 	world_title = _line(48)
 	world_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -199,15 +198,14 @@ func _build_network() -> void:
 	network_page = _center()
 	var form := _card(network_page, 865)
 	_header(form, "Сетевая игра", "Multiplayer", _back_from_network)
-	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 18)
+	var columns := Royal.row(18, Control.MOUSE_FILTER_PASS)
 	form.add_child(columns)
-	var host := _column(8)
+	var host := Royal.column(8, Control.MOUSE_FILTER_PASS)
 	host.custom_minimum_size.x = 338
 	host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	columns.add_child(host)
 	_caption(host, "Создать сервер", "Create server", 20, IVORY)
-	var host_fields := _column(7)
+	var host_fields := Royal.column(7, Control.MOUSE_FILTER_PASS)
 	host.add_child(host_fields)
 	host_world = OptionButton.new()
 	_field(host_fields, "Мир", "World", host_world)
@@ -226,7 +224,7 @@ func _build_network() -> void:
 	_action(host, "Персонаж для нового мира", "Character for a new world",
 		func() -> void: character_edit_requested.emit("network"))
 	columns.add_child(VSeparator.new())
-	var guest := _column(8)
+	var guest := Royal.column(8, Control.MOUSE_FILTER_PASS)
 	guest.custom_minimum_size.x = 405
 	guest.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	columns.add_child(guest)
@@ -243,7 +241,7 @@ func _build_network() -> void:
 	server_list.item_activated.connect(func(index: int) -> void:
 		_server_selected(index)
 		_submit_direct())
-	steam_note = label("", 14, DIM)
+	steam_note = Royal.label("", 14, DIM)
 	steam_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	guest.add_child(steam_note)
 	steam_note.hide()
@@ -262,10 +260,9 @@ func _build_lobby() -> void:
 	lobby_page = _center()
 	var form := _card(lobby_page, 600)
 	_header(form, "Сетевое лобби", "Multiplayer lobby", _leave_lobby)
-	lobby_name = label("", 24, GOLD)
+	lobby_name = Royal.label("", 24, GOLD)
 	form.add_child(lobby_name)
-	lobby_endpoint_row = HBoxContainer.new()
-	lobby_endpoint_row.add_theme_constant_override("separation", 8)
+	lobby_endpoint_row = Royal.row(8, Control.MOUSE_FILTER_PASS)
 	form.add_child(lobby_endpoint_row)
 	lobby_endpoint = _line(120)
 	lobby_endpoint.editable = false
@@ -276,8 +273,7 @@ func _build_lobby() -> void:
 	_word(copy_button, "Копировать адрес", "Copy address")
 	copy_button.pressed.connect(_copy_endpoint)
 	lobby_endpoint_row.add_child(copy_button)
-	lobby_invite_row = HBoxContainer.new()
-	lobby_invite_row.add_theme_constant_override("separation", 8)
+	lobby_invite_row = Royal.row(8, Control.MOUSE_FILTER_PASS)
 	form.add_child(lobby_invite_row)
 	lobby_invite = _line(120)
 	lobby_invite.editable = false
@@ -285,11 +281,10 @@ func _build_lobby() -> void:
 	lobby_invite.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lobby_invite_row.add_child(lobby_invite)
 	invite_copy_button = _action(lobby_invite_row, "Копировать приглашение", "Copy invite", _copy_invite)
-	lobby_invite_status = label("", 14, DIM)
+	lobby_invite_status = Royal.label("", 14, DIM)
 	lobby_invite_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	form.add_child(lobby_invite_status)
-	lobby_steam_row = HBoxContainer.new()
-	lobby_steam_row.add_theme_constant_override("separation", 8)
+	lobby_steam_row = Royal.row(8, Control.MOUSE_FILTER_PASS)
 	form.add_child(lobby_steam_row)
 	lobby_steam_friends = OptionButton.new()
 	lobby_steam_friends.custom_minimum_size.y = 36
@@ -299,7 +294,7 @@ func _build_lobby() -> void:
 	_action(lobby_steam_row, "Пригласить через Steam", "Invite through Steam", func() -> void:
 		if lobby_steam_friends.selected >= 0:
 			steam_invite_requested.emit(int(lobby_steam_friends.get_selected_metadata())))
-	lobby_steam_status = label("", 14, DIM)
+	lobby_steam_status = Royal.label("", 14, DIM)
 	lobby_steam_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	form.add_child(lobby_steam_status)
 	lobby_steam_row.hide()
@@ -314,18 +309,18 @@ func _build_lobby() -> void:
 	lobby_roster.custom_minimum_size.y = 242
 	lobby_roster.focus_mode = Control.FOCUS_NONE
 	form.add_child(lobby_roster)
-	lobby_note = label("", 15, DIM)
+	lobby_note = Royal.label("", 15, DIM)
 	form.add_child(lobby_note)
 	lobby_enter = _action(form, "", "", func() -> void: lobby_enter_requested.emit(), true)
 
 func _build_corner_controls() -> void:
-	edition = label("", 13, DIM)
+	edition = Royal.label("", 13, DIM)
 	add_child(edition)
 	edition.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	edition.position.x = 84.0
 	edition.offset_top = -59.0
 	edition.offset_bottom = -37.0
-	status = label("", 15, GOLD)
+	status = Royal.label("", 15, GOLD)
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -793,13 +788,12 @@ func _card(parent: Control, width: float) -> VBoxContainer:
 	card.custom_minimum_size.x = width
 	card.add_theme_stylebox_override("panel", Royal.card(Vector4(28,24,28,26)))
 	parent.add_child(card)
-	var form := _column(12)
+	var form := Royal.column(12, Control.MOUSE_FILTER_PASS)
 	card.add_child(form)
 	return form
 
 func _header(parent: VBoxContainer, ru: String, en: String, back: Callable) -> Label:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
+	var row := Royal.row(10, Control.MOUSE_FILTER_PASS)
 	parent.add_child(row)
 	var title := _headline("", 31, IVORY)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -809,8 +803,7 @@ func _header(parent: VBoxContainer, ru: String, en: String, back: Callable) -> L
 	return title
 
 func _field(parent: VBoxContainer, ru: String, en: String, input: Control) -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
+	var row := Royal.row(8, Control.MOUSE_FILTER_PASS)
 	parent.add_child(row)
 	var caption := _caption(row, ru, en)
 	caption.custom_minimum_size.x = 116
@@ -820,13 +813,13 @@ func _field(parent: VBoxContainer, ru: String, en: String, input: Control) -> vo
 	row.add_child(input)
 
 func _caption(parent: Control, ru: String, en: String, size: int = 14, color: Color = DIM) -> Label:
-	var caption := label("", size, color)
+	var caption := Royal.label("", size, color)
 	_word(caption, ru, en)
 	parent.add_child(caption)
 	return caption
 
 func _headline(text: String, size: int, color: Color) -> Label:
-	var headline := label(text, size, color)
+	var headline := Royal.label(text, size, color)
 	headline.add_theme_font_override("font", title_font)
 	headline.add_theme_color_override("font_shadow_color", Color("#10130e"))
 	headline.add_theme_constant_override("shadow_offset_y", 3)
@@ -851,11 +844,6 @@ func _navigation_button(parent: Control, ru: String, en: String, icon: String, c
 static func _selected_text(option: OptionButton) -> String:
 	return str(option.get_item_metadata(option.selected)) if option.selected >= 0 else ""
 
-static func _column(separation: int) -> VBoxContainer:
-	var result := VBoxContainer.new()
-	result.add_theme_constant_override("separation", separation)
-	return result
-
 static func _line(max_chars: int) -> LineEdit:
 	var input := LineEdit.new()
 	input.max_length = max_chars
@@ -868,14 +856,6 @@ static func _port() -> SpinBox:
 	input.max_value = 65535
 	input.value = DEFAULT_PORT
 	return input
-
-static func label(text_value: String, size: int, color: Color) -> Label:
-	var result := Label.new()
-	result.text = text_value
-	result.add_theme_font_size_override("font_size", size)
-	result.add_theme_color_override("font_color", color)
-	result.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return result
 
 static func button(text_value: String, height: float) -> Button:
 	var result := Button.new()

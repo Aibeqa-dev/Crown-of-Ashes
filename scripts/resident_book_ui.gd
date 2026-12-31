@@ -131,14 +131,13 @@ func setup(selected_language: String) -> void:
 	var center := CenterContainer.new()
 	add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var paper := PanelContainer.new()
-	paper.add_theme_stylebox_override("panel", Royal.card(Vector4(24,18,24,20)))
+	var paper := Royal.plate(Royal.card(Vector4(24,18,24,20)))
 	paper.custom_minimum_size = Vector2(880, 570)
 	center.add_child(paper)
-	var page := _column(9)
+	var page := Royal.column(9, Control.MOUSE_FILTER_PASS)
 	paper.add_child(page)
 	var heading := _row(page)
-	var title := _label(_t("Книга поселения", "Settlement ledger"), 27, GOLD)
+	var title := Royal.wrapped(_t("Книга поселения", "Settlement ledger"), 27, GOLD)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.add_theme_font_override("font",Royal.FACE)
 	heading.add_child(Royal.image("settlement",Vector2(27,27)))
@@ -149,7 +148,7 @@ func setup(selected_language: String) -> void:
 	page.add_child(HSeparator.new())
 	var columns := _row(page, 22)
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var roster := _column(11)
+	var roster := Royal.column(11, Control.MOUSE_FILTER_PASS)
 	roster.custom_minimum_size = Vector2(334, 419)
 	columns.add_child(roster)
 	resident_picker = OptionButton.new()
@@ -159,7 +158,7 @@ func setup(selected_language: String) -> void:
 	roster_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	roster_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	roster.add_child(roster_scroll)
-	details = _label("", 16, BONE)
+	details = Royal.wrapped("", 16, BONE)
 	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	roster_scroll.add_child(details)
 	progress = ProgressBar.new()
@@ -183,7 +182,7 @@ func setup(selected_language: String) -> void:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.custom_minimum_size = Vector2(455, 419)
 	columns.add_child(scroll)
-	controls = _column(7)
+	controls = Royal.column(7, Control.MOUSE_FILTER_PASS)
 	controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(controls)
 	job_picker = OptionButton.new()
@@ -204,18 +203,17 @@ func setup(selected_language: String) -> void:
 	destination_row = _field(controls, _t("Куда доставить или кому передать", "Delivery location or recipient"), destination_picker)
 	target_picker = OptionButton.new()
 	target_row = _field(controls, _t("Грядка или стройплощадка", "Garden plot or construction site"), target_picker)
-	var zone_settings := HBoxContainer.new()
-	zone_settings.add_theme_constant_override("separation", 8)
+	var zone_settings := Royal.row(8, Control.MOUSE_FILTER_PASS)
 	zone_row = _field(controls, _t("Рабочая зона · радиус в клетках", "Work zone · radius in tiles"), zone_settings)
 	zone_button = _button(zone_settings, "", func() -> void: zone_requested.emit())
 	zone_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	radius = _spin(1, 48, 8)
 	zone_settings.add_child(radius)
-	guard_hint = _label("", 14, DIM)
+	guard_hint = Royal.wrapped("", 14, DIM)
 	controls.add_child(guard_hint)
 	_add_fighter_plate(page)
 	var footer := _row(page)
-	feedback = _label("", 14, GOLD)
+	feedback = Royal.wrapped("", 14, GOLD)
 	feedback.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(feedback)
 	cancel = _button(footer, _t("Отменить поручение", "Cancel assignment"), func() -> void:
@@ -241,21 +239,19 @@ func refresh(snapshot: Dictionary, visible_drops: Dictionary) -> void:
 		_render_resident()
 
 func _add_fighter_plate(page: VBoxContainer) -> void:
-	var plate := PanelContainer.new()
-	plate.add_theme_stylebox_override("panel", Royal.inset(Vector4(14, 8, 14, 8)))
+	var plate := Royal.plate(Royal.inset(Vector4(14, 8, 14, 8)))
 	page.add_child(plate)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
+	var row := Royal.row(12, Control.MOUSE_FILTER_PASS)
 	plate.add_child(row)
 	clan_crest = Royal.image("clan_oak", Vector2(36, 44))
 	row.add_child(clan_crest)
-	var lines := _column(1)
+	var lines := Royal.column(1, Control.MOUSE_FILTER_PASS)
 	lines.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lines.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_child(lines)
-	fighter_line = _label("", 16, BONE)
+	fighter_line = Royal.wrapped("", 16, BONE)
 	lines.add_child(fighter_line)
-	fighter_status = _label("", 14, DIM)
+	fighter_status = Royal.wrapped("", 14, DIM)
 	lines.add_child(fighter_status)
 	fighter_button = _button(row, "", func() -> void:
 		if clan.is_empty():
@@ -732,31 +728,17 @@ func _selected(picker: OptionButton) -> String:
 	return str(picker.get_item_metadata(picker.selected)) if picker.selected >= 0 else ""
 
 func _field(parent: VBoxContainer, text: String, input: Control) -> VBoxContainer:
-	var field := _column(3)
+	var field := Royal.column(3, Control.MOUSE_FILTER_PASS)
 	parent.add_child(field)
-	field.add_child(_label(text, 14, DIM))
+	field.add_child(Royal.wrapped(text, 14, DIM))
 	input.custom_minimum_size.y = maxf(input.custom_minimum_size.y, 31.0)
 	field.add_child(input)
 	return field
 
 func _row(parent: BoxContainer, gap := 9) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", gap)
+	var row := Royal.row(gap, Control.MOUSE_FILTER_PASS)
 	parent.add_child(row)
 	return row
-
-func _column(gap: int) -> VBoxContainer:
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", gap)
-	return column
-
-func _label(value: String, font_size: int, tint: Color) -> Label:
-	var label := Label.new()
-	label.text = value
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", tint)
-	return label
 
 func _button(parent: BoxContainer, title: String, action: Callable) -> Button:
 	var button := Button.new()

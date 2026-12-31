@@ -25,30 +25,27 @@ func setup(selected_language: String) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	custom_minimum_size.x = WIDTH
 	add_theme_stylebox_override("panel", Royal.card(Vector4(13, 8, 13, 9), 16.0))
-	var stack := VBoxContainer.new()
-	stack.add_theme_constant_override("separation", 5)
+	var stack := Royal.column(5, Control.MOUSE_FILTER_PASS)
 	add_child(stack)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 9)
+	var row := Royal.row(9, Control.MOUSE_FILTER_PASS)
 	stack.add_child(row)
 	season_icon = Royal.image("season_spring", Vector2(26, 26))
 	row.add_child(season_icon)
-	title = _label(16, Royal.BONE)
+	title = Royal.label("", 16, Royal.BONE)
 	title.add_theme_font_override("font", Royal.FACE)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(title)
-	countdown = _label(14, Royal.DIM)
+	countdown = Royal.label("", 14, Royal.DIM)
 	row.add_child(countdown)
-	stores = HBoxContainer.new()
-	stores.add_theme_constant_override("separation", 7)
+	stores = Royal.row(7, Control.MOUSE_FILTER_PASS)
 	stack.add_child(stores)
 	stores.add_child(Royal.image("firewood", Vector2(22, 22)))
-	firewood = _label(14, Royal.BONE)
+	firewood = Royal.label("", 14, Royal.BONE)
 	firewood.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stores.add_child(firewood)
-	food = _label(14, Royal.BONE)
+	food = Royal.label("", 14, Royal.BONE)
 	stores.add_child(food)
-	trouble = _label(14, SHORT)
+	trouble = Royal.label("", 14, SHORT)
 	stack.add_child(trouble)
 	for control: Control in find_children("*", "Control", true, false):
 		control.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -94,12 +91,6 @@ static func duration(seconds: float, language: String) -> String:
 func _show_stock(label: Label, caption: String, have: int, need: int) -> void:
 	label.text = "%s %d / %d" % [caption, have, need]
 	label.add_theme_color_override("font_color", ENOUGH if have >= need else SHORT)
-
-func _label(size: int, tint: Color) -> Label:
-	var label := Label.new()
-	label.add_theme_font_size_override("font_size", size)
-	label.add_theme_color_override("font_color", tint)
-	return label
 
 func _t(russian: String, english: String) -> String:
 	return russian if language == "ru" else english

@@ -61,10 +61,7 @@ func setup(locale: String, lookup: Callable) -> void:
 	add_theme_constant_override("separation", 12)
 	var header := HBoxContainer.new()
 	add_child(header)
-	var heading := Label.new()
-	heading.text = _t("Книга ремёсел", "Crafting handbook")
-	heading.add_theme_font_size_override("font_size", 29)
-	heading.add_theme_color_override("font_color", Royal.GOLD)
+	var heading := Royal.label(_t("Книга ремёсел", "Crafting handbook"), 29, Royal.GOLD)
 	heading.size_flags_horizontal = SIZE_EXPAND_FILL
 	header.add_child(heading)
 	previous.text = _t("Назад", "Back")

@@ -130,11 +130,9 @@ func setup(language: String) -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_frame = PanelContainer.new()
-	_frame.add_theme_stylebox_override("panel", Royal.card(Vector4(24,18,24,20)))
+	_frame = Royal.plate(Royal.card(Vector4(24,18,24,20)))
 	center.add_child(_frame)
-	var page := VBoxContainer.new()
-	page.add_theme_constant_override("separation", 8)
+	var page := Royal.column(8, Control.MOUSE_FILTER_PASS)
 	_frame.add_child(page)
 	var heading := HBoxContainer.new()
 	page.add_child(heading)
@@ -150,8 +148,7 @@ func setup(language: String) -> void:
 	_build_grids(page)
 	_selection_text = _label("", 14, DIM)
 	page.add_child(_selection_text)
-	var actions := HBoxContainer.new()
-	actions.add_theme_constant_override("separation", 8)
+	var actions := Royal.row(8, Control.MOUSE_FILTER_PASS)
 	page.add_child(actions)
 	_store = _button(actions, _t("В хранилище →", "Store →"), func() -> void: _submit(true))
 	_amount = SpinBox.new()
@@ -166,8 +163,7 @@ func setup(language: String) -> void:
 	_withdraw = _button(actions, _t("← В сумку", "← Take"), func() -> void: _submit(false))
 	_rest = _button(actions, _t("Отдохнуть", "Rest"), func() -> void: rest_requested.emit())
 	_rest.tooltip_text = _t("Восстановить силы и закрепить кровать. После гибели вы вернётесь сюда.", "Recover and claim the bed. After death you return here.")
-	_home_actions = HBoxContainer.new()
-	_home_actions.add_theme_constant_override("separation", 8)
+	_home_actions = Royal.row(8, Control.MOUSE_FILTER_PASS)
 	page.add_child(_home_actions)
 	_store_all = _button(_home_actions, _t("Перенести всё", "Store all"), func() -> void: home_store_requested.emit("all"))
 	_store_all.tooltip_text = _t("Перенести вещи из сумки в дом, кроме предметов на панели быстрого доступа.",
@@ -189,8 +185,7 @@ func setup(language: String) -> void:
 
 
 func _build_grids(page: VBoxContainer) -> void:
-	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 20)
+	var columns := Royal.row(20, Control.MOUSE_FILTER_PASS)
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	page.add_child(columns)
 	var bag_side := VBoxContainer.new()
@@ -498,10 +493,7 @@ func _new_slot(parent: GridContainer, is_bag: bool) -> Slot:
 
 
 func _label(text: String, font_size: int, tint: Color) -> Label:
-	var label := Label.new()
-	label.text = text
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", tint)
+	var label := Royal.label(text, font_size, tint)
 	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	return label
 

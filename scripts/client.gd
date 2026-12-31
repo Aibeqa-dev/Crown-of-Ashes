@@ -1,5 +1,6 @@
 extends Node
 
+const Royal = preload("res://art/royal/royal.gd")
 const World = preload("res://scripts/world_system.gd")
 const WorldScene = preload("res://World3D.tscn")
 const GraphicsOverhaul = preload("res://GraphicsOverhaul/graphics_overhaul.gd")
@@ -634,7 +635,7 @@ func _build_overlays() -> void:
 		get_viewport().gui_release_focus()
 		audio.play_cue("ui")
 	)
-	fps_label = LaunchMenu.label("", 15, Color("#e9dbbb"))
+	fps_label = Royal.label("", 15, Color("#e9dbbb"))
 	overlay.add_child(fps_label)
 	fps_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	fps_label.offset_left = -200.0

@@ -78,14 +78,14 @@ func dismiss() -> void:
 
 func _result(caption: String, value: int) -> void:
 	for text: String in [caption, str(value)]:
-		var cell := Frame.label(text, 20, Royal.BONE)
+		var cell := Royal.label(text, 20, Royal.BONE)
 		if results.get_child_count() % 2 == 1:
 			cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			cell.add_theme_color_override("font_color", Royal.GOLD)
 		results.add_child(cell)
 
 func _line(font_size: int, color: Color) -> Label:
-	var label := Frame.label("", font_size, color)
+	var label := Royal.label("", font_size, color)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_content.add_child(label)
 	return label
