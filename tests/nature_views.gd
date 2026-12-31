@@ -24,6 +24,10 @@ const SHOTS := {
 	"shore": [Vector2(9, 5), 6.0, DAY * 2.0 + 60.0],
 	"lake_winter": [Vector2(12, 8), 13.0, DAY * 7.0 + 60.0],
 	"hill": [Vector2(-12, -10), 13.0, DAY * 2.0 + 60.0],
+	"evening": [Vector2(-7, 7), 13.0, DAY * 2.0 + 218.0],
+	"night": [Vector2(-7, 7), 13.0, DAY * 2.0 + 330.0],
+	"rain": [Vector2(-7, 7), 13.0, DAY * 2.0 + 125.0],
+	"late_autumn": [Vector2(-22, 6), 13.0, DAY * 5.0 + 60.0],
 }
 
 func _run() -> void:

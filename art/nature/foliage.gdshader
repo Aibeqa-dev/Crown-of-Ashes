@@ -120,6 +120,9 @@ void fragment() {
 	// Some trees turn earlier than their neighbors.
 	float turned = smoothstep(0.0, 0.55, autumn * 1.3 - 0.45 * tint.y - 0.25 * (1.0 - COLOR.r) * (1.0 - autumn));
 	tone = mix(tone, mix(fall_deep, mix(fall_bright, fall_warm, clamp(hue + 0.7 * (tint.x - 0.35), 0.0, 1.0)), glow), turned);
+	// A cold land: leaves lose the strength of their green and gold, the lit ones most of all.
+	float grey = dot(tone, vec3(0.25, 0.65, 0.10));
+	tone = mix(tone, grey * vec3(0.98, 1.0, 0.80), ground_plant ? 0.36 : mix(0.44, 0.34, turned)) * (1.0 - 0.16 * glow);
 	tone *= 0.86 + 0.30 * tint.y;
 	tone = mix(tone, petal * leaf.r, step(0.5, leaf.b));
 	tone *= 1.0 - 0.22 * rain;
