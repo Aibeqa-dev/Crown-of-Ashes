@@ -25,6 +25,8 @@ const CONSTRUCTION_WAIT_STATES := [
 	"missing_tool", "missing_materials", "inventory_full", "station_required", "waiting_specialist",
 	"waiting_player", "stock_satisfied", "crop_growing", "crop_occupied", "ground_full", "invalid_target",
 ]
+## How far from a finished building its people step out.
+const STEP_OUT_CELLS := 3
 const ADJACENT := [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 const DEFENSE_OFFSETS := [Vector2i.ZERO, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP,
 	Vector2i(1, 1), Vector2i(-1, 1), Vector2i(-1, -1), Vector2i(1, -1)]
@@ -637,25 +639,86 @@ func construct(sim: RefCounted, building: Dictionary, work: float) -> void:
 		return
 	work *= Clans.bonus(sim.clan_of(building.owner), "building")
 	var progress := minf(100.0, previous + 100.0 * work * sim.RaidRewards.factor(sim.data, building.owner, "build_speed") / sim.BUILDINGS[building.type].build_seconds)
-	if progress >= 100.0 and sim.BUILDINGS[building.type].blocking:
-		var cells := Placement.building_cells(building)
-		for id in sim.sessions.values():
-			if Vector2i(point(sim.data.players[id]).round()) in cells:
-				progress = 99.0
-				break
-		for npc in sim.data.npcs.values():
-			if Vector2i(point(npc).round()) in cells:
-				progress = 99.0
-				break
-		for bandit in sim.data.bandits.values():
-			if Vector2i(point(bandit).round()) in cells:
-				progress = 99.0
-				break
+	# The first stroke closes the site for heroes, the last one closes it for everybody.
+	if sim.BUILDINGS[building.type].blocking and (previous <= 0.0 or progress >= 100.0):
+		if not make_way(sim, building):
+			progress = minf(progress, 99.0)
 	building.progress = progress
 	if progress >= 100.0:
 		sim.building_finished(building)
 	if progress > previous:
 		construction_sound(sim, building, progress >= 100.0)
+
+## Everybody on the site of a building steps out of it. Returns whether nobody is left there:
+## whoever is on a ladder or in the middle of a leap ends that first, and there may be no free ground around.
+func make_way(sim: RefCounted, building: Dictionary) -> bool:
+	var cells := Placement.building_cells(building)
+	var is_inside := func(actor: Dictionary) -> bool: return Vector2i(point(actor).round()) in cells
+	var people: Array[Dictionary] = []
+	for id: String in sim.sessions.values():
+		people.append(sim.data.players[id])
+	people.assign((people + sim.data.npcs.values()).filter(is_inside))
+	var raiders: Array = sim.data.bandits.values().filter(is_inside)
+	if people.is_empty() and raiders.is_empty():
+		return true
+	if (people + raiders).any(func(actor: Dictionary) -> bool: return actor.has("fort_climb") or actor.has("climb_wall") or actor.has("leap")):
+		return false
+	var ground := _ground_around(sim, building, cells)
+	if ground.is_empty():
+		return false
+	var home := point(sim.data.settlements.get(building.owner, building))
+	var by_entrance := ground.filter(func(cell: Vector2i) -> bool: return sim.near_entrance({"x": cell.x, "y": cell.y}, building))
+	for actor in people:
+		# Whoever builds stays within reach of the work.
+		var is_near: bool = not by_entrance.is_empty() and sim.near_entrance(actor, building)
+		_step_to_nearest(actor, by_entrance if is_near else ground, home, 1.0)
+	for raider: Dictionary in raiders:
+		_step_to_nearest(raider, ground, home, -1.0)
+	return true
+
+## Of two cells equally near, the one toward the village, or away from it if the side is negative.
+func _step_to_nearest(actor: Dictionary, ground: Array[Vector2i], home: Vector2, side: float) -> void:
+	var from := point(actor)
+	var nearest := ground[0]
+	var least := INF
+	for cell in ground:
+		var distance := from.distance_to(cell) + home.distance_to(cell) * 0.001 * side
+		if distance < least:
+			nearest = cell
+			least = distance
+	actor.x = float(nearest.x)
+	actor.y = float(nearest.y)
+
+## The free cells around a building. Those with a way to its entrance come alone if there are any,
+## so that nobody ends up behind a fence or in a gap between two houses.
+func _ground_around(sim: RefCounted, building: Dictionary, cells: Array[Vector2i]) -> Array[Vector2i]:
+	var blocked: Dictionary = sim.navigation_blockers()
+	var area := Rect2i(cells[0], Vector2i.ONE)
+	for cell in cells:
+		area = area.expand(cell)
+	area = area.grow_individual(STEP_OUT_CELLS, STEP_OUT_CELLS, STEP_OUT_CELLS + 1, STEP_OUT_CELLS + 1)
+	var is_open := func(cell: Vector2i) -> bool: return not blocked.has(cell) and sim.can_move(Vector2(cell))
+	var free: Array[Vector2i] = []
+	for y in range(area.position.y, area.end.y):
+		for x in range(area.position.x, area.end.x):
+			var cell := Vector2i(x, y)
+			if is_open.call(cell) and not sim.is_obstacle(cell):
+				free.append(cell)
+	var entrance: Vector2i = sim.entrance_of(building)
+	# Both sides of a fence are as good.
+	if Placement.is_open_sided(building.type) or not is_open.call(entrance):
+		return free
+	var reached := {entrance: true}
+	var queue: Array[Vector2i] = [entrance]
+	while not queue.is_empty():
+		var cell: Vector2i = queue.pop_back()
+		for side: Vector2i in ADJACENT:
+			var next := cell + side
+			if area.has_point(next) and not reached.has(next) and is_open.call(next):
+				reached[next] = true
+				queue.append(next)
+	var joined := free.filter(func(cell: Vector2i) -> bool: return reached.has(cell))
+	return free if joined.is_empty() else joined
 
 ## Returns whether the work is over: everything is done, or there is nothing to mend the building with.
 ## Without a player the materials come from the shared storage alone.
