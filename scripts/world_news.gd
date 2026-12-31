@@ -79,7 +79,11 @@ var observed_engines := {}
 ## The results of a victory: whether this player chose to play on, and whether somebody else already did.
 var play_on_wanted := false
 var others_play_on := false
+# A victory whose results wait until the farewell to the fallen is over.
+var _victory_waits := {}
 var final_told := ""
+# How close the camera was before the farewell.
+var _zoom_before := 0.0
 var _client: Node
 
 func _init(client: Node) -> void:
@@ -95,6 +99,7 @@ func forget() -> void:
 	final_told = ""
 	play_on_wanted = false
 	others_play_on = false
+	_victory_waits = {}
 	known_captive_camps.clear()
 	known_refugees = {}
 	known_places = {}
@@ -197,22 +202,31 @@ func _fallen_friend() -> String:
 	return result
 
 func _show_game_over() -> void:
+	var defeat: Dictionary = _client.frame.get("game_over", {})
+	if not defeat.is_empty():
+		_show_results(defeat, false)
+	elif _client.farewell.active:
+		_victory_waits = _client.frame.victory
+	else:
+		_show_results(_client.frame.victory, true)
+
+func _show_results(record: Dictionary, victory: bool) -> void:
+	_victory_waits = {}
 	if not _client.game_over_screen.visible:
 		_close_world_panels()
 		_client._end_bow_draw()
 		_client.death_screen.dismiss()
 		_client.pause_view.hide()
 		_client.prologue_view.cancel()
+		_client.farewell.cancel()
 		_client.tutorial.dismiss()
 		if _client.settings_view.visible:
 			_client.settings_view.dismiss()
-	var lost: Dictionary = _client.frame.get("game_over", {})
-	var victory := lost.is_empty()
 	if victory and not _client.game_over_screen.visible:
 		_client.audio.play_cue("level-up")
 		play_on_wanted = false
 		others_play_on = false
-	_client.game_over_screen.present(_client.language, _client.frame.victory if victory else lost, _client.own_id, victory)
+	_client.game_over_screen.present(_client.language, record, _client.own_id, victory)
 
 func _play_on() -> void:
 	if others_play_on:
@@ -223,6 +237,8 @@ func _play_on() -> void:
 
 ## The world goes on. Whoever asked for it is back at once, the others may still read the results.
 func _observe_play_on() -> void:
+	if not _victory_waits.is_empty() and not _client.farewell.active:
+		_show_results(_victory_waits, true)
 	if not _client.game_over_screen.visible or others_play_on:
 		return
 	if play_on_wanted:
@@ -321,6 +337,8 @@ func _observe_raid(raid: Dictionary) -> void:
 	elif state == "completed" and id == observed_raid_id:
 		_client.hud.notify(_repelled_news(raid) if raid.get("repelled", true)
 			else _client.loc("Серые Плащи разорили поселение и ушли.", "The Greycloaks ravaged the settlement and left."))
+		if _client.frame.get("game_over", {}).is_empty():
+			_client.farewell.remember(raid.get("lost", []), _client.language)
 	observed_raid_id = id
 	observed_raid_state = state
 
@@ -332,6 +350,45 @@ func _repelled_news(raid: Dictionary) -> String:
 	if left > RaidRules.INTERVAL_DAYS and not raid.get("won", false):
 		news += " " + _client.loc("До большого штурма дней: %d.", "Days until the great assault: %d.") % left
 	return news
+
+## The farewell waits until the hero stands safely and no window covers the world.
+func _may_mourn() -> bool:
+	return is_instance_valid(_client.view) and not _client.frame.is_empty() and _client.frame.get("game_over", {}).is_empty() \
+		and not _client._modal_open() and not _is_down() and _client.frame.raid.get("state") != "active"
+
+func _farewell_began() -> void:
+	_close_world_panels()
+	_client._end_bow_draw()
+	_zoom_before = _client.view.camera_pose().x
+	_client.audio.mourn(true)
+	_client.hud.hide()
+
+func _look_at_grave() -> void:
+	var gaze: Vector3 = _client.farewell.gaze()
+	if not gaze.is_finite():
+		return
+	var place := Vector2(gaze.x, gaze.y)
+	if not _client.view.quiet:
+		# The screen is black at this moment.
+		_client.view.quiet = true
+		_client.view.light_candles(_client.farewell.lost)
+		_client.view.set_focus(place)
+		_client.view.snap_focus(place)
+	_client.view.set_focus(place)
+	_client.view.close_up(gaze.z)
+
+func _farewell_ended() -> void:
+	_client.audio.mourn(false)
+	if not is_instance_valid(_client.view):
+		return
+	_client.hud.show()
+	if _client.view.quiet:
+		_client.view.quiet = false
+		_client.view.light_candles([])
+		_client.view.close_up(_zoom_before)
+		_client.camera_anchor = _client.player_position()
+		_client.view.follow_player()
+		_client.view.snap_focus(_client.camera_anchor)
 
 static func _kinds_of(engines: Array) -> Array[String]:
 	var kinds: Array[String] = []

@@ -17,6 +17,7 @@ const PrologueUI = preload("res://scripts/prologue_ui.gd")
 const Tutorial = preload("res://scripts/tutorial.gd")
 const DeathScreen = preload("res://scripts/death_screen.gd")
 const GameOverScreen = preload("res://scripts/game_over_screen.gd")
+const Farewell = preload("res://scripts/farewell.gd")
 const FallenUI = preload("res://scripts/fallen_ui.gd")
 const Fallen = preload("res://scripts/fallen_heroes.gd")
 const MapEvents = preload("res://scripts/map_events.gd")
@@ -450,6 +451,7 @@ var audio: Node
 var overlay: CanvasLayer
 var death_screen := DeathScreen.new()
 var game_over_screen := GameOverScreen.new()
+var farewell := Farewell.new()
 var fallen_view: Control
 var fps_label: Label
 var fps_elapsed := 0.0
@@ -547,6 +549,11 @@ func _build_overlays() -> void:
 	layer.add_child(tutorial)
 	tutorial.setup(self, language)
 	tutorial.finished.connect(_update_starter_hint)
+	overlay.add_child(farewell)
+	farewell.setup()
+	farewell.is_free = news._may_mourn
+	farewell.began.connect(news._farewell_began)
+	farewell.ended.connect(news._farewell_ended)
 	pause_view = PauseMenu.new()
 	overlay.add_child(pause_view)
 	pause_view.setup(language)
@@ -635,6 +642,7 @@ func show_menu(reason := "") -> void:
 	bow_cancelled_right = false
 	pause_view.hide()
 	prologue_view.cancel()
+	farewell.cancel()
 	tutorial.dismiss()
 	if settings_view.visible:
 		settings_view.dismiss()
@@ -1098,6 +1106,8 @@ func _snapshot(next: Dictionary) -> void:
 	# Hunger and cold hurt too, but only a blow is heard.
 	if took_hit and not (current.get("block", false) and not respawned):
 		audio.play_cue("hit")
+	if farewell.active and took_hit:
+		farewell.cancel()
 	if initial or respawned:
 		camera_anchor = player_position()
 		view.snap_focus(camera_anchor)
@@ -1322,9 +1332,13 @@ func _physics_process(delta: float) -> void:
 		map_direction = _movement_direction()
 	if prologue_view.active:
 		view.close_up(prologue_view.zoom())
+	if farewell.active:
+		news._look_at_grave()
 	fallen_view.hold_give_up(not blocked and _held("interact"), delta)
 	var running := not blocked and _held("sprint")
-	if strategy:
+	if farewell.active:
+		pass
+	elif strategy:
 		camera_anchor += map_direction * delta * (12.0 if running else 8.0) * camera_multiplier
 		camera_anchor = player_position() + (camera_anchor - player_position()).limit_length(18.0)
 		view.set_focus(camera_anchor)
@@ -1379,7 +1393,7 @@ func _has_ended() -> bool:
 	return frame.has("victory") or not frame.get("game_over", {}).is_empty()
 
 func _modal_open() -> bool:
-	return game_over_screen.visible or death_screen.visible or settings_view.visible or pause_view.visible or prologue_view.active or panel == "storage"
+	return game_over_screen.visible or death_screen.visible or settings_view.visible or pause_view.visible or prologue_view.active or farewell.active or panel == "storage"
 
 func _open_settings() -> void:
 	_cancel_strategy_drag()
@@ -1425,6 +1439,11 @@ func _input(event: InputEvent) -> void:
 		# Only its own button answers.
 		return
 	if death_screen.is_visible_in_tree():
+		get_viewport().set_input_as_handled()
+		return
+	if farewell.active and (event is InputEventKey or event is InputEventMouseButton):
+		if event.is_pressed() and (event is InputEventMouseButton or event.physical_keycode in [KEY_SPACE, KEY_ESCAPE, KEY_ENTER]):
+			farewell.skip()
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventMouse:

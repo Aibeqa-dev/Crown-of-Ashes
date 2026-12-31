@@ -29,6 +29,8 @@ const ASH_HEIGHT := 2.6
 const ASH_REACH := 13.0
 ## How much ash flies over cold ruins, against a burning house.
 const COLD_ASH := 0.3
+## Candles by the grave: x and z from the cross, y is the height.
+const CANDLES := [Vector3(0.42, 0.24, 0.05), Vector3(0.50, 0.16, 0.24), Vector3(0.36, 0.13, 0.30)]
 const NAME_REACH := 2.6
 const NAME_HEIGHT := 1.35
 const NAME_COLOR := Color("d8cfbd")
@@ -49,6 +51,9 @@ var _revision := -1
 var _peaceful := true
 var _hero := Vector2.INF
 var _burnt: Array[Vector2] = []
+var _candles: Node3D
+## Puts a flame of this size at a point of the node.
+var blaze: Callable
 var _middle := Vector2.INF
 var _caw_in := 10.0
 var _ash_in := 0.0
@@ -112,6 +117,31 @@ func advance(delta: float, day: float, focus: Vector2, wind: Vector2) -> void:
 		_drift(focus, wind)
 	if _ash.emitting:
 		_ash.position = _ground.call(focus) + Vector3.UP * ASH_HEIGHT
+
+func light_candles(graves: Array) -> void:
+	if is_instance_valid(_candles):
+		_candles.queue_free()
+	_candles = Node3D.new()
+	add_child(_candles)
+	for grave: Dictionary in graves:
+		var foot: Vector3 = _ground.call(Vector2(grave.x, grave.y))
+		for spot: Vector3 in CANDLES:
+			var wax := MeshInstance3D.new()
+			wax.mesh = CylinderMesh.new()
+			wax.mesh.top_radius = 0.028
+			wax.mesh.bottom_radius = 0.034
+			wax.mesh.height = spot.y
+			wax.material_override = StandardMaterial3D.new()
+			wax.material_override.albedo_color = Color("c9ab72")
+			wax.position = foot + Vector3(spot.x, spot.y * 0.5, spot.z)
+			_candles.add_child(wax)
+			blaze.call(_candles, foot + Vector3(spot.x, spot.y + 0.06, spot.z), Vector2(0.10, 0.17))
+		var lamp := OmniLight3D.new()
+		lamp.light_color = Color("ffab5e")
+		lamp.light_energy = 3.2
+		lamp.omni_range = 2.8
+		lamp.position = foot + Vector3(0.45, 0.55, 0.55)
+		_candles.add_child(lamp)
 
 func _lay_out() -> void:
 	var places: Dictionary[int, Array] = {Traces.CRATER: [], Traces.LOGS: [], Traces.SPEAR: []}
