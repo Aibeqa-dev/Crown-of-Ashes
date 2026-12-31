@@ -3,6 +3,7 @@ extends "res://tests/checks.gd"
 ## godot --path . --fixed-fps 30 -s tests/farewell_smoke.gd -- [--out=/folder]   (pictures need a window)
 
 const Network = preload("res://scripts/network_system.gd")
+const Tempers = preload("res://scripts/tempers.gd")
 const Farewell = preload("res://scripts/farewell.gd")
 const Sim = preload("res://scripts/simulation.gd")
 const Village = preload("res://tests/winter_worlds.gd")
@@ -50,7 +51,7 @@ func _open() -> bool:
 
 func _start_raid(id: String) -> void:
 	sim.data.first_raid = {"state": "active", "id": id, "owner": sim.settlement_owner(client.own_id), "wave": 2, "serial": 2, "size": 1,
-		"spawned_count": 0, "reinforcement_at": INF, "day": 3, "minute": 0, "due_minute": 0, "due_at": sim.calendar_time(),
+		"spawned_count": 0, "spawned_at": sim.clock, "reinforcement_at": INF, "day": 3, "minute": 0, "due_minute": 0, "due_at": sim.calendar_time(),
 		"target": sim.altar_id(sim.settlement_owner(client.own_id)), "fronts": []}
 
 func _lose_a_guard() -> void:
@@ -84,9 +85,10 @@ func _watch() -> void:
 
 ## A blow is more urgent than any scene.
 func _interrupt() -> void:
-	client.farewell.remember([{"name": "Лада", "x": client.player_position().x + 6.0, "y": client.player_position().y}], "ru")
+	client.farewell.remember([{"name": "Лада", "temper": "merry", "x": client.player_position().x + 6.0, "y": client.player_position().y}], "ru")
 	_check(await _until(func() -> bool: return client.farewell.active, 8.0), "another farewell begins")
 	_check("ушла" in client.farewell._opening.text, "the words are about a woman")
+	_check(client.farewell._wish.text.begins_with(Tempers.epitaph("merry", "ru")), "and about her temper")
 	await _until(func() -> bool: return client.farewell._time > Farewell.SEEN, 5.0)
 	var hero: Dictionary = sim.data.players[client.own_id]
 	hero.health = float(hero.health) - 10.0

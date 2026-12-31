@@ -11,6 +11,7 @@ const Routine = preload("res://scripts/resident_routine.gd")
 const Tempers = preload("res://scripts/tempers.gd")
 
 const SHOWN_SECONDS := 3.6
+const FLIGHT_SECONDS := 2.2
 const LIFT := 0.5
 const MOST_LABELS := 4
 ## When everybody runs, only so many shout at once.
@@ -108,7 +109,8 @@ func _watch(id: String, data: Dictionary) -> void:
 			elif data.get("role", "") == "guard" or person.status == "defending":
 				_say(id, _pick(person, DESERTS))
 			elif not person.persona.is_empty():
-				_say(id, _pick(person, Family.FLIGHT[person.persona]))
+				# She shouts first, and he answers.
+				_say(id, _pick(person, Family.FLIGHT[person.persona]), FLIGHT_SECONDS, FLIGHT_SECONDS if person.persona == Couple.ASYLBEK else 0.0)
 			elif FLIGHT.has(person.temper) and _said.size() < MOST_SHOUTS:
 				_say(id, _pick(person, FLIGHT[person.temper]))
 		elif status != person.status and status == Rescuers.HELPING:
@@ -200,7 +202,7 @@ func _pick(person: Dictionary, words: Array) -> Array:
 	person.last = pick
 	return words[pick]
 
-func _say(id: String, words: Array, seconds := SHOWN_SECONDS) -> void:
+func _say(id: String, words: Array, seconds := SHOWN_SECONDS, wait := 0.0) -> void:
 	if not _said.has(id):
 		if _said.size() >= MOST_LABELS:
 			return
@@ -208,11 +210,12 @@ func _say(id: String, words: Array, seconds := SHOWN_SECONDS) -> void:
 	var speech: Dictionary = _said[id]
 	speech.left = seconds
 	speech.shown = seconds
+	speech.wait = wait
 	speech.label.text = words[_column]
 
 ## The words over somebody's head right now, or nothing.
 func spoken(id: String) -> String:
-	return _said[id].label.text if _said.has(id) else ""
+	return _said[id].label.text if _said.has(id) and _said[id].wait <= 0.0 else ""
 
 func _new_label() -> Label3D:
 	var label := Lines.new_label()
@@ -228,6 +231,10 @@ func _show(id: String, delta: float, zoom: float) -> void:
 	var speech: Dictionary = _said[id]
 	var label: Label3D = speech.label
 	var entity: Dictionary = _entities.get("npcs:" + id, {})
+	if speech.wait > 0.0 and not entity.is_empty():
+		speech.wait -= delta
+		label.hide()
+		return
 	speech.left -= delta
 	if speech.left <= 0.0 or entity.is_empty():
 		label.hide()
