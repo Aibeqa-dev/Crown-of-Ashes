@@ -265,13 +265,7 @@ func tick(sim: RefCounted, id: String, npc: Dictionary, interval: float) -> bool
 
 func default_store_for(sim: RefCounted, npc: Dictionary, task: Dictionary) -> String:
 	var origin := cell_of(npc)
-	var candidates := {}
-	for key: String in sim.by_owner.get(npc.owner, []):
-		var building := building_of(sim, npc.owner, key, ["warehouse"])
-		if not building.is_empty():
-			var entrance := Vector2(sim.entrance_of(building))
-			if inside_work_area(task, entrance):
-				candidates[key] = entrance
+	var candidates := station_candidates(sim, npc, task, ["warehouse"])
 	for key: String in nearest(candidates, point(npc)):
 		var entrance := Vector2i(candidates[key])
 		if origin == entrance or not work_path(sim, task, origin, entrance).is_empty():
@@ -661,9 +655,9 @@ func try_fetch(sim: RefCounted, id: String, npc: Dictionary, item: String, numbe
 			return "moving"
 	return "missing_materials" if candidates.is_empty() else "no_path"
 
-func station_candidates(sim: RefCounted, npc: Dictionary, types: Array, source: String) -> Dictionary:
+## Finished buildings of these types in the work area of the task, with their entrances.
+func station_candidates(sim: RefCounted, npc: Dictionary, task: Dictionary, types: Array, source := "") -> Dictionary:
 	var candidates := {}
-	var task: Dictionary = npc.get("task", {})
 	for key: String in sim.by_owner.get(npc.owner, []):
 		if not source.is_empty() and key != source:
 			continue
@@ -678,7 +672,7 @@ func choose_station(sim: RefCounted, id: String, npc: Dictionary, recipe: String
 	var types := Pack.recipe_stations(recipe)
 	if types.is_empty():
 		return {}
-	var candidates := station_candidates(sim, npc, types, source)
+	var candidates := station_candidates(sim, npc, npc.get("task", {}), types, source)
 	for key: String in nearest(candidates, point(npc)):
 		var station: Dictionary = sim.data.buildings[key]
 		if at(sim, id, npc, sim.entrance_of(station), "working"):
@@ -862,7 +856,7 @@ static func resource_exists_with_tool(item: String, tool: String) -> bool:
 func reachable_workshop(sim: RefCounted, npc: Dictionary, types: Array) -> String:
 	var from := cell_of(npc)
 	var task: Dictionary = npc.get("task", {})
-	var candidates := station_candidates(sim, npc, types, "")
+	var candidates := station_candidates(sim, npc, npc.get("task", {}), types)
 	for id: String in nearest(candidates, point(npc)):
 		var entrance := Vector2i(candidates[id])
 		if sim.can_move(Vector2(entrance)) and not sim.navigation_blockers().has(entrance) \

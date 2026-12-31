@@ -90,21 +90,15 @@ static func _now(sim: RefCounted) -> int:
 static func _morning(sim: RefCounted) -> int:
 	return floori(float(_now(sim) - Calendar.SUNRISE_MINUTE) / Calendar.MINUTES_PER_DAY)
 
-static func _population(sim: RefCounted, owner: String) -> int:
-	return sim.data.npcs.values().filter(func(npc: Dictionary) -> bool: return npc.owner == owner and not npc.has("fighter")).size()
-
 ## How many more people the village can take in now: the beds in finished houses, up to the limit of the settlement.
 static func room(sim: RefCounted, owner: String) -> int:
-	var taken := {}
-	for npc: Dictionary in sim.data.npcs.values():
-		var home := str(npc.get("home", ""))
-		taken[home] = int(taken.get(home, 0)) + 1
+	var taken: Dictionary = sim.beds_taken()
 	var beds := 0
 	for id: String in sim.by_owner.get(owner, []):
 		var building: Dictionary = sim.data.buildings[id]
 		if building.type == "house" and float(building.progress) >= 100.0:
 			beds += maxi(0, int(sim.BUILDINGS.house.beds) - int(taken.get(id, 0)))
-	return clampi(_limit(sim, owner) - _population(sim, owner), 0, beds)
+	return clampi(_limit(sim, owner) - sim.population(owner), 0, beds)
 
 static func _limit(sim: RefCounted, owner: String) -> int:
 	return int(Clans.bonus(sim.clan_of(owner), "residents", Clans.BASE_RESIDENTS))
@@ -143,7 +137,7 @@ func _expect(sim: RefCounted) -> void:
 		return
 	var owner: String = sim.SHARED_OWNER
 	var altar: String = sim.altar_id(owner)
-	var number := mini(int(state.get("count", 1)), _limit(sim, owner) - _population(sim, owner))
+	var number := mini(int(state.get("count", 1)), _limit(sim, owner) - sim.population(owner))
 	if altar.is_empty() or number <= 0:
 		state.erase("due_minute")
 		return
@@ -295,7 +289,7 @@ func welcome(owner: String, player: Dictionary, id: String) -> String:
 
 ## Why somebody cannot move in, said to the hero who asks.
 static func refusal(sim: RefCounted, owner: String, result: String) -> String:
-	if result == "beds" and _population(sim, owner) >= _limit(sim, owner):
+	if result == "beds" and sim.population(owner) >= _limit(sim, owner):
 		return "guest_limit"
 	return {"beds": "guest_beds", "needs_home": "guest_beds", "found_first": "guest_no_yard"}.get(result, "guest_no_path")
 

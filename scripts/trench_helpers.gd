@@ -64,10 +64,7 @@ func _call_to(sim: RefCounted, workers: RefCounted, cell: Vector2i, wanted: int,
 		if distance <= radius and npc.owner == sim.SHARED_OWNER and sim.clock >= float(_retry_at.get(id, 0.0)) \
 				and workers.available_for_construction(sim, id, npc):
 			distances[id] = distance
-	var nearby := distances.keys()
-	nearby.sort_custom(func(a: String, b: String) -> bool:
-		return a < b if distances[a] == distances[b] else distances[a] < distances[b])
-	for id: String in nearby:
+	for id: String in workers.nearest_first(distances):
 		if wanted == 0 or _failures == MOST_FAILURES:
 			return
 		var npc: Dictionary = sim.data.npcs[id]

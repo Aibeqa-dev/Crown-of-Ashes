@@ -154,10 +154,7 @@ func dispatch_construction_helpers(sim: RefCounted) -> void:
 			var distance := point(building).distance_squared_to(point(sim.data.npcs[id]))
 			if distance <= CONSTRUCTION_HELP_RADIUS * CONSTRUCTION_HELP_RADIUS:
 				distances[id] = distance
-		var nearby := distances.keys()
-		nearby.sort_custom(func(a: String, b: String) -> bool:
-			return a < b if distances[a] == distances[b] else distances[a] < distances[b])
-		for id: String in nearby:
+		for id: String in nearest_first(distances):
 			var npc: Dictionary = sim.data.npcs[id]
 			if route_to_building(sim, id, npc, Vector2i(point(npc).round()), "auto_build", site, 0.0):
 				jobs.reset(id)
@@ -165,6 +162,13 @@ func dispatch_construction_helpers(sim: RefCounted) -> void:
 				npc.state = "auto_build"
 				available.erase(id)
 				break
+
+## The same people in the same order on every run, also when two stand equally far.
+static func nearest_first(distances: Dictionary[String, float]) -> Array:
+	var nearby := distances.keys()
+	nearby.sort_custom(func(a: String, b: String) -> bool:
+		return a < b if distances[a] == distances[b] else distances[a] < distances[b])
+	return nearby
 
 func available_for_construction(sim: RefCounted, id: String, npc: Dictionary) -> bool:
 	var routine: Dictionary = routes.get(id, {})

@@ -606,11 +606,7 @@ func _starter_candidates(kind: String) -> Array[Vector2i]:
 			if (kind == "wood" and x > 0) or (kind == "stone" and x < 0):
 				continue
 			eligible.append(offset)
-	var salt := RESOURCE_NAMES.find(kind) * 1439
-	eligible.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-		return _manhattan(a, Vector2i.ZERO) * 1000000 + _roll(a, salt, 1000000) < (
-			_manhattan(b, Vector2i.ZERO) * 1000000 + _roll(b, salt, 1000000)))
-	return eligible
+	return _nearest_first(eligible, kind)
 
 func _settlement_starter_candidates(kind: String) -> Array[Vector2i]:
 	var eligible: Array[Vector2i] = []
@@ -626,6 +622,9 @@ func _settlement_starter_candidates(kind: String) -> Array[Vector2i]:
 			if starter_pond(offset) or (kind == "wood" and x > 0) or (kind == "stone" and x < 0):
 				continue
 			eligible.append(offset)
+	return _nearest_first(eligible, kind)
+
+func _nearest_first(eligible: Array[Vector2i], kind: String) -> Array[Vector2i]:
 	var salt := RESOURCE_NAMES.find(kind) * 1439
 	eligible.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
 		return _manhattan(a, Vector2i.ZERO) * 1000000 + _roll(a, salt, 1000000) < (
