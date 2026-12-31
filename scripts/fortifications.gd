@@ -6,7 +6,8 @@ const WallLadder = preload("res://scripts/fort_ladder_path.gd")
 const LADDER_COST := {"wood": 3, "rope": 1}
 
 const MAX_LEVEL := 5
-const WALK_LEVEL := 4
+## Archers and ballistas need a strong wall. Heroes can walk on any finished one.
+const GUARD_LEVEL := 4
 const WALK_HEIGHT := 1.80
 ## Reserve room for the hero's feet between the walk line and the parapet.
 const WALK_MARGIN := minf(0.40, WallLadder.HALF_WIDTH - 0.22)
@@ -91,20 +92,23 @@ static func complete(building: Dictionary) -> void:
 static func can_mount(building: Dictionary) -> bool:
 	if building.get("mounted_ballista", false):
 		return false
-	return (building.get("type") == "watchtower" and level(building) >= 3) or deck_height(building) == WALK_HEIGHT
+	return (building.get("type") == "watchtower" and level(building) >= 3) or takes_guards(building)
 
 static func deck_height(building: Dictionary) -> float:
 	if float(building.get("progress", 0.0)) < 100.0:
 		return 0.0
 	if building.get("type") == "watchtower" and level(building) >= 3:
 		return TOWER_HEIGHT
-	if level(building) >= WALK_LEVEL and Placement.is_fence(str(building.type)) and not Placement.is_gate(building):
+	if Placement.is_fence(str(building.type)) and not Placement.is_gate(building):
 		return WALK_HEIGHT
 	return 0.0
 
 static func is_wall_deck(building: Dictionary) -> bool:
 	return (building.get("type") in Placement.FENCE_KINDS and not Placement.is_gate(building)
 		and deck_height(building) > 0.0)
+
+static func takes_guards(building: Dictionary) -> bool:
+	return is_wall_deck(building) and level(building) >= GUARD_LEVEL
 
 ## The covered span is accessible from a wall, never from the road below.
 ## It carries no ladders, firing posts or mounted equipment of its own.

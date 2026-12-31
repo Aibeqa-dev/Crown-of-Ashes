@@ -9,6 +9,7 @@ func _run() -> void:
 	_check_switchbacks()
 	_check_walkway()
 	_check_gallery()
+	_check_low_fences()
 	var sim := Sim.new()
 	var path := "user://td-forts-%d.json" % Time.get_ticks_usec()
 	_check(sim.open(1848, path).is_empty(), "Test world")
@@ -146,7 +147,7 @@ func _check_garrison(sim: Sim, hero: String, path: String, tower: String) -> voi
 		sim.building_finished(sim.data.buildings[id])
 		walls.append(id)
 	for wall: String in walls:
-		sim.data.buildings[wall].fort_level = Forts.WALK_LEVEL
+		sim.data.buildings[wall].fort_level = Forts.GUARD_LEVEL
 	_check(sim.post_wall_guard("outsider", mid) == "denied", "Only the owner may give orders")
 	var section: Dictionary = sim.data.buildings[mid]
 	section.gate_axis = "x"
@@ -222,7 +223,7 @@ func _check_last_exit(sim: Sim, player: Dictionary, wall: String, side: Vector2i
 	var adjacent := sim.place_building(owner, "stone_fence", cell + along, {})
 	var section: Dictionary = sim.data.buildings[adjacent]
 	section.progress = 100.0
-	section.fort_level = Forts.WALK_LEVEL
+	section.fort_level = Forts.GUARD_LEVEL
 	sim.building_finished(section)
 	builder.x = cell.x + side.x
 	builder.y = cell.y + side.y
@@ -246,6 +247,42 @@ func _near(sim: Sim, player: Dictionary, building: String) -> void:
 	var point := sim.entrance_of(sim.data.buildings[building])
 	player.x = float(point.x)
 	player.y = float(point.y)
+
+## Stairs and the walk belong to every finished fence. Archers and ballistas wait for the fourth level.
+func _check_low_fences() -> void:
+	var sim := Sim.new()
+	_check(sim.open(1848, "user://td-low-forts-%d.json" % Time.get_ticks_usec()).is_empty(), "World for low fences")
+	var hero := sim.login(1, "8".repeat(48), "Carpenter")
+	Worlds.settle(sim, hero, 1, "oakwood")
+	var owner := sim.settlement_owner(hero)
+	var center := Vector2i(Sim.position(sim.data.buildings[sim.altar_id(owner)]).round())
+	var player: Dictionary = sim.data.players[hero]
+	sim.Places.grant(sim, "ballista")
+	for tier in [1, 2, 3]:
+		var kind := "stone_fence" if tier == 3 else "wood_fence"
+		var id := Worlds.build(sim, owner, kind, center)
+		var fence: Dictionary = sim.data.buildings[id]
+		fence.fort_level = tier
+		player.bag = Pack.new_bag()
+		for item: String in ["wood", "plank", "nails", "stone", "clay", "iron_ingot", "metal_parts", "rope"]:
+			Pack.add(player.bag, item, 45)
+		_near(sim, player, id)
+		fence.progress = 60.0
+		_check(sim.use_building(hero, player, id, "install_fort_ladder") == "denied", "An unfinished fence takes no stairs")
+		fence.progress = 100.0
+		_check(sim.use_building(hero, player, id, "install_fort_ladder") == "fort_ladder_installed", "Stairs at level %d" % tier)
+		_check(sim.use_building(hero, player, id, "ascend_fort") == "fort_ladder_ascending", "Climb at level %d" % tier)
+		sim.advance(3.1)
+		_check(player.get("fort_stand") == id and player.get("fort_height") == Forts.WALK_HEIGHT, "Stand on level %d" % tier)
+		_check(sim.use_building(hero, player, id, "post_wall_guard") == "denied", "No archers at level %d" % tier)
+		_check(sim.use_building(hero, player, id, "mount_ballista") != "fence_upgrade_started" and not Forts.can_mount(fence),
+			"No ballista at level %d" % tier)
+		var side := Forts.WallLadder.direction(fence)
+		_check(sim.use_building(hero, player, id, "descend_fort") == "fort_ladder_descending", "Go down at level %d" % tier)
+		sim.advance(3.1)
+		_check(sim.use_building(hero, player, id, "fortify") == "fence_upgrade_started", "Fortify a fence with stairs")
+		sim.worker_system.work(sim, fence, 100.0, player)
+		_check(Forts.level(fence) == tier + 1 and Forts.WallLadder.direction(fence) == side, "Stairs stay after the upgrade to level %d" % (tier + 1))
 
 func _check_walkway() -> void:
 	var sim := Sim.new()

@@ -2294,6 +2294,8 @@ func post_wall_guard(owner: String, id: String, recall := false, preferred := Ve
 	if building.get("owner") != owner or Fortifications.deck_height(building) <= 0.0:
 		return "denied"
 	var wall := Fortifications.is_wall_deck(building)
+	if wall and not Fortifications.takes_guards(building):
+		return "denied"
 	var guards := Fortifications.guards_at(data.npcs, owner, id)
 	if recall or (not wall and not guards.is_empty()):
 		if guards.is_empty():

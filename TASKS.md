@@ -1,5 +1,11 @@
 # Crown of Ashes — задачи и статус
 
+## LADDER-036 · Лестница у любого забора
+
+- На проверке. Ветка claude/ladder-any-fence от main (7013831). Затронуты fortifications, building_actions, simulation (post_wall_guard), client, network_system, проверки и документы.
+- Критерии: лестница на достроенном заборе любого уровня, кнопка рядом с воротами; лучники и баллиста с 4-го уровня; лестница переживает укрепление. Протокол 87, JSON v16.
+- fortifications_smoke проверяет уровни 1–3, fort_ladder_view_smoke ставит лестницу на частокол 1-го уровня через меню игры.
+
 ## DEBT-104 · Технический долг
 
 - В работе. Рабочая ветка каждого этапа `codex/104-…` от `codex/104-refactor-base`, где собраны PR 100–103. План и замеры в аудите: https://claude.ai/artifact/EsQCk2X43RHsPxpLBqaHs4.
