@@ -40,11 +40,16 @@ static func restore(data: Dictionary) -> void:
 	for group: String in ["npcs", "captives", "refugees"]:
 		for person: Dictionary in data.get(group, {}).values():
 			_rename(person)
-	for grave: Dictionary in data.get("graves", []) + data.get("first_raid", {}).get("lost", []):
+	for grave: Dictionary in data.get("graves", []) + _lost(data, "first_raid"):
 		_rename(grave)
-	var lost: Array = data.get("chronicle", {}).get("lost", [])
+	var lost := _lost(data, "chronicle")
 	for index in lost.size():
 		lost[index] = FORMER.get(lost[index], lost[index])
+
+## Whom the record of a raid or of the whole game calls dead. Very old worlds have no such record.
+static func _lost(data: Dictionary, key: String) -> Array:
+	var record: Variant = data.get(key)
+	return record.get("lost", []) if record is Dictionary else []
 
 static func _rename(person: Dictionary) -> void:
 	if FORMER.has(person.get("name")):
