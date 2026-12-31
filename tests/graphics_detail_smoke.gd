@@ -47,6 +47,14 @@ func _check_old_files() -> void:
 	broken.save(Settings.CONFIG_PATH)
 	settings.load_settings()
 	_check(Detail.matches(settings.values, "low"), "broken values get through")
+	# Edge smoothing used to be a switch, and every file holds its state.
+	for case: Array in [["high", true, "high"], ["high", false, "off"], ["medium", false, "high"], ["low", false, "off"], ["low", true, "medium"]]:
+		var file := ConfigFile.new()
+		file.set_value(Settings.SECTION, "effects", case[0])
+		file.set_value(Settings.SECTION, "smooth_edges", case[1])
+		file.save(Settings.CONFIG_PATH)
+		settings.load_settings()
+		_check(settings.values.smooth_edges == case[2], "the old switch %s on %s becomes %s" % [case[1], case[0], settings.values.smooth_edges])
 
 func _check_levels() -> void:
 	settings.apply({"effects": "high"}, false)
@@ -185,7 +193,7 @@ func _expect(view: Node3D, air: Environment, detail: Dictionary, name: String) -
 		"water_reflections": view._terrain._water_material.get_shader_parameter(&"reflections"),
 		"haze": air.volumetric_fog_enabled and view._look._mist.visible,
 		"glow": air.glow_enabled,
-		"smooth_edges": root.screen_space_aa == Viewport.SCREEN_SPACE_AA_SMAA,
+		"smooth_edges": "high" if root.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2 else ("medium" if root.screen_space_aa == Viewport.SCREEN_SPACE_AA_SMAA else "off"),
 		"dense_weather": rain._splashes.visible and view.weather.flakes.amount > 1000,
 		"screen_drops": rain._pane.visible,
 	}
