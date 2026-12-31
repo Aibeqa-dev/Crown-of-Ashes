@@ -72,6 +72,7 @@ const GAME_DAY_SECONDS := Calendar.DAY_SECONDS
 const MAX_GROUND_PILES := 512
 # The entrance of a building lies at its walls, so a hero in reach of it stands no farther than this from the corner.
 const STATION_SEARCH := 8.0
+const STATION_KINDS := ["carpenter", "smith", "garden", "herbalist", "trader", "campfire", "bonfire", "kitchen", "tailor"]
 const UNLIMITED_STORAGE_TYPES := ["warehouse", "player_house"]
 const UNLIMITED_STOCK_CAPACITY := 1 << 40
 const MAX_STOCK_MOVE := Pack.STACK_LIMIT
@@ -161,6 +162,7 @@ var spatial := {}
 var _still := {}
 ## Key and cell of the deposits by chunk. A deposit never leaves the list, so only new ones have to be added.
 var _deposit_keys := {}
+var _told_kinds := {}
 var _deposits_known := 0
 var _last_sight: Dictionary = {}
 var world_sounds: Array[Dictionary] = []
@@ -3926,9 +3928,10 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 			var chunk := Vector2i(x, y)
 			# The fog is kept by the same chunks, so there is nothing to look for in an unknown one.
 			if explored.has(chunk):
+				var seen: PackedByteArray = explored[chunk]
 				for source: Array in _deposit_keys.get(chunk, []):
 					var place: Vector2i = source[1]
-					if Vector2(place).distance_squared_to(point) > SNAPSHOT_RANGE * SNAPSHOT_RANGE or not Fog.has_explored(place, explored):
+					if Vector2(place).distance_squared_to(point) > SNAPSHOT_RANGE * SNAPSHOT_RANGE or not Fog.is_marked(seen, place - chunk * Fog.SIDE):
 						continue
 					var deposit: Dictionary = data.deposits.get(source[0], {})
 					if not deposit.is_empty() and (int(deposit.left) != 0 or not resource_ready(place, deposit)):
@@ -3961,15 +3964,16 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 						views[entry[1]] = record
 					record = views[entry[1]]
 				result[kind][entry[1]] = record
-	var station_kinds := ["carpenter", "smith", "garden", "herbalist", "trader", "campfire", "bonfire", "kitchen", "tailor"]
 	var near_kinds := {}
 	for bid in by_owner.get(owner, []):
 		var building: Dictionary = data.buildings[bid]
+		# Most of a village is fences, and there is nothing to tell about them away from the ledger.
+		if not book.available and not _is_told(building.type):
+			continue
 		var capacity := resident_storage_capacity(building)
-		if building.type in station_kinds and point.distance_squared_to(position(building)) <= STATION_SEARCH * STATION_SEARCH:
+		if building.type in STATION_KINDS and point.distance_squared_to(position(building)) <= STATION_SEARCH * STATION_SEARCH:
 			near_kinds[building.type] = true
 		var private := Homes.is_house(building)
-		# Most of a village is fences and empty houses, and there is nothing to tell about them away from the ledger.
 		if capacity <= 0 and not private and not book.available and building.type != "warning_sign" and not Pack.is_workstation(building.type):
 			continue
 		# Only the keeper learns what lies in a house.
@@ -3999,7 +4003,7 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 			if not private:
 				for kind: String in stock:
 					result.stock[kind] += int(stock[kind])
-	for kind: String in station_kinds:
+	for kind: String in STATION_KINDS:
 		if not near_kinds.has(kind):
 			continue
 		var station := station_near(owner, player, kind)
@@ -4029,6 +4033,12 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 			result.population += 1
 			result.delivered += int(npc.delivered)
 	return result
+
+## Whether a player needs to know about buildings of this kind wherever the player is.
+func _is_told(kind: String) -> bool:
+	if not _told_kinds.has(kind):
+		_told_kinds[kind] = kind in STATION_KINDS or kind in UNLIMITED_STORAGE_TYPES or kind in [Homes.HOUSE, "warning_sign"] or Pack.is_workstation(kind)
+	return _told_kinds[kind]
 
 ## Everyone plays on one team, so the map shows the other players wherever they are.
 func _friends_of(id: String) -> Dictionary:
