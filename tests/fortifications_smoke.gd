@@ -106,9 +106,12 @@ func _run() -> void:
 	_check(sim.command(1, "use_building", [wall, "ascend_fort"]) == "fort_ladder_ascending", "Start another ascent")
 	sim.advance(1.5)
 	_check(sim.save() == OK, "Save partway up the ladder")
+	# The first game plays on and saves itself later, when the hero has left the ladder. The copy keeps this moment.
+	var halfway := path.trim_suffix(".json") + "-halfway.json"
+	_check(DirAccess.copy_absolute(ProjectSettings.globalize_path(path), ProjectSettings.globalize_path(halfway)) == OK, "Keep the save of the climb")
 	_check_last_exit(sim, player, wall, side)
 	var again := Sim.new()
-	_check(again.open(1848, path).is_empty() and Forts.level(again.data.buildings[wall]) == 5
+	_check(again.open(1848, halfway).is_empty() and Forts.level(again.data.buildings[wall]) == 5
 		and Forts.WallLadder.direction(again.data.buildings[wall]) == side, "Reload the wall and ladder")
 	_check(again.login(1, "9".repeat(48), "Mason") == hero and again.data.players[hero].has("fort_climb"),
 		"Reconnect during the saved climb")
@@ -120,7 +123,7 @@ func _run() -> void:
 		and not again.data.buildings.has(wall), "Destroying the wall releases the climber")
 	var legacy := {"type": "stone_fence", "progress": 100.0, "hp": 101.0}
 	_check(Forts.level(legacy) == 3 and float(legacy.hp) == 101.0, "Legacy stone wall maps to tier 3 without resetting damage")
-	_check_garrison(again, hero, path, structures[1])
+	_check_garrison(again, hero, halfway, structures[1])
 	if _passed:
 		print("FORTIFICATIONS_SMOKE_OK six archers, deck edges, junctions, upgrades, ladder payments, ascent, descent, save and destruction")
 	quit(0 if _passed else 1)
