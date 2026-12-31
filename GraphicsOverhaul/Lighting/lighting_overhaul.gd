@@ -117,6 +117,7 @@ func _light() -> void:
 	_environment.ambient_light_energy = 1.0 + weather.flash * 3.0
 	_environment.ambient_light_color = Color.WHITE
 
+	RenderingServer.global_shader_parameter_set(&"greenery", risen)
 	_environment.volumetric_fog_ambient_inject = lerpf(HAZE_GLOW, STORM_GLOW, weather.gale)
 
 	_environment.tonemap_exposure = lerpf(1.31, lerpf(0.95, 1.03, cloud), day) * (1.0 - 0.22 * weather.snow)
