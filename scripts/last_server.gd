@@ -3,6 +3,7 @@ extends RefCounted
 # The server a guest was playing on. It is forgotten when the guest leaves on
 # purpose, so a record means that the game was cut off or crashed.
 const SteamLink = preload("res://scripts/steam_link.gd")
+const FriendCode = preload("res://scripts/friend_code.gd")
 const PATH := "user://last_server.json"
 const MAX_AGE_SECONDS := 24 * 60 * 60
 
@@ -26,7 +27,7 @@ static func recall() -> Dictionary:
 			or absf(Time.get_unix_time_from_system() - record.at) > MAX_AGE_SECONDS:
 		return {}
 	var lobby: Variant = record.get("steam")
-	if lobby is String and SteamLink.valid_lobby(lobby):
+	if lobby is String and (SteamLink.valid_lobby(lobby) or not FriendCode.read(lobby).is_empty()):
 		return {"steam": lobby}
 	var address: Variant = record.get("address")
 	var port: Variant = record.get("port")

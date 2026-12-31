@@ -32,8 +32,8 @@ uniform float dark = 0.0;
 void fragment() {
 	vec3 seen = textureLod(screen, SCREEN_UV, 0.0).rgb;
 	float grey = dot(seen, vec3(0.299, 0.587, 0.114));
-	// Only the candles keep their colour.
-	float warm = smoothstep(0.12, 0.45, seen.r - seen.b);
+	// Only the grave in the light of its candles keeps its colour.
+	float warm = smoothstep(0.12, 0.45, seen.r - seen.b) * (1.0 - smoothstep(0.10, 0.24, length(UV - vec2(0.5, 0.52))));
 	seen = mix(seen, mix(vec3(grey), seen, mix(0.42, 1.0, warm)) * mix(vec3(0.92, 0.95, 1.04), vec3(1.0), warm), grief);
 	float edge = smoothstep(0.32, 0.86, length((UV - vec2(0.5, 0.42)) * vec2(1.15, 1.0)));
 	float words = smoothstep(0.5, 0.86, UV.y) * 0.72;
