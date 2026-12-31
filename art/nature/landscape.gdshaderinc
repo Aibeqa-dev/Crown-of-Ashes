@@ -6,6 +6,8 @@ uniform float rain = 0.0;
 uniform float snow = 0.0;
 uniform float wind = 1.0;
 uniform float autumn = 0.0;
+// 1 by day and 0 at night, when moonlight leaves no green in the grass. Set by lighting_overhaul.gd.
+global uniform float greenery;
 uniform bool detail = true;
 // Bare ground of the villages, drawn by scripts/village_ground.gd. The size is 0 while there is none.
 uniform sampler2D trodden_mask : filter_linear, repeat_disable;
@@ -57,6 +59,8 @@ float soil_at(vec4 broad, vec4 medium, float fine, float upland) {
 vec3 turf_color(float straw, float forest) {
 	vec3 turf = mix(vec3(0.062, 0.076, 0.044), vec3(0.158, 0.142, 0.092), straw);
 	turf = mix(turf, vec3(0.042, 0.051, 0.034), clamp(forest * 1.2, 0.0, 1.0));
+	// Living grass keeps a muted green that is gone by autumn.
+	turf *= mix(vec3(1.0), vec3(0.97, 1.13, 0.68), greenery * (1.0 - autumn));
 	// Grass fades to straw in autumn, and fallen leaves redden it under the trees.
 	vec3 faded = mix(vec3(0.118, 0.098, 0.058), vec3(0.190, 0.158, 0.100), straw);
 	return mix(turf, mix(faded, vec3(0.104, 0.062, 0.032), clamp(forest * 1.2, 0.0, 1.0)), autumn * 0.72);
