@@ -83,14 +83,14 @@ def quantity(value):
     return bytes(reversed(out))
 
 
-def midi(notes, rounds):
-    events = [(0, 0, b"\xff\x51\x03" + struct.pack(">I", 60_000_000 // BPM)[1:])]
-    for channel, (program, volume, pan) in PARTS.items():
+def midi(notes, rounds, parts=PARTS, bpm=BPM, bars=BARS):
+    events = [(0, 0, b"\xff\x51\x03" + struct.pack(">I", 60_000_000 // bpm)[1:])]
+    for channel, (program, volume, pan) in parts.items():
         events += [(0, 1, bytes([0xC0 | channel, program])), (0, 1, bytes([0xB0 | channel, 7, volume])),
                    (0, 1, bytes([0xB0 | channel, 10, pan])), (0, 1, bytes([0xB0 | channel, 91, 70])), (0, 1, bytes([0xB0 | channel, 93, 0]))]
     for turn in range(rounds):
         for channel, beat, length, pitch, velocity in notes:
-            begin = round((turn * BARS * 4 + beat) * TICKS)
+            begin = round((turn * bars * 4 + beat) * TICKS)
             events += [(begin, 3, bytes([0x90 | channel, pitch, velocity])),
                        (begin + round(length * TICKS) - 1, 2, bytes([0x80 | channel, pitch, 0]))]
     track, last = b"", 0
@@ -114,4 +114,5 @@ def main():
                         "-ar", "44100", "-c:a", "libvorbis", "-q:a", "4", "-map_metadata", "-1", target], check=True)
 
 
-main()
+if __name__ == "__main__":
+    main()

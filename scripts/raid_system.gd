@@ -87,7 +87,7 @@ func summary() -> Dictionary:
 	public.front_count = Rules.front_count(int(public.wave))
 	public.scenario = str(raid.get("scenario", ""))
 	public.mist = raid.state == "active" and public.scenario == "mist"
-	for field in ["spawned_at", "spawned_minute", "completed_at", "repelled", "way", "side", "fronts"]:
+	for field in ["spawned_at", "spawned_minute", "completed_at", "repelled", "way", "side", "fronts", "lost"]:
 		if raid.has(field):
 			public[field] = raid[field]
 	if raid.state == "active":

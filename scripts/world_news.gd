@@ -16,6 +16,10 @@ const RaidRules = preload("res://scripts/raid_rules.gd")
 const RiverSites = preload("res://scripts/river_sites.gd")
 const Places = preload("res://scripts/rare_places.gd")
 const Village = preload("res://scripts/lost_village.gd")
+const Pack = preload("res://scripts/pack_inventory.gd")
+const Items = preload("res://scripts/inventory_system.gd")
+
+const TORCH_LAST_SECONDS := 2
 
 const EVENT_NEWS := {
 	"caravan": {
@@ -66,10 +70,14 @@ var winter_warned := -1
 var blizzard_seen := -1
 var storm_seen := -1
 var house_burning := false
+## The slot of the torch in the hand and the seconds of light it had left.
+var torch_seen := Vector2i(-1, 0)
 var observed_raid_id := ""
 var observed_raid_state := ""
 var observed_bosses: Array[String] = []
 var observed_engines := {}
+# How close the camera was before the farewell.
+var _zoom_before := 0.0
 var _client: Node
 
 func _init(client: Node) -> void:
@@ -96,6 +104,7 @@ func forget() -> void:
 	blizzard_seen = -1
 	storm_seen = -1
 	house_burning = false
+	torch_seen = Vector2i(-1, 0)
 
 ## A hero who has just been created falls asleep, unless the game was started for a quick look from the command line.
 func _observe_prologue(hero: Dictionary, initial: bool) -> void:
@@ -280,8 +289,49 @@ func _observe_raid(raid: Dictionary) -> void:
 	elif state == "completed" and id == observed_raid_id:
 		_client.hud.notify(_client.loc("Набег отражён. Следующий будет сильнее.", "Raid repelled. The next one will be stronger.") if raid.get("repelled", true)
 			else _client.loc("Серые Плащи разорили поселение и ушли.", "The Greycloaks ravaged the settlement and left."))
+		if _client.frame.get("game_over", {}).is_empty():
+			_client.farewell.remember(raid.get("lost", []), _client.language)
 	observed_raid_id = id
 	observed_raid_state = state
+
+## The farewell waits until the hero stands safely and no window covers the world.
+func _may_mourn() -> bool:
+	return is_instance_valid(_client.view) and not _client.frame.is_empty() and _client.frame.get("game_over", {}).is_empty() \
+		and not _client._modal_open() and not _is_down() and _client.frame.raid.get("state") != "active"
+
+func _farewell_began() -> void:
+	_close_world_panels()
+	_client._end_bow_draw()
+	_zoom_before = _client.view.camera_pose().x
+	_client.audio.mourn(true)
+	_client.hud.hide()
+
+func _look_at_grave() -> void:
+	var gaze: Vector3 = _client.farewell.gaze()
+	if not gaze.is_finite():
+		return
+	var place := Vector2(gaze.x, gaze.y)
+	if not _client.view.quiet:
+		# The screen is black at this moment.
+		_client.view.quiet = true
+		_client.view.light_candles(_client.farewell.lost)
+		_client.view.set_focus(place)
+		_client.view.snap_focus(place)
+	_client.view.set_focus(place)
+	_client.view.close_up(gaze.z)
+
+func _farewell_ended() -> void:
+	_client.audio.mourn(false)
+	if not is_instance_valid(_client.view):
+		return
+	_client.hud.show()
+	if _client.view.quiet:
+		_client.view.quiet = false
+		_client.view.light_candles([])
+		_client.view.close_up(_zoom_before)
+		_client.camera_anchor = _client.player_position()
+		_client.view.follow_player()
+		_client.view.snap_focus(_client.camera_anchor)
 
 static func _kinds_of(engines: Array) -> Array[String]:
 	var kinds: Array[String] = []
@@ -476,6 +526,22 @@ func _observe_repair(worked_on: String) -> void:
 	var building: Dictionary = _client.frame.buildings[worked_on]
 	if _client._building_needs_repair(building) and not _client._can_pay_repair(building):
 		_client.hud.notify(_client.message("repair_cost"))
+
+func _observe_torch() -> void:
+	var before := torch_seen
+	var slot := int(_client.frame.get("equipped", 0))
+	var entry: Dictionary = _client.frame.bag[slot]
+	var left := Pack.remaining_durability(entry) if entry.get("item", "") == Items.TORCH else 0
+	torch_seen = Vector2i(slot, left)
+	if before.x != slot or before.y == 0:
+		return
+	if before.y > Items.TORCH_LOW and left > 0 and left <= Items.TORCH_LOW:
+		_client.hud.notify(_client.loc("Факел догорает.", "The torch is burning low."))
+	# A snapshot may miss the very last seconds. A torch with more light than before is the next one of the stack.
+	elif before.y <= TORCH_LAST_SECONDS and left == 0:
+		_client.hud.notify(_client.loc("Факел догорел.", "The torch has burned out."))
+	elif before.y <= TORCH_LAST_SECONDS and left > before.y:
+		_client.hud.notify(_client.loc("Факел догорел, вы зажгли следующий.", "The torch has burned out, you light the next one."))
 
 func _observe_house_fire() -> void:
 	var owner: String = _client.settlement_owner()

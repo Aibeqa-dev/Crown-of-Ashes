@@ -20,6 +20,7 @@ const RECIPES := {
 	"stone_sword": {"wood": 2, "stone": 5},
 	"bow": {"wood": 3, "rope": 1},
 	"arrow": {"branch": 1, "stone": 1},
+	"hand_torch": {"branch": 1, "fiber": 2},
 	"rope": {"fiber": 2},
 	"plank": {"log": 1},
 	"iron_ingot": {"iron_ore": 2},

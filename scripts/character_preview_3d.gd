@@ -1,5 +1,7 @@
 extends SubViewportContainer
 
+const CLEAR_FLAME = preload("res://art/nature/flame_clear.gdshader")
+const FIELDS = preload("res://art/valley_fields.png")
 const ForwardLook = preload("res://scripts/forward_look_3d.gd")
 const Avatar = preload("res://scripts/world_avatar_3d.gd")
 const Motion = preload("res://scripts/asset_motion_3d.gd")
@@ -196,4 +198,9 @@ func _apply_equipment() -> void:
 		# The close-up uses the imported rig at full standing height.
 		_avatar.scale = Avatar.visual_scale(_appearance) / Avatar.HEIGHT_SCALE
 		Avatar.apply(_avatar, _appearance, _clothing, "", false, _undressed, "", _gear)
+		var hand := Avatar.held_node(_avatar)
+		if hand != null and hand.own_flame == null:
+			hand.own_flame = ShaderMaterial.new()
+			hand.own_flame.shader = CLEAR_FLAME
+			hand.own_flame.set_shader_parameter(&"fields", FIELDS)
 		Avatar.set_held_item(_avatar, _held_item)

@@ -952,6 +952,7 @@ func advance(delta: float) -> void:
 	ruins._retry_siege_loot()
 	services_elapsed += delta
 	if services_elapsed >= 0.5:
+		_burn_torches(services_elapsed)
 		Services.advance(self, services_elapsed)
 		Winter.advance(self, services_elapsed)
 		Traces.advance(self)
@@ -968,6 +969,22 @@ func advance(delta: float) -> void:
 	if clock - last_save >= SAVE_PERIOD:
 		last_save = clock
 		save_soon()
+
+## A torch goes out in water and when the hero lies down or needs both hands for a ladder.
+func is_torch_lit(id: String) -> bool:
+	var player: Dictionary = data.players[id]
+	return equipped_item(player) == Items.TORCH and not is_prone(id) and not is_swimming(player) and not player.has("fort_climb")
+
+func _burn_torches(delta: float) -> void:
+	for id: String in intents:
+		if not is_torch_lit(id):
+			continue
+		var intent: Dictionary = intents[id]
+		intent.torch_burned = float(intent.get("torch_burned", 0.0)) + delta
+		while intent.torch_burned >= 1.0:
+			intent.torch_burned -= 1.0
+			var player: Dictionary = data.players[id]
+			Pack.wear_weapon(player.bag, int(player.equipped))
 
 func _advance_player_needs(delta: float) -> void:
 	var freezing := Calendar.is_night(calendar_time()) or Winter.is_harsh(self)
@@ -3154,6 +3171,8 @@ func refresh_moving() -> void:
 		record.erase("starter_stone_refill_at")
 		var item := equipped_item(player)
 		record.held_item = item if item in Items.TOOLS else ""
+		if item == Items.TORCH and Pack.remaining_durability(player.bag[int(player.equipped)]) <= Items.TORCH_LOW:
+			record.torch_low = true
 		record.working = intents[id].get("work_on", "")
 		record.running = bool(intents[id].get("running", false))
 		record.swimming = is_swimming(player)

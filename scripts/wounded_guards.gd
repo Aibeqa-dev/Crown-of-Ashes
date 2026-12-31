@@ -5,6 +5,7 @@ extends RefCounted
 
 const Drifts = preload("res://scripts/snow_drifts.gd")
 const Fallen = preload("res://scripts/fallen_heroes.gd")
+const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
 const Rules = preload("res://scripts/raid_rules.gd")
 const Traces = preload("res://scripts/battle_traces.gd")
@@ -20,6 +21,7 @@ const FARTHEST := 24
 const ROW := 5
 const ROWS := 4
 const MOST_GRAVES := 60
+const KNOWN_AROUND := 9
 
 ## The defender has no health left. Outside of a raid people get up by themselves.
 static func fall(sim: RefCounted, npc: Dictionary) -> void:
@@ -114,6 +116,11 @@ static func _bury(sim: RefCounted, id: String, npc: Dictionary) -> void:
 	if npc.has("temper"):
 		grave.temper = npc.temper
 	list.append(grave)
+	sim.data.first_raid.get_or_add("lost", []).append(grave.duplicate())
+	# The whole village knows where its dead lie.
+	for history: Dictionary in sim.data.exploration.values():
+		Fog.survey(history, [Vector3i(place.x, place.y, KNOWN_AROUND)], Fog.world_limits(sim.world))
+	sim._last_fog.clear()
 	sim.worker_system.forget(id)
 	sim.raid.forget_actor_route("guard/" + id)
 	sim.data.npcs.erase(id)
