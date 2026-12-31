@@ -1,5 +1,11 @@
 # Crown of Ashes — задачи и статус
 
+## NATURE-114 · Реалистичный лес
+
+- На проверке. Ветка codex/114-nature-forest поверх codex/111-nature-ground (PR 112) и main (3033e81). Затронуты make_trees.py, leaves.py, plants.py, scans.py, модели деревьев и подлеска, foliage.gdshader, world_models_3d, world_terrain_3d, edge_hills, nature_views, terrain_relief_smoke и документы.
+- Критерии: дубы, липы, берёзы, ели, сосны и сухие стволы разных форм; пни, упавшие стволы, кусты и папоротник не мешают ходить и строить; кадр не дороже прежнего больше чем на несколько процентов. Правила, протокол 87 и JSON v16 прежние.
+- terrain_relief_smoke проверяет место всего подлеска и обоих концов упавшего ствола; `tests/nature_views.gd --only=wood,deep_wood,wood_winter` снимает лес.
+
 ## LADDER-036 · Лестница у любого забора
 
 - На проверке. Ветка claude/ladder-any-fence от main (7013831). Затронуты fortifications, building_actions, simulation (post_wall_guard), client, network_system, проверки и документы.

@@ -24,8 +24,10 @@ const FLAT_RING := 3
 ## Water of the rivers in the rules, see _natural_tile in world_system.gd.
 const CHANNEL := 0.035
 const LOWLAND := 0.18
-const NEEDLES := ["spruce", "spruce_b", "pine", "pine_b"]
-const LEAVES := ["tree", "tree_b", "tree_c", "birch", "birch_b"]
+const SPRUCES := ["spruce", "spruce_b", "spruce_d"]
+const PINES := ["pine", "pine_b", "pine_c"]
+const NEEDLES := SPRUCES + PINES
+const LEAVES := ["tree", "tree_b", "tree_c", "tree_d", "birch", "birch_b", "birch_d"]
 const TREES := NEEDLES + LEAVES
 const BOULDERS := ["rock", "rock_b", "rock_c"]
 
@@ -146,7 +148,7 @@ func stand(origin: Vector2i, side: int) -> Dictionary:
 	rng.seed = hash([_crest.seed, origin, "edge"])
 	# Every kind of tree costs a draw, so one chunk grows only a few of them.
 	var leaves: String = LEAVES[rng.randi() % LEAVES.size()]
-	var needles := [NEEDLES[rng.randi() % 2], NEEDLES[2 + rng.randi() % 2]]
+	var needles := [SPRUCES[rng.randi() % SPRUCES.size()], PINES[rng.randi() % PINES.size()]]
 	var boulder: String = BOULDERS[rng.randi() % BOULDERS.size()]
 	for z in range(0, side, 2):
 		for x in range(0, side, 2):

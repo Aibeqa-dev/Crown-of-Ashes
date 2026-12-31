@@ -1,6 +1,6 @@
 """Turns Poly Haven scans (CC0) into light game assets: bark, rocks, stump and branch.
 
-Usage: python3 scans.py <folder with the downloaded scans> [courses]. See README.md for the list. The ground is made by ground.py.
+Usage: python3 scans.py <folder with the downloaded scans> [courses | windfall]. See README.md for the list. The ground is made by ground.py.
 """
 import os, sys
 import bpy, bmesh
@@ -47,7 +47,7 @@ def bark():
 
 def pieces(name):
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=os.path.join(SRC, name, "m.gltf"))
+    bpy.ops.import_scene.gltf(filepath=os.path.join(SRC, name, name + ".gltf"))
     return sorted((o for o in bpy.data.objects if o.type == "MESH"), key=lambda o: o.name)
 
 
@@ -140,6 +140,15 @@ def deadwood():
     export("branch", [settle(b[0], 0.62, 420, (0, 0), 0.5, 0.0, 1.0, 0.027), settle(b[1], 0.50, 260, (0.03, 0.12), 2.0, 0.0, 1.0, 0.024)], *tex)
 
 
+def windfall():
+    """Mossy stumps and fallen trunks. They only decorate the woods."""
+    tex = maps("tree_stump_02", "old_stump", 512)
+    export("old_stump", [settle(pieces("tree_stump_02")[0], 0.66, 520, sink=0.02, squash=1.45)], *tex)
+    for scan, name, budget in (("dead_tree_trunk", "fallen_log", 420), ("dead_tree_trunk_02", "old_log", 640)):
+        tex = maps(scan, name, 512)
+        export(name, [settle(pieces(scan)[0], 1.75, budget, sink=0.10, swell=0.026)], *tex)
+
+
 def fabric():
     """Scanned grain for building materials. Grey, because the models carry the paint in vertex colors."""
     out = os.path.join(HERE, "../ash/fabric")
@@ -170,5 +179,7 @@ if __name__ == "__main__":
     sys.path.insert(0, HERE)
     if sys.argv[2:] == ["courses"]:
         courses()
+    elif sys.argv[2:] == ["windfall"]:
+        windfall()
     else:
-        bark(), rocks(), deadwood(), fabric(), courses()
+        bark(), rocks(), deadwood(), windfall(), fabric(), courses()

@@ -236,6 +236,16 @@ func _verify_undergrowth(world: RefCounted, terrain: Land) -> void:
 						or world.resource_at(cell) not in ["", "wood"] or absf(terrain.height_at(point) - buffer[index + 7]) > 0.02:
 					_check(false, "Misplaced undergrowth at %s" % point)
 					return
+				if str(field.name) not in ["Plants_fallen_log", "Plants_old_log"]:
+					continue
+				var along := Vector3(buffer[index], buffer[index + 4], buffer[index + 8]) * Land.LOG_HALF
+				for side: float in [-1.0, 1.0]:
+					var end := point + Vector2(along.x, along.z) * side
+					var under := Vector2i(end.round())
+					if world.is_swimmable(under) or _is_track(world, under) or not world.resource_at(under).is_empty() \
+							or absf(terrain.height_at(end) - buffer[index + 7] - along.y * side) > 0.15:
+						_check(false, "A fallen trunk lies badly at %s" % end)
+						return
 	_check(kinds.size() == Land.UNDERGROWTH.size(), "Every kind of undergrowth grows somewhere")
 
 func _verify_foundation(terrain: Land) -> void:
