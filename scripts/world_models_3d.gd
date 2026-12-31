@@ -20,7 +20,8 @@ const ASH_SIEGE_PATH := "res://art/ash/siege/%s.glb"
 const SIEGE := ["ram", "catapult"]
 const ASH_PLACES_PATH := "res://art/ash/places/%s.glb"
 const PLACES := ["old_smithy", "lost_mine", "shrine", "brazier", "ballista", "bear_den", "fur_heap"]
-const FOUND_BLADE_PATH := "res://art/ash/tools/dawn_blade.glb"
+## Tools without a model of their own for the ground: the one from the hand lies flat.
+const LYING := {"dawn_blade": "res://art/ash/tools/dawn_blade.glb", "hand_torch": "res://art/ash/tools/torch.glb"}
 const NATURE_PROPS := ["pine", "spruce", "birch", "tree", "stump", "banner", "old_camp", "ruins"]
 # Extra shapes of the same thing. The cell picks one, so neighbors do not look copied.
 const VARIANTS := {"tree": ["tree", "tree_b", "tree_c", "tree_d", "tree_e", "tree_dry"], "birch": ["birch", "birch_b", "birch_c", "birch_d"],
@@ -361,8 +362,8 @@ func instantiate_model(id: String, animated := false) -> Node3D:
 		art_path = ASH_SIEGE_PATH % id
 	elif id in PLACES:
 		art_path = ASH_PLACES_PATH % id
-	elif id == "dawn_blade":
-		return _lying(_ash_scene(FOUND_BLADE_PATH))
+	elif LYING.has(id):
+		return _lying(_ash_scene(LYING[id]))
 	var ash_scene := _ash_scene(art_path)
 	if ash_scene != null:
 		var model := ash_scene.instantiate() as Node3D
@@ -412,7 +413,7 @@ func resident_model(role: String) -> String:
 func item_model(item: String) -> String:
 	if item in Items.STORABLE and _ash_scene(ASH_LOOT_PATH % item) != null:
 		return "loot_" + item
-	if item == "dawn_blade":
+	if LYING.has(item):
 		return item
 	item = Items.base_item(item)
 	return str(ITEM_SUBSTITUTES.get(item, item if Catalogue.MODELS.has(item) else "parcel"))

@@ -9,6 +9,9 @@ const MAX_HEAT_RADIUS := 5
 const HEAT_RADIUS := {"campfire": 3.0, "bonfire": MAX_HEAT_RADIUS, "floor_torch": 2.0}
 const FIRE_WARMING := 4.0
 const DAY_WARMING := 0.8
+# A torch in the hand warms far less than a fire. In winter it only slows the cold down.
+const TORCH_WARMING := 0.9
+const TORCH_WARMING_IN_WINTER := 0.3
 const NIGHT_COOLING_AT_DUSK := 0.30
 const NIGHT_COOLING_AT_DAWN := 0.75
 # A person in a drift loses warmth this many times faster, and gets it back by day as much slower.
@@ -157,7 +160,10 @@ static func advance(sim: RefCounted, delta: float) -> void:
 		if has_nearby_heat(sim, location):
 			player.warmth = move_toward(warmth, 100.0, FIRE_WARMING * delta)
 		elif night or winter:
-			player.warmth = move_toward(warmth, 0.0, cooling * chill * float(GARMENT_CHILL.get(player.get("clothing", ""), 1.0)) * (1.0 - sim.Gear.total(player, "warmth")) * delta)
+			var loss: float = cooling * chill * float(GARMENT_CHILL.get(player.get("clothing", ""), 1.0)) * (1.0 - sim.Gear.total(player, "warmth"))
+			if sim.is_torch_lit(id):
+				loss -= TORCH_WARMING_IN_WINTER if winter else TORCH_WARMING
+			player.warmth = move_toward(warmth, 0.0 if loss > 0.0 else maxf(warmth, DEFAULT_WARMTH), absf(loss) * delta)
 		else:
 			player.warmth = move_toward(warmth, maxf(warmth, DEFAULT_WARMTH), DAY_WARMING / chill * delta)
 		var hygiene := float(player.get("hygiene", DEFAULT_HYGIENE))

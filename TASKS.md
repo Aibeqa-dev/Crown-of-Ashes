@@ -1,5 +1,11 @@
 # Crown of Ashes — задачи и статус
 
+## TORCH-124 · Факел в руку
+
+- На проверке. Ветка claude/hand-torch от main (4b0e3c2), просьба Айбека 2026-12-31. Затронуты inventory_system, pack_inventory, simulation, settlement_services, resident_jobs, held_item_3d, hearths_3d, character_preview_3d, world_view_3d, world_models_3d, world_news, client, окна инвентаря, сундука и жителя, item_guide, art/nature/flame.*, relief.gd, значок hand_torch и документы.
+- Критерии: рецепт без мастерской; горит 180 секунд настоящего времени только в руке; светит у всех игроков; тепло слабее костра, зимой меньше; остаток переживает сохранение. Протокол 87 и JSON v16 прежние.
+- hand_torch_smoke проверяет рецепт, горение, воду, тепло, жителей и сохранение; `tests/hand_torch_view.gd` снимает две игры рядом. На настоящей видеокарте не проверялся.
+
 ## SOUND-118 · Птицы слышны только в пролёте стаи
 
 - На проверке. Ветка claude/no-birdsong от main (7ce2967), просьба Айбека 2026-12-31. Затронуты scripts/world_weather.gd, scripts/world_sounds_3d.gd, scripts/world_view_3d.gd, новые scripts/bird_flock_3d.gd и art/nature/birds.gdshader, art/sounds (удалена запись birds-loop), новая проверка tests/bird_flock_smoke.gd, tests/world_sounds_view_smoke.gd и документы.

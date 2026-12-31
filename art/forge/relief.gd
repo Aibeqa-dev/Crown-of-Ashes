@@ -2,6 +2,7 @@ extends SceneTree
 ## Renders models from art/ash/loot or art/ash/buildings into the 144 x 144 thumbnails of the inventory.
 ## Usage: godot --path . -s art/forge/relief.gd -- raw_chicken roast_chicken fried_eggs [--out=folder] [--light=1.0]
 
+const HeldItem = preload("res://scripts/held_item_3d.gd")
 const SIDE := 144
 
 func _init() -> void:
@@ -46,7 +47,16 @@ func _render() -> void:
 		for folder: String in ["buildings", "places", "tools"]:
 			if not ResourceLoader.exists(path):
 				path = "res://art/ash/%s/%s.glb" % [folder, id]
-		var model := (load(path) as PackedScene).instantiate() as Node3D
+		var model: Node3D
+		if id == "hand_torch":
+			# The torch is shown burning.
+			HeldItem.flame = ShaderMaterial.new()
+			HeldItem.flame.shader = preload("res://art/nature/flame_clear.gdshader")
+			HeldItem.flame.set_shader_parameter(&"fields", preload("res://art/valley_fields.png"))
+			model = HeldItem.torch()
+			model.get_node("Light").free()
+		else:
+			model = (load(path) as PackedScene).instantiate() as Node3D
 		view.add_child(model)
 		var seen := Rect2()
 		for visual: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
