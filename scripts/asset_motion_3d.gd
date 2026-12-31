@@ -19,9 +19,6 @@ static func player_for(model: Node3D) -> AnimationPlayer:
 	var players := model.find_children("*", "AnimationPlayer", true, false)
 	return players[0] as AnimationPlayer if not players.is_empty() else null
 
-static func loops(id: String, clip: StringName) -> bool:
-	return str(clip) in Catalogue.LOOP_CLIPS.get(id, [])
-
 static func play(player: AnimationPlayer, clip: StringName, loop := false, blend := 0.08, speed := 1.0, restart := false) -> bool:
 	if not is_instance_valid(player) or not player.has_animation(clip):
 		return false

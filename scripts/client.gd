@@ -323,7 +323,6 @@ const RESULTS := {
 	"not_your_pack": ["Это чужой рюкзак. Забрать его может только хозяин.", "This backpack belongs to someone else. Only its owner can take it."],
 	"drop_missing": ["Предмет уже подобрали.", "The item has already been picked up."],
 	"tool_required": ["Выберите лопату на панели быстрого доступа.", "Select the shovel on the hotbar."],
-	"already_dug": ["Здесь уже копали. Выберите другую клетку.", "This tile has been dug. Try another one."],
 	"trench_started": ["Копаем ров. Одна клетка — 30 секунд, вдвоём 15.", "Digging a trench. One tile takes 30 seconds, or 15 for two."],
 	"trench_filling": ["Засыпаем ров. Это займёт 30 секунд, вдвоём 15.", "Filling in the trench. This takes 30 seconds, or 15 for two."],
 	"dig_dry": ["Начните у воды: копать можно рядом с водой, готовым рвом или его разметкой.", "Start at the water: dig a tile next to water or next to a finished trench."],
@@ -333,7 +332,6 @@ const RESULTS := {
 	"trench_line_too_long": ["За один раз можно разметить до 16 клеток рва.", "One line can mark up to 16 trench tiles."],
 	"dig_ground": ["Здесь ров не выкопать.", "A trench cannot be dug here."],
 	"dig_underfoot": ["Вы стоите на этой клетке. Отойдите на соседнюю.", "You are standing on this tile. Step off it first."],
-	"dig_site": ["Встаньте на место залежи глины.", "Stand on a clay deposit to use the shovel."],
 	"split": ["Стопка разделена.", "Stack split."],
 	"moved": ["Предмет перемещён.", "Item moved."],
 	"dropped": ["На землю выброшено: %s.", "Dropped: %s."],
@@ -362,7 +360,6 @@ const RESULTS := {
 	"resource_occupied": ["Сначала соберите ресурс на площадке.", "Harvest the resource in the footprint first."],
 	"working": ["Работаете над постройкой. Оставайтесь у входа.", "Working on the building. Stay by the entrance."],
 	"work_stopped": ["Работа остановлена.", "Work stopped."],
-	"work_started": ["Работаете над постройкой. Оставайтесь у входа.", "Working on the building. Stay by the entrance."],
 	"repairing": ["Ремонт начат. Оставайтесь у входа.", "Repair started. Stay by the entrance."],
 	"job_assigned": ["Профессия жителя изменена.", "Resident profession assigned."],
 	"healthy_building": ["Постройка в хорошем состоянии.", "This building is in good condition."],
@@ -3063,9 +3060,6 @@ func _placement_description(reason: String) -> String:
 		if not required.is_empty():
 			return loc("Сначала достройте %s.", "Complete %s first.") % ", ".join(required) + "\n" + rotate
 	return message(reason) + "\n" + rotate
-
-func valid_site(cell: Vector2i) -> bool:
-	return placement_code(cell).is_empty()
 
 func _building_within_reach(id: String) -> bool:
 	var building: Dictionary = frame.get("buildings", {}).get(id, {})
