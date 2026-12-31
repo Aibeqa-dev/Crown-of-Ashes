@@ -1,15 +1,10 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const Rules = preload("res://scripts/raid_rules.gd")
 const Scenarios = preload("res://scripts/raid_scenarios.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Sim = preload("res://scripts/simulation.gd")
 const Worlds = preload("res://tests/boss_worlds.gd")
-
-var failures := 0
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	var ordinary_hour := 540
@@ -53,11 +48,6 @@ func _run() -> void:
 	field.raid_mist = false
 	field._update_raid_fog()
 	_check(is_equal_approx(field._environment.fog_density, prior), "The renderer restores the ordinary fog")
-	if failures == 0:
+	if _passed:
 		print("RAID_SCENARIOS_SMOKE_OK milestones, special compositions, night scheduling and reset")
-	quit(mini(failures, 1))
-
-func _check(condition: bool, message: String) -> void:
-	if not condition:
-		failures += 1
-		printerr("TD_SCENARIOS_FAILED ", message)
+	quit(0 if _passed else 1)

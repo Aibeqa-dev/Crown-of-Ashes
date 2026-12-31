@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Crouching: pace, what forbids it, who notices a sneaking hero, and a guest who predicts the same steps.
 ## godot --headless --path . -s tests/crouch_smoke.gd
 
@@ -13,10 +13,6 @@ var sim := Sim.new()
 var hero := ""
 var player: Dictionary
 var field: Vector2i
-var _passed := true
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	_check(sim.open(1848, "user://crouch-%d.json" % Time.get_ticks_usec()).is_empty(), "open a world")
@@ -161,8 +157,3 @@ func _keys() -> void:
 	old.erase("crouch")
 	_check(settings._normalize_keys(old).crouch == KEY_CTRL, "and with older settings")
 	settings.free()
-
-func _check(condition: bool, label: String) -> void:
-	if not condition:
-		_passed = false
-		printerr("FAIL: " + label)

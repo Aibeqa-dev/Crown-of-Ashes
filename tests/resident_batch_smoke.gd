@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const Sim = preload("res://scripts/simulation.gd")
 const World = preload("res://scripts/world_system.gd")
@@ -16,9 +16,6 @@ class FlatWorld extends World:
 
 	func resource_amount(cell: Vector2i, kind: String) -> int:
 		return int(sources[cell].amount) if resource_at(cell) == kind else 0
-
-func _initialize() -> void:
-	call_deferred("_run")
 
 func _run() -> void:
 	if not (_logs_in_one_trip() and _limited_space() and _withdraw_and_reload() and _transfer()):
@@ -169,8 +166,3 @@ func _deliveries(fixture: Dictionary, item: String) -> Array[int]:
 		if fixture.npc.job_status == "completed":
 			break
 	return batches
-
-func _check(ok: bool, label: String) -> bool:
-	if not ok:
-		printerr("RESIDENT_BATCH_SMOKE_FAILED ", label)
-	return ok

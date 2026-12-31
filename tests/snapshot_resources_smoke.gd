@@ -1,13 +1,10 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Check the incremental fog mask and resource updates at chunk and camera boundaries.
 
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const Scene = preload("res://World3D.tscn")
 const Sim = preload("res://scripts/simulation.gd")
 const World = preload("res://scripts/world_system.gd")
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	if not _fog_matches_cells() or not _resources_follow_view():

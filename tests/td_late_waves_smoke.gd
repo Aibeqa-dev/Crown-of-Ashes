@@ -1,20 +1,15 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const Sim = preload("res://scripts/simulation.gd")
 const Rules = preload("res://scripts/raid_rules.gd")
 const Worlds = preload("res://tests/boss_worlds.gd")
 
-var failed := 0
-
-func _initialize() -> void:
-	_run.call_deferred()
-
 func _run() -> void:
 	for setting in [[50, 1, 120], [100, 1, 250], [100, 2, 500]]:
 		_run_raid(int(setting[0]), int(setting[1]), int(setting[2]))
-	if failed == 0:
+	if _passed:
 		print("TD_LATE_WAVES_SMOKE_OK waves 50 and 100, 500 raiders, reconnect and load during combat")
-	quit(mini(failed, 1))
+	quit(0 if _passed else 1)
 
 func _run_raid(wave: int, heroes: int, expected: int) -> void:
 	var sim := Sim.new()
@@ -69,8 +64,3 @@ func _run_raid(wave: int, heroes: int, expected: int) -> void:
 	_check(defeated == expected and raid.state == "completed" and raid.repelled, "%d enemies defeated across all groups" % expected)
 	_check(int(sim.data.td_reports[raid.owner].kills) == expected, "The report includes the complete army after reload")
 	print("wave=%d heroes=%d total=%d peak=%d" % [wave, heroes, defeated, peak])
-
-func _check(condition: bool, message: String) -> void:
-	if not condition:
-		failed += 1
-		printerr("TD_LATE_WAVES_FAILED ", message)

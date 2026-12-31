@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const Sim = preload("res://scripts/simulation.gd")
 const World = preload("res://scripts/world_system.gd")
@@ -18,9 +18,6 @@ class FlatWorld extends World:
 
 	func resource_amount(cell: Vector2i, kind: String) -> int:
 		return 3 if kind == "wood" and trees.has(cell) else 0
-
-func _initialize() -> void:
-	call_deferred("_run")
 
 func _run() -> void:
 	for blocker: String in ["no_resource", "missing_materials", "missing_tool", "destination_full", "waiting_storage"]:

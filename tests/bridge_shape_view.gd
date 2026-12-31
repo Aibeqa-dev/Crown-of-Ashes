@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## The bridges over the rivers lie level on both banks, and nothing of the land sticks out of their planks.
 ## godot --headless --path . -s tests/bridge_shape_view.gd [-- --seed=1848]
 ## Pictures: godot --path . --resolution 960x600 -s tests/bridge_shape_view.gd -- --out=/folder [--only=0,3] [--turn=0.6] [--size=14] [--quality=high]   (needs a window)
@@ -14,10 +14,6 @@ const LEVEL := 0.01
 const STEP := 0.12
 
 var options := {}
-var _failed := false
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	for argument in OS.get_cmdline_user_args():
@@ -70,8 +66,8 @@ func _run() -> void:
 			view.set_process(false)
 	for suffix in ["", ".bak"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
-	print("BRIDGE_SHAPE_VIEW_FAILED" if _failed else "BRIDGE_SHAPE_VIEW_OK %d bridges" % ids.size())
-	quit(int(_failed))
+	print("BRIDGE_SHAPE_VIEW_OK %d bridges" if _passed else "BRIDGE_SHAPE_VIEW_FAILED" % ids.size())
+	quit(0 if _passed else 1)
 
 func _measure(view: Node3D, id: String, site: Dictionary) -> void:
 	var along := Vector2(site.along)
@@ -94,8 +90,3 @@ func _measure(view: Node3D, id: String, site: Dictionary) -> void:
 	_check(absf(heights[-1] - heights[0]) <= LEVEL, "%s is level" % id)
 	_check(buried < 0.0, "%s lies above the land" % id)
 	_check(step <= STEP, "%s ends on the grass" % id)
-
-func _check(value: bool, what: String) -> void:
-	if not value:
-		_failed = true
-		printerr("  FAIL ", what)

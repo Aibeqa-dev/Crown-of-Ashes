@@ -1,15 +1,10 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Residents, raiders and animals go around trees, rocks, fires and cages, still work, and nobody is locked in.
 
 const Sim = preload("res://scripts/simulation.gd")
 const World = preload("res://scripts/world_system.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const STEP := 0.05
-
-var _passed := true
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	for value: int in [1848, 7, 20261225]:
@@ -164,9 +159,3 @@ func _woods(sim: Sim) -> Array[Vector2i]:
 			if sim.world.resource_at(Vector2i(x, y)) == "wood" and sim.can_move(Vector2(x, y)):
 				found.append(Vector2i(x, y))
 	return found
-
-func _check(ok: bool, label: String) -> bool:
-	if not ok:
-		printerr("WALKERS_FAILED " if _passed else "  also: ", label)
-		_passed = false
-	return ok

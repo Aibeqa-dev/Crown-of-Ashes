@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## What a player can choose about a hero: old saves keep their look, parts and voices exist, the editor and the server agree.
 
 const Looks = preload("res://art/character_sprites.gd")
@@ -11,11 +11,6 @@ const Network = preload("res://scripts/network_system.gd")
 const OLD := {"gender": 0, "build": 40, "skin": 3, "hair_style": 2, "hair_color": 5}
 const TOKEN := "0123456789abcdef0123456789abcdef0123456789abcdef"
 
-var failed := false
-
-func _initialize() -> void:
-	_run.call_deferred()
-
 func _run() -> void:
 	_check_old_heroes()
 	_check_avatar()
@@ -24,14 +19,9 @@ func _run() -> void:
 	_check_residents()
 	_check_editor()
 	_check_server()
-	if not failed:
+	if _passed:
 		print("HERO_CREATION_OK old heroes, beards, haircuts, paint, eyes, cloth, height, voices, editor and server")
-	quit(int(failed))
-
-func _check(okay: bool, description: String) -> void:
-	if not okay:
-		failed = true
-		printerr("HERO_CREATION_FAILED ", description)
+	quit(0 if _passed else 1)
 
 func _check_old_heroes() -> void:
 	var look := Looks.normalized(OLD)

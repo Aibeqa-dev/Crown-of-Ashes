@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Trenches: half a minute of work beside water, two heroes at one cell, residents who help, marked lines, refusals, chains, interruptions, the save, filling in, and raiders at a full moat.
 ## godot --headless --path . --script res://tests/trench_smoke.gd
 
@@ -13,27 +13,23 @@ const STEP := 0.1
 var sim: Sim
 var hero: String
 var player: Dictionary
-var _failed := false
 var _path := "user://trench-smoke-%d.json" % Time.get_ticks_usec()
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	_check_digging()
-	if not _failed:
+	if _passed:
 		_check_pair()
-	if not _failed:
+	if _passed:
 		_check_helpers()
-	if not _failed:
+	if _passed:
 		_check_line()
-	if not _failed:
+	if _passed:
 		_check_moat()
 	for suffix in ["", ".bak", "-pair", "-pair.bak", "-helpers", "-helpers.bak", "-line", "-line.bak", "-moat", "-moat.bak"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(_path + suffix))
-	if not _failed:
+	if _passed:
 		print("TRENCH_SMOKE_OK dig beside water, two at one cell, residents help, marked lines, refusals, chain, interruption, save, filling in, moat raid")
-	quit(int(_failed))
+	quit(0 if _passed else 1)
 
 func _open(path: String) -> void:
 	sim = Sim.new()
@@ -50,7 +46,7 @@ func _check_digging() -> void:
 	sim.data.animals.clear()
 	var line := _shore()
 	_check(line != NONE, "find a bank")
-	if _failed:
+	if not _passed:
 		return
 	var first := line
 	var second := line + Vector2i.RIGHT
@@ -394,8 +390,3 @@ func _wait(seconds: float) -> void:
 	for step in roundi(seconds / STEP):
 		player.health = 100.0
 		sim.advance(STEP)
-
-func _check(value: bool, what: String) -> void:
-	if not value:
-		_failed = true
-		printerr("TRENCH_SMOKE_FAILED ", what)

@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## The single parts of the picture: levels, hand-picked values, files of earlier versions, the settings page
 ## and, with a window on Forward+, what the world does with them.
 ## godot --path . -s tests/graphics_detail_smoke.gd (the settings alone also with --headless)
@@ -10,11 +10,7 @@ const Look = preload("res://scripts/forward_look_3d.gd")
 const Overhaul = preload("res://GraphicsOverhaul/graphics_overhaul.gd")
 const Sim = preload("res://scripts/simulation.gd")
 
-var failed := false
 var settings: Node
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	var kept := FileAccess.get_file_as_bytes(Settings.CONFIG_PATH)
@@ -32,9 +28,9 @@ func _run() -> void:
 		DirAccess.remove_absolute(Settings.CONFIG_PATH)
 	else:
 		FileAccess.open(Settings.CONFIG_PATH, FileAccess.WRITE).store_buffer(kept)
-	if not failed:
+	if _passed:
 		print("GRAPHICS_DETAIL_OK old files, levels, page, frame limit, resolution%s" % (", world" if seen else " (no Forward+, the world is not checked)"))
-	quit(1 if failed else 0)
+	quit(0 if _passed else 1)
 
 func _check_old_files() -> void:
 	for quality: String in Settings.EFFECT_LEVELS:
@@ -195,8 +191,3 @@ func _expect(view: Node3D, air: Environment, detail: Dictionary, name: String) -
 	}
 	for option: String in detail:
 		_check(found[option] == detail[option], "%s: %s is %s instead of %s" % [name, option, found[option], detail[option]])
-
-func _check(right: bool, message: String) -> void:
-	if not right:
-		failed = true
-		push_error("GRAPHICS_DETAIL_FAILED " + message)

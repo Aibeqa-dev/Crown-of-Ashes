@@ -26,10 +26,10 @@ func _run() -> void:
 	_check_voices()
 	_check_english()
 	_check_every_cue()
-	if not _failed:
+	if _passed:
 		print("WORLD_SOUNDS_VIEW_OK recordings, blows, shield, deaths, steps, gate, animals and voices")
 	Library.clear()
-	quit(int(_failed))
+	quit(0 if _passed else 1)
 
 func _listen() -> void:
 	log.clear()
@@ -196,8 +196,3 @@ func _check_every_cue() -> void:
 		_check(not found.is_empty(), "cues in " + path)
 		for match_ in found:
 			_check(Library.has_cue(match_.get_string(1)), "a recording of " + match_.get_string(1))
-
-func _check(condition: bool, label: String) -> void:
-	if not condition:
-		_failed = true
-		printerr("WORLD_SOUNDS_VIEW_FAILED ", label)

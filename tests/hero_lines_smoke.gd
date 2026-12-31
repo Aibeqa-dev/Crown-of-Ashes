@@ -19,10 +19,10 @@ func _run() -> void:
 	_check_friend_and_fall()
 	await _start()
 	_check_english()
-	if not _failed:
+	if _passed:
 		print("HERO_LINES_OK real records, tired, order, battle, cold, friend, fall and English")
 	Library.clear()
-	quit(int(_failed))
+	quit(0 if _passed else 1)
 
 func _start() -> void:
 	await _open()
@@ -150,8 +150,3 @@ func _check_english() -> void:
 	_sync()
 	_wait(2.0)
 	_check(log.is_empty() and _label().text == "I'm tired…", "in English only the words are shown: %s" % [log])
-
-func _check(condition: bool, label: String) -> void:
-	if not condition:
-		_failed = true
-		printerr("HERO_LINES_FAILED ", label)

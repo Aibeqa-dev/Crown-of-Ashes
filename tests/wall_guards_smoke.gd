@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const Sim = preload("res://scripts/simulation.gd")
 const Forts = preload("res://scripts/fortifications.gd")
@@ -7,12 +7,8 @@ const Pack = preload("res://scripts/pack_inventory.gd")
 const CENTER := Vector2i(-3, 20)
 
 var sim := Sim.new()
-var failed := false
 var hero: String
 var owner: String
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	var path := "user://wall-guards-%d.json" % Time.get_ticks_usec()
@@ -124,9 +120,9 @@ func _run() -> void:
 		sim.raid.tick_guard(fighters[0], sim.data.npcs[fighters[0]], 0.3)
 	_check(Forts.guards_at(sim.data.npcs, owner, opposite).is_empty(), "Release an unreachable reservation")
 	_check(sim.post_wall_guard(owner, opposite) == "fort_guard_unreachable", "Do not reserve unreachable posts")
-	if not failed:
+	if _passed:
 		print("WALL_GUARDS_SMOKE_OK two clients, inside approach, post and recall, landing side, save and blocked routes")
-	quit(int(failed))
+	quit(0 if _passed else 1)
 
 func _wall(tile: Vector2i, from: Vector2i) -> String:
 	_put(sim.data.players[hero], from)
@@ -143,8 +139,3 @@ func _command(peer: int, post: String, verb: String) -> String:
 func _put(actor: Dictionary, tile: Vector2i) -> void:
 	actor.x = tile.x
 	actor.y = tile.y
-
-func _check(condition: bool, message: String) -> void:
-	if not condition:
-		failed = true
-		printerr("WALL_GUARDS_FAILED ", message)

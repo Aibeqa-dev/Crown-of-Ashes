@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Measures how large raids load a computer: the picture, the battle on the host and the snapshots for four guests.
 ## Needs a graphics card. Takes about two minutes and ends by itself.
 ## godot --path . --disable-vsync --resolution 1920x1080 -s tests/army_load.gd -- --out=/some/folder [--quality=high] [--seconds=8]
@@ -34,9 +34,6 @@ var lines := PackedStringArray()
 var draw_cpu_sum := 0.0
 var draw_gpu_samples := PackedFloat32Array()
 var peak_active := 0
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	var options := {"out": "user://army-load", "quality": "high", "seconds": "8", "zoom": "far,near"}

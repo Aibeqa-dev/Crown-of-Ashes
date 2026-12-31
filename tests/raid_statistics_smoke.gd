@@ -1,15 +1,10 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const Sim = preload("res://scripts/simulation.gd")
 const Stats = preload("res://scripts/raid_statistics.gd")
 const ReportUI = preload("res://scripts/raid_reward_ui.gd")
 const Book = preload("res://scripts/raid_record_book.gd")
 const Worlds = preload("res://tests/boss_worlds.gd")
-
-var failed := 0
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	var sim := Sim.new()
@@ -75,15 +70,10 @@ func _run() -> void:
 	_check(is_instance_valid(scroll), "A long report can be scrolled")
 	panel._cards.get_child(1).pressed.emit()
 	_check(not panel._showing_report, "Player can proceed to rewards")
-	if failed == 0:
+	if _passed:
 		print("RAID_STATISTICS_SMOKE_OK source attribution, damage, casualties, rewards, reload and records")
-	quit(mini(failed, 1))
+	quit(0 if _passed else 1)
 
 func _add(sim: Sim, raid: Dictionary, id: String, variant: String, at: Vector2) -> void:
 	sim.data.bandits[id] = {"variant": variant, "raid_id": raid.id, "state": "advance", "health": 30.0, "max_health": 30.0,
 		"x": at.x, "y": at.y}
-
-func _check(condition: bool, message: String) -> void:
-	if not condition:
-		failed += 1
-		printerr("TD_STATISTICS_FAILED ", message)

@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Multi-actor regressions for building along an occupied wall, loss of access and legacy gates.
 const Sim = preload("res://scripts/simulation.gd")
 const Placement = preload("res://scripts/building_placement.gd")
@@ -14,15 +14,6 @@ var walker: Dictionary
 var builder: Dictionary
 var walls := {}
 var site := Vector2i.ZERO
-var failed := 0
-
-func _initialize() -> void:
-	_run.call_deferred()
-
-func _check(condition: bool, message: String) -> void:
-	if not condition:
-		failed += 1
-		printerr("WALL_SAFETY_FAILED ", message)
 
 func _place(actor: Dictionary, at: Vector2) -> void:
 	actor.x = at.x
@@ -62,9 +53,9 @@ func _run() -> void:
 	_check_occupied_wall()
 	_check_gate()
 	_check_legacy(path)
-	if failed == 0:
+	if _passed:
 		print("WALL_SAFETY_SMOKE_OK stairs, sprint, occupied decks, piers, exits, mounted guns and save recovery")
-	quit(mini(failed, 1))
+	quit(0 if _passed else 1)
 
 func _check_occupied_wall() -> void:
 	var foot := site + Vector2i(-2, 1)

@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Pictures of the hero editor, tab by tab:
 ## godot --path . -s tests/hero_creation_views.gd -- --out=/some/folder [--size=1600x900] [--lang=en]
 
@@ -9,9 +9,6 @@ const HEROES := [
 	["voice", {"name": "Рогнеда", "gender": 1, "hair_style": 7, "hair_color": 6, "paint": 1, "cloth": 3, "voice": 5}],
 	["face", {"name": "Ярина", "gender": 1, "hair_style": 5, "hair_color": 1, "paint": 4, "eyes": 4}],
 ]
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	var given := {"out": "user://", "size": "1440x900", "lang": "ru"}

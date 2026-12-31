@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Experience, levels and skills of heroes: rules on the server, old saves and the skill window.
 
 const Sim = preload("res://scripts/simulation.gd")
@@ -10,11 +10,7 @@ const HeroUI = preload("res://scripts/hero_ui.gd")
 const KEY := "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
 const ALLY := "efefefefefefefefefefefefefefefefefefefefefefefef"
 
-var failed := false
 var paths: Array[String] = []
-
-func _initialize() -> void:
-	call_deferred("_run")
 
 func _run() -> void:
 	check_levels()
@@ -30,50 +26,50 @@ func _run() -> void:
 	for path in paths:
 		for suffix in ["", ".bak"]:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
-	if failed:
+	if not _passed:
 		quit(1)
 		return
 	print("HERO_SMOKE_OK levels, sources, nine skills, saves and the window")
 	quit(0)
 
 func check_levels() -> void:
-	check(Heroes.level({}) == 1 and Heroes.points({}) == 0, "a new hero starts at the first level")
-	check(Heroes.level({"xp": 59}) == 1 and Heroes.level({"xp": 60}) == 2 and Heroes.level({"xp": 180}) == 3, "levels follow the experience")
-	check(Heroes.level({"xp": 999999}) == Heroes.MAX_LEVEL and Heroes.progress({"xp": 999999}) == Vector2i.ZERO, "the last level is final")
-	check(Heroes.progress({"xp": 70}) == Vector2i(10, 120), "progress inside a level")
+	_check(Heroes.level({}) == 1 and Heroes.points({}) == 0, "a new hero starts at the first level")
+	_check(Heroes.level({"xp": 59}) == 1 and Heroes.level({"xp": 60}) == 2 and Heroes.level({"xp": 180}) == 3, "levels follow the experience")
+	_check(Heroes.level({"xp": 999999}) == Heroes.MAX_LEVEL and Heroes.progress({"xp": 999999}) == Vector2i.ZERO, "the last level is final")
+	_check(Heroes.progress({"xp": 70}) == Vector2i(10, 120), "progress inside a level")
 	var total := 0
 	for skill: String in Heroes.SKILLS:
 		total += int(Heroes.SKILLS[skill].ranks)
-	check(total > Heroes.MAX_LEVEL - 1, "nobody learns everything")
+	_check(total > Heroes.MAX_LEVEL - 1, "nobody learns everything")
 	var village := found()
 	var sim: RefCounted = village.sim
 	village.player.health = 20.0
 	village.player.stamina = 5.0
 	sim.grant_xp(village.id, 59)
-	check(village.player.health == 20.0, "experience alone does not heal")
+	_check(village.player.health == 20.0, "experience alone does not heal")
 	sim.grant_xp(village.id, 1)
-	check(village.player.health == 100.0 and village.player.stamina == 100.0, "a new level restores the hero")
-	check(sim.nearby_world_sounds(Sim.position(village.player)).any(func(event: Dictionary) -> bool: return event.cue == "level-up"), "a new level is heard")
+	_check(village.player.health == 100.0 and village.player.stamina == 100.0, "a new level restores the hero")
+	_check(sim.nearby_world_sounds(Sim.position(village.player)).any(func(event: Dictionary) -> bool: return event.cue == "level-up"), "a new level is heard")
 
 func check_learning() -> void:
 	var village := found()
 	var sim: RefCounted = village.sim
-	check(act(sim, "learn_skill", ["might"]) == "skill_points", "a skill needs a point")
-	check(act(sim, "learn_skill", ["flight"]) == "denied" and act(sim, "learn_skill", [3]) == "denied", "unknown skills are refused")
+	_check(act(sim, "learn_skill", ["might"]) == "skill_points", "a skill needs a point")
+	_check(act(sim, "learn_skill", ["flight"]) == "denied" and act(sim, "learn_skill", [3]) == "denied", "unknown skills are refused")
 	sim.grant_xp(village.id, Heroes.xp_for(5))
-	check(act(sim, "learn_skill", ["whirl"]) == "skill_locked", "an active skill needs its branch")
-	check(act(sim, "use_skill", ["whirl", Vector2.RIGHT]) == "skill_unknown", "an unlearned skill does not work")
+	_check(act(sim, "learn_skill", ["whirl"]) == "skill_locked", "an active skill needs its branch")
+	_check(act(sim, "use_skill", ["whirl", Vector2.RIGHT]) == "skill_unknown", "an unlearned skill does not work")
 	for _index in 3:
-		check(act(sim, "learn_skill", ["vigor"]) == "skill_gained", "learn a rank")
-	check(act(sim, "learn_skill", ["vigor"]) == "skill_learned", "ranks are limited")
-	check(village.player.max_health == 145.0 and village.player.health == 145.0, "a tough body has more health")
-	check(act(sim, "learn_skill", ["whirl"]) == "skill_gained" and Heroes.points(village.player) == 0, "the branch opens the active skill")
+		_check(act(sim, "learn_skill", ["vigor"]) == "skill_gained", "learn a rank")
+	_check(act(sim, "learn_skill", ["vigor"]) == "skill_learned", "ranks are limited")
+	_check(village.player.max_health == 145.0 and village.player.health == 145.0, "a tough body has more health")
+	_check(act(sim, "learn_skill", ["whirl"]) == "skill_gained" and Heroes.points(village.player) == 0, "the branch opens the active skill")
 	sim.combat_until[village.id] = sim.clock + 60.0
-	check(act(sim, "forget_skills") == "in_combat", "no change of skills in a fight")
+	_check(act(sim, "forget_skills") == "in_combat", "no change of skills in a fight")
 	sim.combat_until.clear()
-	check(act(sim, "forget_skills") == "skills_forgotten", "forget the skills")
-	check(Heroes.points(village.player) == 4 and village.player.health == 100.0 and village.player.max_health == 100.0, "the points return")
-	check(act(sim, "forget_skills") == "no_skills", "nothing to forget")
+	_check(act(sim, "forget_skills") == "skills_forgotten", "forget the skills")
+	_check(Heroes.points(village.player) == 4 and village.player.health == 100.0 and village.player.max_health == 100.0, "the points return")
+	_check(act(sim, "forget_skills") == "no_skills", "nothing to forget")
 
 func check_sources() -> void:
 	var village := found()
@@ -85,25 +81,25 @@ func check_sources() -> void:
 	foe(sim, spot + Vector2(1.0, 0.0), "", 1.0)
 	hold(player, "iron_sword")
 	var result := act(sim, "attack", [Vector2.RIGHT, "foe"])
-	check(result == "bandit_defeated", "beat a barbarian, got " + result)
-	check(int(player.xp) == 15 and int(sim.data.players[friend].xp) == 8, "the slayer and a close friend gain experience")
+	_check(result == "bandit_defeated", "beat a barbarian, got " + result)
+	_check(int(player.xp) == 15 and int(sim.data.players[friend].xp) == 8, "the slayer and a close friend gain experience")
 	foe(sim, spot + Vector2(1.0, 0.0), "boss_ulf", 1.0)
 	act(sim, "attack", [Vector2.RIGHT, "foe"])
-	check(int(player.xp) == 135, "a leader is worth more, xp %d" % int(player.xp))
+	_check(int(player.xp) == 135, "a leader is worth more, xp %d" % int(player.xp))
 	# A guard's victory teaches the hero nothing.
 	foe(sim, spot + Vector2(1.0, 0.0), "", 1.0)
 	var guard := {"owner": village.owner, "x": spot.x, "y": spot.y}
-	check(sim.attack_bandit(guard, "foe", Vector2.RIGHT, "iron_sword") == "bandit_defeated" and int(player.xp) == 135, "guards keep their victories")
+	_check(sim.attack_bandit(guard, "foe", Vector2.RIGHT, "iron_sword") == "bandit_defeated" and int(player.xp) == 135, "guards keep their victories")
 	var raid: Dictionary = sim.data.first_raid
 	raid.merge({"state": "active", "owner": sim.settlement_owner(village.id), "wave": 3}, true)
 	sim.raid.finish_raid(sim, raid, false)
-	check(int(player.xp) == 135, "a lost raid gives nothing")
+	_check(int(player.xp) == 135, "a lost raid gives nothing")
 	raid = Sim.Raids.Rules.schedule_next(raid, int(raid.due_minute))
 	sim.data.first_raid = raid
 	raid.state = "active"
 	raid.owner = sim.settlement_owner(village.id)
 	sim.raid.finish_raid(sim, raid, true)
-	check(int(player.xp) == 215, "a repelled raid rewards the village")
+	_check(int(player.xp) == 215, "a repelled raid rewards the village")
 	var tree := resource(sim, spot, "wood")
 	move_to(player, Vector2(tree.stand))
 	hold(player, "axe")
@@ -111,17 +107,17 @@ func check_sources() -> void:
 		player.stamina = 100.0
 		if act(sim, "gather", [tree.cell]).begins_with("tree_felled:"):
 			break
-	check(int(player.xp) == 220, "a felled tree teaches, xp %d" % int(player.xp))
+	_check(int(player.xp) == 220, "a felled tree teaches, xp %d" % int(player.xp))
 	var solo := found()
 	var site: String = solo.sim.place_building(solo.owner, "campfire", Vector2i(4, 4), {})
 	var building: Dictionary = solo.sim.data.buildings[site]
 	move_to(solo.player, Vector2(solo.sim.entrance_of(building)))
-	check(act(solo.sim, "work", [site]) == "working", "work on a site")
+	_check(act(solo.sim, "work", [site]) == "working", "work on a site")
 	for _index in 2000:
 		if float(building.progress) >= 100.0:
 			break
 		solo.sim.worker_system.advance(0.1)
-	check(int(solo.player.xp) == 15, "a finished building teaches, xp %d" % int(solo.player.xp))
+	_check(int(solo.player.xp) == 15, "a finished building teaches, xp %d" % int(solo.player.xp))
 
 func check_passives() -> void:
 	var plain := found()
@@ -129,8 +125,8 @@ func check_passives() -> void:
 	var sim: RefCounted = skilled.sim
 	skilled.player.xp = Heroes.xp_for(Heroes.MAX_LEVEL)
 	skilled.player.skills = {"might": 3, "stride": 3, "breath": 3}
-	check(is_equal_approx(sim.strike_damage(skilled.player, 10.0), 13.0), "a heavy hand")
-	check(is_equal_approx(sim.strike_damage({"owner": skilled.owner}, 10.0), 10.0), "guards do not borrow the skill")
+	_check(is_equal_approx(sim.strike_damage(skilled.player, 10.0), 13.0), "a heavy hand")
+	_check(is_equal_approx(sim.strike_damage({"owner": skilled.owner}, 10.0), 10.0), "guards do not borrow the skill")
 	var ways: Array[float] = []
 	var left: Array[float] = []
 	for village: Dictionary in [plain, skilled]:
@@ -141,8 +137,8 @@ func check_passives() -> void:
 			village.sim.advance(0.05)
 		ways.append(Sim.position(village.player).distance_to(start))
 		left.append(100.0 - float(village.player.stamina))
-	check(absf(ways[1] / ways[0] - 1.18) < 0.01, "a light step, %.3f" % (ways[1] / ways[0]))
-	check(absf(left[1] / left[0] - 0.64) < 0.01, "a steady breath, %.3f" % (left[1] / left[0]))
+	_check(absf(ways[1] / ways[0] - 1.18) < 0.01, "a light step, %.3f" % (ways[1] / ways[0]))
+	_check(absf(left[1] / left[0] - 0.64) < 0.01, "a steady breath, %.3f" % (left[1] / left[0]))
 	var totals: Array[int] = []
 	for village: Dictionary in [plain, skilled]:
 		village.player.skills = {} if village == plain else {"bounty": 3}
@@ -157,11 +153,11 @@ func check_passives() -> void:
 				village.player.stamina = 100.0
 				outcome = village.sim.harvest_at(village.player, tree.cell, "stone", "pickaxe", true)
 				if outcome.is_empty() or not outcome.begins_with("rock"):
-					check(false, "break a rock, got " + outcome)
+					_check(false, "break a rock, got " + outcome)
 					return
 			total += int(outcome.get_slice(":", 2))
 		totals.append(total)
-	check(absf(float(totals[1]) / totals[0] - 1.6) < 0.12, "a rich haul, %d against %d" % [totals[1], totals[0]])
+	_check(absf(float(totals[1]) / totals[0] - 1.6) < 0.12, "a rich haul, %d against %d" % [totals[1], totals[0]])
 
 func check_dash() -> void:
 	var village := found()
@@ -171,17 +167,17 @@ func check_dash() -> void:
 	player.skills = {"stride": 2, "dash": 1}
 	var start := open_field(sim, Sim.position(player))
 	move_to(player, start)
-	check(act(sim, "use_skill", ["dash", Vector2.ZERO]) == "denied" and player.stamina == 100.0, "a dash needs a direction")
-	check(act(sim, "use_skill", ["dash", Vector2(NAN, 0.0)]) == "denied", "a broken direction is refused")
-	check(act(sim, "use_skill", ["dash", Vector2.RIGHT]).is_empty() and player.stamina == 82.0, "a dash takes stamina")
+	_check(act(sim, "use_skill", ["dash", Vector2.ZERO]) == "denied" and player.stamina == 100.0, "a dash needs a direction")
+	_check(act(sim, "use_skill", ["dash", Vector2(NAN, 0.0)]) == "denied", "a broken direction is refused")
+	_check(act(sim, "use_skill", ["dash", Vector2.RIGHT]).is_empty() and player.stamina == 82.0, "a dash takes stamina")
 	sim.advance(0.05)
-	check(sim.damage_player(village.id, 50.0) == "miss" and player.health == 100.0, "nothing hurts during a dash")
+	_check(sim.damage_player(village.id, 50.0) == "miss" and player.health == 100.0, "nothing hurts during a dash")
 	for _index in 10:
 		sim.advance(0.05)
 	var way := Sim.position(player).distance_to(start)
-	check(way > 2.8 and way < 4.0, "a dash covers a few steps, %.2f" % way)
-	check(sim.damage_player(village.id, 5.0) == "hit", "the shelter ends with the dash")
-	check(act(sim, "use_skill", ["dash", Vector2.RIGHT]) == "skill_resting", "a dash needs rest")
+	_check(way > 2.8 and way < 4.0, "a dash covers a few steps, %.2f" % way)
+	_check(sim.damage_player(village.id, 5.0) == "hit", "the shelter ends with the dash")
+	_check(act(sim, "use_skill", ["dash", Vector2.RIGHT]) == "skill_resting", "a dash needs rest")
 	sim.clock += 5.0
 	# A wall stops the dash.
 	move_to(player, start)
@@ -189,13 +185,13 @@ func check_dash() -> void:
 		sim.place_building(village.owner, "wood_fence", Vector2i(start.round()) + Vector2i(2, y), {})
 	for id: String in sim.by_owner[village.owner]:
 		sim.data.buildings[id].progress = 100.0
-	check(act(sim, "use_skill", ["dash", Vector2.RIGHT]).is_empty(), "dash again")
+	_check(act(sim, "use_skill", ["dash", Vector2.RIGHT]).is_empty(), "dash again")
 	for _index in 10:
 		sim.advance(0.05)
-	check(float(player.x) < start.x + 2.0, "walls stop a dash")
+	_check(float(player.x) < start.x + 2.0, "walls stop a dash")
 	sim.refresh_spatial()
 	var frame: Dictionary = sim.snapshot(village.id)
-	check(frame.players[village.id].skill.id == "dash" and float(frame.skill_ready.dash) > sim.clock, "the snapshot tells about the dash")
+	_check(frame.players[village.id].skill.id == "dash" and float(frame.skill_ready.dash) > sim.clock, "the snapshot tells about the dash")
 
 func check_whirl() -> void:
 	var village := found()
@@ -205,17 +201,17 @@ func check_whirl() -> void:
 	player.skills = {"might": 2, "whirl": 1}
 	var start := open_field(sim, Sim.position(player))
 	move_to(player, start)
-	check(act(sim, "use_skill", ["whirl", Vector2.RIGHT]) == "whirl_weapon", "a whirlwind needs a weapon")
+	_check(act(sim, "use_skill", ["whirl", Vector2.RIGHT]) == "whirl_weapon", "a whirlwind needs a weapon")
 	hold(player, "iron_sword")
 	for index in 3:
 		foe(sim, start + Vector2.from_angle(TAU * index / 3.0) * 1.6, "", 200.0, "foe%d" % index)
 	foe(sim, start + Vector2(4.0, 0.0), "", 200.0, "far")
-	check(act(sim, "use_skill", ["whirl", Vector2.RIGHT]).is_empty(), "spin")
+	_check(act(sim, "use_skill", ["whirl", Vector2.RIGHT]).is_empty(), "spin")
 	for index in 3:
 		var wounded: Dictionary = sim.data.bandits["foe%d" % index]
-		check(is_equal_approx(200.0 - float(wounded.health), Sim.Items.melee_damage("iron_sword") * 1.2 * 1.5), "every foe nearby is hit")
-	check(float(sim.data.bandits.far.health) == 200.0, "distant foes are safe")
-	check(sim.command(1, "attack", [Vector2.RIGHT, "foe0"]) == "", "no second blow in the same moment")
+		_check(is_equal_approx(200.0 - float(wounded.health), Sim.Items.melee_damage("iron_sword") * 1.2 * 1.5), "every foe nearby is hit")
+	_check(float(sim.data.bandits.far.health) == 200.0, "distant foes are safe")
+	_check(sim.command(1, "attack", [Vector2.RIGHT, "foe0"]) == "", "no second blow in the same moment")
 
 func check_rally() -> void:
 	var village := found()
@@ -227,8 +223,8 @@ func check_rally() -> void:
 	var spot := Sim.position(player)
 	sim.data.npcs.guard = {"owner": village.owner, "x": spot.x + 2.0, "y": spot.y, "health": 40.0, "role": "guard", "state": "idle", "bag": Pack.new_bag()}
 	sim.data.npcs.stranger = {"owner": "other", "x": spot.x + 2.0, "y": spot.y, "health": 40.0, "role": "guard", "state": "idle", "bag": Pack.new_bag()}
-	check(act(sim, "use_skill", ["rally", Vector2.ZERO]).is_empty(), "call")
-	check(player.health == 100.0 and sim.data.npcs.guard.health == 75.0 and sim.data.npcs.stranger.health == 40.0, "the cry heals friends only")
+	_check(act(sim, "use_skill", ["rally", Vector2.ZERO]).is_empty(), "call")
+	_check(player.health == 100.0 and sim.data.npcs.guard.health == 75.0 and sim.data.npcs.stranger.health == 40.0, "the cry heals friends only")
 
 func check_saves() -> void:
 	var village := found()
@@ -237,21 +233,21 @@ func check_saves() -> void:
 	village.player.skills = {"vigor": 2, "might": 1}
 	village.player.max_health = 130.0
 	village.player.health = 125.0
-	check(sim.save() == OK, "save the hero")
+	_check(sim.save() == OK, "save the hero")
 	var again := Sim.new()
-	check(again.open(0, village.path).is_empty(), "reload the hero")
+	_check(again.open(0, village.path).is_empty(), "reload the hero")
 	var loaded: Dictionary = again.data.players[village.id]
-	check(Heroes.level(loaded) == 4 and Heroes.rank(loaded, "vigor") == 2 and loaded.health == 125.0, "level, skills and health survive a reload")
+	_check(Heroes.level(loaded) == 4 and Heroes.rank(loaded, "vigor") == 2 and loaded.health == 125.0, "level, skills and health survive a reload")
 	# A world from an older build has neither skills nor a health limit.
 	loaded.erase("skills")
 	loaded.erase("max_health")
 	loaded.health = 100.0
-	check(again.save() == OK and sim.open(0, village.path).is_empty(), "open an older world")
+	_check(again.save() == OK and sim.open(0, village.path).is_empty(), "open an older world")
 	loaded = sim.data.players[village.id]
-	check(loaded.skills.is_empty() and loaded.max_health == 100.0 and Heroes.points(loaded) == 3, "an old hero keeps experience and gets the points")
+	_check(loaded.skills.is_empty() and loaded.max_health == 100.0 and Heroes.points(loaded) == 3, "an old hero keeps experience and gets the points")
 	loaded.skills = {"might": 90, "vigor": "x", "ghost": 1, "whirl": 1, "stride": 3}
 	Heroes.restore(loaded)
-	check(loaded.skills.is_empty(), "more ranks than levels are not accepted")
+	_check(loaded.skills.is_empty(), "more ranks than levels are not accepted")
 
 func check_window(language: String) -> void:
 	for extent: Vector2 in [Vector2(1440, 900), Vector2(1280, 720), Vector2(1152, 720)]:
@@ -266,11 +262,11 @@ func check_window(language: String) -> void:
 		var hero := {"name": "Алёна", "xp": 700, "skills": {"vigor": 2, "whirl": 1}, "max_health": 130.0, "health": 120.0, "stamina": 100.0}
 		var frame := {"players": {"me": hero}, "game_time": 10.0, "skill_ready": {"whirl": 15.0}}
 		hud.refresh(frame, "me")
-		check(hud.health_bar.max_value == 130.0 and hud.health_bar.value == 120.0 and hud.xp_bar.modulate.a == 0.0, "the bar knows the health limit")
-		check(hud.skill_bar.slots.whirl.visible and not hud.skill_bar.slots.dash.visible and hud.skill_bar.slots.whirl.left == 5.0, "learned skills show their rest")
+		_check(hud.health_bar.max_value == 130.0 and hud.health_bar.value == 120.0 and hud.xp_bar.modulate.a == 0.0, "the bar knows the health limit")
+		_check(hud.skill_bar.slots.whirl.visible and not hud.skill_bar.slots.dash.visible and hud.skill_bar.slots.whirl.left == 5.0, "learned skills show their rest")
 		hero.xp = 715
 		hud.refresh(frame, "me")
-		check(hud.xp_bar.modulate.a == 1.0, "the experience bar appears with a gain")
+		_check(hud.xp_bar.modulate.a == 1.0, "the experience bar appears with a gain")
 		var window := HeroUI.new()
 		hud.add_child(window)
 		window.setup(language)
@@ -280,14 +276,14 @@ func check_window(language: String) -> void:
 		var asked: Array[String] = []
 		window.learned.connect(func(skill: String) -> void: asked.append(skill))
 		window.cards.might.button.pressed.emit()
-		check(asked == ["might"] and not window.cards.might.button.disabled, "learn from the window")
-		check(window.cards.dash.button.disabled and window.cards.whirl.button.disabled, "locked and finished skills cannot be learned")
+		_check(asked == ["might"] and not window.cards.might.button.disabled, "learn from the window")
+		_check(window.cards.dash.button.disabled and window.cards.whirl.button.disabled, "locked and finished skills cannot be learned")
 		await process_frame
 		await process_frame
 		var plate: Control = window.get_child(1).get_child(0)
-		check(Rect2(Vector2.ZERO, extent).encloses(plate.get_global_rect()), "%s window fits %s, takes %s" % [language, extent, plate.get_global_rect()])
+		_check(Rect2(Vector2.ZERO, extent).encloses(plate.get_global_rect()), "%s window fits %s, takes %s" % [language, extent, plate.get_global_rect()])
 		var vitals: Rect2 = hud.vitals.get_global_rect()
-		check(Rect2(Vector2.ZERO, extent).encloses(vitals) and not vitals.intersects(hud.skill_bar.get_global_rect()), "vitals %s and skill bar do not overlap" % vitals)
+		_check(Rect2(Vector2.ZERO, extent).encloses(vitals) and not vitals.intersects(hud.skill_bar.get_global_rect()), "vitals %s and skill bar do not overlap" % vitals)
 		stage.queue_free()
 		await process_frame
 
@@ -295,7 +291,7 @@ func found() -> Dictionary:
 	var path := "user://hero-%d.json" % Time.get_ticks_usec()
 	paths.append(path)
 	var sim := Sim.new()
-	check(sim.open(1848, path).is_empty(), "open a world")
+	_check(sim.open(1848, path).is_empty(), "open a world")
 	var id: String = sim.login(1, KEY, "Алёна")
 	var owner: String = sim.settlement_owner(id)
 	var altar: String = sim.place_building(sim.settlement_owner(owner), "settlement_center", Vector2i.ZERO, {})
@@ -330,7 +326,7 @@ func open_field(sim: RefCounted, near: Vector2) -> Vector2:
 					free = free and sim.can_move(Vector2(cell + Vector2i(x, y)))
 			if free:
 				return Vector2(cell)
-	check(false, "find open ground")
+	_check(false, "find open ground")
 	return near
 
 func resource(sim: RefCounted, near: Vector2, kind: String) -> Dictionary:
@@ -344,7 +340,7 @@ func resource(sim: RefCounted, near: Vector2, kind: String) -> Dictionary:
 				for side: Vector2i in Sim.World.DIRECTIONS:
 					if sim.can_move(Vector2(cell + side)):
 						return {"cell": cell, "stand": cell + side}
-	check(false, "find " + kind)
+	_check(false, "find " + kind)
 	return {"cell": origin, "stand": origin}
 
 func act(sim: RefCounted, action: String, args := []) -> String:
@@ -354,8 +350,3 @@ func act(sim: RefCounted, action: String, args := []) -> String:
 func move_to(actor: Dictionary, point: Vector2) -> void:
 	actor.x = point.x
 	actor.y = point.y
-
-func check(ok: bool, label: String) -> void:
-	if not ok:
-		failed = true
-		printerr("HERO_SMOKE_FAILED ", label)

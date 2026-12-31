@@ -1,47 +1,19 @@
-extends SceneTree
+extends "res://tests/two_sessions.gd"
 ## Two players in one storm over ENet: both see the same wind, lightning, burning and fallen trees.
 ## godot --headless --path . -s tests/storm_network_smoke.gd -- --port=24693
 
-const Network = preload("res://scripts/network_system.gd")
 const Wind = preload("res://scripts/wind.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Prediction = preload("res://scripts/player_prediction.gd")
-const HOST_KEY := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-const GUEST_KEY := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
-var host_id := ""
-var guest_id := ""
-var host_frame := {}
-var guest_frame := {}
 var guest_strikes := {}
 var host_strikes := {}
-var _passed := true
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
-	var port := 24693
-	for argument in OS.get_cmdline_user_args():
-		if argument.begins_with("--port="):
-			port = argument.get_slice("=", 1).to_int()
-	var host := _session("Host")
-	var guest := _session("Guest")
-	host.welcomed.connect(func(id: String, _seed: int) -> void: host_id = id)
-	guest.welcomed.connect(func(id: String, _seed: int) -> void: guest_id = id)
-	host.snapshot_received.connect(func(frame: Dictionary) -> void:
-		host_frame = frame
+	if not await _start("Гроза", "storm-net", 24693, func(who: String, frame: Dictionary) -> void:
+		var strikes: Dictionary = host_strikes if who == "host" else guest_strikes
 		for strike: Dictionary in frame.get("strikes", []):
-			host_strikes[strike.id] = strike.position)
-	guest.snapshot_received.connect(func(frame: Dictionary) -> void:
-		guest_frame = frame
-		for strike: Dictionary in frame.get("strikes", []):
-			guest_strikes[strike.id] = strike.position)
-	_check(host.host_named("Гроза", "127.0.0.1", port, "Алёна", HOST_KEY, {}, "user://storm-net-%d.json" % Time.get_ticks_usec()).is_empty(), "A host")
-	_check(guest.connect_to("127.0.0.1", port, "Ярослав", GUEST_KEY) == OK, "A guest")
-	await _wait_for(func() -> bool: return not guest.lobby_state.is_empty(), "The guest waits in the room")
-	host.confirm_host_start()
-	if not await _wait_for(func() -> bool: return not guest_frame.is_empty() and not host_frame.is_empty(), "Both are in the world"):
+			strikes[strike.id] = strike.position):
 		_finish()
 		return
 	var sim: RefCounted = host.simulation
@@ -133,31 +105,5 @@ func _clear_way(sim: RefCounted, near: Vector2, way: Vector2) -> Vector2:
 	_check(false, "A clear way for the walk")
 	return near
 
-func _finish() -> void:
-	print("STORM_NETWORK_OK" if _passed else "STORM_NETWORK_FAILED")
-	quit(0 if _passed else 1)
-
 static func _deposit(frame: Dictionary, cell: Vector2i) -> Dictionary:
 	return frame.get("deposits", {}).get("%d,%d" % [cell.x, cell.y], {})
-
-func _session(title: String) -> Node:
-	var branch := Node.new()
-	branch.name = title
-	root.add_child(branch)
-	set_multiplayer(SceneMultiplayer.new(), branch.get_path())
-	var session := Network.new()
-	session.name = "Session"
-	branch.add_child(session)
-	return session
-
-func _wait_for(done: Callable, message: String) -> bool:
-	for _index in 160:
-		if done.call():
-			return _check(true, message)
-		await create_timer(0.05).timeout
-	return _check(false, message)
-
-func _check(condition: bool, message: String) -> bool:
-	print("  ", "ok   " if condition else "FAIL ", message)
-	_passed = _passed and condition
-	return condition

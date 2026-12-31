@@ -1,15 +1,10 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const Network = preload("res://scripts/network_system.gd")
 const Sim = preload("res://scripts/simulation.gd")
 const Rewards = preload("res://scripts/raid_rewards.gd")
 const RewardPanel = preload("res://scripts/raid_reward_ui.gd")
 const Worlds = preload("res://tests/boss_worlds.gd")
-
-var failed := 0
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	var path := "user://td-rewards-%d.json" % Time.get_ticks_usec()
@@ -72,11 +67,6 @@ func _run() -> void:
 		Rewards._apply(resumed, owner, "build_price", 10)
 	_check(Rewards.rank(resumed.data, owner, "build_price") == Rewards.MAX_PERCENT, "Bonus capped")
 	_check(Sim.Placement.discounted({"stone": 10, "wood": 1}, 0.6) == {"stone": 4, "wood": 1}, "Construction prices remain positive")
-	if failed == 0:
+	if _passed:
 		print("RAID_REWARDS_SMOKE_OK three cards, real buffs, one-time claim, coop vote over the network and reload")
-	quit(mini(failed, 1))
-
-func _check(condition: bool, message: String) -> void:
-	if not condition:
-		failed += 1
-		printerr("TD_REWARDS_FAILED ", message)
+	quit(0 if _passed else 1)

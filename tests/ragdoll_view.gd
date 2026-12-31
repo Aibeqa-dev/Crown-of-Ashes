@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Pictures of loose falls in the real world view: animals, raiders and a wounded hero who rolls over and crawls on.
 ## godot --path . --fixed-fps 60 -s tests/ragdoll_view.gd -- --out=/folder [--only=animals|raiders|hero] [--quality=high]   (needs a window)
 
@@ -13,9 +13,6 @@ var frame := {}
 var options := {"out": "user://", "quality": "high"}
 # A meadow in this world.
 var middle := Vector2(6.0, -1.6)
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	for argument in OS.get_cmdline_user_args():

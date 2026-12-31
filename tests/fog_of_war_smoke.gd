@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks_strict.gd"
 
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const Sim = preload("res://scripts/simulation.gd")
@@ -11,9 +11,6 @@ const HIDDEN := Vector2i(42, 0)
 const MEMORY := Vector2i(17, 0)
 const UNKNOWN := Vector2i(-17, 0)
 var save_path := "user://fog-smoke-%d.json" % Time.get_ticks_usec()
-
-func _initialize() -> void:
-	call_deferred("_run")
 
 func _run() -> void:
 	if not verify_saved_exploration():
@@ -29,7 +26,7 @@ func _run() -> void:
 
 func verify_saved_exploration() -> bool:
 	var sim := Sim.new()
-	if not check(sim.open(1848, save_path).is_empty(), "open a new world with no fog data"):
+	if not _check(sim.open(1848, save_path).is_empty(), "open a new world with no fog data"):
 		return false
 	var owner := sim.login(1, "fog-first", "Разведчик")
 	var guest := sim.login(2, "fog-second", "Второй игрок")
@@ -43,7 +40,7 @@ func verify_saved_exploration() -> bool:
 	var second := sim.snapshot(guest)
 	fog.apply_snapshot(first.fog)
 	guest_fog.apply_snapshot(second.fog)
-	if not check(fog.is_visible(Vector2i.ZERO) and not fog.is_explored(HIDDEN)
+	if not _check(fog.is_visible(Vector2i.ZERO) and not fog.is_explored(HIDDEN)
 			and not first.bandits.has("hidden") and not first.players.has(guest)
 			and guest_fog.is_visible(HIDDEN) and second.bandits.has("hidden"),
 			"unexplored ground and enemy are hidden from one player and visible to the other"):
@@ -53,7 +50,7 @@ func verify_saved_exploration() -> bool:
 	sim.refresh_spatial()
 	var scouted := sim.snapshot(owner)
 	fog.apply_snapshot(scouted.fog)
-	if not check(fog.is_visible(HIDDEN) and scouted.bandits.has("hidden") and scouted.players.has(guest),
+	if not _check(fog.is_visible(HIDDEN) and scouted.bandits.has("hidden") and scouted.players.has(guest),
 			"an allied resident reveals a remote enemy for their owner"):
 		return false
 	sim.data.npcs.scout.job_status = "sheltered"
@@ -61,19 +58,19 @@ func verify_saved_exploration() -> bool:
 	sim.refresh_spatial()
 	var after := sim.snapshot(owner)
 	fog.apply_snapshot(after.fog)
-	if not check(fog.is_explored(HIDDEN) and not fog.is_visible(HIDDEN) and not after.bandits.has("hidden")
+	if not _check(fog.is_explored(HIDDEN) and not fog.is_visible(HIDDEN) and not after.bandits.has("hidden")
 			and not after.players.has(guest), "old terrain remains explored while live units disappear"):
 		return false
 	sim.data.npcs.erase("scout")
-	if not check(sim.save() == OK, "persist the separate histories"):
+	if not _check(sim.save() == OK, "persist the separate histories"):
 		return false
 	var loaded := Sim.new()
-	if not check(loaded.open(0, save_path).is_empty() and loaded.login(1, "fog-first", "Разведчик") == owner,
+	if not _check(loaded.open(0, save_path).is_empty() and loaded.login(1, "fog-first", "Разведчик") == owner,
 			"read the same character from the saved world"):
 		return false
 	loaded.refresh_spatial()
 	fog.apply_snapshot(loaded.snapshot(owner).fog)
-	return check(fog.is_explored(HIDDEN) and not fog.is_visible(HIDDEN) and loaded.data.exploration.has(guest),
+	return _check(fog.is_explored(HIDDEN) and not fog.is_visible(HIDDEN) and loaded.data.exploration.has(guest),
 		"save reload remembers old terrain and retains separate players' surveys")
 
 func verify_legacy_coordinates() -> bool:
@@ -86,7 +83,7 @@ func verify_legacy_coordinates() -> bool:
 	var fog := Fog.new()
 	fog.apply_snapshot({"bounds": region, "explored": Fog.chunks_in(history, region),
 		"sight": [Vector3i(second.x, second.y, 1)]})
-	return check(fog.is_explored(first) and not fog.is_visible(first) and fog.is_visible(second),
+	return _check(fog.is_explored(first) and not fog.is_visible(first) and fog.is_visible(second),
 		"negative legacy chunk coordinates remain aligned when the visibility texture recenters")
 
 func verify_soft_edge() -> bool:
@@ -108,7 +105,7 @@ func verify_soft_edge() -> bool:
 			if step % 10 == 0 and step < 390:
 				steepest = maxf(steepest, absf(_between(image, middle + way * (step * 0.1 + 1.0)) - value))
 			before = value
-	return check(farthest - nearest < 0.9 and absf(nearest - Fog.PLAYER_RADIUS) < 1.5 and steepest < 0.25
+	return _check(farthest - nearest < 0.9 and absf(nearest - Fog.PLAYER_RADIUS) < 1.5 and steepest < 0.25
 			and fog.is_visible(Vector2i(64, 40)) and not fog.is_visible(Vector2i(65, 40)),
 		"the edge of the sight is a round and gentle slope, the rules keep the exact cells (%s)" % [Vector3(nearest, farthest, steepest)])
 
@@ -158,7 +155,7 @@ func verify_rendering() -> bool:
 	ground_view.add_child(camera)
 	camera.look_at(Vector3.ZERO, Vector3.FORWARD)
 	camera.make_current()
-	if not check(terrain._ground_material.get_shader_parameter("visibility_mask") == fog.texture
+	if not _check(terrain._ground_material.get_shader_parameter("visibility_mask") == fog.texture
 			and terrain._water_material.get_shader_parameter("visibility_mask") == fog.texture
 			and terrain._cover_material.get_shader_parameter("visibility_mask") == fog.texture and map.fog == fog,
 			"map, ground, water and ground cover share the same texture source"):
@@ -168,7 +165,7 @@ func verify_rendering() -> bool:
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
 	var map_image := map_view.get_texture().get_image()
-	if not check(map.fog_overlay.texture == fog.texture
+	if not _check(map.fog_overlay.texture == fog.texture
 			and map_brightness(map_image, Vector2i.ZERO) > map_brightness(map_image, MEMORY) + 0.06
 			and map_brightness(map_image, MEMORY) > map_brightness(map_image, UNKNOWN) + 0.06,
 			"the drawn minimap matches the three values of the terrain mask"):
@@ -188,7 +185,7 @@ func verify_rendering() -> bool:
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
 	var unknown := terrain_brightness(ground_view.get_texture().get_image(), camera, Vector2i.ZERO)
-	if not check(visible > remembered * 1.3 and remembered > unknown * 1.3,
+	if not _check(visible > remembered * 1.3 and remembered > unknown * 1.3,
 			"the renderer shades the same terrain differently in all three fog states (%s)" % [Vector3(visible, remembered, unknown)]):
 		return false
 	print("FOG_RENDER_OK rendered terrain and minimap agree on all three states")
@@ -213,9 +210,3 @@ func map_brightness(image: Image, tile: Vector2i) -> float:
 func stand(actor: Dictionary, tile: Vector2i) -> void:
 	actor.x = tile.x
 	actor.y = tile.y
-
-func check(condition: bool, label: String) -> bool:
-	if not condition:
-		printerr("FOG_OF_WAR_FAILED ", label)
-		quit(1)
-	return condition

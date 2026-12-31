@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks_strict.gd"
 
 const Network = preload("res://scripts/network_system.gd")
 const ClientScene = preload("res://Client.tscn")
@@ -11,9 +11,6 @@ const SILENCE_SECONDS := 9.0
 var path := "user://reconnect-%d.json" % Time.get_ticks_usec()
 var port := 0
 var host: Dictionary
-
-func _initialize() -> void:
-	call_deferred("_run")
 
 func _run() -> void:
 	var probe := PacketPeerUDP.new()
@@ -205,9 +202,3 @@ func _wait_for(condition: Callable, description: String) -> bool:
 	while not condition.call() and Time.get_ticks_msec() < deadline:
 		await process_frame
 	return _check(condition.call(), description)
-
-func _check(okay: bool, description: String) -> bool:
-	if not okay:
-		printerr("RECONNECT_FAILED ", description)
-		quit(1)
-	return okay

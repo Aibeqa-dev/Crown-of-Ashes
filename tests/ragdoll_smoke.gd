@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Every animal and a person fall as loose bodies: on flat ground, on a slope and out of a run. Also measures the price.
 ## godot --headless --path . -s tests/ragdoll_smoke.gd
 
@@ -12,12 +12,8 @@ const Scene = preload("res://World3D.tscn")
 const Pose = preload("res://scripts/fall_pose_3d.gd")
 const STEP := 1.0 / 60.0
 
-var _failed := false
 var _models: Models
 var _tilt := 0.0
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	_models = Models.new()
@@ -31,9 +27,9 @@ func _run() -> void:
 			_drop_person(turn)
 	_check_marks()
 	await _check_view()
-	if not _failed:
+	if _passed:
 		print("RAGDOLL_OK every animal and a person fall, lie on the ground and come to rest")
-	quit(int(_failed))
+	quit(0 if _passed else 1)
 
 func _ground(point: Vector2) -> Vector3:
 	return Vector3(point.x, point.x * _tilt, point.y)
@@ -150,8 +146,3 @@ func _check_view() -> void:
 		_check(not is_instance_valid(pose) or pose.is_queued_for_deletion(), "the lying clip takes over")
 		view.queue_free()
 		await process_frame
-
-func _check(condition: bool, label: String) -> void:
-	if not condition:
-		_failed = true
-		printerr("RAGDOLL_FAILED ", label)

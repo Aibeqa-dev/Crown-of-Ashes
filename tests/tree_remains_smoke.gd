@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks_strict.gd"
 
 const Sim = preload("res://scripts/simulation.gd")
 const World = preload("res://scripts/world_system.gd")
@@ -11,14 +11,11 @@ var file := "user://tree-remains-smoke-%d.json" % Time.get_ticks_usec()
 var view: Node3D
 var viewport: SubViewport
 
-func _initialize() -> void:
-	call_deferred("_run")
-
 func _run() -> void:
 	if not check_trunks():
 		return
 	var sim := Sim.new()
-	if not check(sim.open(1848, file).is_empty(), "open a fresh world"):
+	if not _check(sim.open(1848, file).is_empty(), "open a fresh world"):
 		return
 	var owner := sim.login(1, "tree-remains-check", "Лесоруб")
 	var player: Dictionary = sim.data.players[owner]
@@ -29,19 +26,19 @@ func _run() -> void:
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	root.add_child(viewport)
 	setup_view(sim, owner, cell)
-	if not check(view._resources[cell].available, "show the original living tree"):
+	if not _check(view._resources[cell].available, "show the original living tree"):
 		return
 	var standing: Node3D = view._resources[cell].node
 	var lowest: float = view._meshes(standing).map(func(part: MeshInstance3D) -> float:
 		return (part.global_transform * part.get_aabb()).position.y).min()
-	if not check(lowest < standing.global_position.y - 0.05, "the foot of a trunk goes into the ground"):
+	if not _check(lowest < standing.global_position.y - 0.05, "the foot of a trunk goes into the ground"):
 		return
 	var outcome := ""
 	for hit in range(6):
 		outcome = sim.strike_deposit(player, cell, "wood", Rules.RULES.wood, true)
 		if outcome.begins_with("tree_felled:"):
 			break
-	if not check(outcome.begins_with("tree_felled:") and sim.resource_left(cell, "wood") == 0, "the final strike fells the tree and depletes the source"):
+	if not _check(outcome.begins_with("tree_felled:") and sim.resource_left(cell, "wood") == 0, "the final strike fells the tree and depletes the source"):
 		return
 	var felled_at := float(sim.data.deposits[Sim.cell_key(cell)].felled_at)
 	update_view(sim, owner)
@@ -49,14 +46,14 @@ func _run() -> void:
 	var stump: Node3D = remains.get_node("Stump")
 	var tree: Node3D = remains.get_node("FallingTree")
 	var mesh: MeshInstance3D = view._meshes(stump)[0]
-	if not check(mesh.get_aabb().size.x < 0.90 and mesh.get_aabb().size.z < 0.80,
+	if not _check(mesh.get_aabb().size.x < 0.90 and mesh.get_aabb().size.z < 0.80,
 			"the stump no longer has the seven protruding roots"):
 		return
-	if not check(stump.visible and tree.visible and is_zero_approx(tree.rotation.z),
+	if not _check(stump.visible and tree.visible and is_zero_approx(tree.rotation.z),
 			"show the stump and start the falling tree upright"):
 		return
 	remains._process(Remains.FALL_SECONDS * 0.5)
-	if not check(tree.rotation.z > 0.05 and tree.rotation.z < 1.5, "the tree tips over during the fall"):
+	if not _check(tree.rotation.z > 0.05 and tree.rotation.z < 1.5, "the tree tips over during the fall"):
 		return
 
 	sim.clock = felled_at + 2.0
@@ -70,41 +67,41 @@ func _run() -> void:
 				viewport.get_texture().get_image().save_png(arg.trim_prefix("--preview="))
 	sim.clock = felled_at + 14.9
 	update_view(sim, owner)
-	if not check(stump.visible and tree.visible and is_equal_approx(tree.rotation.z, PI * 0.5),
+	if not _check(stump.visible and tree.visible and is_equal_approx(tree.rotation.z, PI * 0.5),
 			"the stump lasts until 15 seconds and the tree lies horizontally"):
 		return
-	if not check(sim.save() == OK, "persist the felling time before the visual timers expire"):
+	if not _check(sim.save() == OK, "persist the felling time before the visual timers expire"):
 		return
 
 	var reload := Sim.new()
-	if not check(reload.open(0, file).is_empty() and reload.login(1, "tree-remains-check", "Лесоруб") == owner,
+	if not _check(reload.open(0, file).is_empty() and reload.login(1, "tree-remains-check", "Лесоруб") == owner,
 			"reopen the same world and player"):
 		return
 	setup_view(reload, owner, cell)
 	remains = view._resources[cell].node
 	stump = remains.get_node("Stump")
 	tree = remains.get_node("FallingTree")
-	if not check(stump.visible and tree.visible and is_equal_approx(tree.rotation.z, PI * 0.5),
+	if not _check(stump.visible and tree.visible and is_equal_approx(tree.rotation.z, PI * 0.5),
 			"reopening during the 15 seconds restores the already-fallen pose"):
 		return
 	reload.clock = felled_at + Remains.STUMP_SECONDS + 0.01
 	update_view(reload, owner)
-	if not check(not stump.visible and tree.visible, "the stump disappears before the 15-second fallen-tree timer ends"):
+	if not _check(not stump.visible and tree.visible, "the stump disappears before the 15-second fallen-tree timer ends"):
 		return
 	reload.clock = felled_at + Remains.TOTAL_SECONDS - 0.03
 	update_view(reload, owner)
-	if not check(tree.visible, "the trunk remains on the ground until its full fifteen seconds pass"):
+	if not _check(tree.visible, "the trunk remains on the ground until its full fifteen seconds pass"):
 		return
 	reload.clock = felled_at + Remains.TOTAL_SECONDS + 0.01
 	update_view(reload, owner)
-	if not check(not view._resources.has(cell) and reload.resource_left(cell, "wood") == 0,
+	if not _check(not view._resources.has(cell) and reload.resource_left(cell, "wood") == 0,
 			"both visuals disappear while regrowth is still on its original schedule"):
 		return
 	var has_logs := false
 	for drop: Dictionary in reload.data.drops.values():
 		if drop.item == "log" and Sim.position(drop).is_equal_approx(Vector2(cell)):
 			has_logs = true
-	if not check(has_logs, "the independently collectible logs are still present"):
+	if not _check(has_logs, "the independently collectible logs are still present"):
 		return
 	print("TREE_REMAINS_OK solid trunks, trimmed roots, fall, both timers, save reload, collectible logs and regrowth")
 	quit(0)
@@ -128,7 +125,7 @@ func check_trunks() -> bool:
 				var face := (points[indices[index + 2]] - a).cross(points[indices[index + 1]] - a)
 				outward += int(face.dot(normals[indices[index]]) > 0.0)
 			model.free()
-			if not check(outward > indices.size() / 3 * 0.95, "the bark faces outward: " + Models.TREE_PATH % shape):
+			if not _check(outward > indices.size() / 3 * 0.95, "the bark faces outward: " + Models.TREE_PATH % shape):
 				return false
 	return true
 
@@ -146,9 +143,3 @@ func setup_view(sim: RefCounted, owner: String, cell: Vector2i) -> void:
 func update_view(sim: RefCounted, owner: String) -> void:
 	sim.refresh_spatial()
 	view.set_snapshot(sim.snapshot(owner).duplicate(true), owner)
-
-func check(condition: bool, label: String) -> bool:
-	if not condition:
-		printerr("TREE_REMAINS_FAILED ", label)
-		quit(1)
-	return condition

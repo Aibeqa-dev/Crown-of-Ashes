@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks_strict.gd"
 
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Simulation = preload("res://scripts/simulation.gd")
@@ -9,9 +9,6 @@ const SEED := 1848
 
 var save_path := "user://calendar-smoke-%d.json" % Time.get_ticks_usec()
 var cold_save_path := "user://cold-smoke-%d.json" % Time.get_ticks_usec()
-
-func _initialize() -> void:
-	call_deferred("_run")
 
 func _run() -> void:
 	if not _check(Calendar.DAY_SECONDS == 480 and Calendar.minutes(0.0) == 509, "a fresh day starts at 08:29 and lasts eight real minutes"):
@@ -213,9 +210,3 @@ func _check_deadlines(sim: RefCounted) -> bool:
 	return _check(buildings.watchtower.guard_until == 372.0 and buildings.campfire.service_ready_at == 373.0
 			and batch.started_at == 355.0 and batch.ready_at == 367.0,
 			"guard, ordinary service, and workshop batch timers keep their real-second deadlines")
-
-func _check(okay: bool, description: String) -> bool:
-	if not okay:
-		printerr("GAME_CALENDAR_FAILED ", description)
-		quit(1)
-	return okay

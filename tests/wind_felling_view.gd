@@ -1,52 +1,21 @@
-extends SceneTree
+extends "res://tests/two_games.gd"
 ## Two whole games over ENet: the arrow on both screens and the one on the ground show where the host lets a felled tree fall,
 ## however the camera is turned.
 ## godot --path . --fixed-fps 30 -s tests/wind_felling_view.gd [-- --port=24771 --only=light,calm --out=/folder]   (pictures need a window)
 
-const Network = preload("res://scripts/network_system.gd")
-const Sim = preload("res://scripts/simulation.gd")
 const Rules = preload("res://scripts/resource_rules.gd")
 const Wind = preload("res://scripts/wind.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
-const HOST_KEY := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-const GUEST_KEY := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-const EXTENT := Vector2i(1440, 900)
-
-var options := {}
-var host: Dictionary
-var guest: Dictionary
-var sim: Sim
-var _passed := true
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
-	for argument in OS.get_cmdline_user_args():
-		var parts := argument.trim_prefix("--").split("=", true, 1)
-		options[parts[0]] = parts[1] if parts.size() > 1 else ""
-	if options.has("out"):
-		DirAccess.make_dir_recursive_absolute(options.out)
-	host = _game("Host")
-	guest = _game("Guest")
-	var port := int(options.get("port", "24771"))
-	_check(host.session.host_named("Ветер", "127.0.0.1", port, "Алёна", HOST_KEY, {}, "user://wind-felling-%d.json" % Time.get_ticks_usec()).is_empty()
-		and host.session.confirm_host_start(), "open the world")
-	_check(guest.session.connect_to("127.0.0.1", port, "Ярослав", GUEST_KEY) == OK, "join it")
-	await _until(func() -> bool: return guest.session.lobby_state.get("started", false), "the room is open")
-	guest.session.enter_running_world()
-	if await _until(func() -> bool: return not guest.client.frame.is_empty() and not host.client.frame.is_empty(), "both play"):
-		sim = host.session.simulation
-		for game in [host, guest]:
-			game.client.settings_view.hide()
-			if not game.client.panel.is_empty():
-				game.client.toggle_panel("")
+	extent = Vector2i(1440, 900)
+	if await _start("Ветер", "wind-felling", 24771):
+		_clear_screens(1.0)
 		guest.client.view.zoom_by(1.7)
 		var turns := {"light": 0.0, "fresh": 1.1, "gale": -2.0, "calm": 0.4}
 		for level: String in options.get("only", "light,fresh,gale,calm").split(","):
 			await _fell(level, turns[level])
-	print("WIND_FELLING_VIEW_OK" if _passed else "WIND_FELLING_VIEW_FAILED")
-	quit(0 if _passed else 1)
+	_finish()
 
 func _fell(level: String, turn: float) -> void:
 	var cell := _lonely_tree()
@@ -100,23 +69,6 @@ func _fell(level: String, turn: float) -> void:
 	_check(not pointer.visible or pointer._shown[0] != cell, "the arrow goes away with the tree")
 	await _shoot(level + "-2")
 
-func _game(title: String) -> Dictionary:
-	var window := SubViewport.new()
-	window.name = title
-	window.size = EXTENT
-	window.own_world_3d = true
-	# Drawing is slow without a video card, so the world is drawn only for the pictures.
-	window.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	root.add_child(window)
-	set_multiplayer(SceneMultiplayer.new(), window.get_path())
-	var session := Network.new()
-	session.name = "Session"
-	window.add_child(session)
-	var client: Node = load("res://Client.tscn").instantiate()
-	client.bind(session, {"lang": "ru", "skip-prologue": true})
-	window.add_child(client)
-	return {"window": window, "session": session, "client": client}
-
 ## A standing tree on open land. Whatever grows around it is cleared away.
 func _lonely_tree() -> Vector2i:
 	var middle := Vector2i(Sim.position(sim.data.players[host.client.own_id]).round())
@@ -143,10 +95,6 @@ func _around(cell: Vector2i) -> Array[Vector2i]:
 			spots.append(cell + Vector2i(x, y))
 	return spots
 
-func _pass(frames: int) -> void:
-	for _index in frames:
-		await process_frame
-
 func _until(done: Callable, message: String) -> bool:
 	var started := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - started < 40000:
@@ -162,8 +110,3 @@ func _shoot(id: String) -> void:
 		guest.window.render_target_update_mode = SubViewport.UPDATE_ONCE
 		await RenderingServer.frame_post_draw
 	guest.window.get_texture().get_image().save_jpg(options.out.path_join(id + ".jpg"), 0.92)
-
-func _check(condition: bool, message: String) -> bool:
-	print("  ", "ok   " if condition else "FAIL ", message)
-	_passed = _passed and condition
-	return condition

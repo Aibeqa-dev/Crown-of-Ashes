@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Resources go to the backpack, things held in hand to the hotbar, a dropped backpack opens only for its owner, the map zooms and shows friends.
 
 const Sim = preload("res://scripts/simulation.gd")
@@ -10,11 +10,7 @@ const Chart = preload("res://scripts/map_chart.gd")
 const SEED := 1848
 
 var path := "user://pickup-qa-%d.json" % Time.get_ticks_usec()
-var failed := false
 var asked_panel := ""
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	_slots()
@@ -24,9 +20,9 @@ func _run() -> void:
 	await _chart()
 	for suffix: String in ["", ".bak", ".tmp"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
-	if not failed:
+	if _passed:
 		print("PICKUP_AND_MAP_OK slots, owned backpacks, saves, friends, map zoom and chart")
-	quit(1 if failed else 0)
+	quit(0 if _passed else 1)
 
 func _slots() -> void:
 	var bag := Pack.new_bag()
@@ -223,8 +219,3 @@ func _drag(point: Vector2, by: Vector2) -> void:
 func _frames(count: int) -> void:
 	for _index in count:
 		await process_frame
-
-func _check(condition: bool, message: String) -> void:
-	if not condition:
-		failed = true
-		printerr("PICKUP_AND_MAP_FAILED ", message)

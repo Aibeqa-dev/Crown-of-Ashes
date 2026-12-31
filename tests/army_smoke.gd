@@ -2,7 +2,6 @@ extends "res://tests/army_load.gd"
 ## Checks that an army shares its turns out over the ticks and comes into view one by one:
 ## godot --headless --path . -s res://tests/army_smoke.gd
 
-var failed := false
 
 func _run() -> void:
 	_begin(RAIDS[3])
@@ -12,13 +11,8 @@ func _run() -> void:
 		and army.size() <= sim.raid.MAX_ACTIVE and sim.raid.pending(raid) > 0, "the army waits in bounded groups")
 	_check_turns(raid, army)
 	await _check_arrivals()
-	print("ARMY_SMOKE_FAILED" if failed else "ARMY_SMOKE_OK turns over several ticks, everybody acts, arrivals one by one, the crowd moves in groups")
-	quit(int(failed))
-
-func _check(good: bool, what: String) -> void:
-	if not good:
-		failed = true
-		print("  FAIL ", what)
+	print("ARMY_SMOKE_OK turns over several ticks, everybody acts, arrivals one by one, the crowd moves in groups" if _passed else "ARMY_SMOKE_FAILED")
+	quit(0 if _passed else 1)
 
 func _check_turns(raid: Dictionary, army: Array[String]) -> void:
 	var turns := {}

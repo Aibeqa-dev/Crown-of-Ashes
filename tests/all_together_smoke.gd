@@ -17,7 +17,7 @@ func _run() -> void:
 	for path in paths:
 		for suffix in ["", ".bak"]:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
-	if failed:
+	if not _passed:
 		quit(1)
 		return
 	print("ALL_TOGETHER_OK crews, engines and raiders in traps, fallen heroes under stones and arrows, burning homes, reload")
@@ -42,15 +42,15 @@ func check_crew_in_trap() -> void:
 	free.held_y = free.y
 	free.held_by = Traps.JAWS
 	both(0.25)
-	check(caught.get("held_by", "") == Traps.JAWS, "a raider who pushes the ram steps into the jaws")
+	_check(caught.get("held_by", "") == Traps.JAWS, "a raider who pushes the ram steps into the jaws")
 	var start := Sim.position(ram)
 	for _i in 8:
 		both(0.25)
-	check(Sim.position(caught).distance_to(Vector2(14, 1)) < 0.05 and caught.has("held_by"), "the jaws hold him although he pushes")
-	check(Sim.position(ram).distance_to(start) < 0.05, "nobody pushes while the whole crew is caught")
+	_check(Sim.position(caught).distance_to(Vector2(14, 1)) < 0.05 and caught.has("held_by"), "the jaws hold him although he pushes")
+	_check(Sim.position(ram).distance_to(start) < 0.05, "nobody pushes while the whole crew is caught")
 	for _i in 60:
 		both(0.25)
-	check(not caught.has("held_by") and Sim.position(ram).distance_to(start) > 1.0, "the ram rolls on when they are free")
+	_check(not caught.has("held_by") and Sim.position(ram).distance_to(start) > 1.0, "the ram rolls on when they are free")
 
 func check_engine_over_traps() -> void:
 	arrive(2)
@@ -60,7 +60,7 @@ func check_engine_over_traps() -> void:
 	move_to(ram, Vector2(14, 0))
 	var full := float(ram.health)
 	sim.traps.advance(0.25)
-	check(float(ram.health) == full and not sim.data.buildings[pit].has("sprung"), "a ram rolls over a pit")
+	_check(float(ram.health) == full and not sim.data.buildings[pit].has("sprung"), "a ram rolls over a pit")
 	sim.data.bandits.erase(id)
 
 func check_engine_in_tar() -> void:
@@ -71,18 +71,18 @@ func check_engine_in_tar() -> void:
 	var tar := raise(Traps.TAR, Vector2i(14, 0))
 	move_to(catapult, Vector2(14, 0))
 	move_to(village.player, Vector2(14, 5))
-	check(sim.traps.pace(id) == Traps.TAR_PACE, "tar holds the wheels")
+	_check(sim.traps.pace(id) == Traps.TAR_PACE, "tar holds the wheels")
 	var full := float(catapult.health)
 	sim._bow_hit(village.player, Vector2.UP, id)
-	check(sim.data.buildings[tar].has("alight"), "an arrow at the catapult lights the tar below it")
+	_check(sim.data.buildings[tar].has("alight"), "an arrow at the catapult lights the tar below it")
 	var wound := full - float(catapult.health)
 	for _i in 12:
 		both(0.25)
-	check(full - float(catapult.health) > wound + 10.0, "the catapult burns: %.0f lost" % (full - float(catapult.health)))
+	_check(full - float(catapult.health) > wound + 10.0, "the catapult burns: %.0f lost" % (full - float(catapult.health)))
 	catapult.health = 0.5
 	var xp := int(village.player.get("xp", 0))
 	both(0.25)
-	check(not sim.data.bandits.has(id) and int(village.player.xp) - xp == roundi(sim.Heroes.XP.engine * sim.Heroes.SHARE), "an engine that burns down is worth an engine: %d" % (int(village.player.xp) - xp))
+	_check(not sim.data.bandits.has(id) and int(village.player.xp) - xp == roundi(sim.Heroes.XP.engine * sim.Heroes.SHARE), "an engine that burns down is worth an engine: %d" % (int(village.player.xp) - xp))
 
 func check_special_raiders_in_traps() -> void:
 	for kind: String in Warriors.KINDS:
@@ -98,11 +98,11 @@ func check_special_raiders_in_traps() -> void:
 		move_to(foe, Vector2(12, 0))
 		foe.aim = {"at": sim.clock + 9.0, "wind": 1.0, "target": ""}
 		sim.traps.advance(0.05)
-		check(foe.get("held_by", "") == Traps.PIT and is_equal_approx(float(foe.health), 200.0 - damage), kind + " falls onto the stakes, shield or not")
-		check(not foe.has("aim"), kind + " loses the aim in the pit")
+		_check(foe.get("held_by", "") == Traps.PIT and is_equal_approx(float(foe.health), 200.0 - damage), kind + " falls onto the stakes, shield or not")
+		_check(not foe.has("aim"), kind + " loses the aim in the pit")
 		for _i in 6:
 			both(0.25)
-		check(Sim.position(foe).distance_to(Vector2(12, 0)) < 0.05, kind + " cannot walk out at once")
+		_check(Sim.position(foe).distance_to(Vector2(12, 0)) < 0.05, kind + " cannot walk out at once")
 
 func check_fallen_under_fire() -> void:
 	arrive(4)
@@ -118,23 +118,23 @@ func check_fallen_under_fire() -> void:
 	move_to(mate, Vector2(9, 6))
 	step()
 	step()
-	check(sim.fallen.has(village.id) and float(hurt.health) == 0.0, "a stone of the catapult fells the hero, who waits for the friend")
+	_check(sim.fallen.has(village.id) and float(hurt.health) == 0.0, "a stone of the catapult fells the hero, who waits for the friend")
 	sim.data.first_raid.stones = [stone_at(Vector2(0, 6), 500.0)]
 	step()
 	step()
-	check(sim.fallen.has(village.id) and int(hurt.get("respawns", 0)) == 0, "a second stone does not finish off the fallen hero")
+	_check(sim.fallen.has(village.id) and int(hurt.get("respawns", 0)) == 0, "a second stone does not finish off the fallen hero")
 	move_to(mate, Vector2(0.55, 6))
 	mate.health = 100.0
-	check(sim.fallen.lift(sim, friend, village.id) == "lifting", "the friend begins to help")
+	_check(sim.fallen.lift(sim, friend, village.id) == "lifting", "the friend begins to help")
 	sim.data.first_raid.missiles = [{"id": "x", "kind": "arrow", "from": [9.0, 9.0], "to": [0.0, 6.0], "at": sim.clock, "flight": 0.6, "power": 12.0, "high": false}]
 	step()
-	check(float(mate.health) < 100.0, "a fallen hero does not catch the arrow for the friend beside")
+	_check(float(mate.health) < 100.0, "a fallen hero does not catch the arrow for the friend beside")
 	var targets: Array = sim.raid.combat_targets(sim, Vector2(0, 9), Vector2.ZERO).map(func(target: Dictionary) -> String: return target.id)
-	check(friend in targets and village.id not in targets, "raiders leave the fallen hero alone")
+	_check(friend in targets and village.id not in targets, "raiders leave the fallen hero alone")
 	for _i in 80:
 		sim.clock += 0.05
 		sim.fallen.advance(sim, 0.05)
-	check(not sim.fallen.has(village.id) and float(hurt.health) > 0.0, "the hero is back on their feet")
+	_check(not sim.fallen.has(village.id) and float(hurt.health) > 0.0, "the hero is back on their feet")
 
 func check_burning_home() -> void:
 	arrive(3)
@@ -149,13 +149,13 @@ func check_burning_home() -> void:
 		step()
 		if building.has("burning"):
 			break
-	check(building.has("burning"), "an arsonist sets the house of a hero on fire")
+	_check(building.has("burning"), "an arsonist sets the house of a hero on fire")
 	for _i in 200:
 		sim.storms.advance(sim, 0.25) if sim.storms.has_method("advance") else null
-	check(sim.data.buildings.has(home) and building.stock == {"plank": 7} and building.keeper == village.id, "the belongings survive the fire")
+	_check(sim.data.buildings.has(home) and building.stock == {"plank": 7} and building.keeper == village.id, "the belongings survive the fire")
 	var drops: int = sim.data.drops.size()
 	sim._destroy_building(home, building)
-	check(sim.data.drops.size() > drops, "a house that falls leaves the belongings on the ground")
+	_check(sim.data.drops.size() > drops, "a house that falls leaves the belongings on the ground")
 
 func check_reload_together() -> void:
 	arrive(4)
@@ -167,12 +167,12 @@ func check_reload_together() -> void:
 	move_to(foe, Vector2(12, 0))
 	foe.health = 200.0
 	sim.traps.advance(0.05)
-	check(sim.save() == OK, "save a world with everything in it")
+	_check(sim.save() == OK, "save a world with everything in it")
 	var again := Sim.new()
-	check(again.open(0, village.path).is_empty(), "open it again")
+	_check(again.open(0, village.path).is_empty(), "open it again")
 	again.login(1, KEY, "Алёна")
-	check(again.data.buildings[home].stock.get("plank", 0) == 7 and again.data.buildings[home].keeper == village.id, "the house keeps its things")
-	check(again.data.bandits.values().any(func(bandit: Dictionary) -> bool: return bandit.get("held_by", "") == Traps.PIT), "the shieldman still sits in the pit")
+	_check(again.data.buildings[home].stock.get("plank", 0) == 7 and again.data.buildings[home].keeper == village.id, "the house keeps its things")
+	_check(again.data.bandits.values().any(func(bandit: Dictionary) -> bool: return bandit.get("held_by", "") == Traps.PIT), "the shieldman still sits in the pit")
 
 func both(seconds: float) -> void:
 	step()

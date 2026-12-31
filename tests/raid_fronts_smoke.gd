@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const Sim = preload("res://scripts/simulation.gd")
 const Rules = preload("res://scripts/raid_rules.gd")
@@ -6,18 +6,13 @@ const March = preload("res://scripts/raid_march.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const Worlds = preload("res://tests/boss_worlds.gd")
 
-var failures := 0
-
-func _initialize() -> void:
-	_run.call_deferred()
-
 func _run() -> void:
 	for wave in [1, 6, 16, 31]:
 		_try_wave(1848, wave)
 	_try_wave(77417, 31)
-	if failures == 0:
+	if _passed:
 		print("RAID_FRONTS_SMOKE_OK one to four directions, valid spawns and reload")
-	quit(mini(failures, 1))
+	quit(0 if _passed else 1)
 
 func _try_wave(seed_value: int, wave: int) -> void:
 	var sim := Sim.new()
@@ -57,8 +52,3 @@ func _try_wave(seed_value: int, wave: int) -> void:
 		_check(restored.open(seed_value, path).is_empty(), "Load a multi-front raid")
 		_check(restored.raid.summary().fronts.size() == front_count, "Directions persist")
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
-
-func _check(result: bool, message: String) -> void:
-	if not result:
-		failures += 1
-		printerr("RAID_FRONTS_FAILED ", message)

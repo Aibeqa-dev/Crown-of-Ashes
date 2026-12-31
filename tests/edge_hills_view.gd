@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Pictures of the hills behind the border of the map, from every side and at both ends of the zoom.
 ## godot --path . --resolution 960x540 -s tests/edge_hills_view.gd -- --out=/folder [--quality=high] [--only=north]   (needs a window)
 
@@ -18,9 +18,6 @@ const SHOTS := {
 	"turned": [Vector2i.RIGHT, 30, 0, {"zoom": 0.1, "pan": 18, "turn": 2.4}],
 	"night": [Vector2i.LEFT, 40, 5, {"clock": 0.62}], "winter": [Vector2i.LEFT, 40, 5, {"clock": 7.1}],
 }
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	var out := "user://edge-hills"

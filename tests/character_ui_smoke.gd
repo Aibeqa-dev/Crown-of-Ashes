@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks_strict.gd"
 
 const ClientScene = preload("res://Client.tscn")
 const Network = preload("res://scripts/network_system.gd")
@@ -26,9 +26,6 @@ class GuestProfiles extends Profiles:
 	func remember_draft(mode: String, appearance: Dictionary) -> bool:
 		has_draft = super.remember_draft(mode, appearance)
 		return has_draft
-
-func _initialize() -> void:
-	call_deferred("_run")
 
 func _run() -> void:
 	var run_id := str(Time.get_ticks_usec())
@@ -366,9 +363,3 @@ func _wait_for(condition: Callable, description: String) -> bool:
 	while not condition.call() and Time.get_ticks_msec() < deadline:
 		await process_frame
 	return _check(condition.call(), description)
-
-func _check(okay: bool, description: String) -> bool:
-	if not okay:
-		printerr("CHARACTER_UI_FAILED ", description)
-		quit(1)
-	return okay

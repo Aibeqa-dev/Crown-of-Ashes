@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Every player builds as many buildings of any kind as the land and the materials allow. Only the village center stays single.
 
 const Sim = preload("res://scripts/simulation.gd")
@@ -12,9 +12,6 @@ var sim: RefCounted
 var path := "user://no-build-limit-%s.json" % Time.get_ticks_usec()
 var ids: Array[String] = []
 
-func _initialize() -> void:
-	call_deferred("_run")
-
 func _run() -> void:
 	var passed := _check_builds()
 	for suffix in ["", ".bak"]:
@@ -25,7 +22,7 @@ func _run() -> void:
 
 func _check_builds() -> bool:
 	sim = Sim.new()
-	if not check(sim.open(1848, path).is_empty(), "open the world"):
+	if not _check(sim.open(1848, path).is_empty(), "open the world"):
 		return false
 	for peer in 2:
 		ids.append(sim.login(peer + 1, "limit-qa-%d" % peer, "Игрок %d" % (peer + 1)))
@@ -42,26 +39,26 @@ func _check_builds() -> bool:
 		# A kind waits until the buildings that it requires stand.
 		var next: int = waiting.find_custom(func(kind: String) -> bool:
 			return not Array(Economy.BUILDINGS[kind].requires).any(func(needed: String) -> bool: return needed in waiting))
-		if not check(next >= 0, "an order to build in"):
+		if not _check(next >= 0, "an order to build in"):
 			return false
 		var kind: String = waiting.pop_at(next)
 		for index in EACH:
 			# Both players take turns, so neither uses up the chances of the other.
 			var reply := _build(index % 2, kind, spots)
-			if not check(reply == "placed", "%s number %d: %s" % [kind, index + 1, reply]):
+			if not _check(reply == "placed", "%s number %d: %s" % [kind, index + 1, reply]):
 				return false
 	var counts: Dictionary = sim.building_counts(owner).counts
 	for kind: String in kinds:
-		if not check(int(counts[kind]) == EACH, "%d of %s stand, not %s" % [EACH, kind, counts[kind]]):
+		if not _check(int(counts[kind]) == EACH, "%d of %s stand, not %s" % [EACH, kind, counts[kind]]):
 			return false
-	if not check(_build(1, "settlement_center", spots) == "settled", "the village center stays single"):
+	if not _check(_build(1, "settlement_center", spots) == "settled", "the village center stays single"):
 		return false
 	var total: int = sim.data.buildings.size()
 	print("  %d buildings in one village" % total)
-	if not check(sim.save() == OK, "save the large village"):
+	if not _check(sim.save() == OK, "save the large village"):
 		return false
 	var reopened: RefCounted = Sim.new()
-	return check(reopened.open(1848, path).is_empty() and reopened.data.buildings.size() == total, "the large village loads whole")
+	return _check(reopened.open(1848, path).is_empty() and reopened.data.buildings.size() == total, "the large village loads whole")
 
 ## Free squares at a distance from each other, so that no building closes the way to another.
 func _open_ground() -> Array[Vector2i]:
@@ -91,19 +88,14 @@ func _build(index: int, kind: String, spots: Array[Vector2i]) -> String:
 		for item: String in cost:
 			Pack.add(player.bag, item, int(cost[item]))
 		for requirement: String in Economy.BUILDINGS[kind].requires:
-			_finish(requirement)
+			_complete(requirement)
 		sim.clock += 0.5
 		reply = sim.command(index + 1, "build", [kind, cell])
 		if reply in ["placed", "settled", "cost", "denied", "prerequisite"]:
 			return reply
 	return reply
 
-func _finish(kind: String) -> void:
+func _complete(kind: String) -> void:
 	for id: String in sim.data.buildings:
 		if sim.data.buildings[id].type == kind:
 			sim.data.buildings[id].progress = 100.0
-
-func check(condition: bool, label: String) -> bool:
-	if not condition:
-		printerr("NO_BUILD_LIMIT_FAILED ", label)
-	return condition

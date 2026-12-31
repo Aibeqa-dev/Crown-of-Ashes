@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks_strict.gd"
 
 const Obstacles = preload("res://scripts/obstacles.gd")
 const Yards = preload("res://scripts/yards.gd")
@@ -66,11 +66,9 @@ class Client:
 				return drop_id
 		return ""
 
-
 var port := 0
 var phase := ""
 var receipt_path := ""
-var failed := false
 var terrain: RefCounted
 
 
@@ -83,7 +81,6 @@ func _initialize() -> void:
 		elif argument.begins_with("--receipt="):
 			receipt_path = argument.trim_prefix("--receipt=")
 	call_deferred("_run")
-
 
 func _run() -> void:
 	create_timer(240.0).timeout.connect(func() -> void: _check(false, "test watchdog timed out"))
@@ -106,9 +103,9 @@ func _run() -> void:
 		await _populate(first, second)
 	else:
 		_restore(first, second)
-		if not failed and await _disconnect_client(first, second):
+		if _passed and await _disconnect_client(first, second):
 			second.session.close()
-	if not failed:
+	if _passed:
 		await create_timer(0.25).timeout
 		print("SMOKE_OK ", phase)
 		quit(0)
@@ -863,11 +860,3 @@ func _wait_for(condition: Callable, description: String, timeout: float = 5.0) -
 	while not condition.call() and Time.get_ticks_msec() < deadline:
 		await create_timer(0.025).timeout
 	return _check(condition.call(), description)
-
-
-func _check(condition: bool, description: String) -> bool:
-	if not condition:
-		failed = true
-		push_error("SMOKE_FAILED " + description)
-		quit(1)
-	return condition

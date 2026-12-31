@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const World = preload("res://scripts/world_system.gd")
 const Scene = preload("res://World3D.tscn")
@@ -10,10 +10,6 @@ const STEP := 1.0 / 60.0
 
 var view: Node3D
 var frame := {}
-var _failed := false
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	_check_steady_walk()
@@ -30,9 +26,9 @@ func _run() -> void:
 	_check_tree()
 	await _open()
 	await _check_reduced_motion()
-	if not _failed:
+	if _passed:
 		print("WORLD_PHYSICS_OK steady walk, turning, recoil, arrows, falls, departures, respawns, loot, trees and reduced motion")
-	quit(int(_failed))
+	quit(0 if _passed else 1)
 
 func _open() -> void:
 	if view != null:
@@ -240,8 +236,3 @@ func _advance(seconds: float) -> void:
 func _children(type: Script) -> Array[Node]:
 	return view.motion.get_children().filter(func(child: Node) -> bool:
 		return child.get_script() == type and not child.is_queued_for_deletion())
-
-func _check(condition: bool, label: String) -> void:
-	if not condition:
-		_failed = true
-		printerr("WORLD_PHYSICS_FAILED ", label)

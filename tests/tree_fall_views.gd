@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Draws a felled tree that breaks on a house, one that leans on a wall and one on a hillside, moment by moment.
 ## godot --path . --resolution 800x500 --fixed-fps 30 -s tests/tree_fall_views.gd -- --out=/some/folder [--only=break,lean,slope] [--moments=0.8,1.2]
 
@@ -10,9 +10,6 @@ const STEP := 1.0 / 30.0
 var sim: Sim
 var id: String
 var player: Dictionary
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	var out := "user://"

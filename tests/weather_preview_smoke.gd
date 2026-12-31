@@ -1,12 +1,7 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const Preview = preload("res://Wildlands.tscn")
 const SKIES := ["clear", "rain", "storm", "snow"]
-
-var _passed := true
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	var preview := Preview.instantiate()
@@ -67,8 +62,3 @@ func _check_picture(view: Node3D, quality: String, msaa: Viewport.MSAA, glow: bo
 	view.set_display_preferences(quality, false, "E")
 	_check(root.msaa_3d == msaa and view._environment.glow_enabled == glow
 		and view._environment.adjustment_enabled == grading, "Wrong picture settings for quality: " + quality)
-
-func _check(condition: bool, message: String) -> void:
-	if not condition:
-		_passed = false
-		printerr(message)

@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks_strict.gd"
 
 const Main = preload("res://Game3D.tscn")
 const Sim = preload("res://scripts/simulation.gd")
@@ -25,9 +25,6 @@ var center: Vector2i
 var gate_id: String
 var feedback: String
 
-func _initialize() -> void:
-	call_deferred("_run")
-
 func _run() -> void:
 	var main := Main.instantiate()
 	root.add_child(main)
@@ -41,32 +38,32 @@ func _run() -> void:
 	client.session.feedback.connect(func(code: String) -> void: feedback = code)
 	var spawn := Vector2i(player.spawn_x, player.spawn_y)
 	center = clear_row(spawn)
-	if not check(center != NONE, "find clear land for a fence and both approaches"):
+	if not _check(center != NONE, "find clear land for a fence and both approaches"):
 		return
 	sim.data.settlements[sim.settlement_owner(owner)] = {"x": center.x, "y": center.y}
 	gate_id = build(center, "wood_fence")
 	var left := build(center + Vector2i.LEFT, "wood_fence")
 	var right := build(center + Vector2i.RIGHT, "wood_fence")
 	stand(center + Vector2i.DOWN)
-	if not check(sim.convert_gate(sim.settlement_owner(owner), player, left) == "gate_straight_required"
+	if not _check(sim.convert_gate(sim.settlement_owner(owner), player, left) == "gate_straight_required"
 			and sim.convert_gate("another_owner", player, gate_id) == "denied"
 			and sim.convert_gate(sim.settlement_owner(owner), player, gate_id) == "cost", "reject an end, another owner's fence, and missing materials"):
 		return
 	var corner := build(center + Vector2i.DOWN, "wood_fence")
-	if not check(Placement.gate_axis(sim.data.buildings[gate_id], sim.data.buildings, sim.footprint).is_empty(),
+	if not _check(Placement.gate_axis(sim.data.buildings[gate_id], sim.data.buildings, sim.footprint).is_empty(),
 			"reject a T-junction"):
 		return
 	sim.data.buildings.erase(corner)
 	sim.footprint.erase(center + Vector2i.DOWN)
 	sim.by_owner[sim.settlement_owner(owner)].erase(corner)
 	var fork := build(center + Vector2i.RIGHT + Vector2i.DOWN, "wood_fence")
-	if not check(sim.convert_gate(sim.settlement_owner(owner), player, gate_id) == "gate_straight_required", "preserve a corner at the edge of the gate"):
+	if not _check(sim.convert_gate(sim.settlement_owner(owner), player, gate_id) == "gate_straight_required", "preserve a corner at the edge of the gate"):
 		return
 	sim.data.buildings.erase(fork)
 	sim.footprint.erase(center + Vector2i.RIGHT + Vector2i.DOWN)
 	sim.by_owner[sim.settlement_owner(owner)].erase(fork)
 	sim.data.buildings[right].progress = 50.0
-	if not check(sim.convert_gate(sim.settlement_owner(owner), player, gate_id) == "gate_straight_required", "require finished neighbors"):
+	if not _check(sim.convert_gate(sim.settlement_owner(owner), player, gate_id) == "gate_straight_required", "require finished neighbors"):
 		return
 	sim.data.buildings[right].progress = 100.0
 
@@ -87,10 +84,10 @@ func _run() -> void:
 	var before := fence.transform
 	client.pointer_position = client.view.camera.unproject_position(fence.position + Vector3.UP * 1.1)
 	client.primary()
-	if not check(client.active_building == gate_id and client.view._building_selection.visible,
+	if not _check(client.active_building == gate_id and client.view._building_selection.visible,
 			"click the fence and highlight its cell"):
 		return
-	if not check(action_button("convert_gate") != null and action_button("convert_gate").disabled, "show a disabled conversion button without materials"):
+	if not _check(action_button("convert_gate") != null and action_button("convert_gate").disabled, "show a disabled conversion button without materials"):
 		return
 	for item: String in Placement.GATE_COSTS.wood_fence:
 		Pack.add(player.bag, item, Placement.GATE_COSTS.wood_fence[item])
@@ -100,7 +97,7 @@ func _run() -> void:
 	if not await wait_for(func() -> bool: return client.view._entities[key].spec == "gate", "send the conversion through the interface"):
 		return
 	var gate: Node3D = client.view._entities[key].visual
-	if not check(feedback == "gate_converted" and before.is_equal_approx(client.view._entities[key].node.transform)
+	if not _check(feedback == "gate_converted" and before.is_equal_approx(client.view._entities[key].node.transform)
 			and sim.footprint[center] == gate_id and sim.footprint[center + Vector2i.LEFT] == gate_id
 			and sim.footprint[center + Vector2i.RIGHT] == gate_id and not sim.data.buildings.has(left)
 			and not sim.data.buildings.has(right) and is_equal_approx(gate.barrier.shape.size.x, 3.0)
@@ -113,18 +110,18 @@ func _run() -> void:
 		# The gate leans with the slope, so measure it in its own axes.
 		var box: AABB = gate.get_node("Visual").global_transform.affine_inverse() * mesh.global_transform * mesh.get_aabb()
 		gate_bounds = gate_bounds.merge(box) if gate_bounds.has_volume() else box
-	if not check(absf(gate_bounds.size.x - 3.0) < 0.02 and is_equal_approx(gate_bounds.size.z, Gatehouse.DEPTH)
+	if not _check(absf(gate_bounds.size.x - 3.0) < 0.02 and is_equal_approx(gate_bounds.size.z, Gatehouse.DEPTH)
 			and is_equal_approx(gate_bounds.end.y, View.FENCE_HEIGHT + Gatehouse.EXTRA_HEIGHT),
 			"the gate spans three sections under a pitched roof (%s)" % gate_bounds):
 		return
 	var wing := center + Vector2i.RIGHT
-	if not check(sim.convert_gate(sim.settlement_owner(owner), player, gate_id) == "denied" and not sim.can_move(Vector2(center))
+	if not _check(sim.convert_gate(sim.settlement_owner(owner), player, gate_id) == "denied" and not sim.can_move(Vector2(center))
 			and not sim.can_move(Vector2(wing)) and not sim.can_move(Vector2(center + Vector2i.LEFT))
 			and not gate.barrier.disabled and not gate.passage.enabled, "start closed across all lanes and reject repeat conversion"):
 		return
 	var resident := {"owner": sim.settlement_owner(owner), "x": wing.x, "y": wing.y - 1}
 	sim.data.npcs["gate-test"] = resident
-	if not check(sim.worker_system.order(sim.settlement_owner(owner), "gate-test", wing) == "territory", "a resident cannot route onto a closed wing"):
+	if not _check(sim.worker_system.order(sim.settlement_owner(owner), "gate-test", wing) == "territory", "a resident cannot route onto a closed wing"):
 		return
 	sim.data.npcs.erase("gate-test")
 
@@ -135,13 +132,13 @@ func _run() -> void:
 			feedback, sim.data.buildings[gate_id].gate_open, gate._approaches, gate.barrier.disabled, gate.passage.enabled])
 		return
 	sim.data.npcs["gate-test"] = resident
-	if not check(sim.can_move(Vector2(center)) and not sim.navigation_blockers().has(center)
+	if not _check(sim.can_move(Vector2(center)) and not sim.navigation_blockers().has(center)
 			and sim.can_move(Vector2(wing)) and sim.can_move(Vector2(center + Vector2i.LEFT))
 			and sim.worker_system.order(sim.settlement_owner(owner), "gate-test", wing) == "ordered",
 			"an open gate admits the player and the resident route through an outer lane"):
 		return
 	sim.worker_system.tick_worker(sim, "gate-test", resident, 0.4)
-	if not check(Vector2i(Sim.position(resident)) == wing
+	if not _check(Vector2i(Sim.position(resident)) == wing
 			and sim.set_gate(sim.settlement_owner(owner), player, gate_id, false) == "gate_occupied", "a resident crosses onto the tile and protects the busy passage"):
 		return
 	sim.data.npcs.erase("gate-test")
@@ -150,12 +147,12 @@ func _run() -> void:
 	action_button("gate_toggle").pressed.emit()
 	if not await wait_for(func() -> bool: return gate.barrier.disabled == false and gate.passage.enabled == false, "close the gate when clear"):
 		return
-	if not check(not sim.can_move(Vector2(center)) and sim.navigation_blockers().has(center), "restore the blocked waypoint"):
+	if not _check(not sim.can_move(Vector2(center)) and sim.navigation_blockers().has(center), "restore the blocked waypoint"):
 		return
-	if not check(sim.set_gate(sim.settlement_owner(owner), player, gate_id, true) == "gate_opened" and sim.save() == OK, "save an open gate"):
+	if not _check(sim.set_gate(sim.settlement_owner(owner), player, gate_id, true) == "gate_opened" and sim.save() == OK, "save an open gate"):
 		return
 	var loaded := Sim.new()
-	if not check(loaded.open(0, sim.save_path).is_empty() and loaded.footprint[center] == gate_id
+	if not _check(loaded.open(0, sim.save_path).is_empty() and loaded.footprint[center] == gate_id
 			and loaded.data.buildings[gate_id].gate_axis == "x" and loaded.can_move(Vector2(wing))
 			and loaded.footprint[wing] == gate_id, "restore the three-cell gate and its open state from disk"):
 		return
@@ -179,7 +176,7 @@ func verify_drag_preview() -> bool:
 	client._unhandled_input(press)
 	client.pointer_position = client.view.camera.unproject_position(Vector3(end.x, 0.0, end.y))
 	client._physics_process(0.0)
-	if not check(client.fence_drag_start == origin and client.view._preview_line == Placement.fence_path(origin, end, true),
+	if not _check(client.fence_drag_start == origin and client.view._preview_line == Placement.fence_path(origin, end, true),
 			"hold LMB to draw a fence corner"):
 		return false
 	var alt := InputEventKey.new()
@@ -187,11 +184,11 @@ func verify_drag_preview() -> bool:
 	alt.pressed = true
 	client._unhandled_input(alt)
 	client._physics_process(0.0)
-	if not check(client.view._preview_line == Placement.fence_path(origin, end, false),
+	if not _check(client.view._preview_line == Placement.fence_path(origin, end, false),
 			"Alt reroutes the fence from the same start to the same end"):
 		return false
 	client.clear_build()
-	return check(client.fence_drag_start == Vector2i.MAX and client.view._preview_line.is_empty(), "cancel clears the line preview")
+	return _check(client.fence_drag_start == Vector2i.MAX and client.view._preview_line.is_empty(), "cancel clears the line preview")
 
 func verify_native_navigation() -> bool:
 	var viewport := SubViewport.new()
@@ -205,13 +202,13 @@ func verify_native_navigation() -> bool:
 	var full := corridor.samples
 	corridor.samples = 0
 	region.update_tiles(corridor, Vector2i.RIGHT, 4, cells)
-	if not check(corridor.samples > 0 and corridor.samples < full and region.navigation_mesh.get_polygon_count() == 12,
+	if not _check(corridor.samples > 0 and corridor.samples < full and region.navigation_mesh.get_polygon_count() == 12,
 			"the shifted disk reuses terrain and keeps both sides of the gate"):
 		return false
 	corridor.samples = 0
 	region.invalidate_ground()
 	region.update_tiles(corridor, Vector2i.RIGHT, 4, cells)
-	if not check(corridor.samples == full, "a changed river or bridge invalidates the walkable cells"):
+	if not _check(corridor.samples == full, "a changed river or bridge invalidates the walkable cells"):
 		return false
 	var gate := Gate.instantiate()
 	viewport.add_child(gate)
@@ -221,7 +218,7 @@ func verify_native_navigation() -> bool:
 	for plank in 18:
 		var foot := Vector3((plank + 0.5) / 6.0 - 1.5, View.FENCE_HEIGHT, 0.0)
 		var hit := triangles.intersect_segment(foot + Vector3.UP * 0.92, foot + Vector3.DOWN * 0.2)
-		if not check(not hit.is_empty() and foot.distance_to(hit.position) < 0.002,
+		if not _check(not hit.is_empty() and foot.distance_to(hit.position) < 0.002,
 				"the clear gallery meets the wall walk at plank %s" % plank):
 			return false
 	var lanes: Array[int] = [1]
@@ -237,18 +234,18 @@ func verify_native_navigation() -> bool:
 		"synchronize a route on one side of the native navigation region"):
 		return false
 	var start_path := NavigationServer3D.map_get_path(map, from, target, true)
-	if not check(start_path.is_empty() or start_path[-1].distance_to(target) > 1.0,
+	if not _check(start_path.is_empty() or start_path[-1].distance_to(target) > 1.0,
 			"the native region has two disconnected islands"):
 		return false
 	gate.set_open(true)
 	var animation: AnimationPlayer = gate._animation
-	if not check(animation != null and animation.current_animation == &"Open", "play the gate leaf clip"):
+	if not _check(animation != null and animation.current_animation == &"Open", "play the gate leaf clip"):
 		return false
 	animation.advance(1.0)
 	for side: String in ["Left", "Right"]:
 		var door: MeshInstance3D = gate._model.get_node(side + "/Door")
 		var bounds := door.global_transform * door.get_aabb()
-		if not check(bounds.end.z > 1.2 and (bounds.end.x < -1.17 or bounds.position.x > 1.17),
+		if not _check(bounds.end.z > 1.2 and (bounds.end.x < -1.17 or bounds.position.x > 1.17),
 				side + " leaf swings clear of the outer lane"):
 			return false
 	if not await wait_for(func() -> bool:
@@ -264,15 +261,15 @@ func verify_native_navigation() -> bool:
 		return false
 	animation.advance(1.0)
 	var plan: Array[Dictionary] = [{"side": 1, "length": 4, "near": 0.0, "far": 0.0}]
-	if not check(gate.set_bridges(plan) and gate._material("timber") != null and gate._material("metal") != null,
+	if not _check(gate.set_bridges(plan) and gate._material("timber") != null and gate._material("metal") != null,
 			"the drawbridge takes its wood and iron from the gallery"):
 		return false
 	var deck: Node3D = gate._bridges[0]._deck
 	var edge := deck.transform * Vector3(0.0, 0.07, 1.5)
-	if not check(edge.y > 1.4 and edge.z > Gatehouse.DEPTH * 0.5, "raised bridge clears the projecting gallery"):
+	if not _check(edge.y > 1.4 and edge.z > Gatehouse.DEPTH * 0.5, "raised bridge clears the projecting gallery"):
 		return false
 	gate.set_open(true, false)
-	if not check(is_zero_approx(deck.rotation.x), "the open gate lowers the bridge to the opposite bank"):
+	if not _check(is_zero_approx(deck.rotation.x), "the open gate lowers the bridge to the opposite bank"):
 		return false
 	viewport.queue_free()
 	return true
@@ -280,7 +277,7 @@ func verify_native_navigation() -> bool:
 func verify_saved_single_gate() -> bool:
 	var legacy := Sim.new()
 	var path := "user://single-gate-upgrade-%d.json" % Time.get_ticks_usec()
-	if not check(legacy.open(1848, path).is_empty(), "create an isolated legacy gate fixture"):
+	if not _check(legacy.open(1848, path).is_empty(), "create an isolated legacy gate fixture"):
 		return false
 	var key := legacy.login(1, "single-gate-owner", "Строитель")
 	var at := Vector2i(11, 10)
@@ -293,10 +290,10 @@ func verify_saved_single_gate() -> bool:
 	var isolated := put_legacy_fence(legacy, key, isolated_cell)
 	legacy.data.buildings[isolated].gate_axis = "x"
 	legacy.data.buildings[isolated].gate_open = false
-	if not check(legacy.save() == OK, "save fixtures with original single-cell records"):
+	if not _check(legacy.save() == OK, "save fixtures with original single-cell records"):
 		return false
 	var reopened := Sim.new()
-	if not check(reopened.open(0, path).is_empty()
+	if not _check(reopened.open(0, path).is_empty()
 			and Placement.gate_span(reopened.data.buildings[middle]) == 3
 			and reopened.footprint.get(at + Vector2i.UP) == middle
 			and reopened.footprint.get(at + Vector2i.DOWN) == middle
@@ -313,7 +310,7 @@ func verify_saved_single_gate() -> bool:
 		mover.stamina = 100.0
 		reopened.input_for(1, direction, true, false)
 		reopened.advance(0.25)
-		if not check(Sim.position(mover).is_equal_approx(start), "a long sprint step cannot skip a closed gate"):
+		if not _check(Sim.position(mover).is_equal_approx(start), "a long sprint step cannot skip a closed gate"):
 			return false
 	return true
 
@@ -352,10 +349,4 @@ func wait_for(predicate: Callable, label: String) -> bool:
 		if predicate.call():
 			return true
 		await create_timer(0.04).timeout
-	return check(false, label)
-
-func check(condition: bool, label: String) -> bool:
-	if not condition:
-		printerr("GATE_SMOKE_FAILED ", label)
-		quit(1)
-	return condition
+	return _check(false, label)

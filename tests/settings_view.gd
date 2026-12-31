@@ -1,12 +1,9 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Draws the Graphics page of the settings, at the top and scrolled down, into PNG files.
 ## godot --path . --resolution 1440x900 -s tests/settings_view.gd -- --out=/some/folder [--language=en]
 
 const Settings = preload("res://scripts/settings_system.gd")
 const Page = preload("res://scripts/settings_ui.gd")
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	var out := ""

@@ -1,18 +1,9 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 const Gallery = preload("res://Atelier.tscn")
 const Avatar = preload("res://scripts/world_avatar_3d.gd")
 const View = preload("res://scripts/world_view_3d.gd")
 const Motion = preload("res://scripts/asset_motion_3d.gd")
 const Models = preload("res://scripts/world_models_3d.gd")
-var passed := true
-
-func _initialize() -> void:
-	call_deferred("_run")
-
-func _check(ok: bool, msg: String) -> void:
-	if not ok:
-		passed = false
-		printerr("ASH_FAILED ", msg)
 
 func _run() -> void:
 	var viewer := Gallery.instantiate()
@@ -88,8 +79,8 @@ func _run() -> void:
 		checked += 1
 		await process_frame
 	_check(checked==71 and structures==21 and people==30,"catalog coverage %d/%d/%d" % [checked, structures, people])
-	if passed: print("ASH_ART_OK ",checked," models, ",structures," structures, ",people," skinned people, hero ",main_height)
-	quit(0 if passed else 1)
+	if _passed: print("ASH_ART_OK ",checked," models, ",structures," structures, ",people," skinned people, hero ",main_height)
+	quit(0 if _passed else 1)
 
 
 ## Corners of the hair triangles, and vertices of the beard that follow the neck joint.

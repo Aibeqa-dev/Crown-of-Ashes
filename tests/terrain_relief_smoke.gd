@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const World = preload("res://scripts/world_system.gd")
 const ViewScene = preload("res://World3D.tscn")
@@ -19,11 +19,6 @@ class RidgeWorld extends World:
 				var diagonal := position.x + position.y
 				tiles[z * CHUNK_SIZE + x] = Tile.MOUNTAIN if diagonal >= 0 and diagonal < 8 else Tile.PLAIN
 		return {"terrain": tiles, "resources": deposits}
-
-var _failed := false
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	var world := World.new(1848)
@@ -63,9 +58,9 @@ func _run() -> void:
 	await process_frame
 	_verify_wide_viewport(world)
 	await process_frame
-	if not _failed:
+	if _passed:
 		print("TERRAIN_RELIEF_OK seamless chunks, shore depth, mesh projection, grounded and occluded objects, reversible foundations, ultrawide camera")
-	quit(1 if _failed else 0)
+	quit(0 if _passed else 1)
 
 func _verify_shaping_ahead() -> void:
 	var world := World.new(1848)
@@ -360,8 +355,3 @@ func _physics_hit(space: PhysicsDirectSpaceState3D, origin: Vector3, direction: 
 	var query := PhysicsRayQueryParameters3D.create(origin, origin + direction * 100.0, SURFACE_MASK)
 	query.hit_back_faces = true
 	return space.intersect_ray(query).get("position")
-
-func _check(condition: bool, label: String) -> void:
-	if not condition and not _failed:
-		_failed = true
-		printerr("TERRAIN_RELIEF_FAILED ", label)

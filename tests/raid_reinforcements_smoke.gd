@@ -1,20 +1,15 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const Sim = preload("res://scripts/simulation.gd")
 const Rules = preload("res://scripts/raid_rules.gd")
 const Worlds = preload("res://tests/boss_worlds.gd")
 
-var failed := 0
-
-func _initialize() -> void:
-	_run.call_deferred()
-
 func _run() -> void:
 	for total: int in [50, 100, 250, 500]:
 		_test_groups(total, total == 100)
-	if failed == 0:
+	if _passed:
 		print("RAID_REINFORCEMENTS_SMOKE_OK 50, 100, 250 and 500 raiders, live limit and reload")
-	quit(mini(failed, 1))
+	quit(0 if _passed else 1)
 
 func _test_groups(total: int, reload: bool) -> void:
 	var path := "user://td-reinforcements-%d-%d.json" % [total, Time.get_ticks_usec()]
@@ -62,8 +57,3 @@ func _test_groups(total: int, reload: bool) -> void:
 		var file := ProjectSettings.globalize_path(path + suffix)
 		if FileAccess.file_exists(path + suffix):
 			DirAccess.remove_absolute(file)
-
-func _check(condition: bool, message: String) -> void:
-	if not condition:
-		failed += 1
-		printerr("TD_REINFORCEMENTS_FAILED ", message)

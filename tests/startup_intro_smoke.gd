@@ -1,19 +1,10 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## The film before the main menu. Run with a window (xvfb-run) and an empty profile.
 ## With --shots=DIR it also saves frames as the player sees them.
 
 const Intro := preload("res://StartupIntro.tscn")
 const PROGRESS_PATH := "user://prologue.cfg"
 
-var _failures := 0
-
-func _initialize() -> void:
-	_run.call_deferred()
-
-func _check(passed: bool, what: String) -> void:
-	if not passed:
-		_failures += 1
-		printerr("FAIL: ", what)
 
 func _press_escape() -> void:
 	for pressed in [true, false]:
@@ -71,5 +62,5 @@ func _run() -> void:
 	_check(state.second, "Esc skips the second showing")
 	second.queue_free()
 	await process_frame
-	print("startup_intro_smoke: ", "OK" if _failures == 0 else "%d failures" % _failures)
-	quit(0 if _failures == 0 else 1)
+	print("startup_intro_smoke: ", "OK" if _passed else "FAILED")
+	quit(0 if _passed else 1)

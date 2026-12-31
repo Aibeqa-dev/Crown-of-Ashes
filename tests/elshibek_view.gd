@@ -1,4 +1,4 @@
-extends "res://tests/pickup_view.gd"
+extends "res://tests/two_games.gd"
 ## Two whole games side by side over ENet at the camp of Elshibek: he waits, fights, sits down, answers a click and gets up.
 ## godot --path . --fixed-fps 30 -s tests/elshibek_view.gd -- --port=24791 [--out=/folder] [--size=900x700] [--zoom=1.9]   (needs a window)
 
@@ -9,25 +9,9 @@ var enemy: Dictionary
 var heard := {"Host": [], "Guest": []}
 
 func _run() -> void:
-	for argument in OS.get_cmdline_user_args():
-		var parts := argument.trim_prefix("--").split("=", true, 1)
-		options[parts[0]] = parts[1] if parts.size() > 1 else ""
-	if options.has("size"):
-		extent = Vector2i(int(options.size.get_slice("x", 0)), int(options.size.get_slice("x", 1)))
-	if options.has("out"):
-		DirAccess.make_dir_recursive_absolute(options.out)
-	var port := int(options.get("port", "24791"))
-	host = _game("Host")
-	guest = _game("Guest")
-	_check(host.session.host_named("Елшибек", "127.0.0.1", port, "Алёна", HOST_KEY, {}, "user://elshibek-view-%d.json" % Time.get_ticks_usec()).is_empty()
-		and host.session.confirm_host_start(), "open the world")
-	_check(guest.session.connect_to("127.0.0.1", port, "Ярослав", GUEST_KEY) == OK, "join it")
-	await _until(func() -> bool: return guest.session.lobby_state.get("started", false), "the room is open")
-	guest.session.enter_running_world()
-	if not await _until(func() -> bool: return not guest.client.frame.is_empty() and not host.client.frame.is_empty(), "both play"):
+	if not await _start("Елшибек", "elshibek-view", 24791):
 		_finish()
 		return
-	sim = host.session.simulation
 	sim.calendar_offset = 60.0 - sim.clock
 	enemy = sim.data.bandits[ID]
 	for game in [host, guest]:
@@ -91,8 +75,7 @@ func _run() -> void:
 	guest.client.toggle_panel("map")
 	await _pass(20)
 	await _shoot("5-map")
-	print("ELSHIBEK_VIEW_OK" if _passed else "ELSHIBEK_VIEW_FAILED")
-	quit(0 if _passed else 1)
+	_finish()
 
 func _free(middle: Vector2, radius: float, start: float) -> Vector2:
 	for turn in 24:

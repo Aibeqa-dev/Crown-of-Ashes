@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks_aloud.gd"
 ## The game ends when raiders break the main council yard, and only then.
 
 const Sim = preload("res://scripts/simulation.gd")
@@ -13,10 +13,6 @@ var sim: Sim
 var hero: String
 var owner: String
 var center: String
-var _passed := true
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	_open_world()
@@ -27,8 +23,7 @@ func _run() -> void:
 	_after_loading()
 	for suffix in ["", ".bak"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
-	print("GAME_OVER_SMOKE_OK" if _passed else "GAME_OVER_SMOKE_FAILED")
-	quit(0 if _passed else 1)
+	_finish()
 
 func _open_world() -> void:
 	for suffix in ["", ".bak"]:
@@ -112,7 +107,3 @@ func _break(id: String) -> void:
 
 func _plays() -> bool:
 	return not sim.data.has("game_over")
-
-func _check(condition: bool, message: String) -> void:
-	print("  ", "ok   " if condition else "FAIL ", message)
-	_passed = _passed and condition

@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const World = preload("res://scripts/world_system.gd")
 const Scene = preload("res://World3D.tscn")
@@ -24,18 +24,14 @@ class Coast extends World:
 var _view: Node3D
 var _world := Coast.new(1848)
 var _owner := "hero"
-var _ok := true
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	await _verify_transition(false)
 	await _verify_transition(true)
 	await _verify_shore_swing()
-	if _ok:
+	if _passed:
 		print("SHORE_TRANSITION_OK grounded crossings, camera, held item, combat bar, reduced motion, deep-water snaps and shore swing")
-	quit(0 if _ok else 1)
+	quit(0 if _passed else 1)
 
 func _start_view(at: Vector2, reduced := false) -> bool:
 	_view = Scene.instantiate()
@@ -243,8 +239,3 @@ func _verify_afloat(actor: Dictionary, label: String) -> void:
 	var head := rig.to_global(rig.get_bone_global_pose(rig.find_bone("Head")).origin)
 	_check(visual.global_position.y < World.WATER_SURFACE_Y and head.y > World.WATER_SURFACE_Y,
 		label + " keeps the rig submerged and the head above water")
-
-func _check(condition: bool, label: String) -> void:
-	if not condition:
-		_ok = false
-		printerr("SHORE_TRANSITION_FAILED ", label)
