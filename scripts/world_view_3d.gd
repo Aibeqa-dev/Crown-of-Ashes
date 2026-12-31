@@ -8,6 +8,7 @@ const Motion = preload("res://scripts/asset_motion_3d.gd")
 const SwimMotion = preload("res://scripts/swim_motion_3d.gd")
 const WallLadder = preload("res://scripts/fort_ladder_path.gd")
 const LadderMotion = preload("res://scripts/fort_ladder_motion_3d.gd")
+const Teamwork3D = preload("res://scripts/teamwork_3d.gd")
 const SnowMotion = preload("res://scripts/snow_motion_3d.gd")
 const TrenchWorks = preload("res://scripts/trench_works_3d.gd")
 const RiverWorks = preload("res://scripts/river_works.gd")
@@ -864,6 +865,7 @@ func _process(delta: float) -> void:
 			_move_crowd(entity, delta, planes)
 		elif entity.group in ACTORS:
 			_move_actor(entity, delta)
+	Teamwork3D.place_loads(_entities, delta, _reduced_motion)
 	var player: Dictionary = _entities.get("players:" + _own_id, {})
 	if _follow_player and not player.is_empty():
 		# Share the rendered position, including interpolation between server snapshots.
@@ -1763,6 +1765,10 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		if entity.group == "npcs" and hands != null:
 			hands.put_away = entity.prone
 	entity.lifting = player and data.has("lifting")
+	if player or entity.group == "npcs":
+		Teamwork3D.observe(entity, data, spawned)
+		if not entity.carried_by.is_empty():
+			motion.forget_fall(entity)
 	if entity.lifting and distance <= 0.012:
 		var friend: Dictionary = _frame.get("fallen", {}).get(data.lifting, {})
 		if not friend.is_empty():
@@ -2064,6 +2070,8 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 			Avatar.set_held_item(entity.visual, "" if swim_pose or entity.prone else entity.held_item)
 	_move_combat_health(entity)
 	motion.animate(entity, delta, _entities.get("players:" + _own_id, {}), _entities)
+	if entity.group == "players":
+		Teamwork3D.animate(entity)
 	if entity.group != "animals":
 		_update_snow_pose(entity, delta, snap_pose)
 	if not is_instance_valid(animation):
@@ -2112,6 +2120,13 @@ func _move_ladder_climber(entity: Dictionary, delta: float) -> void:
 	var climb: Dictionary = entity.fort_climb
 	entity.fort_climb_time = float(entity.fort_climb_time) + delta
 	var share := WallLadder.progress(climb, entity.fort_climb_time)
+	if climb.has("toss"):
+		var from := WallLadder.point(climb, "start_x", "start_y")
+		var low := WallLadder.point(climb, "foot_x", "foot_y") if climb.down else from
+		var high := from if climb.down else WallLadder.point(climb, "center_x", "center_y")
+		Teamwork3D.fly(entity, climb, share, _ground(low).y, _deck_y(high, climb.height))
+		_move_combat_health(entity)
+		return
 	var center := WallLadder.point(climb, "center_x", "center_y")
 	var foot := WallLadder.point(climb, "foot_x", "foot_y")
 	var bottom := _ground(foot).y

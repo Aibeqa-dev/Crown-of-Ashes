@@ -86,7 +86,7 @@ func _process(delta: float) -> void:
 		if record.helped:
 			record.lifted = minf(1.0, float(record.lifted) + delta / Fallen.LIFT_SECONDS)
 		else:
-			record.left = maxf(0.0, float(record.left) - delta)
+			record.left = maxf(0.0, float(record.left) - delta * (Fallen.CARRIED_BLEEDING if record.get("carried", false) else 1.0))
 	queue_redraw()
 
 func _draw() -> void:
@@ -103,6 +103,8 @@ func _draw_own(record: Dictionary) -> void:
 	var left := box.position.x + 84.0
 	var wide := PLATE.x - 98.0
 	var title := _t("Вас поднимают", "You are being helped up") if record.helped else _t("Вы ранены", "You are down")
+	if record.get("carried", false):
+		title = _t("Вас несут на руках", "A friend carries you")
 	draw_string(Royal.FACE, Vector2(left, box.position.y + 33.0), title, HORIZONTAL_ALIGNMENT_LEFT, wide, 21, Color("ffd0b5"))
 	var advice := _t("Держитесь. Удерживайте %s, чтобы сдаться", "Hold on. Hold %s to give up") % give_up_key
 	draw_string(get_theme_default_font(), Vector2(left, box.position.y + 60.0), advice, HORIZONTAL_ALIGNMENT_LEFT, wide, 15, Royal.DIM)

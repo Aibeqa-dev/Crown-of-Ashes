@@ -7,6 +7,8 @@ const Drifts = preload("res://scripts/snow_drifts.gd")
 
 const BLEED_SECONDS := 20.0
 const LIFT_SECONDS := 3.0
+## On the shoulders of a friend a hero bleeds slower.
+const CARRIED_BLEEDING := 1.0 / 3.0
 const REACH := 1.7
 # A friend farther away than this could not come in time.
 const HELP_RANGE := 60.0
@@ -43,7 +45,7 @@ func stage(id: String, now: float) -> String:
 
 ## A lying hero crawls, but holds still for the one who helps.
 func can_crawl(id: String, now: float) -> bool:
-	return stage(id, now) == Drifts.CRAWL and not is_helped(id)
+	return stage(id, now) == Drifts.CRAWL and not is_helped(id) and not _lying[id].get("carried", false)
 
 ## True when the hero lies and waits for help. False when nobody can come, so the hero dies at once.
 func fall(sim: RefCounted, id: String) -> bool:
@@ -65,6 +67,8 @@ func lift(sim: RefCounted, helper: String, target: String) -> String:
 		return "lift_stopped"
 	if not _lying.has(target):
 		return "lift_late"
+	if _lying[target].get("carried", false):
+		return "carry_taken"
 	if not _in_reach(sim, helper, target):
 		return "lift_far"
 	if sim.is_swimming(sim.data.players[helper]):
@@ -74,6 +78,13 @@ func lift(sim: RefCounted, helper: String, target: String) -> String:
 		intent.erase(busy)
 	_helping[helper] = {"target": target, "since": sim.clock}
 	return "lifting"
+
+## A friend takes the hero on the shoulders or lays them down. Whoever was lifting them stops.
+func take(id: String, carried: bool) -> void:
+	_lying[id].carried = carried
+	for helper: String in _helping.keys():
+		if _helping[helper].target == id:
+			_helping.erase(helper)
 
 func let_go(helper: String) -> void:
 	_helping.erase(helper)
@@ -108,7 +119,7 @@ func advance(sim: RefCounted, delta: float) -> void:
 				_raise(sim, id)
 			continue
 		state.lifted = 0.0
-		state.left = float(state.left) - delta
+		state.left = float(state.left) - delta * (CARRIED_BLEEDING if state.get("carried", false) else 1.0)
 		if float(state.left) <= 0.0 or sim.is_swimming(sim.data.players[id]) or not _friend_near(sim, id, INF):
 			sim.respawn(id, sim.data.players[id])
 
@@ -116,7 +127,7 @@ func advance(sim: RefCounted, delta: float) -> void:
 func public(id: String) -> Dictionary:
 	var state: Dictionary = _lying[id]
 	return {"left": snappedf(maxf(0.0, float(state.left)), 0.1), "lifted": snappedf(clampf(float(state.lifted) / LIFT_SECONDS, 0.0, 1.0), 0.01),
-		"helped": is_helped(id)}
+		"helped": is_helped(id), "carried": _lying[id].get("carried", false)}
 
 ## Every fallen hero, wherever they lie, because friends must know where to run.
 func overview(sim: RefCounted) -> Dictionary:

@@ -1,5 +1,10 @@
 # Crown of Ashes — задачи и статус
 
+## FRIENDS-125 · Веселье с друзьями
+
+- В работе. Ветка claude/friends-fun поверх claude/atmosphere (PR 122), просьба Айбека 2026-12-31 «доделай сперва что ты предложил». Новые scripts/teamwork.gd (правила на сервере), teamwork_3d.gd и teamwork_pose_3d.gd (движения), проверка tests/friends_fun_smoke.gd и две игры рядом tests/friends_fun_view.gd. Затронуты fallen_heroes, wounded_guards, fortifications, fort_ladder_path, simulation, interaction, client, world_news, fallen_ui, settings_system, settings_ui, world_view_3d, network_system и документы.
+- Критерии: по клавише V друг взлетает на свой забор без лестницы и может спрыгнуть; раненого героя или стражника можно унести из боя; толчок сбрасывает варвара в ров или в ловушку; всё видно обоим игрокам. Протокол 88, JSON v16 прежний, соединение и проверка попаданий не менялись.
+
 ## MOOD-119 · Атмосфера вокруг набегов
 
 - На проверке. Ветка claude/atmosphere от main (4cae6eb), просьба Айбека 2026-12-31 «делай всё потом оптимизируй». Новые scripts/battle_traces.gd, wounded_guards.gd, raid_omens_3d.gd, battlefield_3d.gd, damp_ground.gd, проверка tests/atmosphere_smoke.gd и снимки tests/atmosphere_views.gd, звуки лая, смеха и напева. Затронуты raid_system, resident_priorities, worker_system, siege_engines, ruins, simulation, player_report, fog_of_war_manager, fireside_talk, world_voices, world_view_3d, forward_look_3d, mist.gdshader и документы.

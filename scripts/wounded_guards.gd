@@ -50,6 +50,8 @@ static func lift(sim: RefCounted, helper: String, id: String) -> String:
 	var to: Vector2 = sim.position(npc)
 	if not npc.has("raid_recover_at"):
 		return "lift_late"
+	if not sim.teamwork.carrier_of(id).is_empty():
+		return "carry_taken"
 	if from.distance_to(to) > Fallen.REACH or not sim._attack_path_clear(from, to, "", false):
 		return "lift_far"
 	if sim.fallen.has(helper) or sim.is_swimming(sim.data.players[helper]):
@@ -77,6 +79,7 @@ static func overview(sim: RefCounted) -> Dictionary:
 			var npc: Dictionary = sim.data.npcs[id]
 			if npc.has("raid_recover_at") and npc.has("fell_at"):
 				result[id] = _state(npc, sim.clock)
+				result[id].carried = not sim.teamwork.carrier_of(id).is_empty()
 				result[id].merge({"name": npc.name, "x": npc.x, "y": npc.y})
 	return result
 
@@ -85,7 +88,7 @@ static func graves(sim: RefCounted, point: Vector2, is_explored: Callable) -> Ar
 		return sim.position(grave).distance_to(point) <= sim.SNAPSHOT_RANGE and is_explored.call(Vector2i(sim.position(grave))))
 
 static func _state(npc: Dictionary, clock: float) -> Dictionary:
-	return {"left": snappedf(maxf(0.0, float(npc.raid_recover_at) - clock), 0.1), "wait": WAIT_SECONDS, "lifted": 0.0, "helped": false}
+	return {"left": snappedf(maxf(0.0, float(npc.raid_recover_at) - clock), 0.1), "wait": WAIT_SECONDS, "lifted": 0.0, "helped": false, "carried": false}
 
 static func _rise(npc: Dictionary, share: float) -> void:
 	npc.health = float(npc.get("max_health", 100.0)) * share

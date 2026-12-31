@@ -175,7 +175,10 @@ func _fallen_friend() -> String:
 		return lifted
 	var nearest := Fallen.REACH
 	var result := ""
+	var carried := str(_client.player_record().get("carrying", ""))
 	for id: String in _client.frame.get("fallen", {}):
+		if _client.frame.fallen[id].get("carried", false) and id != carried:
+			continue
 		var distance: float = _client.player_position().distance_to(_client.point(_client.frame.fallen[id]))
 		if id != _client.own_id and distance <= nearest:
 			nearest = distance
