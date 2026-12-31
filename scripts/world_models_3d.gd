@@ -23,11 +23,15 @@ const PLACES := ["old_smithy", "lost_mine", "shrine", "brazier", "ballista", "be
 const FOUND_BLADE_PATH := "res://art/ash/tools/dawn_blade.glb"
 const NATURE_PROPS := ["pine", "spruce", "birch", "tree", "stump", "banner", "old_camp", "ruins"]
 # Extra shapes of the same thing. The cell picks one, so neighbors do not look copied.
-const VARIANTS := {"tree": ["tree", "tree_b", "tree_c"], "birch": ["birch", "birch_b"], "pine": ["pine", "pine_b"],
-	"spruce": ["spruce", "spruce_b"], "rock": ["rock", "rock_b", "rock_c"]}
+const VARIANTS := {"tree": ["tree", "tree_b", "tree_c", "tree_d", "tree_e", "tree_dry"], "birch": ["birch", "birch_b", "birch_c", "birch_d"],
+	"pine": ["pine", "pine_b", "pine_c", "pine_dry"], "spruce": ["spruce", "spruce_b", "spruce_c", "spruce_d", "spruce_dry"],
+	"rock": ["rock", "rock_b", "rock_c"]}
+# A dead tree stands last in its list, and only one of so many trees is dead.
+const DRY := "_dry"
+const LIVING_PER_DRY := 11
 const TREES := ["tree", "birch", "spruce", "pine"]
 # Undergrowth that only decorates the land. The terrain plants it.
-const UNDERGROWTH := ["fern", "bush", "flowers", "tall_grass", "pebbles"]
+const UNDERGROWTH := ["fern", "bush", "shrub", "nettle", "sapling", "flowers", "tall_grass", "pebbles", "old_stump", "fallen_log", "old_log"]
 
 # Leaf colors in the shade, in the sun, and where a crown turns warmer.
 const LEAF_PAINT := {
@@ -36,6 +40,9 @@ const LEAF_PAINT := {
 	"spruce": [Vector3(0.005, 0.016, 0.009), Vector3(0.076, 0.118, 0.050), Vector3(0.118, 0.134, 0.052)],
 	"pine": [Vector3(0.010, 0.026, 0.014), Vector3(0.096, 0.136, 0.062), Vector3(0.150, 0.152, 0.060)],
 	"bush": [Vector3(0.010, 0.026, 0.010), Vector3(0.096, 0.136, 0.042), Vector3(0.155, 0.146, 0.044)],
+	"shrub": [Vector3(0.012, 0.024, 0.011), Vector3(0.104, 0.128, 0.048), Vector3(0.166, 0.140, 0.050)],
+	"nettle": [Vector3(0.010, 0.026, 0.010), Vector3(0.088, 0.128, 0.046), Vector3(0.130, 0.138, 0.050)],
+	"sapling": [Vector3(0.006, 0.018, 0.010), Vector3(0.082, 0.122, 0.054), Vector3(0.120, 0.136, 0.054)],
 	"fern": [Vector3(0.014, 0.034, 0.008), Vector3(0.112, 0.162, 0.042), Vector3(0.170, 0.170, 0.046)],
 	"flowers": [Vector3(0.020, 0.038, 0.010), Vector3(0.120, 0.165, 0.040), Vector3(0.180, 0.180, 0.050)],
 	"tall_grass": [Vector3(0.024, 0.036, 0.011), Vector3(0.150, 0.180, 0.056), Vector3(0.235, 0.205, 0.080)],
@@ -45,11 +52,13 @@ const FALL_PAINT := {
 	"tree": [Vector3(0.050, 0.018, 0.006), Vector3(0.300, 0.105, 0.022), Vector3(0.420, 0.215, 0.030)],
 	"birch": [Vector3(0.070, 0.044, 0.006), Vector3(0.440, 0.270, 0.034), Vector3(0.520, 0.360, 0.050)],
 	"bush": [Vector3(0.046, 0.016, 0.008), Vector3(0.260, 0.080, 0.026), Vector3(0.340, 0.160, 0.032)],
+	"shrub": [Vector3(0.050, 0.024, 0.008), Vector3(0.290, 0.140, 0.030), Vector3(0.380, 0.230, 0.040)],
+	"nettle": [Vector3(0.030, 0.026, 0.010), Vector3(0.170, 0.140, 0.050), Vector3(0.220, 0.170, 0.060)],
 	"fern": [Vector3(0.036, 0.022, 0.008), Vector3(0.210, 0.130, 0.040), Vector3(0.270, 0.170, 0.050)],
 	"tall_grass": [Vector3(0.040, 0.030, 0.012), Vector3(0.270, 0.205, 0.090), Vector3(0.340, 0.250, 0.110)],
 }
 # These lose their leaves for the winter.
-const LEAFLESS := ["tree", "birch", "bush"]
+const LEAFLESS := ["tree", "birch", "bush", "shrub"]
 # Paint, desaturation, moss and gloss for the solid parts of nature models.
 const MATTER := {
 	"clay": [Color(0.88, 0.80, 0.70), 0.52, 0.0, 0.25],
@@ -62,6 +71,10 @@ const MATTER := {
 	"pine": [Color(1.05, 0.72, 0.52), 0.0, 0.4, 0.0],
 	"spruce": [Color(0.72, 0.64, 0.58), 0.0, 0.4, 0.0],
 	"pebbles": [Color(3.8, 3.7, 3.5), 0.65, 0.0, 0.0],
+	"dry": [Color(1.55, 1.45, 1.32), 0.35, 0.15, 0.0],
+	"old_stump": [Color(1.25, 1.15, 1.02), 0.25, 0.45, 0.0],
+	"fallen_log": [Color(1.25, 1.15, 1.02), 0.25, 0.5, 0.0],
+	"old_log": [Color(1.25, 1.15, 1.02), 0.25, 0.4, 0.0],
 }
 
 # Snow must not hide what the player looks for on the ground.
@@ -269,7 +282,8 @@ func _apply_nature(model: Node3D, id: String) -> void:
 			visual.set_surface_override_material(surface, _nature_materials[key])
 
 static func _family(id: String) -> String:
-	return id.trim_suffix("_b").trim_suffix("_c")
+	var kind := id.get_slice("_", 0)
+	return kind if VARIANTS.has(kind) else id
 
 func _foliage(id: String) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
@@ -295,7 +309,7 @@ func _foliage(id: String) -> ShaderMaterial:
 	return material
 
 func _matter(id: String) -> ShaderMaterial:
-	var look: Array = MATTER.get(_family(id), [Color.WHITE, 0.0, 0.2, 0.0])
+	var look: Array = MATTER.get("dry" if id.ends_with(DRY) else _family(id), [Color.WHITE, 0.0, 0.2, 0.0])
 	var paint: Color = look[0]
 	var material := ShaderMaterial.new()
 	material.shader = Matter
@@ -312,7 +326,7 @@ func _matter(id: String) -> ShaderMaterial:
 
 ## Whether the wind finds leaves on this tree and not needles.
 static func sheds_leaves(id: String) -> bool:
-	return _family(id) in LEAFLESS
+	return _family(id) in LEAFLESS and not id.ends_with(DRY)
 
 # Every tree keeps its own size. Picking and movement still use the cell.
 static func tree_growth(cell: Vector2i) -> float:
@@ -374,6 +388,10 @@ func resource_model(source: String, terrain: String, cell: Vector2i) -> String:
 	if source == "wood":
 		model = FallingTrunk.kind_at(terrain, cell)
 	var shapes: Array = VARIANTS.get(model, [model])
+	if shapes.back().ends_with(DRY):
+		if posmod(hash([cell, "dry"]), LIVING_PER_DRY) == 0:
+			return shapes.back()
+		shapes = shapes.slice(0, -1)
 	return shapes[posmod(hash([cell, "shape"]), shapes.size())]
 
 func building_model(kind: String, built: bool) -> String:

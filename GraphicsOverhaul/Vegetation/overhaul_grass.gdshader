@@ -5,8 +5,8 @@ render_mode cull_disabled;
 render_mode cull_disabled, shadows_disabled;
 #endif
 
-// Tall and short parts of the meadow, seed heads, dark roots and gusts that can be seen from afar.
-// One tuft per instance. COLOR: forest, upland, random, 1. UV: height on the blade, tone of the blade.
+// A closed carpet with taller and shorter parts, seed heads, dark roots and gusts that can be seen from afar.
+// One tuft per instance. COLOR: forest, upland, random, cart tracks (see _grass_buffer in world_terrain_3d.gd). UV: height on the blade, tone of the blade.
 #include "res://art/nature/landscape.gdshaderinc"
 
 varying vec3 blade;
@@ -32,7 +32,7 @@ void vertex() {
 		float straw = clamp(straw_at(broad, medium, 0.5, COLOR.r, COLOR.g) + 0.34 * smoothstep(0.35, 2.1, root.y) - 0.06, 0.0, 1.0);
 		float soil = soil_at(broad, medium, 0.5, COLOR.g);
 		// Lush islands stand knee-high, the rest of the meadow is grazed. Woods keep the grass low.
-		float lush = smoothstep(0.43, 0.64, medium.b * 0.62 + broad.b * 0.38) * (1.0 - 0.6 * COLOR.r);
+		float lush = smoothstep(0.38, 0.68, medium.b * 0.62 + broad.b * 0.38) * (1.0 - 0.6 * COLOR.r);
 
 		// The tuft starts in the ground color, so it reads as the same meadow.
 		float dry = clamp(straw + (COLOR.b - 0.5) * 0.30 + (UV.y - 0.5) * 0.34 - 0.10 * lush, 0.0, 1.0);
@@ -45,11 +45,14 @@ void vertex() {
 		blade *= 1.0 - 0.20 * rain;
 		blade = mix(blade, vec3(0.62, 0.67, 0.72), snow * (0.45 + 0.50 * tip));
 
-		VERTEX.y *= mix(0.85, 2.0, lush);
+		VERTEX.y *= mix(1.0, 2.0, lush);
 		VERTEX.xz *= mix(1.0, 1.25, lush);
-		VERTEX *= (1.0 - 0.55 * soil) * (1.0 - 0.45 * snow);
-		// Feet leave no grass on a path and only short tufts at its edge.
-		VERTEX *= 1.0 - smoothstep(0.12, 0.62, trodden_at(p) + (COLOR.b - 0.5) * 0.3);
+		VERTEX *= (1.0 - 0.30 * soil) * (1.0 - 0.45 * snow);
+		// Feet and wheels leave no grass on a path and only short tufts at its edge.
+		vec2 road = track_weights(vec2(floor(COLOR.a) / 15.0, fract(COLOR.a) / 0.9));
+		vec2 rolled = road * (1.0 - smoothstep(vec2(0.42), vec2(1.15), off_track(p, broad, medium)));
+		float worn = max(trodden_at(p), max(rolled.x, rolled.y));
+		VERTEX *= 1.0 - smoothstep(0.10, 0.62, worn + (COLOR.b - 0.5) * 0.3 * step(0.01, worn));
 		shine = 0.0;
 		if (wind > 0.0) {
 			// Gusts travel across the meadow with the wind.

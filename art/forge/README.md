@@ -11,9 +11,10 @@
 | `village.py` | Все постройки, стены, ворота и ловушки в `art/ash/buildings`, кроме костров и грядки |
 | `masonry.py` | Набор для построек: стены, фахверк, крыши, окна, двери, бочки, фонари, плющ |
 | `buildings.py` | Износ кромок, запечённая тень и чистка невидимых граней. Им же доработаны костры и грядка |
-| `leaves.py` | Рисунок листьев, хвои, папоротника и травы `art/ash/nature/foliage.png` |
-| `plants.py` | Кусты, папоротник, цветы и высокая трава в `art/ash/nature`. Деревья собирает `GraphicsOverhaul/Vegetation/make_trees.py` |
-| `scans.py` | Земля в `art/nature`, кора, камни, руда, пень и ветка в `art/ash/nature`, дерево, камень и штукатурка построек в `art/ash/fabric` |
+| `leaves.py` | Атласы листвы из снятых с натуры веток: `art/ash/nature/foliage.png` для подлеска и `GraphicsOverhaul/Vegetation/models/foliage.png` для деревьев |
+| `plants.py` | Кусты, крапива, молодая ёлка, папоротник, цветы и высокая трава в `art/ash/nature`. Деревья собирает `GraphicsOverhaul/Vegetation/make_trees.py` |
+| `ground.py` | Земля `art/nature/ground_color.jpg` и `ground_normal.jpg`: восемь слоёв из сканов |
+| `scans.py` | Кора, камни, руда, пни, упавшие стволы и ветка в `art/ash/nature`, дерево, камень и штукатурка построек в `art/ash/fabric` |
 | `sounds.py` | Рог набега, вспышка огня, удар тарана, выстрел катапульты, выстрел лучника, удар о щит, лёд и ловушки в `art/audio`. Игра их больше не использует: с SOUNDS-001 их заменили записи из `art/sounds` |
 | `alarm_music.py` | Тревожная музыка перед набегом `art/audio/alarm-theme.ogg`: ноты и сборка бесшовной петли. Нужны `fluidsynth`, `ffmpeg` и `fluid-soundfont-gm` |
 | `tools.py` | Инструменты, оружие и ноша в руках `art/ash/tools` |
@@ -73,13 +74,20 @@ python3 buildings.py /tmp/old campfire bonfire field
 Природа собирается отдельно. `scans.py` читает папку со сканами Poly Haven в разрешении 1k. Запускайте его после `textures.py`: он заменяет карты `timber`, `stone` и `plaster` более чёткими.
 
 ```
-python3 leaves.py
+python3 leaves.py /папка/с/моделями
 python3 plants.py
+python3 ../../GraphicsOverhaul/Vegetation/make_trees.py
+python3 ground.py /папка/со/сканами
 python3 scans.py /папка/со/сканами
 python3 scans.py /папка/со/сканами courses   # только кладка и солома построек
+python3 scans.py /папка/со/сканами windfall  # только старый пень и упавшие стволы
 ```
 
-Нужны текстуры forest_leaves_02, forest_ground_04, ganges_river_pebbles, rock_boulder_dry, park_dirt, bark_brown_02, rough_wood, rough_plaster_broken, castle_wall_slates, thatch_roof_angled и модели rock_moss_set_01, tree_stump_01, dry_branches_medium_01.
+Для `ground.py` нужны текстуры forrest_ground_01, forest_leaves_03, brown_mud_03, ganges_river_pebbles, rock_boulder_dry, stony_dirt_path, forest_ground_04 и withered_grass в разрешении 2k: в папке с именем скана файлы `Diffuse.jpg`, `nor_gl.jpg` и `Displacement.jpg`. Порядок слоёв тот же, что в `overhaul_ground.gdshader`; если их число меняется, исправьте `slices/vertical` в обоих `.import`.
+
+Для `scans.py` нужны текстуры rock_boulder_dry, bark_brown_02, rough_wood, rough_plaster_broken, castle_wall_slates, thatch_roof_angled и модели rock_moss_set_01, tree_stump_01, tree_stump_02, dead_tree_trunk, dead_tree_trunk_02, dry_branches_medium_01. Модель лежит так, как её отдаёт Poly Haven: `имя/имя.gltf` и карты в `имя/textures`.
+
+Для `leaves.py` нужны карты `diff` и `alpha` в разрешении 2k из моделей fir_tree_01, pine_tree_01, shrub_03, shrub_04, island_tree_02 и fern_02. Лист дуба вырезан по контуру из листа shrub_03.
 
 ## Источник и лицензия
 
@@ -87,6 +95,6 @@ python3 scans.py /папка/со/сканами courses   # только кла
 
 Ходьба, бег и стойка сделаны по записям живых людей из [CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu) (записи 035_01, 009_01 и 015_04). Создатели базы пишут: «The motion capture data may be copied, modified, or redistributed without permission». Файл с пересчитанными записями взят из [dm_control](https://github.com/google-deepmind/dm_control). База создана при поддержке NSF EIA-0196217. Удары, работа, защита, стрельба и падение поставлены вручную в `moves.py`.
 
-Сканы земли, коры, камня, дерева и штукатурки взяты с [Poly Haven](https://polyhaven.com), лицензия CC0 1.0. В репозитории лежат только готовые карты и модели игры. Листья и растения нарисованы скриптами.
+Сканы земли, коры, камня, дерева и штукатурки взяты с [Poly Haven](https://polyhaven.com), лицензия CC0 1.0. В репозитории лежат только готовые карты и модели игры. Листья и хвоя вырезаны из фотографий тех же авторов, травинки и цветы нарисованы скриптами.
 
 Снаряжение: `python3 gear.py` (данные MPFB нужны), затем импорт и `relief.gd -- iron_helmet … --light=1.6`. Каждая вещь подгоняется поверх того, что записано для неё в `ARMOUR`. После правки `rig.py`, `wear.py` или `figure.py` запустите `gear.py` вместе с `people.py`, чтобы броня осталась по фигуре.

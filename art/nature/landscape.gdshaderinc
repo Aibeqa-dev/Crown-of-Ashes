@@ -24,6 +24,18 @@ float trodden_at(vec2 tile) {
 	return textureLod(trodden_mask, mask_uv, 0.0).r * inside.x * inside.y;
 }
 
+// How far a point lies from the middle of both cart tracks. They run along every 22nd cell and wind a little.
+vec2 off_track(vec2 p, vec4 broad, vec4 medium) {
+	vec2 center = mod(p + vec2(11.0), vec2(22.0)) - vec2(11.0);
+	center += (broad.r - 0.5) * 0.61 + (medium.r - 0.5) * 0.094;
+	return abs(center.yx);
+}
+
+// How strongly each track shows here. road: the two shares that the land keeps for its cells.
+vec2 track_weights(vec2 road) {
+	return smoothstep(vec2(0.03), vec2(0.68), road);
+}
+
 // Drifting cloud shadows. An overcast sky has none.
 float cloud_light(vec2 tile, float time) {
 	if (!detail || max(rain, snow) == 1.0) {
@@ -39,7 +51,7 @@ float straw_at(vec4 broad, vec4 medium, float fine, float forest, float upland) 
 }
 
 float soil_at(vec4 broad, vec4 medium, float fine, float upland) {
-	return smoothstep(0.525, 0.738, medium.r * 0.52 + broad.g * 0.32 + fine * 0.16 + upland * 0.17);
+	return smoothstep(0.61, 0.79, medium.r * 0.52 + broad.g * 0.32 + fine * 0.16 + upland * 0.17);
 }
 
 vec3 turf_color(float straw, float forest) {
