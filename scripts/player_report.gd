@@ -39,13 +39,14 @@ func _village_view(owner: String, shared: Dictionary) -> Dictionary:
 	if shared.has(owner):
 		return shared[owner]
 	var sim: RefCounted = _simulation.get_ref()
+	var known: Dictionary = shared.get("people", {})
 	var residents := {}
 	var sight: Array[Vector3i] = []
 	for nid: String in sim.data.npcs:
 		var resident: Dictionary = sim.data.npcs[nid]
 		if resident.owner != owner or not resident.get("arrived", true):
 			continue
-		residents[nid] = sim.spatial_npc(resident)
+		residents[nid] = known[nid] if known.has(nid) else sim.spatial_npc(resident)
 		if not Workers.Routine.is_indoors(resident) and float(resident.get("health", 100.0)) > 0.0:
 			var tile := Vector2i(sim.position(resident).round())
 			sight.append(Vector3i(tile.x, tile.y, Fog.RESIDENT_RADIUS))
@@ -200,11 +201,12 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 				var record: Dictionary = entry[2]
 				var cell := Vector2i(location.round())
 				if kind in Fog.MOVING_GROUPS:
-					# What the residents see is the same for every player.
-					if not village.seen.has(cell):
-						village.seen[cell] = Fog.is_in_sight(cell, village.sight)
-					if not village.seen[cell] and not Fog.is_in_sight(cell, own_sight) and (kind != "players" or entry[1] != id):
-						continue
+					if not Fog.is_in_sight(cell, own_sight) and (kind != "players" or entry[1] != id):
+						# What the residents see is the same for every player.
+						if not village.seen.has(cell):
+							village.seen[cell] = Fog.is_in_sight(cell, village.sight)
+						if not village.seen[cell]:
+							continue
 				elif (kind != "buildings" or record.owner != owner) and not Fog.has_explored(cell, explored):
 					continue
 				if kind == "buildings":

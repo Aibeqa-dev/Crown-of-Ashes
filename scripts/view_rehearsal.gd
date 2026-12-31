@@ -12,6 +12,7 @@ const Engines = preload("res://scripts/siege_engines.gd")
 const Warriors = preload("res://scripts/raid_warriors.gd")
 const Impact = preload("res://scripts/impact_fx.gd")
 const WorldMotion = preload("res://scripts/world_motion_3d.gd")
+const Couple = preload("res://scripts/married_couple.gd")
 const Elshibek = preload("res://scripts/elshibek.gd")
 const WorldSounds = preload("res://scripts/world_sounds_3d.gd")
 
@@ -42,6 +43,7 @@ func prepare_battle() -> void:
 	for body: String in Models.RESIDENTS.values():
 		if body not in bodies:
 			bodies.append(body)
+	bodies.append_array(Couple.PEOPLE.keys())
 	Avatar.prepare(bodies, tools)
 	_prepare_landscape()
 	WorldSounds.Library.prepare()
@@ -114,6 +116,9 @@ func _rehearse(bodies: Array) -> void:
 	arrow.kindle(null)
 	for engine: String in Engines.KINDS:
 		_rehearsal.add_child(_view._models.instantiate_model(engine, true))
+	for remains: Node3D in _view._battlefield.samples():
+		_rehearsal.add_child(remains)
+	_rehearsal.add_child(_view._omens.sample())
 
 func _rehearse_occlusion() -> void:
 	# Use the same meshes, surfaces and pass as a building obscuring the hero.

@@ -36,6 +36,9 @@ const WEAPON_VARIANTS := ["axe_2", "axe_3", "stone_knife_2", "stone_knife_3", "s
 const WEAPON_UPGRADE_STONE := [4, 8]
 const STORABLE := TYPES + TOOLS + WEAPON_VARIANTS
 
+## Every kind with nothing in stock, to be copied.
+static var _nothing := {}
+
 static func base_item(item: String) -> String:
 	return item.left(-2) if item in WEAPON_VARIANTS else item
 
@@ -97,10 +100,10 @@ static func stock_totals(stock: Dictionary) -> Dictionary:
 	return totals
 
 static func empty_stock() -> Dictionary:
-	var items := {}
-	for kind in STORABLE:
-		items[kind] = 0
-	return items
+	if _nothing.is_empty():
+		for kind in STORABLE:
+			_nothing[kind] = 0
+	return _nothing.duplicate()
 
 static func count(items: Dictionary) -> int:
 	var total := 0
