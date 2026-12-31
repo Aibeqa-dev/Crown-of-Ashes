@@ -28,6 +28,8 @@ const SIDE := CHUNK_SIZE + 2 * MARGIN + 1
 const HALF := Vector2(0.5, 0.5)
 const MAX_RELIEF_HEIGHT := 4.0
 const GRASS_PER_CELL := 14
+## Steps between the passes over a cell. They fill it evenly after any number of passes.
+const GRASS_STEP := Vector2(0.754878, 0.569840)
 const BENT_BLADES := 7
 const SHORT_BLADES := 9
 # Keep in step with ICE_SIDE in overhaul_water.gdshader.
@@ -1024,39 +1026,44 @@ func _grass_buffer(origin: Vector2i, bed: PackedFloat32Array, fields: Array[Pack
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([_noise.seed, origin / CHUNK_SIZE, "meadow"])
 	var meadow: Array[Vector2i] = []
+	var shifts := PackedVector2Array()
 	for z in CHUNK_SIZE:
 		for x in CHUNK_SIZE:
 			var i := (z + MARGIN) * SIDE + x + MARGIN
 			var layer := fields[0][i]
 			var details := fields[1][i]
 			# Finds lying on the ground stay in the open. Trees may stand in grass.
-			if layer.r > 0.30 or layer.g > 0.16 or maxf(details.r, details.g) > 0.0 \
+			if layer.r > 0.30 or layer.g > 0.16 \
 					or (details.a > 0.0 and details.b == 0.0) or pads.has(origin + Vector2i(x, z)) \
 					or not _has_turf(origin + Vector2i(x, z)):
 				continue
 			meadow.append(Vector2i(x, z))
+			shifts.append(Vector2(rng.randf(), rng.randf()))
 	var across := CHUNK_SIZE / GRASS_PATCH
 	var buffers: Array[PackedFloat32Array] = []
 	for patch in across * across:
 		buffers.append(PackedFloat32Array())
 	# Each pass covers the whole chunk, so a lower quality can draw only the first passes.
 	for layer_index in GRASS_PER_CELL:
-		for cell in meadow:
-			var at := Vector2(cell) + Vector2(rng.randf() - 0.5, rng.randf() - 0.5)
-			var density := 0.70 + _noise.get_noise_2dv((Vector2(origin) + at) * 0.6)
+		for index in meadow.size():
+			var cell := meadow[index]
+			var at := Vector2(cell) + (shifts[index] + GRASS_STEP * layer_index).posmod(1.0) - HALF
+			var density := 0.92 + 0.6 * _noise.get_noise_2dv((Vector2(origin) + at) * 0.6)
 			if rng.randf() > density:
 				continue
 			var height := _sample(bed, at)
 			if height < WATER_LEVEL + 0.09:
 				continue
 			var shade := fields[0][(cell.y + MARGIN) * SIDE + cell.x + MARGIN]
-			var size := rng.randf_range(0.11, 0.21) * (0.75 + 0.5 * density)
+			# Both shares of the cart tracks in one number: whole fifteenths of one and nine tenths of the other.
+			var road := _blend(fields[1], at + Vector2.ONE * MARGIN)
+			var size := rng.randf_range(0.11, 0.21) * (0.60 + 0.5 * density)
 			var turn := Vector2.from_angle(rng.randf() * TAU) * size
 			buffers[cell.y / GRASS_PATCH * across + cell.x / GRASS_PATCH].append_array(PackedFloat32Array([
 				turn.x, 0.0, turn.y, at.x,
 				0.0, size, 0.0, height - 0.008,
 				-turn.y, 0.0, turn.x, at.y,
-				shade.a, shade.b, rng.randf(), 1.0]))
+				shade.a, shade.b, rng.randf(), roundf(road.r * 15.0) + 0.9 * road.g]))
 	return buffers
 
 func _has_turf(cell: Vector2i) -> bool:

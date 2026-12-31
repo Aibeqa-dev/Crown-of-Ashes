@@ -10,7 +10,7 @@ uniform bool ground_cover = false;
 uniform float soaked = 0.0;
 // What the sky puts into still water.
 uniform vec3 sky_tone = vec3(0.17, 0.21, 0.25);
-// Layers: meadow, forest litter, path, pebbles, rock, bare soil. Colors average 0.5; normals keep the height in B.
+// Layers: meadow, forest litter, trodden mud, pebbles, rock, bare soil, stony ground, dry grass. Colors average 0.5; normals keep the height in B.
 uniform sampler2DArray layer_color : filter_linear_mipmap, repeat_enable;
 uniform sampler2DArray layer_shape : filter_linear_mipmap, repeat_enable;
 
@@ -24,6 +24,8 @@ const float PATH = 2.0;
 const float PEBBLES = 3.0;
 const float ROCK = 4.0;
 const float SOIL = 5.0;
+const float STONES = 6.0;
+const float HAY = 7.0;
 
 const float MOST_PUDDLES = 0.265;
 
@@ -117,12 +119,12 @@ void fragment() {
 		vec2 dx = dFdx(p) * SHARPEN;
 		vec2 dy = dFdy(p) * SHARPEN;
 
-		vec3 meadow = texture(layer_color, vec3(p * 0.21, MEADOW), SHARPEN_BIAS).rgb * 2.0;
-		vec3 shape = texture(layer_shape, vec3(p * 0.21, MEADOW), SHARPEN_BIAS).rgb;
+		vec3 meadow = texture(layer_color, vec3(p * 0.25, MEADOW), SHARPEN_BIAS).rgb * 2.0;
+		vec3 shape = texture(layer_shape, vec3(p * 0.25, MEADOW), SHARPEN_BIAS).rgb;
 		if (detail) {
 			// A second, turned copy hides the repeating tile.
-			vec2 q = MEDIUM_TURN * p * 0.157 + 0.37;
-			mat2 turned = MEDIUM_TURN * 0.157;
+			vec2 q = MEDIUM_TURN * p * 0.187 + 0.37;
+			mat2 turned = MEDIUM_TURN * 0.187;
 			float mask = smoothstep(0.42, 0.58, medium.g + (shape.b - 0.5) * 0.3);
 			if (mask > 0.0) {
 				meadow = mix(meadow, textureGrad(layer_color, vec3(q, MEADOW), turned * dx, turned * dy).rgb * 2.0, mask);
@@ -136,6 +138,9 @@ void fragment() {
 		float dry = 0.90 - 0.10 * shape.b;
 		float thirst = 0.35;
 
+		// Withered grass lies over the dry parts of the meadow.
+		lay(tone, relief, p * 0.23, dx * 0.23, dy * 0.23, HAY, turf * 0.92, 0.85 * smoothstep(0.38, 0.80, straw) * (1.0 - forest), 0.9);
+
 		// Fallen leaves gather under the trees, bare soil shows through a dry meadow.
 		float litter = clamp(forest * 1.15 - 0.30 + (medium.r - 0.5) * 1.1, 0.0, 0.92);
 		litter = max(litter, smoothstep(0.25, 0.85, UV2.y + (fine.r - 0.5) * 0.35) * 0.80);
@@ -144,6 +149,7 @@ void fragment() {
 		lay(tone, relief, p * 0.19, dx * 0.19, dy * 0.19, SOIL, vec3(0.180, 0.128, 0.068), soil * 0.66 * (1.0 - forest), 0.9);
 		thirst = mix(thirst, 1.0, soil * 0.66 * (1.0 - forest));
 
+		float stony = 0.92 * smoothstep(0.47, 0.63, medium.b * 0.55 + broad.g * 0.45);
 		// Yards and footpaths. Tufts reach into them, so the edge is ragged.
 		float trodden = trodden_at(p);
 		if (trodden > 0.0) {
@@ -151,7 +157,9 @@ void fragment() {
 			vec3 earth = mix(vec3(0.112, 0.082, 0.048), vec3(0.206, 0.154, 0.094), medium.r * 0.6 + fine.b * 0.4);
 			earth *= 0.88 + 0.36 * smoothstep(0.60, 1.0, trodden);
 			trodden = smoothstep(0.20, 0.72, trodden + (fine.r - 0.5) * 0.52 + (medium.g - 0.5) * 0.72 * (1.15 - trodden));
-			lay(tone, relief, p * 0.27, dx * 0.27, dy * 0.27, PATH, earth, trodden * 0.96, 0.9);
+			lay(tone, relief, p * 0.42, dx * 0.42, dy * 0.42, PATH, earth, trodden * 0.96, 0.6);
+			// Stones come out of the mud where it is washed away.
+			lay(tone, relief, p * 0.31, dx * 0.31, dy * 0.31, STONES, earth * 1.12, trodden * stony, 1.2);
 			thirst = mix(thirst, 1.0, trodden);
 			dry = mix(dry, 0.97, trodden);
 		}
@@ -160,10 +168,8 @@ void fragment() {
 		float rut = 0.0;
 		if (max(UV.x, UV.y) > 0.001) {
 			// Continuous world coordinates carry both wheel tracks across chunk edges.
-			vec2 center = mod(p + vec2(11.0), vec2(22.0)) - vec2(11.0);
-			center += (broad.r - 0.5) * 0.61 + (medium.r - 0.5) * 0.094;
-			vec2 across = abs(center.yx);
-			vec2 weights = smoothstep(vec2(0.03), vec2(0.68), UV);
+			vec2 across = off_track(p, broad, medium);
+			vec2 weights = track_weights(UV);
 			vec2 wear = weights * (1.0 - smoothstep(vec2(0.34), vec2(0.86),
 				across + (fine.b - 0.5) * 0.16 + (fine.r - 0.5) * 0.20));
 			track = max(wear.x, wear.y);
@@ -172,8 +178,9 @@ void fragment() {
 			// Grass survives between the wheels.
 			vec2 spine = weights * (1.0 - smoothstep(vec2(0.03), vec2(0.12), across));
 			float path = track * (1.0 - 0.45 * max(spine.x, spine.y) * smoothstep(0.4, 0.6, medium.g));
-			vec3 dust = mix(vec3(0.150, 0.108, 0.062), vec3(0.262, 0.196, 0.118), medium.r) * (1.0 - 0.34 * rut);
-			lay(tone, relief, p * 0.27, dx * 0.27, dy * 0.27, PATH, dust, path, 1.3);
+			vec3 dust = mix(vec3(0.150, 0.108, 0.062), vec3(0.262, 0.196, 0.118), medium.r) * (1.0 - 0.46 * rut);
+			lay(tone, relief, p * 0.42, dx * 0.42, dy * 0.42, PATH, dust, path, 0.8);
+			lay(tone, relief, p * 0.31, dx * 0.31, dy * 0.31, STONES, dust * 1.12, path * stony * (1.0 - 0.6 * rut), 1.3);
 			thirst = mix(thirst, 1.0, path);
 			dry = mix(dry, 0.97 - 0.12 * rut, path);
 		}
@@ -223,7 +230,7 @@ void fragment() {
 		dry = mix(dry, 0.84 - 0.18 * relief.b, verge);
 
 		// Deep gaps between blades and stones stay dark.
-		tone *= 0.78 + 0.34 * relief.b;
+		tone *= 0.62 + 0.62 * relief.b;
 		tone *= 1.0 - UV2.y * UV2.y * 0.30;
 		float puddle = 0.0;
 		roughness = dry;
@@ -255,7 +262,7 @@ void fragment() {
 		}
 		if (detail) {
 			// Texture space follows the world axes, so the bump is turned into view space directly.
-			vec2 lean = (relief.xy * 1.8 + relief_bump * rock) * (1.0 - 0.75 * frost) * (1.0 - puddle)
+			vec2 lean = (relief.xy * 2.4 + relief_bump * rock) * (1.0 - 0.75 * frost) * (1.0 - puddle)
 				+ (vec2(fine.g, medium.b) - 0.5) * 0.10 * (1.0 - puddle);
 			if (puddle > 0.01 && rain > 0.01 && wind > 0.0) {
 				lean += drops(p, TIME) * 0.55 * rain * puddle;

@@ -1,6 +1,6 @@
-"""Turns Poly Haven scans (CC0) into light game assets: ground layers, bark, rocks, stump and branch.
+"""Turns Poly Haven scans (CC0) into light game assets: bark, rocks, stump and branch.
 
-Usage: python3 scans.py <folder with the downloaded scans> [courses]. See README.md for the list.
+Usage: python3 scans.py <folder with the downloaded scans> [courses]. See README.md for the list. The ground is made by ground.py.
 """
 import os, sys
 import bpy, bmesh
@@ -11,7 +11,7 @@ from scipy.ndimage import gaussian_filter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = sys.argv[1]
-NATURE, GROUND = os.path.join(HERE, "../ash/nature"), os.path.join(HERE, "../nature")
+NATURE = os.path.join(HERE, "../ash/nature")
 N = 1024
 
 
@@ -19,79 +19,6 @@ def load(name, kind, size=N, mode="RGB"):
     folder = os.path.join(SRC, name)
     path = next(os.path.join(folder, f) for f in sorted(os.listdir(folder)) if f.startswith(kind + "."))
     return np.asarray(Image.open(path).convert(mode).resize((size, size), Image.LANCZOS)).astype(float) / 255
-
-
-def meadow():
-    """Painted, tileable grass seen from above: short strokes, bright ones on top."""
-    rng = np.random.default_rng(6)
-    over = 2
-    size = N * over
-    img = Image.new("RGB", (size, size), (60, 70, 34))
-    height = Image.new("L", (size, size), 60)
-    d, h = ImageDraw.Draw(img), ImageDraw.Draw(height)
-    y, x = np.mgrid[0:64, 0:64] / 64 * 2 * np.pi
-    flow = 1.4 * np.sin(x + 1.3 * np.sin(y)) + 1.1 * np.cos(2 * y + np.sin(x))
-    patch = gaussian_filter(rng.normal(size=(64, 64)), 3.2, mode="wrap")
-    patch /= patch.std()
-    total = 26000
-    for k in range(total):
-        t = k / total
-        px, py = rng.random(2)
-        cell = int(py * 64), int(px * 64)
-        a = flow[cell] + rng.normal(0, 0.75)
-        length = rng.uniform(0.018, 0.042) * (1 + 0.18 * patch[cell])
-        width = rng.uniform(0.0022, 0.0042)
-        dx, dy = np.cos(a), np.sin(a)
-        light = 0.62 + 0.50 * t + rng.normal(0, 0.09) + 0.05 * patch[cell]
-        dry = rng.random() < 0.10 + 0.04 * patch[cell]
-        base = np.array((150, 138, 74) if dry else (92, 116, 48)) * light
-        color = tuple(int(min(255, max(0, c))) for c in base + rng.normal(0, 5, 3))
-        for ox in (0, -1 if px > 0.5 else 1):
-            for oy in (0, -1 if py > 0.5 else 1):
-                cx, cy = px + ox, py + oy
-                if not (-0.06 < cx < 1.06 and -0.06 < cy < 1.06):
-                    continue
-                pts = [((cx - dy * width) * size, (cy + dx * width) * size), ((cx + dy * width) * size, (cy - dx * width) * size),
-                       ((cx + dx * length) * size, (cy + dy * length) * size)]
-                d.polygon(pts, fill=color)
-                h.polygon(pts, fill=int(70 + 170 * t))
-    small = lambda i: np.asarray(i.resize((N, N), Image.LANCZOS)).astype(float) / 255
-    return small(img), small(height)
-
-
-def bump(height, strength):
-    dx = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) * strength
-    dy = (np.roll(height, -1, 0) - np.roll(height, 1, 0)) * strength
-    n = np.dstack([-dx, dy, np.ones_like(dx)])
-    return n / np.linalg.norm(n, axis=-1, keepdims=True) * 0.5 + 0.5
-
-
-def ground():
-    """Two 2 x 3 sheets, imported as texture arrays. Colors are divided by their mean, so the shader sets the tone.
-
-    The normal sheet keeps x and y in RG and the height in B.
-    """
-    grass, grass_height = meadow()
-    layers = [(grass, grass_height, bump(gaussian_filter(grass_height, 0.8, mode="wrap"), 2.2), 0.45)]
-    for name, keep in (("forest_leaves_02", 0.62), ("forest_ground_04", 0.5), ("ganges_river_pebbles", 0.75),
-                       ("rock_boulder_dry", 0.55), ("park_dirt", 0.55)):
-        height = load(name, "Displacement", mode="L")
-        lo, hi = np.percentile(height, (2, 98))
-        layers.append((load(name, "Diffuse"), np.clip((height - lo) / max(hi - lo, 1e-3), 0, 1), load(name, "nor_gl"), keep))
-    color, normal = np.zeros((N * 3, N * 2, 3)), np.zeros((N * 3, N * 2, 3))
-    for i, (rgb, height, n, keep) in enumerate(layers):
-        # Remove broad lighting that would show as a repeating pattern.
-        lum = rgb.mean(-1)
-        broad = gaussian_filter(lum, 90, mode="wrap")
-        rgb = rgb * (lum.mean() / broad)[..., None] ** 0.8
-        rgb = rgb / rgb.mean((0, 1))
-        grey = rgb.mean(-1, keepdims=True)
-        rgb = np.clip((grey + (rgb - grey) * keep) * 0.5, 0, 1)
-        at = (slice(i // 2 * N, (i // 2 + 1) * N), slice(i % 2 * N, (i % 2 + 1) * N))
-        color[at] = rgb
-        normal[at] = np.dstack([n[..., :2], height])
-    Image.fromarray((color * 255).astype("uint8")).save(f"{GROUND}/ground_color.jpg", quality=92, subsampling=0)
-    Image.fromarray((normal * 255).astype("uint8")).save(f"{GROUND}/ground_normal.jpg", quality=92, subsampling=0)
 
 
 def bark():
@@ -244,4 +171,4 @@ if __name__ == "__main__":
     if sys.argv[2:] == ["courses"]:
         courses()
     else:
-        ground(), bark(), rocks(), deadwood(), fabric(), courses()
+        bark(), rocks(), deadwood(), fabric(), courses()

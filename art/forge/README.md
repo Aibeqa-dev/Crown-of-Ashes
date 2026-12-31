@@ -13,7 +13,8 @@
 | `buildings.py` | Износ кромок, запечённая тень и чистка невидимых граней. Им же доработаны костры и грядка |
 | `leaves.py` | Рисунок листьев, хвои, папоротника и травы `art/ash/nature/foliage.png` |
 | `plants.py` | Кусты, папоротник, цветы и высокая трава в `art/ash/nature`. Деревья собирает `GraphicsOverhaul/Vegetation/make_trees.py` |
-| `scans.py` | Земля в `art/nature`, кора, камни, руда, пень и ветка в `art/ash/nature`, дерево, камень и штукатурка построек в `art/ash/fabric` |
+| `ground.py` | Земля `art/nature/ground_color.jpg` и `ground_normal.jpg`: восемь слоёв из сканов |
+| `scans.py` | Кора, камни, руда, пень и ветка в `art/ash/nature`, дерево, камень и штукатурка построек в `art/ash/fabric` |
 | `sounds.py` | Рог набега, вспышка огня, удар тарана, выстрел катапульты, выстрел лучника, удар о щит, лёд и ловушки в `art/audio`. Игра их больше не использует: с SOUNDS-001 их заменили записи из `art/sounds` |
 | `alarm_music.py` | Тревожная музыка перед набегом `art/audio/alarm-theme.ogg`: ноты и сборка бесшовной петли. Нужны `fluidsynth`, `ffmpeg` и `fluid-soundfont-gm` |
 | `tools.py` | Инструменты, оружие и ноша в руках `art/ash/tools` |
@@ -75,11 +76,14 @@ python3 buildings.py /tmp/old campfire bonfire field
 ```
 python3 leaves.py
 python3 plants.py
+python3 ground.py /папка/со/сканами
 python3 scans.py /папка/со/сканами
 python3 scans.py /папка/со/сканами courses   # только кладка и солома построек
 ```
 
-Нужны текстуры forest_leaves_02, forest_ground_04, ganges_river_pebbles, rock_boulder_dry, park_dirt, bark_brown_02, rough_wood, rough_plaster_broken, castle_wall_slates, thatch_roof_angled и модели rock_moss_set_01, tree_stump_01, dry_branches_medium_01.
+Для `ground.py` нужны текстуры forrest_ground_01, forest_leaves_03, brown_mud_03, ganges_river_pebbles, rock_boulder_dry, stony_dirt_path, forest_ground_04 и withered_grass в разрешении 2k: в папке с именем скана файлы `Diffuse.jpg`, `nor_gl.jpg` и `Displacement.jpg`. Порядок слоёв тот же, что в `overhaul_ground.gdshader`; если их число меняется, исправьте `slices/vertical` в обоих `.import`.
+
+Для `scans.py` нужны текстуры rock_boulder_dry, bark_brown_02, rough_wood, rough_plaster_broken, castle_wall_slates, thatch_roof_angled и модели rock_moss_set_01, tree_stump_01, dry_branches_medium_01.
 
 ## Источник и лицензия
 
