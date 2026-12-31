@@ -1,11 +1,10 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## godot --headless --path . -s tests/raid_formation_smoke.gd
 
 const Sim = preload("res://scripts/simulation.gd")
 const Rules = preload("res://scripts/raid_rules.gd")
 const World = preload("res://scripts/world_system.gd")
 const Raids = preload("res://scripts/raid_system.gd")
-var failed := false
 
 class Clearing extends World:
 	func is_walkable(cell: Vector2i) -> bool:
@@ -13,9 +12,6 @@ class Clearing extends World:
 
 	func resource_at(_cell: Vector2i) -> String:
 		return ""
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	var path := "user://raid-formation-%d.json" % Time.get_ticks_usec()
@@ -79,15 +75,10 @@ func _run() -> void:
 	_check(approaches.size() == ids.size() and float(building.hp) < hp, "four separate approaches lead to the hall")
 	for suffix in ["", ".bak"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
-	if not failed:
+	if _passed:
 		print("RAID_FORMATION_SMOKE_OK flanks, separate siege approaches and staggered attacks")
-	quit(int(failed))
+	quit(0 if _passed else 1)
 
 func _step(sim: Sim) -> void:
 	sim.clock += Rules.SIM_STEP
 	sim.raid.advance(Rules.SIM_STEP)
-
-func _check(ok: bool, label: String) -> void:
-	if not ok:
-		failed = true
-		printerr("RAID_FORMATION_SMOKE_FAILED ", label)

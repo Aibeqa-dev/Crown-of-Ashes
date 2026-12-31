@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks_strict.gd"
 
 const Network = preload("res://scripts/network_system.gd")
 const ClientScene = preload("res://Client.tscn")
@@ -25,9 +25,6 @@ var port := 0
 var raider := ""
 var feedback: Array[String] = []
 var neutral_pointer: Vector2
-
-func _initialize() -> void:
-	call_deferred("_run")
 
 func _run() -> void:
 	if not await _connect_world() or not await _verify_old_protocol():
@@ -335,9 +332,3 @@ func _wait_for(condition: Callable, description: String) -> bool:
 	while not condition.call() and Time.get_ticks_msec() < deadline:
 		await process_frame
 	return _check(condition.call(), description)
-
-func _check(value: bool, description: String) -> bool:
-	if not value:
-		printerr("BOW_AIM_FAILED ", description)
-		quit(1)
-	return value

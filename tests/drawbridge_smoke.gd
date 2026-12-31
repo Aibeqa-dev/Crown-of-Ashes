@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Drawbridges: a gate at a moat gets one, it follows the gate, carries people, survives a save, and raiders use it when it is down.
 ## godot --headless --path . --script res://tests/drawbridge_smoke.gd
 
@@ -19,27 +19,23 @@ var middle: Vector2i
 var out: Vector2i
 var low: Vector2i
 var high: Vector2i
-var _failed := false
 var _path := "user://drawbridge-smoke-%d.json" % Time.get_ticks_usec()
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	_check_bridge()
-	if not _failed:
+	if _passed:
 		_check_raid(true)
-	if not _failed:
+	if _passed:
 		_check_raid(false)
 	for suffix in ["", ".bak", "-true", "-true.bak", "-false", "-false.bak"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(_path + suffix))
-	if not _failed:
+	if _passed:
 		print("DRAWBRIDGE_SMOKE_OK lay, walk, refusals, far bank, save, width, collapse, raids")
-	quit(int(_failed))
+	quit(0 if _passed else 1)
 
 func _check_bridge() -> void:
 	_moat(_path, 2)
-	if _failed:
+	if not _passed:
 		return
 	var inside := middle - out
 	var outside := middle + out * 3
@@ -109,7 +105,7 @@ func _check_bridge() -> void:
 
 func _check_raid(open: bool) -> void:
 	_moat(_path + "-" + str(open), 2)
-	if _failed:
+	if not _passed:
 		return
 	if open:
 		_stand(middle - out)
@@ -169,7 +165,7 @@ func _moat(path: String, width: int) -> void:
 	low -= Vector2i.ONE * 4
 	high += Vector2i.ONE * 4
 	_check(_place_gate(width), "find a place for the gate")
-	if _failed:
+	if not _passed:
 		return
 	for y in range(low.y - width + 1, high.y + width):
 		for x in range(low.x - width + 1, high.x + width):
@@ -228,8 +224,3 @@ func _toggle(open: bool) -> String:
 func _stand(cell: Vector2i) -> void:
 	player.x = float(cell.x)
 	player.y = float(cell.y)
-
-func _check(value: bool, what: String) -> void:
-	if not value:
-		_failed = true
-		printerr("DRAWBRIDGE_SMOKE_FAILED ", what)

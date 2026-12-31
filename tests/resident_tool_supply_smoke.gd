@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const Sim = preload("res://scripts/simulation.gd")
 const World = preload("res://scripts/world_system.gd")
@@ -26,9 +26,6 @@ class SupplyWorld extends World:
 
 	func add(cell: Vector2i, kind: String, quantity: int) -> void:
 		sources[cell] = {"kind": kind, "quantity": quantity}
-
-func _initialize() -> void:
-	call_deferred("_run")
 
 func _run() -> void:
 	if not _test_axe() or not _test_axe_from_log() or not _test_pickaxe() or not _test_legacy_stone() or not _test_clay():
@@ -244,8 +241,3 @@ func _until(game: RefCounted, predicate: Callable, seconds: int, label: String) 
 			return true
 		game.advance(0.25)
 	return _check(predicate.call(), label)
-
-func _check(condition: bool, label: String) -> bool:
-	if not condition:
-		printerr("RESIDENT_TOOL_SUPPLY_FAILED ", label)
-	return condition

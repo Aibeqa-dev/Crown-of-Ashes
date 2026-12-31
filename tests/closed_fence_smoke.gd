@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## The player may close the last passage with a fence, and the village lives on behind it.
 ## godot --headless --path . -s tests/closed_fence_smoke.gd
 
@@ -17,11 +17,7 @@ var owner: String
 var player: Dictionary
 var middle: Vector2i
 var last: Vector2i
-var failed := 0
 var path := ""
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	_check_last_section()
@@ -31,9 +27,9 @@ func _run() -> void:
 	_check_life()
 	_check_raid()
 	_forget()
-	if failed == 0:
+	if _passed:
 		print("CLOSED_FENCE_SMOKE_OK last section, whole line, doorway, residents on both sides, raid through the fence and the way out")
-	quit(mini(failed, 1))
+	quit(0 if _passed else 1)
 
 ## A settlement center on a clearing with a fence around it. One section is missing.
 func _begin() -> void:
@@ -84,9 +80,9 @@ func _raise(skipped: Array[Vector2i]) -> void:
 		if not sim.can_build_at(cell):
 			_check(false, "The clearing has room for the fence at %s" % cell)
 			continue
-		_finish(sim.place_building(owner, "wood_fence", cell, {}, 0, hero))
+		_complete(sim.place_building(owner, "wood_fence", cell, {}, 0, hero))
 
-func _finish(id: String) -> void:
+func _complete(id: String) -> void:
 	sim.data.buildings[id].progress = 100.0
 
 func _stand(cell: Vector2i) -> void:
@@ -214,8 +210,3 @@ func _check_raid() -> void:
 		if broken:
 			break
 	_check(broken, "The raiders break through the fence")
-
-func _check(condition: bool, label: String) -> void:
-	if not condition:
-		failed += 1
-		printerr("CLOSED_FENCE_SMOKE_FAILED ", label)

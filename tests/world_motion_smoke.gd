@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const World = preload("res://scripts/world_system.gd")
 const Scene = preload("res://World3D.tscn")
@@ -14,9 +14,6 @@ var frame := {
 	},
 }
 const ACTORS := ["players:founder", "npcs:builder", "animals:chicken", "animals:pig"]
-
-func _initialize() -> void:
-	call_deferred("_run")
 
 func _run() -> void:
 	view = Scene.instantiate()

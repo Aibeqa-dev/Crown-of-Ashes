@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks_strict.gd"
 
 const Scene = preload("res://World3D.tscn")
 const World = preload("res://scripts/world_system.gd")
@@ -32,9 +32,6 @@ var frame := {
 	},
 }
 
-func _initialize() -> void:
-	call_deferred("_run")
-
 func _run() -> void:
 	if not verify_house_barriers():
 		return
@@ -56,14 +53,14 @@ func _run() -> void:
 	var mesh: MeshInstance3D = view._meshes(house.visual)[0]
 	var other_mesh: MeshInstance3D = view._meshes(side.visual)[0]
 	var home: Node3D = view._entities["buildings:home"].visual
-	if not check(is_equal_approx(model_height(house.visual), view._building_height("house", Vector2i.ONE))
+	if not _check(is_equal_approx(model_height(house.visual), view._building_height("house", Vector2i.ONE))
 			and is_equal_approx(model_height(home), view._building_height("player_house", Vector2i(2, 2)))
 			and view._occupied.get(Vector2i(4, -3)) == "home"
 			and not view._occupied.has(Vector2i(5, -3)), "both new house models keep their intended height and occupied plots"):
 		return
 	var original: BaseMaterial3D = mesh.get_active_material(0)
 	var original_override := mesh.get_surface_override_material(0)
-	if not check(house.fade != null and view._entities["buildings:site"].fade == null
+	if not _check(house.fade != null and view._entities["buildings:site"].fade == null
 			and mesh.get_active_material(0) == original,
 			"only the local player can trigger completed building fade"):
 		return
@@ -83,19 +80,19 @@ func _run() -> void:
 
 	view._process(0.10)
 	var fading: BaseMaterial3D = mesh.get_active_material(0)
-	if not check(fading != original and fading.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA
+	if not _check(fading != original and fading.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA
 			and fading.albedo_color.a > Fade.FADED_OPACITY and fading.albedo_color.a < 1.0,
 			"a rotated house fades gradually with Compatibility material alpha"):
 		return
 	view._process(0.16)
-	if not check(is_equal_approx(fading.albedo_color.a, Fade.FADED_OPACITY)
+	if not _check(is_equal_approx(fading.albedo_color.a, Fade.FADED_OPACITY)
 			and other_mesh.get_active_material(0) == original and is_equal_approx(original.albedo_color.a, 1.0),
 			"only the occluding house receives per-instance alpha"):
 		return
 	if graphical:
 		actor.animation.pause()
 		var faded_pixels := await actor_pixels(actor)
-		if not check(faded_pixels > opaque_pixels + 25, "the local player is rendered through the house"):
+		if not _check(faded_pixels > opaque_pixels + 25, "the local player is rendered through the house"):
 			printerr("Player pixel change with opaque house: %d, faded house: %d" % [opaque_pixels, faded_pixels])
 			return
 		print("HOUSE_RENDER_OK Compatibility shows the player behind the faded house")
@@ -103,16 +100,16 @@ func _run() -> void:
 	frame.players.local.swing = true
 	view.set_snapshot(frame, "local")
 	view._process(0.016)
-	if not check(actor.animation.current_animation == &"Chop"
+	if not _check(actor.animation.current_animation == &"Chop"
 			and is_equal_approx(fading.albedo_color.a, Fade.FADED_OPACITY), "the local player's action continues behind the house"):
 		return
 	move_player(Vector2(0.8, 1.04))
 	view._process(0.18)
 	var recovering: BaseMaterial3D = mesh.get_active_material(0)
-	if not check(recovering.albedo_color.a > Fade.FADED_OPACITY, "the house recovers when the player moves in front of it"):
+	if not _check(recovering.albedo_color.a > Fade.FADED_OPACITY, "the house recovers when the player moves in front of it"):
 		return
 	view._process(0.30)
-	if not check(mesh.get_surface_override_material(0) == original_override
+	if not _check(mesh.get_surface_override_material(0) == original_override
 			and mesh.get_active_material(0) == original, "the house restores its original material"):
 		return
 	if not verify_snow(house, side):
@@ -144,23 +141,23 @@ func verify_fence_visibility(graphical: bool) -> bool:
 		opaque_pixels = await actor_pixels(remote)
 	view._process(0.26)
 	var fading: Material = mesh.get_active_material(0)
-	if not check(fading != original and fading.albedo_color.a < 0.40 and side.get_active_material(0) == side_original,
+	if not _check(fading != original and fading.albedo_color.a < 0.40 and side.get_active_material(0) == side_original,
 			"only the fence hiding the other character fades"):
 		return false
 	if graphical:
 		remote.animation.pause()
 		var faded_pixels := await actor_pixels(remote)
-		if not check(faded_pixels > opaque_pixels + 10, "OpenGL shows more of the other character through the fence"):
+		if not _check(faded_pixels > opaque_pixels + 10, "OpenGL shows more of the other character through the fence"):
 			return false
 	frame.players.other.swing = true
 	view.set_snapshot(frame, "local")
 	view._process(0.016)
-	if not check(remote.animation.current_animation == &"Chop", "the character can continue an action behind the faded fence"):
+	if not _check(remote.animation.current_animation == &"Chop", "the character can continue an action behind the faded fence"):
 		return false
 	frame.players.erase("other")
 	view.set_snapshot(frame, "local")
 	view._process(0.26)
-	if not check(mesh.get_active_material(0) == original, "the fence becomes opaque again when the character leaves"):
+	if not _check(mesh.get_active_material(0) == original, "the fence becomes opaque again when the character leaves"):
 		return false
 	print("FENCE_VISIBILITY_OK other character, active animation, isolated material and opacity recovery")
 	return true
@@ -168,7 +165,7 @@ func verify_fence_visibility(graphical: bool) -> bool:
 func verify_house_barriers() -> bool:
 	var sim := Sim.new()
 	var save_path := "user://house-barriers-%d.json" % Time.get_ticks_usec()
-	if not check(sim.open(1848, save_path).is_empty(), "open a temporary world"):
+	if not _check(sim.open(1848, save_path).is_empty(), "open a temporary world"):
 		return false
 	var owner := sim.login(1, KEY, "Builder")
 	var player: Dictionary = sim.data.players[owner]
@@ -188,7 +185,7 @@ func verify_house_barriers() -> bool:
 					break
 			if anchor != Vector2i.MAX:
 				break
-		if not check(anchor != Vector2i.MAX, "find a clear plot for " + kind):
+		if not _check(anchor != Vector2i.MAX, "find a clear plot for " + kind):
 			return false
 		var building_id := sim.next_id("b")
 		var building := {"owner": owner, "type": kind, "x": anchor.x, "y": anchor.y, "turns": 1,
@@ -197,10 +194,10 @@ func verify_house_barriers() -> bool:
 		sim.data.buildings[building_id] = building
 		sim.index_building(building_id)
 		latest_cells = Placement.building_cells(building)
-		if not check(sim.can_move(Vector2(anchor)), "unfinished construction still allows movement"):
+		if not _check(sim.can_move(Vector2(anchor)), "unfinished construction still allows movement"):
 			return false
 		building.progress = 100.0
-		if not check(latest_cells.all(func(cell: Vector2i) -> bool: return not sim.can_move(Vector2(cell), true)),
+		if not _check(latest_cells.all(func(cell: Vector2i) -> bool: return not sim.can_move(Vector2(cell), true)),
 				"the completed footprint blocks every cell of " + kind):
 			return false
 		var approach := anchor + entry
@@ -213,23 +210,23 @@ func verify_house_barriers() -> bool:
 		player.y = edge.y
 		sim.input_for(1, Vector2(next - approach).normalized(), false, false)
 		sim.advance(0.1)
-		if not check(Sim.position(player).is_equal_approx(edge), "movement stops at the outer wall of " + kind):
+		if not _check(Sim.position(player).is_equal_approx(edge), "movement stops at the outer wall of " + kind):
 			return false
 		sim.building_finished(building)
 	# Worlds saved before the fix could contain a player inside the village center.
 	player.x = latest_cells[0].x
 	player.y = latest_cells[0].y
-	if not check(sim.save() == OK, "save the old position inside the completed village center"):
+	if not _check(sim.save() == OK, "save the old position inside the completed village center"):
 		return false
 	var restored := Sim.new()
-	if not check(restored.open(1848, save_path).is_empty() and restored.login(1, KEY, "Builder") == owner,
+	if not _check(restored.open(1848, save_path).is_empty() and restored.login(1, KEY, "Builder") == owner,
 			"reopen the same character"):
 		return false
 	var restored_player: Dictionary = restored.data.players[owner]
-	if not check(restored.can_move(Sim.position(restored_player)), "log in outside the building"):
+	if not _check(restored.can_move(Sim.position(restored_player)), "log in outside the building"):
 		return false
 	restored.respawn(owner, restored_player)
-	return check(restored.can_move(Sim.position(restored_player)), "respawn outside the village center")
+	return _check(restored.can_move(Sim.position(restored_player)), "respawn outside the village center")
 
 ## Snow lies on every building in winter, slides off a see-through one and melts by spring.
 func verify_snow(house: Dictionary, side: Dictionary) -> bool:
@@ -237,16 +234,16 @@ func verify_snow(house: Dictionary, side: Dictionary) -> bool:
 	frame.calendar_time = Sim.Calendar.YEAR_SECONDS - Sim.Calendar.DAY_SECONDS + 360.0
 	move_player(HIDDEN)
 	view._process(0.30)
-	if not check(not lies.call(house) and lies.call(side), "snow covers the roofs but never hides the player"):
+	if not _check(not lies.call(house) and lies.call(side), "snow covers the roofs but never hides the player"):
 		return false
 	move_player(CLEAR)
 	view._process(0.30)
-	if not check(lies.call(house), "snow returns when the house is solid again"):
+	if not _check(lies.call(house), "snow returns when the house is solid again"):
 		return false
 	frame.calendar_time = Sim.Calendar.YEAR_SECONDS + 30.0
 	move_player(CLEAR)
 	view._process(0.30)
-	return check(not lies.call(house) and not lies.call(side), "roofs are bare after the snow melts")
+	return _check(not lies.call(house) and not lies.call(side), "roofs are bare after the snow melts")
 
 func move_player(point: Vector2) -> void:
 	frame.game_time += 0.16
@@ -279,9 +276,3 @@ func actor_pixels(actor: Dictionary) -> int:
 			if absf(difference.r) + absf(difference.g) + absf(difference.b) > 0.08:
 				different += 1
 	return different
-
-func check(condition: bool, label: String) -> bool:
-	if not condition:
-		printerr("HOUSE_VISIBILITY_FAILED ", label)
-		quit(1)
-	return condition

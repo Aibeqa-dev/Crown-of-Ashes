@@ -13,9 +13,9 @@ func _run() -> void:
 	await _open()
 	_check_cut_short()
 	await _check_health_bar()
-	if not _failed:
+	if _passed:
 		print("BOSS_VIEW_OK figures, marks, wind-ups, cancelled moves and health bars")
-	quit(int(_failed))
+	quit(0 if _passed else 1)
 
 func _arrive(kind: String) -> Dictionary:
 	frame.bandits[kind] = {"x": 2.0, "y": 1.0, "health": 200.0, "held_item": Bosses.BOSSES[kind].weapon, "variant": kind, "facing_x": -1.0}

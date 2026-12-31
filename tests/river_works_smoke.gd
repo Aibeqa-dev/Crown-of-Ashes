@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Bridges that are broken and mended, old dams that flood the ford below them, and raids that come over the river.
 ## godot --headless --path . --script res://tests/river_works_smoke.gd
 
@@ -15,21 +15,17 @@ const STEP := 0.1
 var sim: Sim
 var hero: String
 var player: Dictionary
-var _failed := false
 var _path := "user://river-smoke-%d.json" % Time.get_ticks_usec()
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	for check: Callable in ([_check_raids] if "--raids" in OS.get_cmdline_user_args() else [_check_places, _check_bridge, _check_dam, _check_winter, _check_old_world, _check_raids]):
-		if not _failed:
+		if _passed:
 			check.call()
 	for suffix in ["", ".bak"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(_path + suffix))
-	if not _failed:
+	if _passed:
 		print("RIVER_WORKS_SMOKE_OK places, bridge, dam, winter, old world, raids")
-	quit(int(_failed))
+	quit(0 if _passed else 1)
 
 func _check_places() -> void:
 	for seed_value: int in [1848, 742190, 5, 77123]:
@@ -277,11 +273,6 @@ func _wait(seconds: float) -> void:
 func _stand(cell: Vector2i) -> void:
 	player.x = float(cell.x)
 	player.y = float(cell.y)
-
-func _check(value: bool, what: String) -> void:
-	if not value and not _failed:
-		_failed = true
-		printerr("RIVER_WORKS_SMOKE_FAILED ", what)
 
 func _look() -> Dictionary:
 	sim.refresh_spatial()

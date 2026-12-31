@@ -1,38 +1,12 @@
-extends SceneTree
+extends "res://tests/village_picture.gd"
 ## Shows the wind, a struck tree and a fire on a ready village and checks what the view makes of them.
 ## godot --path . --fixed-fps 30 -s tests/wind_view_smoke.gd -- [--out=/folder] [--quality=high] [--only=calm,wind]   (needs a window)
 
-const Sim = preload("res://scripts/simulation.gd")
 const Wind = preload("res://scripts/wind.gd")
-const Calendar = preload("res://scripts/game_calendar.gd")
-const Village = preload("res://tests/winter_worlds.gd")
-const Worlds = preload("res://tests/boss_worlds.gd")
-const Overhaul = preload("res://GraphicsOverhaul/graphics_overhaul.gd")
-const TOKEN := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 const STATES := ["calm", "wind", "people", "bolt", "fire", "fallen", "autumn"]
 
-var sim: Sim
-var view: Node3D
-var hero: String
-var options := {}
-var _passed := true
-
-func _initialize() -> void:
-	_run.call_deferred()
-
 func _run() -> void:
-	for argument in OS.get_cmdline_user_args():
-		var parts := argument.trim_prefix("--").split("=", true, 1)
-		options[parts[0]] = parts[1] if parts.size() > 1 else ""
-	sim = Sim.new()
-	sim.open(Worlds.SEED, "user://wind-view-%d.json" % Time.get_ticks_usec())
-	hero = sim.login(1, TOKEN, "Мирон")
-	Village.settle(sim, hero, 0.0, {"log": 6})
-	view = load("res://World3D.tscn").instantiate()
-	root.add_child(view)
-	view.setup(sim.world)
-	view.set_display_preferences(options.get("quality", "high"), false, "E")
-	Overhaul.apply(view)
+	_open_village("wind-view")
 	for state: String in options.get("only", ",".join(PackedStringArray(STATES))).split(","):
 		print("%.0f s, %s" % [Time.get_ticks_msec() * 0.001, state])
 		if state != "calm":
@@ -176,16 +150,6 @@ func _frames(count: int, size: float, middle := Vector2.INF, drawn := true) -> v
 		RenderingServer.render_loop_enabled = drawn and index >= count - 3
 		await process_frame
 
-func _shoot(id: String) -> void:
-	if not options.has("out"):
-		return
-	await RenderingServer.frame_post_draw
-	DirAccess.make_dir_recursive_absolute(options.out)
-	root.get_texture().get_image().save_png(str(options.out).path_join(id + ".png"))
-
-func _calendar(second: float) -> void:
-	sim.calendar_offset = second - sim.clock
-
 ## The second of the day with the strongest or the weakest wind in this weather.
 func _windiest(day: int, weather: String, calmest := false) -> float:
 	var best := INF if calmest else 0.0
@@ -209,21 +173,3 @@ func _trees() -> Array[Vector2i]:
 				found.append(middle + Vector2i(x, y))
 	found.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.distance_squared_to(found[0]) < b.distance_squared_to(found[0]))
 	return found
-
-func _open_ground() -> Vector2:
-	var middle := Vector2i(sim.position(sim.data.settlements.values()[0]).round())
-	for ring in range(4, 20):
-		for y in range(-ring, ring + 1):
-			for x in range(-ring, ring + 1):
-				var free := true
-				for down in range(-3, 4):
-					for right in range(-3, 4):
-						var cell := middle + Vector2i(x + right, y + down)
-						free = free and sim.can_move(Vector2(cell)) and sim._obstacle_radius(cell) <= 0.0 and not sim.footprint.has(cell)
-				if free:
-					return Vector2(middle + Vector2i(x, y))
-	return Vector2(middle)
-
-func _check(condition: bool, message: String) -> void:
-	print("  ", "ok   " if condition else "FAIL ", message)
-	_passed = _passed and condition

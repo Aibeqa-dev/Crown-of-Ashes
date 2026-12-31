@@ -78,9 +78,9 @@ func _run() -> void:
 	view.quiet = true
 	view._process(STEP)
 	_check(not damage.visible, "nothing is drawn over the prologue")
-	if not _failed:
+	if _passed:
 		print("BUILDING_DAMAGE_OK numbers, bar, repair, fire, fall, distance, wear, traps and language")
-	quit(int(_failed))
+	quit(0 if _passed else 1)
 
 func _start() -> void:
 	await _open()

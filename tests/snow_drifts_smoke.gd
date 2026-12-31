@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const Sim = preload("res://scripts/simulation.gd")
 const Drifts = preload("res://scripts/snow_drifts.gd")
@@ -16,10 +16,6 @@ var id: String
 var player: Dictionary
 var drift: Dictionary
 var view: Node3D
-var _passed := true
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	sim = Sim.new()
@@ -329,9 +325,3 @@ func _stage() -> String:
 func _set_phase(phase: float) -> void:
 	var day := floori(phase / Calendar.DAY_SECONDS)
 	sim.calendar_offset = phase + Calendar.weather_shift(day, sim.weather_seed()) - sim.clock
-
-func _check(condition: bool, message: String) -> void:
-	if not condition:
-		if _passed:
-			printerr("SNOW_DRIFTS_FAILED " + message)
-		_passed = false

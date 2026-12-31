@@ -17,9 +17,9 @@ func _run() -> void:
 	_check_missiles()
 	await _open()
 	_check_reduced()
-	if not _failed:
+	if _passed:
 		print("RAID_WARRIORS_VIEW_OK bodies, names, shield, aim, arrows, torches and reduced motion")
-	quit(int(_failed))
+	quit(0 if _passed else 1)
 
 func _arrive(kind: String) -> Dictionary:
 	frame.bandits[kind] = {"x": 3.0, "y": 0.0, "health": 80.0, "max_health": 80.0, "held_item": Warriors.KINDS[kind].weapon, "variant": kind,

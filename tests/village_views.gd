@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Draws a village by day, at night and in winter into PNG files, to look at it and to compare two versions.
 ## godot --path . --resolution 800x450 -s tests/village_views.gd -- --out=/some/folder [--only=day,night,winter,close,fire] [--quality=high]
 ## Without a video card a picture takes minutes. Add --time to print the length of a frame instead.
@@ -17,9 +17,6 @@ const VIEWS := {
 	"fire": [DAY * 2.0 + 290.0, 6.5, "campfire"],
 	"winter": [DAY * 7.0 + 12.0, 13.0, "house"],
 }
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	var out := ""

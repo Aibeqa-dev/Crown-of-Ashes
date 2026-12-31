@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks_strict.gd"
 
 ## Plays through a stand-in for Steam: two accounts in one process with a late and lossy connection.
 ## The real Steam client and the GodotSteam library are not involved.
@@ -141,9 +141,6 @@ var shared := {"accounts": {}, "lobbies": {}, "app": 0, "sent": 0, "loss": 0.05,
 var host: Node
 var guest: Node
 
-func _initialize() -> void:
-	call_deferred("_run")
-
 func _run() -> void:
 	shared.random.seed = 5
 	if not _free_names() or not _records() or not await _missing_steam():
@@ -268,9 +265,3 @@ func _until(condition: Callable, description: String) -> bool:
 	while not condition.call() and Time.get_ticks_msec() < deadline:
 		await process_frame
 	return _check(condition.call(), description)
-
-func _check(okay: bool, description: String) -> bool:
-	if not okay:
-		printerr("STEAM_LINK_FAILED ", description)
-		quit(1)
-	return okay

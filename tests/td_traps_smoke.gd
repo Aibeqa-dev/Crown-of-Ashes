@@ -1,15 +1,10 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const Sim = preload("res://scripts/simulation.gd")
 const Traps = preload("res://scripts/trap_system.gd")
 const Gate = preload("res://scripts/gate_defenses.gd")
 const Worlds = preload("res://tests/boss_worlds.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
-
-var failed := 0
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	var sim := Sim.new()
@@ -70,15 +65,10 @@ func _run() -> void:
 	var again := Sim.new()
 	_check(again.open(1848, path).is_empty() and is_equal_approx(float(again.data.buildings[gate].oil_ready_at), float(gate_record.oil_ready_at)),
 		"Fortification mechanism retains its cooldown")
-	if failed == 0:
+	if _passed:
 		print("TD_TRAPS_SMOKE_OK log splash and rearm, stake damage and slow, cauldron cost and cooldown")
-	quit(mini(failed, 1))
+	quit(0 if _passed else 1)
 
 func _add(sim: Sim, raid: Dictionary, id: String, at: Vector2) -> void:
 	sim.data.bandits[id] = {"variant": "", "raid_id": raid.id, "state": "advance", "health": 100.0, "max_health": 100.0,
 		"x": at.x, "y": at.y, "facing_x": 1.0, "facing_y": 0.0}
-
-func _check(condition: bool, message: String) -> void:
-	if not condition:
-		failed += 1
-		printerr("TD_TRAPS_FAILED ", message)

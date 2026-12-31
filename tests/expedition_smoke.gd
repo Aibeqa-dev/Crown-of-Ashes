@@ -1,13 +1,10 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const Sim = preload("res://scripts/simulation.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
 const TOKEN := "wildlands-cache-smoke-first"
 const GUEST_TOKEN := "wildlands-cache-smoke-second"
 var save_path := "user://wildlands-cache-smoke-%d.json" % Time.get_ticks_usec()
-
-func _initialize() -> void:
-	call_deferred("_run")
 
 func _run() -> void:
 	var passed := _verify()
@@ -119,8 +116,3 @@ func _verify() -> bool:
 func _stand(player: Dictionary, cell: Vector2i) -> void:
 	player.x = cell.x
 	player.y = cell.y
-
-func _check(condition: bool, message: String) -> bool:
-	if not condition:
-		printerr("WILDLANDS_CACHE_FAILED ", message)
-	return condition

@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const Network = preload("res://scripts/network_system.gd")
 const Sim = preload("res://scripts/simulation.gd")
@@ -20,9 +20,6 @@ var path := "user://team-settlement-%d.json" % Time.get_ticks_usec()
 var results := {}
 var ids := {}
 var frames := {}
-
-func _initialize() -> void:
-	call_deferred("_run")
 
 func _run() -> void:
 	if not await _shared_village() or not _migrate_old_villages() or not _rebuild_destroyed_center():

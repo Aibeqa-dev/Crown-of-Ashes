@@ -18,33 +18,33 @@ func _run() -> void:
 	for path in paths:
 		for suffix in ["", ".bak"]:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
-	if failed:
+	if not _passed:
 		quit(1)
 		return
 	print("RAID_WARRIORS_OK waves, shield, turning, torches, spoiled throws, arrows over fences, dodging, last bowman, whole raids, reload")
 	quit(0)
 
 func check_party() -> void:
-	check(Warriors.party(1).is_empty(), "the first raid has only ordinary raiders")
-	check(Warriors.party(2) == ["shieldman"] and Warriors.party(3) == ["shieldman", "arsonist"] and Warriors.party(4) == ["shieldman", "arsonist", "bowman"], "one new kind joins every raid")
+	_check(Warriors.party(1).is_empty(), "the first raid has only ordinary raiders")
+	_check(Warriors.party(2) == ["shieldman"] and Warriors.party(3) == ["shieldman", "arsonist"] and Warriors.party(4) == ["shieldman", "arsonist", "bowman"], "one new kind joins every raid")
 	for wave in range(1, 25):
 		for heroes in range(1, 6):
 			var size := RaidRules.group_size(wave, 1, heroes)
 			var variants := range(size).map(func(index: int) -> String: return RaidRules.warrior(wave, index, size).variant)
 			var hands := variants.filter(func(variant: String) -> bool: return variant in ["", "brute"]).size()
-			check(hands >= Engines.train(wave).size(), "raid %d against %d has a raider for every engine: %d" % [wave, heroes, hands])
-			check(variants.filter(Bosses.is_boss) == Bosses.leaders(wave), "all leaders of raid %d against %d" % [wave, heroes])
+			_check(hands >= Engines.train(wave).size(), "raid %d against %d has a raider for every engine: %d" % [wave, heroes, hands])
+			_check(variants.filter(Bosses.is_boss) == Bosses.leaders(wave), "all leaders of raid %d against %d" % [wave, heroes])
 			for kind in Warriors.party(wave):
-				check(kind in variants, "raid %d against %d brings the %s" % [wave, heroes, kind])
+				_check(kind in variants, "raid %d against %d brings the %s" % [wave, heroes, kind])
 	for kind: String in Warriors.KINDS:
-		check(ResourceLoader.exists("res://art/ash/people/%s.glb" % WorldAvatar.RAIDER_BODY.get(kind, kind)), kind + " has a body")
-		check(ResourceLoader.exists("res://art/ash/tools/%s.glb" % Warriors.KINDS[kind].weapon), kind + " has a weapon")
+		_check(ResourceLoader.exists("res://art/ash/people/%s.glb" % WorldAvatar.RAIDER_BODY.get(kind, kind)), kind + " has a body")
+		_check(ResourceLoader.exists("res://art/ash/tools/%s.glb" % Warriors.KINDS[kind].weapon), kind + " has a weapon")
 		for item: String in Warriors.KINDS[kind].loot:
-			check(item in Items.STORABLE, "%s drops a real item: %s" % [kind, item])
+			_check(item in Items.STORABLE, "%s drops a real item: %s" % [kind, item])
 	arrive(4)
-	check(sim.raid.summary().remaining == int(sim.data.first_raid.size), "new raiders take the places of ordinary ones")
+	_check(sim.raid.summary().remaining == int(sim.data.first_raid.size), "new raiders take the places of ordinary ones")
 	for id in members(sim):
-		check(not sim.data.bandits[id].has("crew") or not Warriors.is_special(sim.data.bandits[id].variant), "raiders with a trade do not push engines")
+		_check(not sim.data.bandits[id].has("crew") or not Warriors.is_special(sim.data.bandits[id].variant), "raiders with a trade do not push engines")
 
 func check_shield() -> void:
 	arrive(2)
@@ -60,23 +60,23 @@ func check_shield() -> void:
 		return [result, 1000.0 - float(foe.health)]
 	var front: Array = blow.call(Vector2.RIGHT, "stone_sword")
 	var back: Array = blow.call(Vector2.LEFT, "stone_sword")
-	check(front[0] == "bandit_blocked" and back[0] == "bandit_hit" and front[1] < back[1] * 0.2, "the shield stops a sword in front: %.1f and %.1f" % [front[1], back[1]])
+	_check(front[0] == "bandit_blocked" and back[0] == "bandit_hit" and front[1] < back[1] * 0.2, "the shield stops a sword in front: %.1f and %.1f" % [front[1], back[1]])
 	front = blow.call(Vector2.RIGHT * 4.0, "bow")
 	back = blow.call(Vector2.LEFT * 4.0, "bow")
-	check(front[0] == "bandit_blocked" and back[0] == "bandit_hit" and front[1] < back[1] * 0.2, "the shield stops arrows in front: %.1f and %.1f" % [front[1], back[1]])
-	check(blow.call(Vector2.DOWN, "stone_sword")[0] == "bandit_hit", "the side is open")
+	_check(front[0] == "bandit_blocked" and back[0] == "bandit_hit" and front[1] < back[1] * 0.2, "the shield stops arrows in front: %.1f and %.1f" % [front[1], back[1]])
+	_check(blow.call(Vector2.DOWN, "stone_sword")[0] == "bandit_hit", "the side is open")
 	foe.health = 1000.0
 	sim.raid.hit(id, 10.0, Sim.position(foe), true)
-	check(float(foe.health) == 990.0, "fire from below passes the shield")
+	_check(float(foe.health) == 990.0, "fire from below passes the shield")
 	sim.refresh_spatial()
 	blow.call(Vector2.RIGHT, "stone_sword")
 	sim.refresh_spatial()
-	check(sim.snapshot(village.id).bandits[id].get("blocked", false), "everybody sees the block")
+	_check(sim.snapshot(village.id).bandits[id].get("blocked", false), "everybody sees the block")
 	var xp := int(village.player.get("xp", 0))
 	foe.health = 1.0
 	move_to(village.player, Vector2(11, 0))
-	check(sim.attack_bandit(village.player, id, Vector2.RIGHT, "stone_sword") == "bandit_defeated", "he falls to a blow in the back")
-	check(int(village.player.xp) - xp >= sim.Heroes.XP.brute, "he is worth more than an ordinary raider")
+	_check(sim.attack_bandit(village.player, id, Vector2.RIGHT, "stone_sword") == "bandit_defeated", "he falls to a blow in the back")
+	_check(int(village.player.xp) - xp >= sim.Heroes.XP.brute, "he is worth more than an ordinary raider")
 
 func check_shield_turn() -> void:
 	arrive(2)
@@ -97,24 +97,24 @@ func check_shield_turn() -> void:
 		move_to(village.player, place + Vector2.from_angle(angle))
 		step()
 		open += int(not Warriors.blocks(sim, id, foe, Sim.position(village.player)))
-	check(open >= 12, "a single hero gets behind him, %d of 48 moments" % open)
+	_check(open >= 12, "a single hero gets behind him, %d of 48 moments" % open)
 	for _i in 24:
 		move_to(foe, place)
 		village.player.health = 100.0
 		step()
-	check(Warriors.blocks(sim, id, foe, Sim.position(village.player)), "he turns to a hero who stands still")
+	_check(Warriors.blocks(sim, id, foe, Sim.position(village.player)), "he turns to a hero who stands still")
 	village.player.health = 100.0
 	for _i in 24:
 		move_to(foe, place)
 		step()
-	check(float(village.player.health) < 100.0, "he strikes the hero before him")
+	_check(float(village.player.health) < 100.0, "he strikes the hero before him")
 
 func check_arsonist() -> void:
 	arrive(3)
 	var house := raise("house", Vector2i(3, -4))
 	var id := only("arsonist")
 	var foe: Dictionary = sim.data.bandits[id]
-	check(sim.storms.can_ignite(sim, house), "a wooden house can burn")
+	_check(sim.storms.can_ignite(sim, house), "a wooden house can burn")
 	# The hero stands in his way, but he does not stop for a fight.
 	sim.intents[village.id].grace_until = 0.0
 	move_to(foe, Vector2(16, -4))
@@ -127,9 +127,9 @@ func check_arsonist() -> void:
 		warned = warned or foe.has("aim")
 		if sim.data.buildings[house].has("burning"):
 			break
-	check(warned and sim.data.buildings[house].has("burning"), "he sets the house on fire after a warning")
-	check(float(village.player.health) == 100.0, "he runs past the hero")
-	check(float(sim.data.buildings[house].hp) < full and foe.held_item == Warriors.KNIFE, "the torch hurts the house and is gone")
+	_check(warned and sim.data.buildings[house].has("burning"), "he sets the house on fire after a warning")
+	_check(float(village.player.health) == 100.0, "he runs past the hero")
+	_check(float(sim.data.buildings[house].hp) < full and foe.held_item == Warriors.KNIFE, "the torch hurts the house and is gone")
 	# A second house, behind a fence.
 	arrive(3)
 	house = raise("house", Vector2i(1, 2))
@@ -142,7 +142,7 @@ func check_arsonist() -> void:
 		step()
 		if sim.data.buildings.get(house, {}).has("burning"):
 			break
-	check(sim.data.buildings.get(house, {}).has("burning") and Sim.position(foe).y > 5.0, "he throws over the fence")
+	_check(sim.data.buildings.get(house, {}).has("burning") and Sim.position(foe).y > 5.0, "he throws over the fence")
 
 func check_arsonist_stopped() -> void:
 	arrive(3)
@@ -156,13 +156,13 @@ func check_arsonist_stopped() -> void:
 		step()
 		if foe.has("aim"):
 			break
-	check(foe.has("aim"), "he winds up")
+	_check(foe.has("aim"), "he winds up")
 	sim.raid.hit(id, 5.0, Sim.position(foe) + Vector2(1, 0), true)
 	for _i in 6:
 		step()
-	check(sim.data.first_raid.get("missiles", []).is_empty() and not sim.data.buildings[house].has("burning"), "a blow spoils the throw")
+	_check(sim.data.first_raid.get("missiles", []).is_empty() and not sim.data.buildings[house].has("burning"), "a blow spoils the throw")
 	sim.raid.hit(id, 100000.0, Sim.position(foe), true)
-	check(sim.data.first_raid.state == "completed" and not sim.data.first_raid.has("missiles"), "his death ends the raid")
+	_check(sim.data.first_raid.state == "completed" and not sim.data.first_raid.has("missiles"), "his death ends the raid")
 
 func check_bowman() -> void:
 	arrive(4)
@@ -179,13 +179,13 @@ func check_bowman() -> void:
 		if not sim.data.first_raid.get("missiles", []).is_empty():
 			shot = sim.data.first_raid.missiles[0]
 			break
-	check(not shot.is_empty() and shot.high, "he shoots over a closed fence")
+	_check(not shot.is_empty() and shot.high, "he shoots over a closed fence")
 	if shot.is_empty():
 		return
-	check(float(village.player.health) == 100.0, "the arrow needs time")
+	_check(float(village.player.health) == 100.0, "the arrow needs time")
 	for _i in 14:
 		step()
-	check(float(village.player.health) < 100.0, "whoever stands still is hit")
+	_check(float(village.player.health) < 100.0, "whoever stands still is hit")
 	for _i in 60:
 		step()
 		if not sim.data.first_raid.get("missiles", []).is_empty():
@@ -194,20 +194,20 @@ func check_bowman() -> void:
 	move_to(village.player, stand + Vector2(1.5, 0))
 	for _i in 10:
 		step()
-	check(float(village.player.health) == 100.0, "a step aside saves from the arrow")
+	_check(float(village.player.health) == 100.0, "a step aside saves from the arrow")
 	# Close by he gives way.
 	move_to(foe, Vector2(0, 14))
 	hero_at(Vector2(0, 12.5))
 	foe.retreat_at = 0.0
 	for _i in 8:
 		step()
-	check(Sim.position(foe).distance_to(Sim.position(village.player)) > 2.5, "he steps back from a hero who comes close")
+	_check(Sim.position(foe).distance_to(Sim.position(village.player)) > 2.5, "he steps back from a hero who comes close")
 
 func check_bowman_line() -> void:
 	arrive(4)
 	var house := raise("house", Vector2i(10, 0))
-	check(not Warriors.line(sim, Vector2(7, 0), Vector2(14, 0)).clear, "no shots through a house")
-	check(Warriors.line(sim, Vector2(7, -4), Vector2(14, -4)).clear and not house.is_empty(), "a free line is a flat shot")
+	_check(not Warriors.line(sim, Vector2(7, 0), Vector2(14, 0)).clear, "no shots through a house")
+	_check(Warriors.line(sim, Vector2(7, -4), Vector2(14, -4)).clear and not house.is_empty(), "a free line is a flat shot")
 	var id := only("bowman")
 	add_companion()
 	var foe: Dictionary = sim.data.bandits[id]
@@ -217,7 +217,7 @@ func check_bowman_line() -> void:
 	var walls := fences()
 	for _i in 160:
 		step()
-	check(fences() == walls and foe.held_item == "bow", "he leaves the fence to the others")
+	_check(fences() == walls and foe.held_item == "bow", "he leaves the fence to the others")
 
 func check_last_bowman() -> void:
 	arrive(4)
@@ -227,7 +227,7 @@ func check_last_bowman() -> void:
 	var before := float(altar.hp)
 	for _i in 400:
 		step()
-	check(float(altar.hp) < before and sim.data.bandits.get(id, {}).get("held_item", Warriors.KNIFE) == Warriors.KNIFE, "the last bowman takes the knife, so the raid cannot hang")
+	_check(float(altar.hp) < before and sim.data.bandits.get(id, {}).get("held_item", Warriors.KNIFE) == Warriors.KNIFE, "the last bowman takes the knife, so the raid cannot hang")
 
 ## Whole raids run against a village without defenders and always come to an end.
 func check_whole_raid() -> void:
@@ -238,10 +238,10 @@ func check_whole_raid() -> void:
 		sim.data.first_raid.wave = wave
 		begin_raid(sim)
 		sim.clock += 1.0
-		check(sim.raid.summary().engines.size() == Engines.train(wave).size(), "all engines of raid %d have come" % wave)
+		_check(sim.raid.summary().engines.size() == Engines.train(wave).size(), "all engines of raid %d have come" % wave)
 		var kinds := members(sim).map(func(id: String) -> String: return sim.data.bandits[id].variant).filter(Warriors.is_special)
 		var room := int(sim.data.first_raid.size) - Bosses.leaders(wave).size() - Engines.train(wave).size()
-		check(kinds == Warriors.party(wave, room), "raid %d brings its new raiders" % wave)
+		_check(kinds == Warriors.party(wave, room), "raid %d brings its new raiders" % wave)
 		raise("house", Vector2i(3, -4))
 		wall_in()
 		move_to(village.player, Vector2(60, 0))
@@ -250,7 +250,7 @@ func check_whole_raid() -> void:
 		while sim.data.first_raid.state == "active" and steps < 4000:
 			step()
 			steps += 1
-		check(sim.data.first_raid.state == "completed", "raid %d ends after %d steps" % [wave, steps])
+		_check(sim.data.first_raid.state == "completed", "raid %d ends after %d steps" % [wave, steps])
 		print("  raid %d: %d steps, %.2f ms each" % [wave, steps, float(Time.get_ticks_msec() - started) / steps])
 
 func check_missiles_reload() -> void:
@@ -258,15 +258,15 @@ func check_missiles_reload() -> void:
 	only("bowman")
 	sim.data.first_raid.missiles = [{"id": "x", "kind": "arrow", "from": [9.0, 9.0], "to": [3.0, 3.0], "at": sim.clock + 0.5, "flight": 0.6, "power": 12.0, "high": false}]
 	sim.refresh_spatial()
-	check(sim.snapshot(village.id).raid.missiles.size() == 1, "every player learns about arrows")
-	check(sim.save() == OK, "save with an arrow in the air")
+	_check(sim.snapshot(village.id).raid.missiles.size() == 1, "every player learns about arrows")
+	_check(sim.save() == OK, "save with an arrow in the air")
 	var again := Sim.new()
-	check(again.open(0, village.path).is_empty(), "reload with an arrow in the air")
+	_check(again.open(0, village.path).is_empty(), "reload with an arrow in the air")
 	again.login(1, KEY, "Алёна")
 	for _i in 8:
 		again.clock += RaidRules.SIM_STEP
 		again.raid.advance(RaidRules.SIM_STEP)
-	check(again.data.first_raid.missiles.is_empty() and again.raid.living_ids(again, again.data.first_raid.id).any(func(id: String) -> bool: return again.data.bandits[id].variant == "bowman"), "arrows and new raiders survive a reload")
+	_check(again.data.first_raid.missiles.is_empty() and again.raid.living_ids(again, again.data.first_raid.id).any(func(id: String) -> bool: return again.data.bandits[id].variant == "bowman"), "arrows and new raiders survive a reload")
 
 ## Leaves one raider of this kind.
 func only(kind: String) -> String:
@@ -276,7 +276,7 @@ func only(kind: String) -> String:
 			found = id
 		else:
 			sim.data.bandits.erase(id)
-	check(not found.is_empty(), kind + " comes with the raid")
+	_check(not found.is_empty(), kind + " comes with the raid")
 	return found
 
 ## Somebody far away, so that the bowman is not the last one.

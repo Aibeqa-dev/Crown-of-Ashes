@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const Client = preload("res://Client.tscn")
 const Network = preload("res://scripts/network_system.gd")
@@ -26,9 +26,6 @@ var owner: String
 var player: Dictionary
 var resident_id: String
 var feedback := ""
-
-func _initialize() -> void:
-	call_deferred("_run")
 
 func _run() -> void:
 	session = Network.new()

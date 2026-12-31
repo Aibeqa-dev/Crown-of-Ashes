@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks_aloud.gd"
 ## The first minute of a new hero: the rules on the server, without a window.
 ## godot --headless --path . -s tests/prologue_smoke.gd
 
@@ -9,11 +9,7 @@ const Avatar = preload("res://scripts/world_avatar_3d.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
 const STEP := 0.05
 
-var _passed := true
 var _paths: Array[String] = []
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	_check_sleep()
@@ -25,8 +21,7 @@ func _run() -> void:
 	for path in _paths:
 		for suffix in ["", ".bak"]:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
-	print("PROLOGUE_OK" if _passed else "PROLOGUE_FAILED")
-	quit(0 if _passed else 1)
+	_finish()
 
 func _check_sleep() -> void:
 	var sim := _world()
@@ -167,8 +162,3 @@ func _run_for(sim: Sim, seconds: float, moves := {}) -> void:
 		for peer: int in moves:
 			sim.input_for(peer, moves[peer], false, false)
 		sim.advance(STEP)
-
-func _check(condition: bool, message: String) -> bool:
-	print("  ", "ok   " if condition else "FAIL ", message)
-	_passed = _passed and condition
-	return condition

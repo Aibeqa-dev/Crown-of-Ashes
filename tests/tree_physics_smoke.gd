@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks_aloud.gd"
 ## godot --headless --path . -s tests/tree_physics_smoke.gd
 
 const Sim = preload("res://scripts/simulation.gd")
@@ -16,7 +16,6 @@ var id: String
 var friend: String
 var player: Dictionary
 var mate: Dictionary
-var _passed := true
 
 func _initialize() -> void:
 	_check_break()
@@ -35,8 +34,7 @@ func _initialize() -> void:
 	_check_pieces()
 	_check_careful()
 	_check_wind()
-	print("TREE_PHYSICS_OK" if _passed else "TREE_PHYSICS_FAILED")
-	quit(0 if _passed else 1)
+	_finish()
 
 func _fall(cell: Vector2i, angle: float, walls: Array, step: float, ground := Callable()) -> Trunk:
 	var trunk := Trunk.new()
@@ -278,7 +276,5 @@ func _clear(cell: Vector2i) -> void:
 			if spot != cell and not kind.is_empty():
 				sim.data.deposits[Sim.cell_key(spot)] = {"x": spot.x, "y": spot.y, "kind": kind, "left": 0, "regrow_at": sim.clock + 9999.0}
 
-func _check(condition: bool, message: String) -> void:
-	if not condition or message not in QUIET:
-		print("  ", "ok   " if condition else "FAIL ", message)
-	_passed = _passed and condition
+func _check(okay: bool, what: String) -> bool:
+	return okay if okay and what in QUIET else super(okay, what)

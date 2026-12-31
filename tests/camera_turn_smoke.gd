@@ -1,13 +1,10 @@
-extends SceneTree
+extends "res://tests/checks_strict.gd"
 ## Turns the camera with the held wheel button and checks that walking, aiming and selection follow the new view.
 
 const Main = preload("res://Game3D.tscn")
 
 var client: Node
 var view: Node3D
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	var main := Main.instantiate()
@@ -155,9 +152,3 @@ func _wait_for(predicate: Callable, label: String) -> bool:
 			return true
 		await create_timer(0.04).timeout
 	return _check(false, label)
-
-func _check(condition: bool, label: String) -> bool:
-	if not condition:
-		printerr("CAMERA_TURN_FAILED ", label)
-		quit(1)
-	return condition

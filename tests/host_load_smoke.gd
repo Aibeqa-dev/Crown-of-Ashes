@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks_strict.gd"
 ## Work that used to stop the host now runs aside or in turns, and gives the same results as before.
 
 const Sim = preload("res://scripts/simulation.gd")
@@ -14,9 +14,6 @@ var sim: RefCounted
 var path := "user://host-load-%s.json" % Time.get_ticks_usec()
 var ids: Array[String] = []
 
-func _initialize() -> void:
-	_run.call_deferred()
-
 func _run() -> void:
 	var passed: bool = _new_world() and await _land_stays() and _shared_snapshots() and await _yards_aside() \
 		and await _paths_aside() and await _ground_aside() and await _saves_aside()
@@ -30,7 +27,7 @@ func _run() -> void:
 
 func _new_world() -> bool:
 	sim = Sim.new()
-	if not check(sim.open(SEED, path).is_empty(), "open the world"):
+	if not _check(sim.open(SEED, path).is_empty(), "open the world"):
 		return false
 	for peer in 3:
 		ids.append(sim.login(peer + 1, "load-qa-%d" % peer, "Игрок %d" % (peer + 1)))
@@ -38,7 +35,7 @@ func _new_world() -> bool:
 	for index in kinds.size():
 		var cell := Vector2i(index % 3, index / 3) * 7 - Vector2i(7, 7)
 		var id: String = sim.place_building(sim.settlement_owner(ids[0]), kinds[index], cell, {}, 0, ids[index % 3])
-		if not check(not id.is_empty(), "place %s" % kinds[index]):
+		if not _check(not id.is_empty(), "place %s" % kinds[index]):
 			return false
 		sim.data.buildings[id].progress = 100.0
 		sim.building_finished(sim.data.buildings[id])
@@ -50,13 +47,13 @@ func _land_stays() -> bool:
 	var first: Vector2i = land.chunk_coord(bounds.position)
 	var last: Vector2i = land.chunk_coord(bounds.end - Vector2i.ONE)
 	var count := (last.x - first.x + 1) * (last.y - first.y + 1)
-	if not check(count <= World.CHUNK_CACHE_LIMIT, "all %d chunks fit in memory" % count):
+	if not _check(count <= World.CHUNK_CACHE_LIMIT, "all %d chunks fit in memory" % count):
 		return false
 	if not await until(func() -> bool: return WorkerThreadPool.is_task_completed(land._survey.job), "survey the land"):
 		return false
 	var plain := World.new(land._world_seed, land.layout_revision)
 	for chunk: Vector2i in [first, last, Vector2i.ZERO]:
-		if not check(land.get_chunk(chunk) == plain.get_chunk(chunk), "chunk %s is the same as without the worker" % chunk):
+		if not _check(land.get_chunk(chunk) == plain.get_chunk(chunk), "chunk %s is the same as without the worker" % chunk):
 			return false
 	return true
 
@@ -65,7 +62,7 @@ func _shared_snapshots() -> bool:
 	var shared := {}
 	for id in ids:
 		var alone: Dictionary = sim.snapshot(id)
-		if not check(sim.snapshot(id, shared) == alone, "a shared snapshot equals one made alone"):
+		if not _check(sim.snapshot(id, shared) == alone, "a shared snapshot equals one made alone"):
 			return false
 	return true
 
@@ -79,12 +76,12 @@ func _yards_aside() -> bool:
 	aside.in_background = true
 	aside.touch()
 	aside.refresh(sim.data.buildings, sim._landmark_cells)
-	if not check(aside._job >= 0, "the yards go to the worker"):
+	if not _check(aside._job >= 0, "the yards go to the worker"):
 		return false
 	return await until(func() -> bool:
 		aside.refresh(sim.data.buildings, sim._landmark_cells)
 		return aside._job < 0, "furnish the yards") \
-		and check(aside.plan == plain.plan and aside.solid == plain.solid, "the worker furnishes the yards the same way")
+		and _check(aside.plan == plain.plan and aside.solid == plain.solid, "the worker furnishes the yards the same way")
 
 func _paths_aside() -> bool:
 	var plain := VillageGround.new()
@@ -92,7 +89,7 @@ func _paths_aside() -> bool:
 	var aside := VillageGround.new()
 	aside.survey_later(sim.world, sim.data.buildings)
 	return await until(aside.take_survey, "find the paths") \
-		and check(not plain.paths.is_empty() and aside.paths == plain.paths and aside._yards == plain._yards, "the worker finds the same paths")
+		and _check(not plain.paths.is_empty() and aside.paths == plain.paths and aside._yards == plain._yards, "the worker finds the same paths")
 
 func _ground_aside() -> bool:
 	var grounds: Array[Node3D] = []
@@ -108,17 +105,17 @@ func _ground_aside() -> bool:
 	grounds[0].set_footprints(occupied)
 	var told := [0]
 	grounds[1].renewed.connect(func() -> void: told[0] += 1)
-	if not check(not grounds[1].set_footprints(occupied, true), "the ground is not ready at once"):
+	if not _check(not grounds[1].set_footprints(occupied, true), "the ground is not ready at once"):
 		return false
 	if not await until(func() -> bool:
 			return grounds[1]._stale.is_empty() and grounds[1]._job_id < 0, "shape the ground"):
 		return false
-	if not check(told[0] > 0, "the ground tells that it has changed"):
+	if not _check(told[0] > 0, "the ground tells that it has changed"):
 		return false
 	for x in range(-24, 25):
 		for y in range(-24, 25):
 			var point := Vector2(x, y) * 0.5
-			if not check(is_equal_approx(grounds[0].height_at(point), grounds[1].height_at(point)), "the same height at %s" % point):
+			if not _check(is_equal_approx(grounds[0].height_at(point), grounds[1].height_at(point)), "the same height at %s" % point):
 				return false
 	for ground in grounds:
 		ground.queue_free()
@@ -134,24 +131,18 @@ func _saves_aside() -> bool:
 			sim._watch_writing()
 			return sim._writing == null, "write the world"):
 		return false
-	if not check(float(Saves.load_world(path).data.players[ids[1]].health) == 61.0, "the file holds the moment of the save"):
+	if not _check(float(Saves.load_world(path).data.players[ids[1]].health) == 61.0, "the file holds the moment of the save"):
 		return false
 	# A save on the way out waits for the one that is running, and the last state wins.
 	sim.save_soon()
 	player.health = 33.0
-	return check(sim.save() == OK and sim._writing == null, "save at once") \
-		and check(float(Saves.load_world(path).data.players[ids[1]].health) == 33.0, "the last state stays in the file")
+	return _check(sim.save() == OK and sim._writing == null, "save at once") \
+		and _check(float(Saves.load_world(path).data.players[ids[1]].health) == 33.0, "the last state stays in the file")
 
 func until(ready: Callable, goal: String) -> bool:
 	var limit := Time.get_ticks_msec() + PATIENCE_MS
 	while not ready.call():
 		if Time.get_ticks_msec() > limit:
-			return check(false, goal)
+			return _check(false, goal)
 		await process_frame
 	return true
-
-func check(condition: bool, message: String) -> bool:
-	if not condition:
-		printerr("HOST_LOAD_FAILED ", message)
-		quit(1)
-	return condition

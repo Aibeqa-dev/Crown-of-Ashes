@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## No script of the game keeps a variable, a constant, a parameter or a signal that nothing reads.
 ## Godot only tells about them inside the editor, so here its warnings count as errors.
 
@@ -6,9 +6,6 @@ const FOLDERS := ["res://scripts", "res://art", "res://data", "res://GraphicsOve
 const WARNINGS := ["unused_variable", "unused_local_constant", "unused_private_class_variable", "unused_parameter", "unused_signal",
 	"unreachable_code", "unreachable_pattern", "standalone_expression"]
 const ERROR := 2
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	for warning: String in WARNINGS:

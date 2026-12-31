@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Pictures of the dark edge of the known land: a fresh world, a few steps and the way back.
 ## godot --path . --resolution 960x540 -s tests/fog_edge_view.gd -- --out=/folder [--quality=high]   (needs a window)
 
@@ -12,9 +12,6 @@ var _sim: Sim
 var _hero: String
 var _view: Node3D
 var _out := ""
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	var quality := "high"

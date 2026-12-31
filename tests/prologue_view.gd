@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks_aloud.gd"
 ## A new player from the first second: the question, the hero who gets up, the shorts and the whole training.
 ## The player here is a robot that knows nothing. It walks to the mark, presses the framed button and the keys on the card.
 ## godot --path . --fixed-fps 30 -s tests/prologue_view.gd -- [--out=/folder] [--film] [--lang=en] [--decline] [--seed=1848] [--until=axe] [--only=03,08] [--effects=medium]   (needs a window)
@@ -18,10 +18,6 @@ var sim: RefCounted
 var held := {}
 var filmed := 0
 var frames := 0
-var _passed := true
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	for argument in OS.get_cmdline_user_args():
@@ -86,8 +82,7 @@ func _run() -> void:
 	await _pass(30)
 	await _shoot("99-konec")
 	_release()
-	print("PROLOGUE_VIEW_OK" if _passed else "PROLOGUE_VIEW_FAILED")
-	quit(0 if _passed else 1)
+	_finish()
 
 # Does what the card says until the task changes.
 func _play(step: String) -> void:
@@ -251,8 +246,3 @@ func _shoot(id: String) -> void:
 
 func _say(russian: String, english: String) -> String:
 	return english if options.get("lang", "ru") == "en" else russian
-
-func _check(condition: bool, message: String) -> bool:
-	print("  ", "ok   " if condition else "FAIL ", message)
-	_passed = _passed and condition
-	return condition

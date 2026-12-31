@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Raid size follows the wave and number of heroes, while the calendar controls the army label.
 ## godot --headless --path . -s tests/raid_size_smoke.gd
 
@@ -8,11 +8,7 @@ const Calendar = preload("res://scripts/game_calendar.gd")
 const ClanUi = preload("res://scripts/clan_ui.gd")
 const Worlds = preload("res://tests/boss_worlds.gd")
 
-var failed := 0
 var path := "user://raid-size-%s.json" % Time.get_ticks_usec()
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	_check_numbers()
@@ -21,9 +17,9 @@ func _run() -> void:
 	_check_reload()
 	for suffix in ["", ".bak"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
-	if failed == 0:
+	if _passed:
 		print("RAID_SIZE_SMOKE_OK expanding headcounts, two days between raids, reinforcements, a friend who joins, reload")
-	quit(mini(failed, 1))
+	quit(0 if _passed else 1)
 
 func _check_numbers() -> void:
 	for heroes in range(1, 6):
@@ -114,8 +110,3 @@ func _begin(heroes: int) -> Sim:
 
 func _login(sim: Sim, session: int) -> String:
 	return sim.login(session, str(session).repeat(48), "Герой %d" % session)
-
-func _check(passed: bool, label: String) -> void:
-	if not passed:
-		failed += 1
-		printerr("RAID_SIZE_SMOKE_FAILED ", label)

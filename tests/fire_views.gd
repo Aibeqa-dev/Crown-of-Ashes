@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Draws every fire of the game into PNG files: campfire, bonfire, standing torch and the braziers of a shrine.
 ## The fires on the left stood before the player came, the ones on the right were built before the player's eyes.
 ## godot --path . -s tests/fire_views.gd -- --out=/some/folder [--only=noon,evening,night] [--quality=high] [--shrine] [--kinds=floor_torch]   (needs a window)
@@ -13,9 +13,6 @@ const DAY := Calendar.DAY_SECONDS
 const HOURS := {"noon": DAY * 2.0 + 40.0, "evening": DAY * 2.0 + 175.0, "night": DAY * 2.0 + 290.0}
 const FIRES := ["campfire", "bonfire", "floor_torch"]
 const ZOOM := 3.6
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	var out := ""

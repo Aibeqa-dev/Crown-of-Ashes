@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Where the changes of 0.1.21 meet: trenches and the worker threads of the host, trenches and the run of a raid.
 ## godot --headless --path . --script res://tests/build_0_1_21_smoke.gd
 
@@ -20,11 +20,7 @@ const PATIENCE_MS := 20000
 var sim: Sim
 var hero: String
 var middle := Vector2.ZERO
-var _failed := false
 var _path := "user://build-0-1-21-%d.json" % Time.get_ticks_usec()
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	_begin(1)
@@ -39,9 +35,9 @@ func _run() -> void:
 	sim.save()
 	for suffix in ["", ".bak"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(_path + suffix))
-	if not _failed:
+	if _passed:
 		print("BUILD_0_1_21_SMOKE_OK land, yards, paths and ground on worker threads know the trenches, raids run through a far moat")
-	quit(int(_failed))
+	quit(0 if _passed else 1)
 
 func _begin(wave: int) -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(_path))
@@ -125,7 +121,7 @@ func _check_paths() -> void:
 	var dry := VillageGround.new()
 	dry.survey(sim.world, sim.data.buildings)
 	_check(not dry.paths.is_empty(), "the village has paths")
-	if _failed:
+	if not _passed:
 		return
 	var cells: Array[Vector2i] = []
 	for path in dry.paths:
@@ -261,8 +257,3 @@ func _until(ready: Callable, goal: String) -> void:
 			_check(false, goal)
 			return
 		await process_frame
-
-func _check(value: bool, what: String) -> void:
-	if not value:
-		_failed = true
-		printerr("BUILD_0_1_21_SMOKE_FAILED ", what)

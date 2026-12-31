@@ -1,15 +1,10 @@
-extends SceneTree
+extends "res://tests/checks_strict.gd"
 
 const Sim = preload("res://scripts/simulation.gd")
 const Wildlife = preload("res://scripts/wildlife_system.gd")
 const Species = preload("res://scripts/wildlife_catalog.gd")
 const SEED := 742190
 const PROFILE := "wildlife-smoke-profile"
-
-
-func _initialize() -> void:
-	call_deferred("_run")
-
 
 func _run() -> void:
 	var base := "user://wildlife-smoke-%d" % Time.get_ticks_usec()
@@ -122,10 +117,3 @@ func _loot_valid(sim: RefCounted, group: String, species: String) -> bool:
 		if quantity < limits.x or quantity > limits.y:
 			return false
 	return true
-
-
-func _check(condition: bool, description: String) -> bool:
-	if not condition:
-		printerr("WILDLIFE_SMOKE_FAILED: " + description)
-		quit(1)
-	return condition

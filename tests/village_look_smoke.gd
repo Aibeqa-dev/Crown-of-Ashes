@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## The trodden ground, the smoke, the windows and the flames of a village.
 
 const Sim = preload("res://scripts/simulation.gd")
@@ -11,11 +11,6 @@ const Calendar = preload("res://scripts/game_calendar.gd")
 const NIGHT := Calendar.DAY_SECONDS * 2.0 + 290.0
 const NOON := Calendar.DAY_SECONDS * 2.0 + 40.0
 const DRAW_LIMIT_MSEC := 250.0
-
-var _passed := true
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	var sim := Sim.new()
@@ -150,8 +145,3 @@ func _show(view: Node3D, frame: Dictionary, moment: float) -> void:
 	frame.calendar_time = moment
 	view.set_snapshot(frame.duplicate(true), "")
 	view._process(0.02)
-
-func _check(condition: bool, message: String) -> void:
-	if not condition and _passed:
-		_passed = false
-		printerr("VILLAGE_LOOK_FAILED ", message)

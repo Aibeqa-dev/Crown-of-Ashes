@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Nobody climbs out of the water onto a bridge. Heroes swim below it and enter it from the bank, raiders do too.
 ## godot --headless --path . --script res://tests/bridge_water_smoke.gd
 
@@ -16,22 +16,18 @@ var site_id: String
 var site: Dictionary
 ## The river side of a lane in the middle of the deck: water, the lanes of the deck, water.
 var lane: Array[Vector2i] = []
-var _failed := false
 var _path := "user://bridge-water-%d.json" % Time.get_ticks_usec()
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	_begin()
 	for check: Callable in [_check_swim, _check_bank, _check_jump, _check_winter, _check_raiders, _check_mending, _check_save]:
-		if not _failed:
+		if _passed:
 			check.call()
 	for suffix in ["", ".bak"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(_path + suffix))
-	if not _failed:
+	if _passed:
 		print("BRIDGE_WATER_SMOKE_OK swim below, bank, jump, ice, raiders, mending, save")
-	quit(int(_failed))
+	quit(0 if _passed else 1)
 
 func _check_swim() -> void:
 	for reverse: bool in [false, true]:
@@ -175,8 +171,3 @@ func _put(cell: Vector2i) -> void:
 func _look() -> Dictionary:
 	sim.refresh_spatial()
 	return sim.snapshot(hero)
-
-func _check(value: bool, what: String) -> void:
-	if not value and not _failed:
-		_failed = true
-		printerr("BRIDGE_WATER_SMOKE_FAILED ", what)

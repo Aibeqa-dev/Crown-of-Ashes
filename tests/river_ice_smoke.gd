@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Winter ice: crossing, cracks under a crowd, the fall, raiders on the ice, refreezing, the thaw and the view.
 
 const Sim = preload("res://scripts/simulation.gd")
@@ -20,10 +20,6 @@ var near := Vector2i.ZERO
 var far := Vector2i.ZERO
 var ahead := Vector2i.ZERO
 var middle := Vector2.ZERO
-var _passed := true
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	_check_calendar()
@@ -333,10 +329,3 @@ func _check_view(quality: String) -> void:
 func _show(view: Node3D) -> void:
 	sim.refresh_spatial()
 	view.set_snapshot(sim.snapshot(ids[0]), ids[0])
-
-func _check(ok: bool, label: String) -> void:
-	if not ok and _passed:
-		_passed = false
-		printerr("RIVER_ICE_FAILED ", label)
-	elif not ok:
-		printerr("  also: ", label)

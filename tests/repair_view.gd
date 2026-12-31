@@ -1,27 +1,11 @@
-extends "res://tests/pickup_view.gd"
+extends "res://tests/two_games.gd"
 ## Two whole games side by side over ENet: the guest sees the price of a repair, pays it and hears why the work stops.
 ## godot --path . --fixed-fps 30 -s tests/repair_view.gd -- --port=24751 [--out=/folder] [--size=1280x760]   (needs a window)
 
 func _run() -> void:
-	for argument in OS.get_cmdline_user_args():
-		var parts := argument.trim_prefix("--").split("=", true, 1)
-		options[parts[0]] = parts[1] if parts.size() > 1 else ""
-	if options.has("size"):
-		extent = Vector2i(int(options.size.get_slice("x", 0)), int(options.size.get_slice("x", 1)))
-	if options.has("out"):
-		DirAccess.make_dir_recursive_absolute(options.out)
-	var port := int(options.get("port", "24751"))
-	host = _game("Host")
-	guest = _game("Guest")
-	_check(host.session.host_named("Ремонт", "127.0.0.1", port, "Алёна", HOST_KEY, {}, "user://repair-view-%d.json" % Time.get_ticks_usec()).is_empty()
-		and host.session.confirm_host_start(), "open the world")
-	_check(guest.session.connect_to("127.0.0.1", port, "Ярослав", GUEST_KEY) == OK, "join it")
-	await _until(func() -> bool: return guest.session.lobby_state.get("started", false), "the room is open")
-	guest.session.enter_running_world()
-	if not await _until(func() -> bool: return not guest.client.frame.is_empty() and not host.client.frame.is_empty(), "both play"):
+	if not await _start("Ремонт", "repair-view", 24751):
 		_finish()
 		return
-	sim = host.session.simulation
 	Village.settle(sim, host.client.own_id, 0.0, {"log": 6})
 	sim.calendar_offset = 30.0 - sim.clock
 	for record: Dictionary in sim.data.buildings.values():
@@ -36,11 +20,7 @@ func _run() -> void:
 	_place(guest, middle + Vector2(0.0, 1.0))
 	var bag: Array = sim.data.players[client.own_id].bag
 	bag.assign(Pack.new_bag())
-	for game in [host, guest]:
-		game.client.settings_view.hide()
-		game.client.view.zoom_by(1.6)
-		if not game.client.panel.is_empty():
-			game.client.toggle_panel("")
+	_clear_screens(1.6)
 	await _until(func() -> bool: return client.frame.buildings.has(id) and client.view._entities.has("buildings:" + id), "the guest sees the fence")
 	await _pass(25)
 	client._open_building_use(id)
@@ -66,8 +46,7 @@ func _run() -> void:
 		func(side: Dictionary) -> bool: return float(side.buildings[id].hp) == 260.0), "both players see the mended fence")
 	await _pass(8)
 	_check("Ремонт ·" not in client.hud.interaction_status.text, "and there is no price any more")
-	print("REPAIR_VIEW_OK" if _passed else "REPAIR_VIEW_FAILED")
-	quit(0 if _passed else 1)
+	_finish()
 
 func _repair_button(client: Node) -> Button:
 	for button: Button in client.hud.interaction_actions.get_children():

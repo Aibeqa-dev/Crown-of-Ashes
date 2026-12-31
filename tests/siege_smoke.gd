@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks_strict.gd"
 
 const Network = preload("res://scripts/network_system.gd")
 const Sim = preload("res://scripts/simulation.gd")
@@ -27,9 +27,6 @@ var guard: Node
 var defending_owner: String
 var archer: Dictionary
 var defender: Dictionary
-
-func _initialize() -> void:
-	call_deferred("_run")
 
 func _run() -> void:
 	if not await _start_world() or not await _swords_and_repair():
@@ -307,12 +304,6 @@ func _wait_for(condition: Callable, message: String) -> bool:
 	while not condition.call() and Time.get_ticks_msec() < deadline:
 		await process_frame
 	return _check(condition.call(), message)
-
-func _check(condition: bool, message: String) -> bool:
-	if not condition:
-		printerr("SIEGE_SMOKE_FAILED ", message)
-		quit(1)
-	return condition
 
 func _stand(actor: Dictionary, point: Vector2) -> void:
 	actor.x = point.x

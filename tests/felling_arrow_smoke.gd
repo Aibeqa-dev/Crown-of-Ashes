@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks_aloud.gd"
 ## The arrow beside a tree stays in sight on slopes and hilltops, whichever way the tree falls and however low its branches hang.
 ## Needs a window: godot --path . --resolution 480x360 -s tests/felling_arrow_smoke.gd [-- --out=/some/folder]
 
@@ -15,10 +15,6 @@ const ENOUGH := 0.6
 var view: Node3D
 var world: RefCounted
 var out := ""
-var _passed := true
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	for argument in OS.get_cmdline_user_args():
@@ -35,11 +31,10 @@ func _run() -> void:
 	view._terrain.set_hills(hills)
 	view._surface_revision += 1
 	var trees := sloping_trees()
-	check(trees.size() == TREES, "find trees on slopes")
+	_check(trees.size() == TREES, "find trees on slopes")
 	for tree: Array in trees:
 		await look(tree[1], tree[0])
-	print("FELLING_ARROW_SMOKE_OK" if _passed else "FELLING_ARROW_SMOKE_FAILED")
-	quit(0 if _passed else 1)
+	_finish()
 
 func look(cell: Vector2i, slope: float) -> void:
 	view.snap_focus(Vector2(cell))
@@ -60,7 +55,7 @@ func look(cell: Vector2i, slope: float) -> void:
 		var seen := await pixels(arrow, false)
 		var whole := await pixels(arrow, true)
 		var share := float(seen) / maxf(whole, 1.0)
-		check(whole > 40 and share >= ENOUGH, "%s %s slope %.2f way %d: %d of %d pixels seen, %.2f" % [cell, FallingTrunk.kind_at(world.terrain(cell), cell), slope, way, seen, whole, share])
+		_check(whole > 40 and share >= ENOUGH, "%s %s slope %.2f way %d: %d of %d pixels seen, %.2f" % [cell, FallingTrunk.kind_at(world.terrain(cell), cell), slope, way, seen, whole, share])
 
 ## Pixels of the arrow in its own paint, or painted over everything else.
 func pixels(arrow: MeshInstance3D, over: bool) -> int:
@@ -113,7 +108,3 @@ func sloping_trees() -> Array:
 				found.append(best)
 	found.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
 	return found.slice(0, TREES)
-
-func check(condition: bool, label: String) -> void:
-	print("  ", "ok   " if condition else "FAIL ", label)
-	_passed = _passed and condition

@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks_strict.gd"
 ## A player house keeps the belongings of one player, the warehouse serves everyone, chests are gone.
 
 const Sim = preload("res://scripts/simulation.gd")
@@ -12,9 +12,6 @@ const Winter = preload("res://scripts/winter.gd")
 var sim: RefCounted
 var path := "user://house-qa-%s.json" % Time.get_ticks_usec()
 var ids: Array[String] = []
-
-func _initialize() -> void:
-	call_deferred("_run")
 
 func _run() -> void:
 	if new_world() and private_house() and residents_keep_out() and early_warehouse() and hunters_deliver() \
@@ -32,7 +29,7 @@ func new_world() -> bool:
 	for suffix in ["", ".bak"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
 	sim = Sim.new()
-	if not check(sim.open(1848, path).is_empty(), "open the world"):
+	if not _check(sim.open(1848, path).is_empty(), "open the world"):
 		return false
 	ids.clear()
 	for peer in 3:
@@ -45,10 +42,10 @@ func private_house() -> bool:
 	var second := house(2, 1)
 	if first.is_empty() or second.is_empty():
 		return false
-	if not check(sim.data.buildings[first].keeper == ids[0] and sim.data.buildings[second].keeper == ids[1], "each builder keeps the house"):
+	if not _check(sim.data.buildings[first].keeper == ids[0] and sim.data.buildings[second].keeper == ids[1], "each builder keeps the house"):
 		return false
 	supply(0, Economy.BUILDINGS.player_house.cost())
-	if not check(place(0, "player_house") == "placed", "a player may build one more house"):
+	if not _check(place(0, "player_house") == "placed", "a player may build one more house"):
 		return false
 	stand(0, first)
 	stand(1, first)
@@ -56,31 +53,31 @@ func private_house() -> bool:
 	give(0, "stone", 20)
 	give(1, "stone", 5)
 	var slot := slot_of(0, "stone")
-	if not check(command(1, "stock_move", [first, [slot, "stone"], 20]) == "stored:20", "the keeper stores belongings"):
+	if not _check(command(1, "stock_move", [first, [slot, "stone"], 20]) == "stored:20", "the keeper stores belongings"):
 		return false
 	for peer in [2, 3]:
-		if not check(command(peer, "stock_move", [first, ["stone", -1], 5]) == "not_your_house", "player %d cannot take from the house" % peer) \
-				or not check(command(peer, "transfer", ["stone", false, first]) == "denied", "the older transfer is closed too"):
+		if not _check(command(peer, "stock_move", [first, ["stone", -1], 5]) == "not_your_house", "player %d cannot take from the house" % peer) \
+				or not _check(command(peer, "transfer", ["stone", false, first]) == "denied", "the older transfer is closed too"):
 			return false
-	if not check(command(2, "stock_move", [first, [slot_of(1, "stone"), "stone"], 5]) == "not_your_house", "nor put anything in"):
+	if not _check(command(2, "stock_move", [first, [slot_of(1, "stone"), "stone"], 5]) == "not_your_house", "nor put anything in"):
 		return false
 	sim.refresh_spatial()
 	var own: Dictionary = sim.snapshot(ids[0])
 	var other: Dictionary = sim.snapshot(ids[1])
-	if not check(int(own.storages[first].stock.stone) == 20 and own.storages[first].near and int(own.stock.stone) == 0,
+	if not _check(int(own.storages[first].stock.stone) == 20 and own.storages[first].near and int(own.stock.stone) == 0,
 			"the keeper sees the belongings, the common total leaves them out"):
 		return false
-	if not check(not other.storages.has(first) and not other.buildings[first].has("stock")
+	if not _check(not other.storages.has(first) and not other.buildings[first].has("stock")
 			and other.buildings[first].keeper_name == "Игрок 1", "others see whose house it is, but not what it holds"):
 		return false
-	if not check(command(2, "use_building", [first, "rest"]) == "rested" and not sim.data.players[ids[1]].has("home_building"),
+	if not _check(command(2, "use_building", [first, "rest"]) == "rested" and not sim.data.players[ids[1]].has("home_building"),
 			"a guest rests without claiming the bed"):
 		return false
 	sim.clock += 60.0
-	if not check(command(1, "use_building", [first, "rest"]) == "home_rest" and sim.data.players[ids[0]].home_building == first,
+	if not _check(command(1, "use_building", [first, "rest"]) == "home_rest" and sim.data.players[ids[0]].home_building == first,
 			"the keeper claims the bed"):
 		return false
-	return check(command(1, "stock_move", [first, ["stone", -1], 20]) == "withdrawn:20", "the keeper takes the belongings back")
+	return _check(command(1, "stock_move", [first, ["stone", -1], 20]) == "withdrawn:20", "the keeper takes the belongings back")
 
 func residents_keep_out() -> bool:
 	var owner: String = sim.settlement_owner(ids[0])
@@ -88,20 +85,20 @@ func residents_keep_out() -> bool:
 	var building: Dictionary = sim.data.buildings[id]
 	building.stock = {"firewood": 9, "meal": 4, "bandage": 2}
 	var npc := {"owner": owner, "x": 0, "y": 0, "task": {}}
-	return check(Jobs.storage(sim, owner, id).is_empty() and Jobs.stock_candidates(sim, npc, "bandage").is_empty()
+	return _check(Jobs.storage(sim, owner, id).is_empty() and Jobs.stock_candidates(sim, npc, "bandage").is_empty()
 		and Winter.stores(sim, owner).is_empty() and sim.storage_for(owner, Vector2.ZERO, false).is_empty()
 		and int(sim.available_materials(owner, sim.data.players[ids[0]]).get("firewood", 0)) == 0,
 		"residents, winter and shared payments leave a house alone")
 
 func early_warehouse() -> bool:
-	if not check(not Economy.BUILDINGS.has("chest"), "chests are gone from the catalog"):
+	if not _check(not Economy.BUILDINGS.has("chest"), "chests are gone from the catalog"):
 		return false
 	supply(2, {"wood": 6, "rope": 2})
-	if not check(command(3, "build", ["chest", Vector2i(4, 4)]) == "denied", "nobody can build a chest"):
+	if not _check(command(3, "build", ["chest", Vector2i(4, 4)]) == "denied", "nobody can build a chest"):
 		return false
 	supply(2, Economy.BUILDINGS.warehouse.cost())
 	var result := place(2, "warehouse")
-	return check(result == "placed", "a village center is enough for a warehouse, got " + result)
+	return _check(result == "placed", "a village center is enough for a warehouse, got " + result)
 
 func hunters_deliver() -> bool:
 	var owner: String = sim.settlement_owner(ids[0])
@@ -119,17 +116,17 @@ func hunters_deliver() -> bool:
 	sim.data.drops["dq"] = drop
 	var order := {"kind": "pickup", "item": "raw_venison", "amount": 3, "cell": [center.x, center.y], "radius": 6}
 	var result := command(1, "resident_task", ["n1", order])
-	if not check(result == "task_assigned", "send a resident for the loot, got " + result):
+	if not _check(result == "task_assigned", "send a resident for the loot, got " + result):
 		return false
 	for step in 240:
 		sim.advance(0.25)
 		if int(sim.data.buildings[store].stock.get("raw_venison", 0)) == 3:
 			break
-	if not check(int(sim.data.buildings[store].stock.get("raw_venison", 0)) == 3, "the resident carries the loot to the warehouse by itself"):
+	if not _check(int(sim.data.buildings[store].stock.get("raw_venison", 0)) == 3, "the resident carries the loot to the warehouse by itself"):
 		return false
 	stand(1, store)
 	stand(2, store)
-	return check(command(2, "stock_move", [store, ["raw_venison", -1], 1]) == "withdrawn:1"
+	return _check(command(2, "stock_move", [store, ["raw_venison", -1], 1]) == "withdrawn:1"
 		and command(3, "stock_move", [store, ["raw_venison", -1], 1]) == "withdrawn:1", "everyone shares the warehouse")
 
 func home_deposits() -> bool:
@@ -151,27 +148,27 @@ func home_deposits() -> bool:
 	stand(0, id)
 	stand(1, id)
 	for args in [[], [id], [id, false], [id, "bad"], [id, "all", 1], [sim.altar_id(home.owner), "all"]]:
-		if not check(command(1, "home_store", args) == "denied", "invalid home transfer rejected"):
+		if not _check(command(1, "home_store", args) == "denied", "invalid home transfer rejected"):
 			return false
 	player.x += 50
-	if not check(command(1, "home_store", [id, "all"]) == "near_warehouse"
+	if not _check(command(1, "home_store", [id, "all"]) == "near_warehouse"
 			and command(2, "home_store", [id, "all"]) == "not_your_house" and player.bag == before,
 			"only the keeper at the entrance can move a backpack"):
 		return false
 	stand(0, id)
 	home.progress = 90.0
-	if not check(command(1, "home_store", [id, "all"]) == "denied" and player.bag == before, "house must be complete"):
+	if not _check(command(1, "home_store", [id, "all"]) == "denied" and player.bag == before, "house must be complete"):
 		return false
 	home.progress = 100.0
-	if not check(command(1, "home_store", [id, "top_up"]) == "stored:11" and home.stock.stone == 198
+	if not _check(command(1, "home_store", [id, "top_up"]) == "stored:11" and home.stock.stone == 198
 			and player.bag[8].is_empty() and player.bag[9].qty == 2 and home.stock.wood == 99 and not home.stock.has("clay")
 			and home.stock.get("axe@11") == 1 and player.bag[11].durabilities == [12, 13],
 			"only existing partial stacks fill, including worn copies"):
 		return false
-	if not check(sim.command(1, "home_store", [id, "all"]).is_empty()
+	if not _check(sim.command(1, "home_store", [id, "all"]).is_empty()
 			and command(1, "home_store", [id, "top_up"]) == "nothing_moved", "cooldown and repeated top-up"):
 		return false
-	if not check(command(1, "home_store", [id, "all"]) == "stored:13" and home.stock.stone == 200
+	if not _check(command(1, "home_store", [id, "all"]) == "stored:13" and home.stock.stone == 200
 			and home.stock.wood == 103 and home.stock.clay == 2 and home.stock.get("axe@12") == 1 and home.stock.get("axe@13") == 1
 			and player.bag.slice(0, Pack.HOTBAR_COUNT) == before.slice(0, Pack.HOTBAR_COUNT)
 			and player.gear == {"head": "leather_helmet"} and command(1, "home_store", [id, "all"]) == "nothing_moved",
@@ -179,14 +176,14 @@ func home_deposits() -> bool:
 		return false
 	sim.refresh_spatial()
 	var storage: Dictionary = sim.snapshot(ids[0]).storages[id]
-	if not check(storage.get("next_uses") == {"axe": 7, "pickaxe": 15} and storage.stock.pickaxe == 3
+	if not _check(storage.get("next_uses") == {"axe": 7, "pickaxe": 15} and storage.stock.pickaxe == 3
 			and not sim.snapshot(ids[1]).storages.has(id), "only the keeper sees the next worn copies"):
 		return false
 	player.x += 50
-	if not check(not sim.snapshot(ids[0]).storages[id].has("next_uses"), "no extra durability data far from storage"):
+	if not _check(not sim.snapshot(ids[0]).storages[id].has("next_uses"), "no extra durability data far from storage"):
 		return false
 	stand(0, id)
-	if not check(command(1, "stock_move", [id, ["pickaxe", 1], 1]) == "withdrawn:1"
+	if not _check(command(1, "stock_move", [id, ["pickaxe", 1], 1]) == "withdrawn:1"
 			and Pack.remaining_durability(player.bag[1]) == 15 and sim.snapshot(ids[0]).storages[id].next_uses.pickaxe == 20
 			and command(1, "stock_move", [id, ["pickaxe", 1], 2]) == "withdrawn:2"
 			and player.bag[1].durabilities == [15, 20] and player.bag[1].qty == 3,
@@ -197,13 +194,13 @@ func home_deposits() -> bool:
 	var limited: bool = command(1, "home_store", [id, "all"]) == "stored:1" and home.stock.clay == Sim.UNLIMITED_STOCK_CAPACITY \
 		and command(1, "home_store", [id, "all"]) == "nothing_moved" and player.bag[8].qty == 2
 	home.stock = {}
-	return check(limited, "no space leaves the remainder in the bag")
+	return _check(limited, "no space leaves the remainder in the bag")
 
 func destroyed_house() -> bool:
 	var id: String = Homes.house_of(sim, ids[1])
 	sim.data.buildings[id].stock = {"clay": 7}
 	sim._damage_building(id, 100000.0)
-	return check(sim.data.drops.values().any(func(drop: Dictionary) -> bool: return drop.item == "clay" and int(drop.qty) == 7)
+	return _check(sim.data.drops.values().any(func(drop: Dictionary) -> bool: return drop.item == "clay" and int(drop.qty) == 7)
 		and Homes.house_of(sim, ids[1]).is_empty(), "a destroyed house leaves the belongings on the ground and may be rebuilt")
 
 func old_worlds() -> bool:
@@ -227,15 +224,15 @@ func old_worlds() -> bool:
 				"delivered": 0, "bag": Pack.new_bag(), "tool": "", "clothing": "", "state": "idle", "pending_task": {}, "cargo": {},
 				"task": {"kind": order[0], "item": "wood", "mode": "once", "source": "", "destination": order[1], "target": "",
 					"cell": [0, 0], "radius": 6, "auto_destination": order[2], "amount": 5, "done": 0}}
-		if not check(Saves.write_world(path + "-old", sim.data) == OK, "write a world with a chest"):
+		if not _check(Saves.write_world(path + "-old", sim.data) == OK, "write a world with a chest"):
 			return false
 		sim = Sim.new()
-		if not check(sim.open(0, path + "-old").is_empty(), "load the older world"):
+		if not _check(sim.open(0, path + "-old").is_empty(), "load the older world"):
 			return false
 		for npc: Dictionary in sim.data.npcs.values():
-			if not check(npc.get("task", {}).get("destination", "") not in ["b900", home], "%s forgets the closed store" % npc.name):
+			if not _check(npc.get("task", {}).get("destination", "") not in ["b900", home], "%s forgets the closed store" % npc.name):
 				return false
-		if not check(not sim.data.buildings.has("b900") and not sim.footprint.has(Vector2i(4, 5)) and sim.data.first_raid.target != "b900",
+		if not _check(not sim.data.buildings.has("b900") and not sim.footprint.has(Vector2i(4, 5)) and sim.data.first_raid.target != "b900",
 				"the chest leaves the map"):
 			return false
 		var found := {}
@@ -245,23 +242,23 @@ func old_worlds() -> bool:
 			for drop: Dictionary in sim.data.drops.values():
 				var key: String = drop.item + ("@%d" % int(drop.durabilities[0]) if drop.has("durabilities") else "")
 				found[key] = int(found.get(key, 0)) + int(drop.qty)
-		if not check(int(found.get("stone", 0)) == 250 and int(found.get("axe@12", 0)) == 2 and int(found.get("wood", 0)) == 6
+		if not _check(int(found.get("stone", 0)) == 250 and int(found.get("axe@12", 0)) == 2 and int(found.get("wood", 0)) == 6
 				and int(found.get("rope", 0)) == 2, "the chest gives everything back (%s)" % ("warehouse" if with_store else "ground")):
 			return false
 		for peer in 3:
 			sim.login(peer + 1, "house-qa-%d" % peer, "Игрок %d" % (peer + 1))
-		if not check(sim.data.buildings[home].keeper == ids[1] and int(sim.data.buildings[home].stock.iron_ore) == 4,
+		if not _check(sim.data.buildings[home].keeper == ids[1] and int(sim.data.buildings[home].stock.iron_ore) == 4,
 				"the player who slept in the house keeps it"):
 			return false
 		stand(1, spare)
 		stand(2, spare)
 		give(1, "clay", 1)
 		give(2, "clay", 1)
-		if not check(command(2, "stock_move", [spare, [slot_of(1, "clay"), "clay"], 1]) == "not_your_house", "a spare house is not for those who have one") \
-				or not check(command(3, "stock_move", [spare, [slot_of(2, "clay"), "clay"], 1]) == "stored:1"
+		if not _check(command(2, "stock_move", [spare, [slot_of(1, "clay"), "clay"], 1]) == "not_your_house", "a spare house is not for those who have one") \
+				or not _check(command(3, "stock_move", [spare, [slot_of(2, "clay"), "clay"], 1]) == "stored:1"
 				and sim.data.buildings[spare].keeper == ids[2], "the first player without a house gets it"):
 			return false
-		if not check(sim.save() == OK and Sim.new().open(0, path + "-old").is_empty(), "the converted world loads again"):
+		if not _check(sim.save() == OK and Sim.new().open(0, path + "-old").is_empty(), "the converted world loads again"):
 			return false
 	return true
 
@@ -288,10 +285,10 @@ func workshops_hold_nothing() -> bool:
 				"delivered": 0, "bag": Pack.new_bag(), "tool": "", "clothing": "", "state": "idle", "pending_task": {}, "cargo": {},
 				"task": {"kind": order[0], "item": "nails", "mode": "quota", "source": order[1], "destination": order[2], "target": "",
 					"cell": [0, 0], "radius": 6, "auto_destination": false, "amount": 5, "done": 0}}
-		if not check(Saves.write_world(path + "-old", sim.data) == OK, "write a world with goods in workshops"):
+		if not _check(Saves.write_world(path + "-old", sim.data) == OK, "write a world with goods in workshops"):
 			return false
 		sim = Sim.new()
-		if not check(sim.open(0, path + "-old").is_empty(), "load the world with goods in workshops"):
+		if not _check(sim.open(0, path + "-old").is_empty(), "load the world with goods in workshops"):
 			return false
 		var found := {}
 		if with_store:
@@ -300,30 +297,30 @@ func workshops_hold_nothing() -> bool:
 			for drop: Dictionary in sim.data.drops.values():
 				var key: String = drop.item + ("@%d" % int(drop.durabilities[0]) if drop.has("durabilities") else "")
 				found[key] = int(found.get(key, 0)) + int(drop.qty)
-		if not check(int(found.get("stone", 0)) == 35 and int(found.get("axe@12", 0)) == 2 and int(found.get("raw_meat", 0)) == 3,
+		if not _check(int(found.get("stone", 0)) == 35 and int(found.get("axe@12", 0)) == 2 and int(found.get("raw_meat", 0)) == 3,
 				"everything from the workshops is kept (%s): %s" % ["warehouse" if with_store else "ground", found]):
 			return false
 		for id: String in [forge, kitchen, site]:
-			if not check(sim.data.buildings[id].stock.is_empty() and Jobs.storage(sim, owner, id).is_empty(), "%s is no store" % sim.data.buildings[id].type):
+			if not _check(sim.data.buildings[id].stock.is_empty() and Jobs.storage(sim, owner, id).is_empty(), "%s is no store" % sim.data.buildings[id].type):
 				return false
 		for npc_id: String in orders:
 			var order: Array = orders[npc_id]
 			var task: Dictionary = sim.data.npcs[npc_id].task
 			var kept: bool = order[3] if with_store else order[4]
-			if not check(task.is_empty() != kept and (not kept or (task.source == order[1] and task.destination == (store if order[2] == kitchen else ""))),
+			if not _check(task.is_empty() != kept and (not kept or (task.source == order[1] and task.destination == (store if order[2] == kitchen else ""))),
 					"order %s after loading: %s" % [npc_id, task]):
 				return false
 		for peer in 3:
 			sim.login(peer + 1, "house-qa-%d" % peer, "Игрок %d" % (peer + 1))
 		stand(0, forge)
 		give(0, "clay", 2)
-		if not check(command(1, "transfer", ["clay", true, forge]) == "denied"
+		if not _check(command(1, "transfer", ["clay", true, forge]) == "denied"
 				and command(1, "stock_move", [forge, [slot_of(0, "clay"), "clay"], 1]) == "denied", "nobody can put things into a workshop"):
 			return false
 		sim.refresh_spatial()
-		if not check(not sim.snapshot(ids[0]).storages.has(forge) and sim.snapshot(ids[0]).craft_stations.has(forge), "the forge offers only its recipes"):
+		if not _check(not sim.snapshot(ids[0]).storages.has(forge) and sim.snapshot(ids[0]).craft_stations.has(forge), "the forge offers only its recipes"):
 			return false
-		if not check(sim.save() == OK and Sim.new().open(0, path + "-old").is_empty(), "the world with empty workshops loads again"):
+		if not _check(sim.save() == OK and Sim.new().open(0, path + "-old").is_empty(), "the world with empty workshops loads again"):
 			return false
 	return true
 
@@ -331,7 +328,7 @@ func house(peer: int, index: int) -> String:
 	supply(index, Economy.BUILDINGS.player_house.cost())
 	var before: Array = sim.data.buildings.keys()
 	var result := place(index, "player_house")
-	if not check(result == "placed", "player %d builds a house, got %s" % [peer, result]):
+	if not _check(result == "placed", "player %d builds a house, got %s" % [peer, result]):
 		return ""
 	for id: String in sim.data.buildings:
 		if id not in before:
@@ -375,9 +372,3 @@ func slot_of(index: int, item: String) -> int:
 func command(peer: int, action: String, args: Array) -> String:
 	sim.clock += 0.5
 	return sim.command(peer, action, args)
-
-func check(condition: bool, label: String) -> bool:
-	if not condition:
-		printerr("HOUSE_STORAGE_FAILED ", label)
-		quit(1)
-	return condition

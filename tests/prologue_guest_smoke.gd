@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks_aloud.gd"
 ## A guest joins a running world for the first time, over ENet: the guest wakes up, and the host sees it and plays on.
 ## Then the same guest leaves asleep, comes back, and later returns as an old hero.
 ## godot --headless --path . -s tests/prologue_guest_smoke.gd -- [--port=24733]
@@ -12,10 +12,6 @@ const HOST_KEY := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 const GUEST_KEY := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
 var port := 24733
-var _passed := true
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	for argument in OS.get_cmdline_user_args():
@@ -74,10 +70,6 @@ func _run() -> void:
 	_check(Tutorial.progress(id) == Tutorial.COMPLETE and not guest.client.tutorial.visible, "until the player ends it")
 	_finish()
 
-func _finish() -> void:
-	print("PROLOGUE_GUEST_OK" if _passed else "PROLOGUE_GUEST_FAILED")
-	quit(0 if _passed else 1)
-
 func _clip(game: Dictionary, id: String) -> StringName:
 	var actor: Dictionary = game.client.view._entities.get("players:" + id, {})
 	return actor.animation.current_animation if not actor.is_empty() else &""
@@ -112,8 +104,3 @@ func _until(done: Callable, message: String) -> bool:
 			return _check(true, message)
 		await process_frame
 	return _check(false, message)
-
-func _check(condition: bool, message: String) -> bool:
-	print("  ", "ok   " if condition else "FAIL ", message)
-	_passed = _passed and condition
-	return condition

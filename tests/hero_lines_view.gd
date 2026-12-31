@@ -1,28 +1,13 @@
-extends "res://tests/pickup_view.gd"
+extends "res://tests/two_games.gd"
 ## Two whole games over ENet: each player sees and hears what troubles both heroes.
 ## godot --path . --fixed-fps 30 -s tests/hero_lines_view.gd -- --port=24761 [--out=/folder] [--size=1280x760]
 
 const Looks = preload("res://art/character_sprites.gd")
 
 func _run() -> void:
-	for argument in OS.get_cmdline_user_args():
-		var parts := argument.trim_prefix("--").split("=", true, 1)
-		options[parts[0]] = parts[1] if parts.size() > 1 else ""
-	if options.has("size"):
-		extent = Vector2i(int(options.size.get_slice("x", 0)), int(options.size.get_slice("x", 1)))
-	if options.has("out"):
-		DirAccess.make_dir_recursive_absolute(options.out)
-	host = _game("Host")
-	guest = _game("Guest")
-	_check(host.session.host_named("Фразы", "127.0.0.1", int(options.get("port", "24761")), "Алёна", HOST_KEY, Looks.normalized({"gender": 1, "voice": 3}),
-		"user://hero-lines-view-%d.json" % Time.get_ticks_usec()).is_empty() and host.session.confirm_host_start(), "open the world")
-	_check(guest.session.connect_to("127.0.0.1", int(options.get("port", "24761")), "Ярослав", GUEST_KEY) == OK, "join it")
-	await _until(func() -> bool: return guest.session.lobby_state.get("started", false), "the room is open")
-	guest.session.enter_running_world()
-	if not await _until(func() -> bool: return not guest.client.frame.is_empty() and not host.client.frame.is_empty(), "both play"):
-		_end()
+	if not await _start("Фразы", "hero-lines-view", 24761, Looks.normalized({"gender": 1, "voice": 3})):
+		_finish()
 		return
-	sim = host.session.simulation
 	Village.settle(sim, host.client.own_id, 0.0, {"log": 6})
 	sim.calendar_offset = 30.0 - sim.clock
 	var middle := _open_ground()
@@ -67,7 +52,7 @@ func _run() -> void:
 		return _says(guest, "cold"), "and he freezes at night")
 	await _pass(12)
 	await _shoot("lines-2")
-	_end()
+	_finish()
 
 func _keep(first: Dictionary, second: Dictionary, middle: Vector2) -> void:
 	first.health = 100.0
@@ -81,7 +66,3 @@ func _says(game: Dictionary, kind: String) -> bool:
 
 func _all_say(first: String, second: String) -> bool:
 	return _says(host, first) and _says(guest, second)
-
-func _end() -> void:
-	print("HERO_LINES_VIEW_OK" if _passed else "HERO_LINES_VIEW_FAILED")
-	quit(0 if _passed else 1)

@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks_strict.gd"
 ## A fence, its corners and gates run down a slope as one line, without steps between the sections and light under them.
 ## godot --headless --path . -s tests/fence_slope_smoke.gd
 ## Draw the steepest places into PNG files: godot --path . --resolution 1280x720 -s tests/fence_slope_smoke.gd -- --out=/some/folder
@@ -21,9 +21,6 @@ var view: Node3D
 var world: RefCounted
 var out := ""
 
-func _initialize() -> void:
-	_run.call_deferred()
-
 func _run() -> void:
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--out="):
@@ -39,12 +36,12 @@ func _run() -> void:
 	hills.setup(1848)
 	view._terrain.set_hills(hills)
 	view._surface_revision += 1
-	if not check(is_equal_approx(2.0 * HALF, 0.92) and is_equal_approx(Forts.WallLadder.HALF_WIDTH * 2.0, 1.24), "a broad deck on a single-tile footing"):
+	if not _check(is_equal_approx(2.0 * HALF, 0.92) and is_equal_approx(Forts.WallLadder.HALF_WIDTH * 2.0, 1.24), "a broad deck on a single-tile footing"):
 		return
 	var places := steep_places()
-	if not check(places.size() == PLACES, "find steep ground"):
+	if not _check(places.size() == PLACES, "find steep ground"):
 		return
-	if not check(places[0][0] > 2.0, "the ground is steep enough to tell"):
+	if not _check(places[0][0] > 2.0, "the ground is steep enough to tell"):
 		return
 	for index in places.size():
 		var start: Vector2i = places[index][1]
@@ -117,11 +114,11 @@ func check_line(buildings: Dictionary, label: String) -> bool:
 	var joints := {}
 	for id: String in buildings:
 		var entity: Dictionary = view._entities.get("buildings:" + id, {})
-		if not check(not entity.is_empty(), "%s: %s is drawn" % [label, id]):
+		if not _check(not entity.is_empty(), "%s: %s is drawn" % [label, id]):
 			return false
 		if not check_section(entity.visual, joints, entity.gate_span, "%s: %s" % [label, id]):
 			return false
-	return check(joints.size() > buildings.size(), label + ": the sections share joints")
+	return _check(joints.size() > buildings.size(), label + ": the sections share joints")
 
 ## Every piece of a section ends at the height at which the other piece at the same edge does, and stands in the ground.
 func check_section(section: Node3D, joints: Dictionary, span: int, label: String) -> bool:
@@ -140,7 +137,7 @@ func check_section(section: Node3D, joints: Dictionary, span: int, label: String
 		pieces.append([section.get_node("Visual").global_transform, -0.5 * span, 0.5 * span])
 	for piece: Array in pieces:
 		var transform: Transform3D = piece[0]
-		if not check(transform.basis.y.normalized().is_equal_approx(Vector3.UP), label + " keeps its posts upright"):
+		if not _check(transform.basis.y.normalized().is_equal_approx(Vector3.UP), label + " keeps its posts upright"):
 			return false
 		if not check_ground(transform, piece[1], piece[2], wall, label):
 			return false
@@ -149,7 +146,7 @@ func check_section(section: Node3D, joints: Dictionary, span: int, label: String
 		for end in ends:
 			var at := transform * Vector3(end, 0.0, 0.0)
 			var key := Vector2i((Vector2(at.x, at.z) * 2.0).round())
-			if not check(absf(float(joints.get(key, at.y)) - at.y) < TOUCH, label + " makes a step of %.3f" % (at.y - float(joints.get(key, at.y)))):
+			if not _check(absf(float(joints.get(key, at.y)) - at.y) < TOUCH, label + " makes a step of %.3f" % (at.y - float(joints.get(key, at.y)))):
 				return false
 			joints[key] = at.y
 	return true
@@ -160,34 +157,34 @@ func check_ground(transform: Transform3D, left: float, right: float, wall: bool,
 		for step in 17:
 			var at := transform * Vector3(lerpf(left, right, step / 16.0), 0.0, side)
 			var under := at.y - float(view._terrain.height_at(Vector2(at.x, at.z)))
-			if not check(under < TOUCH + 0.01, label + " hangs %.3f over the ground at %s" % [under, at]):
+			if not _check(under < TOUCH + 0.01, label + " hangs %.3f over the ground at %s" % [under, at]):
 				return false
 	return true
 
 func check_wall(section: Node3D, corner: bool, label: String) -> bool:
 	var full: MeshInstance3D = section._full
 	var bounds := full.transform * full.get_aabb()
-	if not check(bounds.size.x >= 2.0 * HALF - TOUCH and bounds.size.z >= 2.0 * HALF - TOUCH,
+	if not _check(bounds.size.x >= 2.0 * HALF - TOUCH and bounds.size.z >= 2.0 * HALF - TOUCH,
 			label + " spans the footing: " + str(bounds.size)):
 		return false
 	if not corner:
-		if not check(absf(bounds.size.z - Forts.WallLadder.HALF_WIDTH * 2.0) < TOUCH and absf(bounds.size.x - 1.0) < TOUCH,
+		if not _check(absf(bounds.size.z - Forts.WallLadder.HALF_WIDTH * 2.0) < TOUCH and absf(bounds.size.x - 1.0) < TOUCH,
 				label + " broad deck: " + str(bounds.size)):
 			return false
 		for side: float in [-0.4, 0.4]:
 			if not check_deck(full, Vector3(-0.5, 0, side), Vector3(0.5, 0, side), label):
 				return false
-		if not check(absf(bounds.end.y - Forts.WALK_HEIGHT - 0.26) < TOUCH, label + " has raised battlements"):
+		if not _check(absf(bounds.end.y - Forts.WALK_HEIGHT - 0.26) < TOUCH, label + " has raised battlements"):
 			return false
 		return check_deck(full, Vector3.LEFT * 0.5, Vector3.RIGHT * 0.5, label)
 	for arm: Node3D in section._arms:
 		var outer := arm.global_transform * (Vector3.RIGHT * 0.5) - section.global_position
 		outer.y = 0.0
-		if not check(absf(outer.length() - 0.5) < TOUCH, label + " reaches the neighbouring tile"):
+		if not _check(absf(outer.length() - 0.5) < TOUCH, label + " reaches the neighbouring tile"):
 			return false
 		var joint := full.global_position + outer.normalized() * HALF
 		var inner := arm.global_transform * (Vector3.LEFT * 0.5)
-		if not check(inner.distance_to(joint) < TOUCH, label + " joins the corner deck at " + str(joint)):
+		if not _check(inner.distance_to(joint) < TOUCH, label + " joins the corner deck at " + str(joint)):
 			return false
 		if not check_deck(full, Vector3.ZERO, full.to_local(joint), label):
 			return false
@@ -202,7 +199,7 @@ func check_deck(part: MeshInstance3D, start: Vector3, finish: Vector3, label: St
 	for step in range(1, 20):
 		var foot := start.lerp(finish, step / 20.0) + Vector3.UP * Forts.WALK_HEIGHT
 		var hit := triangles.intersect_segment(foot + Vector3.UP, foot + Vector3.DOWN)
-		if not check(not hit.is_empty() and foot.distance_to(hit.position) < TOUCH,
+		if not _check(not hit.is_empty() and foot.distance_to(hit.position) < TOUCH,
 				label + " has a clear deck at " + str(part.global_transform * foot)):
 			return false
 	return true
@@ -217,7 +214,7 @@ func check_preview(start: Vector2i, along: Vector2i) -> bool:
 		if part.has_method("has_junction") and not check_section(part, joints, 1, "preview"):
 			return false
 	view.clear_preview()
-	return check(joints.size() == LENGTH + 1, "the preview draws the same line")
+	return _check(joints.size() == LENGTH + 1, "the preview draws the same line")
 
 func draw(title: String) -> void:
 	view.set_process(true)
@@ -230,9 +227,3 @@ func draw(title: String) -> void:
 	root.get_texture().get_image().save_png(out.path_join(title))
 	view.set_process(false)
 	print("drawn ", title)
-
-func check(condition: bool, label: String) -> bool:
-	if not condition:
-		printerr("FENCE_SLOPE_SMOKE_FAILED ", label)
-		quit(1)
-	return condition

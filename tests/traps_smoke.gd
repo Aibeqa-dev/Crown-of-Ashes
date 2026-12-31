@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks_aloud.gd"
 ## Pits, jaw traps and burning tar on the server.
 ## godot --headless --path . -s tests/traps_smoke.gd
 
@@ -29,7 +29,6 @@ var sim: Sim
 var id: String
 var player: Dictionary
 var _serial := 0
-var _passed := true
 
 func _initialize() -> void:
 	_start()
@@ -44,8 +43,7 @@ func _initialize() -> void:
 	_check_walking_around()
 	_check_raid()
 	_check_saving()
-	print("TRAPS_OK" if _passed else "TRAPS_FAILED")
-	quit(0 if _passed else 1)
+	_finish()
 
 func _start() -> void:
 	sim = Sim.new()
@@ -346,7 +344,3 @@ func _put(actor: Dictionary, at: Vector2) -> void:
 func _advance(seconds: float) -> void:
 	for _step in ceili(seconds / STEP):
 		sim.advance(STEP)
-
-func _check(condition: bool, message: String) -> void:
-	print("  ", "ok   " if condition else "FAIL ", message)
-	_passed = _passed and condition

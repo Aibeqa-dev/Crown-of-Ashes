@@ -1,10 +1,9 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const Difficulty = preload("res://scripts/raid_difficulty.gd")
 const Rules = preload("res://scripts/raid_rules.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 
-var failures := 0
 
 func _initialize() -> void:
 	for checkpoint: Vector2i in Difficulty.SOLO_HEADCOUNT:
@@ -38,11 +37,6 @@ func _initialize() -> void:
 	var retry := Rules.schedule_next(raid, int(raid.due_minute))
 	_check(retry.wave == raid.wave and retry.due_minute == raid.due_minute + 2 * Calendar.MINUTES_PER_DAY,
 		"A defeat repeats the difficulty on the next raid slot")
-	if failures == 0:
+	if _passed:
 		print("RAID_DIFFICULTY_SMOKE_OK waves 1 through 1000 for one, two and four heroes")
-	quit(mini(failures, 1))
-
-func _check(value: bool, message: String) -> void:
-	if not value:
-		failures += 1
-		printerr("RAID_DIFFICULTY_SMOKE_FAILED ", message)
+	quit(0 if _passed else 1)

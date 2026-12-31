@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const World = preload("res://scripts/world_system.gd")
 const Scene = preload("res://World3D.tscn")
@@ -10,10 +10,6 @@ const STEP := 0.05
 
 var view: Node3D
 var tracks: Tracks
-var _passed := true
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	for look: Array in [["high", false], ["low", true]]:
@@ -115,8 +111,3 @@ func _water() -> Vector2:
 				return at
 	_check(false, "No water near the start")
 	return Vector2.ZERO
-
-func _check(condition: bool, message: String) -> void:
-	if not condition:
-		_passed = false
-		printerr("SNOW_TRACKS_FAILED " + message)

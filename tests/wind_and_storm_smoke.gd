@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks_aloud.gd"
 ## godot --headless --path . -s tests/wind_and_storm_smoke.gd
 
 const Sim = preload("res://scripts/simulation.gd")
@@ -14,7 +14,6 @@ const STEP := 0.05
 var sim: Sim
 var id: String
 var player: Dictionary
-var _passed := true
 
 func _initialize() -> void:
 	_check_wind()
@@ -29,8 +28,7 @@ func _initialize() -> void:
 	_check_house()
 	_check_thunderstorm()
 	_check_saving()
-	print("WIND_AND_STORM_OK" if _passed else "WIND_AND_STORM_FAILED")
-	quit(0 if _passed else 1)
+	_finish()
 
 func _check_wind() -> void:
 	var felt := 0
@@ -251,7 +249,3 @@ func _forest() -> Array[Vector2i]:
 			if found.size() > best.size():
 				best = found
 	return best
-
-func _check(condition: bool, message: String) -> void:
-	print("  ", "ok   " if condition else "FAIL ", message)
-	_passed = _passed and condition

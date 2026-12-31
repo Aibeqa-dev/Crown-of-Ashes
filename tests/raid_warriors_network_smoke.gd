@@ -5,27 +5,8 @@ extends "res://tests/siege_network_smoke.gd"
 const Warriors = preload("res://scripts/raid_warriors.gd")
 
 func _run() -> void:
-	var port := 24698
-	for argument in OS.get_cmdline_user_args():
-		if argument.begins_with("--port="):
-			port = argument.get_slice("=", 1).to_int()
-	var host := _session("Host")
-	var guest := _session("Guest")
 	var seen := {"host": {}, "guest": {}}
-	host.welcomed.connect(func(id: String, _seed: int) -> void: host_id = id)
-	guest.welcomed.connect(func(id: String, _seed: int) -> void: guest_id = id)
-	host.snapshot_received.connect(func(frame: Dictionary) -> void:
-		host_frame = frame
-		_note(frame, seen.host))
-	guest.snapshot_received.connect(func(frame: Dictionary) -> void:
-		guest_frame = frame
-		_note(frame, seen.guest))
-	var path := "user://warriors-net-%d.json" % Time.get_ticks_usec()
-	_check(host.host_named("Набег", "127.0.0.1", port, "Алёна", HOST_KEY, {}, path).is_empty(), "A host")
-	_check(guest.connect_to("127.0.0.1", port, "Ярослав", GUEST_KEY) == OK, "A guest")
-	await _wait_for(func() -> bool: return not guest.lobby_state.is_empty(), "The guest waits in the room")
-	host.confirm_host_start()
-	if not await _wait_for(func() -> bool: return not guest_frame.is_empty() and not host_frame.is_empty(), "Both are in the world"):
+	if not await _start("Набег", "warriors-net", 24698, func(who: String, frame: Dictionary) -> void: _note(frame, seen[who])):
 		_finish()
 		return
 	var sim: RefCounted = host.simulation

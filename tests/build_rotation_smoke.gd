@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks_strict.gd"
 
 const Main = preload("res://Game3D.tscn")
 const WorldScene = preload("res://World3D.tscn")
@@ -12,9 +12,6 @@ const NONE := Vector2i.MAX
 var client: Node
 var sim: RefCounted
 var owner: String
-
-func _initialize() -> void:
-	call_deferred("_run")
 
 func _run() -> void:
 	var main := Main.instantiate()
@@ -40,11 +37,11 @@ func check_build_rotation() -> bool:
 			var mapped: Array[Vector2i] = []
 			for tile in Placement.cells(Vector2i.ZERO, design.footprint):
 				mapped.append(Placement.rotated_offset(tile, design.footprint, turns))
-			if not check(mapped.size() == occupied.size() and occupied.all(
+			if not _check(mapped.size() == occupied.size() and occupied.all(
 					func(tile: Vector2i) -> bool: return tile in mapped),
 					"rotate the full footprint of %s through %d turns" % [design.kind, turns]):
 				return false
-			if not check(Placement.rotated_offset(design.entrance, design.footprint, turns) not in occupied,
+			if not _check(Placement.rotated_offset(design.entrance, design.footprint, turns) not in occupied,
 					"every rotated entrance remains outside its footprint"):
 				return false
 
@@ -56,7 +53,7 @@ func check_build_rotation() -> bool:
 	sim.building_finished(center)
 	var kind := "washhouse"
 	var cell := find_rectangular_site(spawn)
-	if not check(cell != NONE, "find a rectangular site with both entrances clear"):
+	if not _check(cell != NONE, "find a rectangular site with both entrances clear"):
 		return false
 	var entry := cell + Vector2i.LEFT
 	player.x = entry.x
@@ -76,7 +73,7 @@ func check_build_rotation() -> bool:
 	client._ui_action("select_build", kind)
 	client.view.snap_focus(Vector2(entry))
 	client.pointer_position = client.view.camera.unproject_position(client.view._ground(Vector2(cell + Vector2i.RIGHT)))
-	if not check(client.placement_code(cell).is_empty(), "the unrotated preview accepts this site"):
+	if not _check(client.placement_code(cell).is_empty(), "the unrotated preview accepts this site"):
 		return false
 	var key := InputEventKey.new()
 	key.keycode = KEY_Q
@@ -88,7 +85,7 @@ func check_build_rotation() -> bool:
 	var preview: Node3D = client.view._preview
 	var holder: Node3D = preview.get_child(8)
 	var entrance_marker: Node3D = preview.get_child(9)
-	if not check(preview.get_child(1).position.is_equal_approx(client.view._ground(Vector2(cell + Vector2i.RIGHT)))
+	if not _check(preview.get_child(1).position.is_equal_approx(client.view._ground(Vector2(cell + Vector2i.RIGHT)))
 			and entrance_marker.position.is_equal_approx(client.view._ground(Vector2(entry)))
 			and is_equal_approx(holder.rotation.y, -PI * 0.5), "preview rotates footprint, entrance marker and model together"):
 		return false
@@ -97,7 +94,7 @@ func check_build_rotation() -> bool:
 		return false
 	var id: String = sim.footprint[cell]
 	var record: Dictionary = sim.data.buildings[id]
-	if not check(record.turns == 1 and Placement.size_of(record) == Vector2i(4, 2)
+	if not _check(record.turns == 1 and Placement.size_of(record) == Vector2i(4, 2)
 			and sim.entrance_of(record) == entry and sim.footprint.get(cell + Vector2i.RIGHT) == id
 			and sim.footprint.get(cell + Vector2i.DOWN * 2) != id, "the server indexes the same cells and entrance"):
 		return false
@@ -106,13 +103,13 @@ func check_build_rotation() -> bool:
 			"show the finished rotated building"):
 		return false
 	var actual: Node3D = client.view._entities["buildings:" + id].node
-	if not check(is_equal_approx(actual.rotation.y, Placement.building_yaw(1)) and sim.near_entrance(player, record),
+	if not _check(is_equal_approx(actual.rotation.y, Placement.building_yaw(1)) and sim.near_entrance(player, record),
 			"the finished model keeps its rotation and the new entrance works"):
 		return false
-	if not check(sim.save() == OK, "save the rotated construction"):
+	if not _check(sim.save() == OK, "save the rotated construction"):
 		return false
 	var loaded := Sim.new()
-	return check(loaded.open(0, sim.save_path).is_empty() and loaded.footprint.get(cell + Vector2i.RIGHT) == id
+	return _check(loaded.open(0, sim.save_path).is_empty() and loaded.footprint.get(cell + Vector2i.RIGHT) == id
 			and loaded.entrance_of(loaded.data.buildings[id]) == entry and loaded.data.buildings[id].turns == 1,
 			"restore orientation, occupancy and entrance from the save")
 
@@ -129,30 +126,30 @@ func check_fence_and_camera() -> bool:
 	}}
 	view.set_snapshot(frame, "focus")
 	var corner: Node3D = view._entities["buildings:center"].visual
-	if not check(corner.has_junction() and corner._arms.size() == 2 and corner._shapes.size() == 2,
+	if not _check(corner.has_junction() and corner._arms.size() == 2 and corner._shapes.size() == 2,
 			"wood and stone sections form a physical and visual elbow"):
 		return false
 	for arm: Node3D in corner._arms:
 		var outer_edge: Vector3 = arm.transform * Vector3(0.5, 0, 0)
-		if not check(is_equal_approx(Vector2(outer_edge.x, outer_edge.z).length(), 0.5),
+		if not _check(is_equal_approx(Vector2(outer_edge.x, outer_edge.z).length(), 0.5),
 				"the corner arm meets the neighboring tile boundary"):
 			return false
 	frame.buildings.west = fence(Vector2i.LEFT, "wood_fence")
 	view.set_snapshot(frame, "focus")
-	if not check(corner._arms.size() == 3, "adding a section makes a T junction"):
+	if not _check(corner._arms.size() == 3, "adding a section makes a T junction"):
 		return false
 	frame.buildings.north = fence(Vector2i.UP, "wood_fence")
 	view.set_snapshot(frame, "focus")
-	if not check(corner._arms.size() == 4, "adding the opposite section makes a crossroads"):
+	if not _check(corner._arms.size() == 4, "adding the opposite section makes a crossroads"):
 		return false
 	frame.buildings.south.gate_axis = "x"
 	frame.buildings.south.gate_open = true
 	view.set_snapshot(frame, "focus")
-	if not check(corner._arms.size() == 3, "a perpendicular fence does not protrude into an open gate"):
+	if not _check(corner._arms.size() == 3, "a perpendicular fence does not protrude into an open gate"):
 		return false
 	frame.buildings.erase("north")
 	view.set_snapshot(frame, "focus")
-	if not check(not corner.has_junction(), "removing branches restores a full straight connection"):
+	if not _check(not corner.has_junction(), "removing branches restores a full straight connection"):
 		return false
 	frame.buildings = {}
 	view.set_snapshot(frame, "focus")
@@ -167,17 +164,17 @@ func check_fence_and_camera() -> bool:
 			var before := actor.position.x
 			view._process(0.016)
 			var screen: Vector2 = view.camera.unproject_position(actor.position + Vector3.UP * 0.45)
-			if not check(absf(actor.position.x - before - 0.048) < 0.001
+			if not _check(absf(actor.position.x - before - 0.048) < 0.001
 					and screen.distance_to(root.get_visible_rect().get_center()) < 0.05,
 					"close camera stays on the continuously interpolated player between snapshots"):
 				return false
-	if not check(view.camera.size < 7.0 and view._region.x >= 1, "test close zoom and follow across a streaming boundary"):
+	if not _check(view.camera.size < 7.0 and view._region.x >= 1, "test close zoom and follow across a streaming boundary"):
 		return false
 	view.set_focus(Vector2(12, 6))
 	view._process(0.05)
 	var detached_center: Vector2 = view._camera_center
 	view.queue_free()
-	return check(detached_center.y > 0.1, "strategy camera can pan away from the player")
+	return _check(detached_center.y > 0.1, "strategy camera can pan away from the player")
 
 func find_rectangular_site(spawn: Vector2i) -> Vector2i:
 	for y in range(-8, 9):
@@ -195,10 +192,4 @@ func wait_for(predicate: Callable, label: String) -> bool:
 		if predicate.call():
 			return true
 		await create_timer(0.04).timeout
-	return check(false, label)
-
-func check(condition: bool, label: String) -> bool:
-	if not condition:
-		printerr("BUILD_ROTATION_FAILED ", label)
-		quit(1)
-	return condition
+	return _check(false, label)

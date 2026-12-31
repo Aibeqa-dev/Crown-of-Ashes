@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## A hero without health waits for a friend: the rules on the server, without a window.
 ## godot --headless --path . -s tests/fallen_friend_smoke.gd
 
@@ -6,11 +6,7 @@ const Sim = preload("res://scripts/simulation.gd")
 const Fallen = preload("res://scripts/fallen_heroes.gd")
 const STEP := 0.05
 
-var _passed := true
 var _paths: Array[String] = []
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	_check_lift()
@@ -22,8 +18,7 @@ func _run() -> void:
 	for path in _paths:
 		for suffix in ["", ".bak"]:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
-	print("FALLEN_FRIEND_OK" if _passed else "FALLEN_FRIEND_FAILED")
-	quit(0 if _passed else 1)
+	_finish()
 
 func _check_lift() -> void:
 	var team := _team(2)
@@ -185,8 +180,3 @@ func _run_for(sim: RefCounted, seconds: float, walks := {}) -> void:
 		for peer: int in walks:
 			sim.input_for(peer, walks[peer], false, false)
 		sim.advance(STEP)
-
-func _check(condition: bool, message: String) -> void:
-	if not condition:
-		print("  FAIL ", message)
-		_passed = false

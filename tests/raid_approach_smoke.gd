@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Raids start out of everybody's sight and run to the village from there.
 ## godot --headless --path . -s tests/raid_approach_smoke.gd
 
@@ -13,11 +13,7 @@ const STEP := 0.125
 
 var sim: RefCounted
 var middle := Vector2.ZERO
-var failed := 0
 var path := "user://raid-approach-%s.json" % Time.get_ticks_usec()
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	for seed_value: int in [1848, 7, 42, 90210]:
@@ -29,9 +25,9 @@ func _run() -> void:
 	_check_watched()
 	for suffix in ["", ".bak"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
-	if failed == 0:
+	if _passed:
 		print("RAID_APPROACH_SMOKE_OK hidden start, run to the village, engines, friends on every side, reload, fight on the way and a watched country")
-	quit(mini(failed, 1))
+	quit(0 if _passed else 1)
 
 ## A village with a hero in its middle, just before the raid.
 func _begin(seed_value: int, wave: int, heroes := 1) -> void:
@@ -166,9 +162,3 @@ func _check_watched() -> void:
 			sim.data.npcs["eye_%d_%d" % [x, y]] = {"x": middle.x + x, "y": middle.y + y, "owner": "", "health": 100.0}
 	_spawn()
 	_check(sim.data.first_raid.state == "active" and _living().size() == int(sim.data.first_raid.size), "A raid comes even when every place is watched")
-
-func _check(ok: bool, label: String) -> bool:
-	if not ok:
-		failed += 1
-		printerr("RAID_APPROACH_SMOKE_FAILED ", label)
-	return ok

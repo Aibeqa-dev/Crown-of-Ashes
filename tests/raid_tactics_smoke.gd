@@ -1,15 +1,10 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const Sim = preload("res://scripts/simulation.gd")
 const Tactics = preload("res://scripts/raid_tactics.gd")
 const Rules = preload("res://scripts/raid_rules.gd")
 const Worlds = preload("res://tests/boss_worlds.gd")
 const SoundBank = preload("res://scripts/sound_library.gd")
-
-var failures := 0
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	var sim := Sim.new()
@@ -73,9 +68,9 @@ func _run() -> void:
 			var result: String = sim.use_building(hero, player, wall, "break_ladder")
 			_check(result == ("ladder_broken" if index == 2 else "ladder_hit"), "Player can break the ladder")
 		_check(raid.ladders.is_empty(), "Broken ladder clears the crossing")
-	if failures == 0:
+	if _passed:
 		print("RAID_TACTICS_SMOKE_OK six enemy roles, armor, auras, interrupted disarm and destructible ladders")
-	quit(mini(failures, 1))
+	quit(0 if _passed else 1)
 
 func _add(sim: Sim, raid: Dictionary, id: String, variant: String, at: Vector2i) -> void:
 	var kind: Dictionary = Rules.Warriors.KINDS[variant]
@@ -85,8 +80,3 @@ func _add(sim: Sim, raid: Dictionary, id: String, variant: String, at: Vector2i)
 func _set_location(record: Dictionary, where: Vector2) -> void:
 	record.x = where.x
 	record.y = where.y
-
-func _check(condition: bool, message: String) -> void:
-	if not condition:
-		failures += 1
-		printerr("RAID_TACTICS_FAILED ", message)

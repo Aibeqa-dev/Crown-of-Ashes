@@ -1,14 +1,9 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const Sim = preload("res://scripts/simulation.gd")
 const Forts = preload("res://scripts/fortifications.gd")
 const Worlds = preload("res://tests/boss_worlds.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
-
-var failed := 0
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	_check_switchbacks()
@@ -125,9 +120,9 @@ func _run() -> void:
 	var legacy := {"type": "stone_fence", "progress": 100.0, "hp": 101.0}
 	_check(Forts.level(legacy) == 3 and float(legacy.hp) == 101.0, "Legacy stone wall maps to tier 3 without resetting damage")
 	_check_garrison(again, hero, path, structures[1])
-	if failed == 0:
+	if _passed:
 		print("FORTIFICATIONS_SMOKE_OK six archers, deck edges, junctions, upgrades, ladder payments, ascent, descent, save and destruction")
-	quit(mini(failed, 1))
+	quit(0 if _passed else 1)
 
 func _check_garrison(sim: Sim, hero: String, path: String, tower: String) -> void:
 	var owner := sim.settlement_owner(hero)
@@ -323,8 +318,3 @@ func _check_switchbacks() -> void:
 			_check(point.y >= previous.y and point.distance_to(previous) < 0.05, "A continuous ascent without jumps")
 			previous = point
 		_check(previous.is_equal_approx(Vector3(center.x, 1.0, center.y)), "Land on the right wall section")
-
-func _check(condition: bool, message: String) -> void:
-	if not condition:
-		failed += 1
-		printerr("FORTIFICATIONS_FAILED ", message)

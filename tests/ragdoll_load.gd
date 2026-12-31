@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Many raiders die in one moment: how long the frames take before and after. Needs a graphics card.
 ## godot --path <source> --disable-vsync --resolution 1920x1080 -s <this file> -- --out=/folder
 
@@ -13,9 +13,6 @@ var out := "user://"
 var lines := PackedStringArray()
 var last := 0
 var sync_in := 0.0
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	for argument in OS.get_cmdline_user_args():

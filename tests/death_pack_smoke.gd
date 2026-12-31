@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const Sim = preload("res://scripts/simulation.gd")
 const Saves = preload("res://scripts/save_system.gd")
@@ -19,9 +19,6 @@ class ClearWorld extends World:
 		return ""
 
 var path := "user://death-pack-smoke-%d-%d.json" % [OS.get_process_id(), Time.get_ticks_usec()]
-
-func _initialize() -> void:
-	call_deferred("_run")
 
 func _run() -> void:
 	var passed := _verify() and _verify_avatar()
@@ -127,8 +124,3 @@ func _verify_avatar() -> bool:
 	var dressed := visual.find_child("AvatarPart_Bare", true, false) == null
 	visual.free()
 	return _check(reaches_ground and has_linen and dressed, "show the undressed rig and restore the clothed mesh")
-
-func _check(condition: bool, message: String) -> bool:
-	if not condition:
-		push_error("Death pack smoke: " + message)
-	return condition

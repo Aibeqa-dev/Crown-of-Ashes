@@ -13,9 +13,9 @@ func _run() -> void:
 	await _open()
 	_check_reduced()
 	await _check_badge()
-	if not _failed:
+	if _passed:
 		print("SIEGE_VIEW_OK models, wheels, blows, stone, wreck, reduced motion and badge")
-	quit(int(_failed))
+	quit(0 if _passed else 1)
 
 func _arrive(kind: String) -> Dictionary:
 	frame.bandits[kind] = {"x": 3.0, "y": 0.0, "health": 200.0, "max_health": 200.0, "held_item": "", "variant": kind, "facing_x": 1.0, "facing_y": 0.0, "swing_until": 0.0}

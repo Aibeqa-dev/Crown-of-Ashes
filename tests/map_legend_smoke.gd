@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## The legend of the map shows the very mark first and its name after it, and all of it fits beside the map.
 ## godot --headless --path . -s tests/map_legend_smoke.gd [-- --out=/folder]   (pictures need a window)
 
@@ -10,7 +10,6 @@ const RiverSites = preload("res://scripts/river_sites.gd")
 const SHAPES := ["круг", "квадрат", "ромб", "треугол", "крест", "колесо", "плюс", "лапа", "черт", "точк", "стрелк", "букв",
 	"circle", "square", "diamond", "triangle", "cross", "wheel", "plus", "paw", "line", "dots", "arrow", "letter"]
 
-var failed := false
 var out := ""
 
 func _initialize() -> void:
@@ -18,11 +17,6 @@ func _initialize() -> void:
 		if argument.begins_with("--out="):
 			out = argument.trim_prefix("--out=")
 	_run.call_deferred()
-
-func check(valid: bool, reason: String) -> void:
-	if not valid:
-		printerr("MAP_LEGEND_FAILED ", reason)
-		failed = true
 
 func _run() -> void:
 	root.size = Vector2i(1440, 900)
@@ -34,9 +28,9 @@ func _run() -> void:
 		chart.survey(world)
 	for language in ["ru", "en"]:
 		await _check_legend(language, world, chart)
-	if not failed:
+	if _passed:
 		print("MAP_LEGEND_OK every name has its mark before it, no mark is described in words, the legend fits")
-	quit(1 if failed else 0)
+	quit(0 if _passed else 1)
 
 func _check_legend(language: String, world: World, chart: Chart) -> void:
 	var hud := Hud.new()
@@ -54,20 +48,20 @@ func _check_legend(language: String, world: World, chart: Chart) -> void:
 	var rows := {}
 	for sample: Control in samples:
 		rows[sample.get_parent()] = true
-	check(rows.size() == entries and entries > 20, "every entry of the legend is shown " + language)
+	_check(rows.size() == entries and entries > 20, "every entry of the legend is shown " + language)
 	var pane: Control = hud.panel_views.map
 	var titles := PackedStringArray()
 	for row: Control in rows:
 		var title: Label = row.get_child(-1)
 		titles.append(title.text)
-		check(row.get_child(0) is Marks.Sample and not title.text.is_empty(), "the mark stands before the name: " + title.text)
-		check(title.get_global_rect().position.x >= row.get_child(-2).get_global_rect().end.x, "the name does not cover the mark: " + title.text)
-		check(pane.get_global_rect().encloses(row.get_global_rect()), "the row is inside the window: " + title.text)
+		_check(row.get_child(0) is Marks.Sample and not title.text.is_empty(), "the mark stands before the name: " + title.text)
+		_check(title.get_global_rect().position.x >= row.get_child(-2).get_global_rect().end.x, "the name does not cover the mark: " + title.text)
+		_check(pane.get_global_rect().encloses(row.get_global_rect()), "the row is inside the window: " + title.text)
 		for word in SHAPES:
-			check(not title.text.to_lower().contains(word), "a mark is described in words: " + title.text)
+			_check(not title.text.to_lower().contains(word), "a mark is described in words: " + title.text)
 	_check_titles(titles, language)
-	check(Rect2(Vector2.ZERO, hud.size).encloses(pane.get_global_rect()), "the window fits the screen " + language)
-	check(hud.main_map.board_rect.size.x >= 470.0, "the legend does not squeeze the map " + language)
+	_check(Rect2(Vector2.ZERO, hud.size).encloses(pane.get_global_rect()), "the window fits the screen " + language)
+	_check(hud.main_map.board_rect.size.x >= 470.0, "the legend does not squeeze the map " + language)
 	if not out.is_empty():
 		DirAccess.make_dir_recursive_absolute(out)
 		await create_timer(0.5).timeout
@@ -93,7 +87,7 @@ func _check_titles(titles: PackedStringArray, language: String) -> void:
 	for kind: String in Hud.Places.KINDS:
 		expected.append(Hud.Places.text(kind, "title", language))
 	for title in expected:
-		check(titles.count(title) == 1, "the map names this entry once: " + title)
+		_check(titles.count(title) == 1, "the map names this entry once: " + title)
 
 ## One of everything that the map can mark.
 func _frame(world: World) -> Dictionary:

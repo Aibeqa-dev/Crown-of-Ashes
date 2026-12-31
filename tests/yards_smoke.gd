@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks_aloud.gd"
 ## Carts, haystacks and firewood stop heroes, residents and raiders, close no way and are the same for the guest.
 
 const Sim = preload("res://scripts/simulation.gd")
@@ -16,10 +16,6 @@ var sim: Sim
 var hero: String
 var player: Dictionary
 var serial := 0
-var _passed := true
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	sim = Sim.new()
@@ -44,8 +40,7 @@ func _run() -> void:
 	_check_hero()
 	_check_walkers()
 	_check_building(path)
-	print("YARDS_OK" if _passed else "YARDS_FAILED")
-	quit(0 if _passed else 1)
+	_finish()
 
 ## Every free cell of the village can still be reached from the others as before the things were there.
 func _check_ways() -> void:
@@ -183,10 +178,6 @@ func _check_building(path: String) -> void:
 	again.yards.touch()
 	again.yards.refresh(again.data.buildings, again._landmark_cells)
 	print("  planning took %.1f ms for %d buildings" % [(Time.get_ticks_usec() - started) / 1000.0, again.data.buildings.size()])
-
-func _check(condition: bool, message: String) -> void:
-	print("  ", "ok   " if condition else "FAIL ", message)
-	_passed = _passed and condition
 
 func _check_quietly(condition: bool, message: String) -> void:
 	if not condition:

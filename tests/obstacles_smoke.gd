@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Heroes walk around trees, rocks and fences, both on the host and in the guest's own prediction.
 
 const Sim = preload("res://scripts/simulation.gd")
@@ -12,10 +12,6 @@ var sim: Sim
 var id := ""
 var player: Dictionary
 var serial := 0
-var _passed := true
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	sim = Sim.new()
@@ -201,9 +197,3 @@ func _check_things() -> void:
 				if sim.can_move(center - direction * 1.4) and sim.can_move(center - direction * 0.9):
 					var way := _walk(center - direction * 1.4, direction, center, 0.5)
 					_check(way.nearest > target.z - 0.02 and way.apart < 0.02, "Camp things are solid: %.2f, %.3f" % [way.nearest, way.apart])
-
-func _check(ok: bool, label: String) -> bool:
-	if not ok:
-		printerr("OBSTACLES_FAILED " if _passed else "  also: ", label)
-		_passed = false
-	return ok

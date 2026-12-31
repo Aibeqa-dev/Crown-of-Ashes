@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks_strict.gd"
 
 const ClientScene = preload("res://Client.tscn")
 const Network = preload("res://scripts/network_system.gd")
@@ -19,9 +19,6 @@ var workers: Array[String] = []
 var guard := ""
 var save_path := ""
 
-func _initialize() -> void:
-	call_deferred("_run")
-
 func _run() -> void:
 	session = Network.new()
 	root.add_child(session)
@@ -41,7 +38,7 @@ func _run() -> void:
 	quit(0)
 
 func open_world() -> bool:
-	if not check(session.host_solo("Алёна", OWNER_KEY, {}, save_path).is_empty(), "open the local world"):
+	if not _check(session.host_solo("Алёна", OWNER_KEY, {}, save_path).is_empty(), "open the local world"):
 		return false
 	session.set_physics_process(false)
 	sim = session.simulation
@@ -51,12 +48,12 @@ func open_world() -> bool:
 func setup_village() -> bool:
 	altar = build_fixture("settlement_center")
 	chest = build_fixture("warehouse")
-	if not check(not "" in [altar, chest, build_fixture("house"), build_fixture("house"), build_fixture("house"), build_fixture("watchtower")],
+	if not _check(not "" in [altar, chest, build_fixture("house"), build_fixture("house"), build_fixture("house"), build_fixture("watchtower")],
 			"find reachable sites for the altar, stock, homes and guard post"):
 		return false
 	stand_at_altar()
 	for index in 3:
-		if not check(ResidentFixture.arriving(sim, sim.settlement_owner(owner), "Житель %d" % (index + 1)) == "rescued", "send rescued resident %d to their home" % (index + 1)):
+		if not _check(ResidentFixture.arriving(sim, sim.settlement_owner(owner), "Житель %d" % (index + 1)) == "rescued", "send rescued resident %d to their home" % (index + 1)):
 			return false
 	var residents: Array = sim.data.npcs.keys()
 	if not until(func() -> bool: return sim.data.npcs.values().all(func(npc: Dictionary) -> bool: return npc.get("arrived", true)),
@@ -67,7 +64,7 @@ func setup_village() -> bool:
 	stock().axe = 2
 	show_world()
 	client._play_key(client.settings.key("settlement"))
-	return check(client.panel == "resident_book" and client.resident_book.data.residents.size() == 3, "open the ordinary book at the altar")
+	return _check(client.panel == "resident_book" and client.resident_book.data.residents.size() == 3, "open the ordinary book at the altar")
 
 func check_tree_claims() -> bool:
 	var book: Control = client.resident_book
@@ -79,14 +76,14 @@ func check_tree_claims() -> bool:
 		book.submit.pressed.emit()
 		sim.advance(0.30)
 		show_world()
-		if not check(sim.data.npcs[id].task.get("kind") == "gather", "assign both residents from the book"):
+		if not _check(sim.data.npcs[id].task.get("kind") == "gather", "assign both residents from the book"):
 			return false
 	if not until(func() -> bool: return not tree_claim(workers[0]).is_empty() and not tree_claim(workers[1]).is_empty(),
 			32, "both woodcutters find a tree"):
 		return false
 	var first := tree_claim(workers[0])
 	var other := tree_claim(workers[1])
-	if not check(first != other, "two residents reserve different trees"):
+	if not _check(first != other, "two residents reserve different trees"):
 		return false
 	var parts := first.split(":")
 	var cut := Vector2i(int(parts[1]), int(parts[2]))
@@ -96,7 +93,7 @@ func check_tree_claims() -> bool:
 
 func check_replacement() -> bool:
 	var npc: Dictionary = sim.data.npcs[workers[0]]
-	if not check(npc.auto_gear and command("resident_gear", [workers[0], false]) == "gear_disabled",
+	if not _check(npc.auto_gear and command("resident_gear", [workers[0], false]) == "gear_disabled",
 			"new residents enable self-equipment and respect the explicit off switch"):
 		return false
 	stock().axe = 1
@@ -114,10 +111,10 @@ func check_replacement() -> bool:
 	stock().stone = 2
 	for step in 16:
 		sim.advance(STEP)
-	if not check(npc.tool.is_empty() and int(stock().branch) == 3 and int(stock().stone) == 2,
+	if not _check(npc.tool.is_empty() and int(stock().branch) == 3 and int(stock().stone) == 2,
 			"disabled self-equipment leaves the replacement ingredients in storage"):
 		return false
-	if not check(command("resident_gear", [workers[0], true]) == "gear_enabled", "enable self-equipment again"):
+	if not _check(command("resident_gear", [workers[0], true]) == "gear_enabled", "enable self-equipment again"):
 		return false
 	stock().branch = 0
 	stock().stone = 0
@@ -126,19 +123,19 @@ func check_replacement() -> bool:
 		return false
 	show_world()
 	pick(client.resident_book.resident_picker, workers[0])
-	if not check(client.resident_book.details.text.contains("Запрошено"), "the book shows the requested tool during the blockage"):
+	if not _check(client.resident_book.details.text.contains("Запрошено"), "the book shows the requested tool during the blockage"):
 		return false
 	collected = timber_collected(npc)
 	stock().branch = 3
 	stock().stone = 2
 	return until(func() -> bool: return npc.tool == "axe" and not npc.has("gear_request") and timber_collected(npc) > collected,
 			55, "after ingredients arrive, the resident crafts an axe and resumes work") \
-		and check(int(stock().get("branch", 0)) == 0 and int(stock().get("stone", 0)) == 0, "replacement consumes the actual recipe once")
+		and _check(int(stock().get("branch", 0)) == 0 and int(stock().get("stone", 0)) == 0, "replacement consumes the actual recipe once")
 
 func check_raid() -> bool:
-	if not check(command("resident_task", [guard, {"kind": "guard"}]) == "task_assigned", "assign the third resident to guard duty"):
+	if not _check(command("resident_task", [guard, {"kind": "guard"}]) == "task_assigned", "assign the third resident to guard duty"):
 		return false
-	if not check(command("resident_gear", [workers[1], false]) == "gear_disabled", "keep one resident's auto-equipment disabled"):
+	if not _check(command("resident_gear", [workers[1], false]) == "gear_disabled", "keep one resident's auto-equipment disabled"):
 		return false
 	var worker: Dictionary = sim.data.npcs[workers[0]]
 	if not until(func() -> bool: return int(worker.cargo.get("log", 0)) > 0, 32, "a resident is carrying logs when the raid starts"):
@@ -149,17 +146,17 @@ func check_raid() -> bool:
 	sim.advance(STEP)
 	if not until(civilians_sheltered, 30, "both workers take cover in reachable homes during a real raid"):
 		return false
-	if not check(int(worker.task.done) == done and int(worker.cargo.get("log", 0)) == carried,
+	if not _check(int(worker.task.done) == done and int(worker.cargo.get("log", 0)) == carried,
 			"sheltering preserves both job progress and undelivered logs"):
 		return false
 	show_world()
-	if not check(client.frame.resident_book.residents.has(workers[0]) and not client.frame.npcs.has(workers[0]),
+	if not _check(client.frame.resident_book.residents.has(workers[0]) and not client.frame.npcs.has(workers[0]),
 			"a resident in shelter is in the book and indoors on the map"):
 		return false
 	if not until(func() -> bool: return sim.data.npcs[guard].get("job_status") == "defending" and bandits_took_damage(),
 			34, "the guard leaves the post to fight the attackers"):
 		return false
-	if not check(sim.save() == OK, "save while the workers are sheltered"):
+	if not _check(sim.save() == OK, "save while the workers are sheltered"):
 		return false
 	session.close(false)
 	if not open_world():
@@ -167,14 +164,14 @@ func check_raid() -> bool:
 	if not until(civilians_sheltered, 16, "sheltering continues after reload while the raid is active"):
 		return false
 	worker = sim.data.npcs[workers[0]]
-	if not check(int(worker.task.done) == done and int(worker.cargo.get("log", 0)) == carried and not sim.data.npcs[workers[1]].auto_gear,
+	if not _check(int(worker.task.done) == done and int(worker.cargo.get("log", 0)) == carried and not sim.data.npcs[workers[1]].auto_gear,
 			"recover prior progress, cargo and the explicit auto-equipment setting from the save"):
 		return false
 	worker.health = 25.0
 	stock().remedy = 2
 	Pack.add(worker.bag, "bandage", 1)
 	sim.advance(STEP)
-	if not check(float(worker.health) == 25.0 and int(Pack.summary(worker.bag).get("bandage", 0)) == 1,
+	if not _check(float(worker.health) == 25.0 and int(Pack.summary(worker.bag).get("bandage", 0)) == 1,
 			"the bandage is held until the worker is safe from the raid"):
 		return false
 	if not finish_raid():
@@ -184,7 +181,7 @@ func check_raid() -> bool:
 		return false
 	return until(func() -> bool: return float(worker.health) >= 70.0 and timber_collected(worker) > done + carried,
 			140, "treatment finishes and the resident returns to collecting for the original task") \
-		and check(int(Pack.summary(worker.bag).get("bandage", 0)) == 0 and int(stock().remedy) < 2,
+		and _check(int(Pack.summary(worker.bag).get("bandage", 0)) == 0 and int(stock().remedy) < 2,
 			"the worker used the carried bandage and fell back to the stocked remedy")
 
 func heal_others() -> void:
@@ -203,11 +200,11 @@ func check_bandages() -> bool:
 	if not until(func() -> bool: return float(npc.health) == 70.0, 5, "craft and use a bandage from the resident's bag"):
 		return false
 	var bag := Pack.summary(npc.bag)
-	if not check(int(bag.get("fiber", 0)) == 0 and int(bag.get("herbs", 0)) == 0 and int(bag.get("bandage", 0)) == 0,
+	if not _check(int(bag.get("fiber", 0)) == 0 and int(bag.get("herbs", 0)) == 0 and int(bag.get("bandage", 0)) == 0,
 			"one bandage consumes two fibers and one herb and is itself consumed"):
 		return false
 	var extra_chest := build_fixture("warehouse")
-	if not check(not extra_chest.is_empty(), "find an accessible supply chest for the herb"):
+	if not _check(not extra_chest.is_empty(), "find an accessible supply chest for the herb"):
 		return false
 	Pack.add(npc.bag, "fiber", 1)
 	stock().fiber = 1
@@ -217,7 +214,7 @@ func check_bandages() -> bool:
 	if not until(func() -> bool: return float(npc.health) == 70.0, 35, "fetch split supplies and use a bandage for a moderate wound"):
 		return false
 	bag = Pack.summary(npc.bag)
-	if not check(int(stock().fiber) == 0 and int(herbs.herbs) == 0 and int(bag.get("fiber", 0)) == 0 \
+	if not _check(int(stock().fiber) == 0 and int(herbs.herbs) == 0 and int(bag.get("fiber", 0)) == 0 \
 			and int(bag.get("herbs", 0)) == 0 and int(bag.get("bandage", 0)) == 0,
 			"crafting charged the bag and both local chests exactly once"):
 		return false
@@ -227,7 +224,7 @@ func check_bandages() -> bool:
 	npc.health = 55.0
 	if not until(func() -> bool: return float(npc.health) == 70.0, 25, "fetch and use a ready bandage from storage"):
 		return false
-	if not check(int(stock().bandage) == 0 and int(Pack.summary(npc.bag).get("bandage", 0)) == 0,
+	if not _check(int(stock().bandage) == 0 and int(Pack.summary(npc.bag).get("bandage", 0)) == 0,
 			"a bandage from stock is spent on the wound"):
 		return false
 	stock().remedy = 0
@@ -247,7 +244,7 @@ func finish_raid() -> bool:
 		if player.bag[index].get("item") == "stone_sword":
 			slot = index
 			break
-	if not check(slot >= 0 and slot < Pack.HOTBAR_COUNT, "arm the test player"):
+	if not _check(slot >= 0 and slot < Pack.HOTBAR_COUNT, "arm the test player"):
 		return false
 	player.equipped = slot
 	for id: String in sim.data.bandits.keys():
@@ -262,7 +259,7 @@ func finish_raid() -> bool:
 			sim.clock += 0.6
 			sim.command(1, "attack", [Vector2.DOWN, id])
 	stand_at_altar()
-	return check(sim.raid.summary().state == "completed", "defeat the wave with the ordinary attack action")
+	return _check(sim.raid.summary().state == "completed", "defeat the wave with the ordinary attack action")
 
 func civilians_sheltered() -> bool:
 	return workers.all(func(id: String) -> bool: return sim.data.npcs[id].get("job_status") == "sheltered")
@@ -348,10 +345,4 @@ func until(predicate: Callable, seconds: int, label: String) -> bool:
 	if not predicate.call():
 		for npc in sim.data.npcs.values():
 			printerr(npc.name, " ", npc.get("job_status"), " ", npc.get("job_detail"), " ", npc.get("tool"), " ", npc.get("cargo"), " ", npc.get("task"))
-	return check(predicate.call(), label)
-
-func check(condition: bool, label: String) -> bool:
-	if not condition:
-		printerr("RESIDENT_PRIORITIES_FAILED ", label)
-		quit(1)
-	return condition
+	return _check(predicate.call(), label)

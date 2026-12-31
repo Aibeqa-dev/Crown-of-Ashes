@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## Draws a siege into PNG files: the ram at the gate, the catapult behind its crew and a stone in the air.
 ## godot --path . --resolution 960x540 -s tests/siege_views.gd -- --out=/some/folder [--only=ram,catapult,stone,wreck] [--quality=high]
 
@@ -16,9 +16,6 @@ var sim: RefCounted
 var hero := ""
 var wave := 3
 var zoom := {"ram": 5.5, "catapult": 5.5, "stone": 14.0, "wreck": 5.0}
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	var only := PackedStringArray(["ram", "catapult", "stone", "wreck"])

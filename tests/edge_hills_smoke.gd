@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## The hills behind the border close the view, hide nobody and change no rule.
 ## godot --headless --path . -s tests/edge_hills_smoke.gd
 
@@ -12,18 +12,13 @@ const SEED := 1848
 ## How far the camera looks down for every cell, see CAMERA_OFFSET in world_view_3d.gd.
 const SIGHT_LINE := 0.69
 
-var _failed := false
-
-func _initialize() -> void:
-	_run.call_deferred()
-
 func _run() -> void:
 	_verify_shape()
 	_verify_rules()
 	await _verify_view()
-	if not _failed:
+	if _passed:
 		print("EDGE_HILLS_OK steep foot on every side, heroes in sight, same land and rules inside, trees and picking on the slope")
-	quit(1 if _failed else 0)
+	quit(0 if _passed else 1)
 
 func _verify_shape() -> void:
 	for world_seed: int in [SEED, 7, 742190]:
@@ -144,8 +139,3 @@ func _verify_inside(world: World, terrain: Land) -> void:
 				if world.map_bounds().grow(-4).has_point(cell):
 					_check(is_equal_approx(Land._sample(before[key], Vector2(x, z)), terrain.bed_at(Vector2(cell))), "The land moved at %s" % cell)
 	terrain._edge = edge
-
-func _check(condition: bool, label: String) -> void:
-	if not condition and not _failed:
-		_failed = true
-		printerr("EDGE_HILLS_FAILED ", label)

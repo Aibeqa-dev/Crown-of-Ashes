@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 
 const World = preload("res://scripts/world_system.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
@@ -17,9 +17,6 @@ const LEGACY_DIGESTS := [
 	"a31f215142606da33b59df26dfb6ff22d8531a7a88ddaeec03f8dd9b001d9c67",
 	"e6b6f243f8710a74742880f88096475f45cfd8a5d0daba6b68102dc3ffc04ec7",
 ]
-
-func _initialize() -> void:
-	_run.call_deferred()
 
 func _run() -> void:
 	if not _verify_geometry() or not _verify_legacy() or not _verify_starts() or not _verify_saves():
@@ -183,8 +180,3 @@ func _verify_fog_and_map() -> bool:
 	var reused := _check(overview.overview_texture == texture, "moving between team starts reuses the world texture")
 	viewport.queue_free()
 	return reused
-
-func _check(condition: bool, label: String) -> bool:
-	if not condition:
-		printerr("LARGE_WORLD_FAILED ", label)
-	return condition

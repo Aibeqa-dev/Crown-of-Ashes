@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/checks.gd"
 ## A village of an older world grows into the larger buildings when its world is opened, and only once.
 ## godot --headless --path . -s tests/village_growth_smoke.gd
 
@@ -13,7 +13,6 @@ const OLD_SIZES := {"shelter": Vector2i(1, 1), "house": Vector2i(1, 1), "builder
 	"settlement_center": Vector2i(2, 2), "warehouse": Vector2i(2, 2), "tavern": Vector2i(2, 2)}
 const TOKEN := "dddddddddddddddddddddddddddddddddddddddddddddddd"
 
-var failed := false
 var path := "user://village-growth-%d.json" % Time.get_ticks_usec()
 var sim: Sim
 var hero: String
@@ -26,32 +25,27 @@ func _initialize() -> void:
 	_check_dense()
 	for suffix in ["", ".bak", Growth.BACKUP]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
-	if not failed:
+	if _passed:
 		print("VILLAGE_GROWTH_SMOKE_OK old villages grow once, nothing overlaps, every door stays open")
-	quit(int(failed))
-
-func check(good: bool, what: String) -> void:
-	if not good:
-		failed = true
-		printerr("VILLAGE_GROWTH_SMOKE_FAILED ", what)
+	quit(0 if _passed else 1)
 
 func _check_sizes() -> void:
 	for kind: String in OLD_SIZES:
 		var design: Resource = Sim.BUILDINGS[kind]
-		check(design.footprint == OLD_SIZES[kind] * 2, kind + " is twice as wide")
+		_check(design.footprint == OLD_SIZES[kind] * 2, kind + " is twice as wide")
 		for turns in 4:
-			check(Growth.entrance_offset(kind, Placement.rotated_size(design.footprint, turns), turns)
+			_check(Growth.entrance_offset(kind, Placement.rotated_size(design.footprint, turns), turns)
 				== Placement.rotated_offset(design.entrance, design.footprint, turns), kind + " has its door at the catalogue place")
 	# The deck is at 0.54 of the height of the tower.
 	for size: Vector2i in [Vector2i.ONE, Vector2i(2, 2)]:
-		check(View._building_height("watchtower", size) * 0.54 > View.FENCE_HEIGHT, "the deck of a tower of %s is above the fence" % size)
+		_check(View._building_height("watchtower", size) * 0.54 > View.FENCE_HEIGHT, "the deck of a tower of %s is above the fence" % size)
 
 func _begin() -> void:
 	for suffix in ["", ".bak", Growth.BACKUP]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
 	sim = Sim.new()
-	check(sim.open(Worlds.SEED, path).is_empty(), "open a new world")
-	check(sim.data.get(Growth.MARK, false), "a new world needs no growth")
+	_check(sim.open(Worlds.SEED, path).is_empty(), "open a new world")
+	_check(sim.data.get(Growth.MARK, false), "a new world needs no growth")
 	hero = sim.login(1, TOKEN, "Мирон")
 	owner = sim.settlement_owner(hero)
 	center = _meadow(Vector2i(Sim.position(sim.data.players[hero]).round()))
@@ -64,7 +58,7 @@ func _meadow(from: Vector2i) -> Vector2i:
 			var spot := from + Vector2i((Vector2.from_angle(TAU * turn / 16.0) * reach).round())
 			if Placement.cells(spot - Vector2i.ONE * 9, Vector2i.ONE * 19).all(sim.world.is_buildable):
 				return spot
-	check(false, "find a meadow")
+	_check(false, "find a meadow")
 	return from
 
 ## Puts up a finished building as it was before.
@@ -82,7 +76,7 @@ func _old(kind: String, cell: Vector2i, turns := 0) -> String:
 		building.entry_dx = door.x
 		building.entry_dy = door.y
 		for tile in Placement.building_cells(building):
-			check(sim.world.is_buildable(tile) and not sim.footprint.has(tile), "%s stands on free land" % kind)
+			_check(sim.world.is_buildable(tile) and not sim.footprint.has(tile), "%s stands on free land" % kind)
 			sim.footprint[tile] = id
 	sim.building_finished(building)
 	return id
@@ -91,39 +85,39 @@ func _old(kind: String, cell: Vector2i, turns := 0) -> String:
 func _reopen() -> Dictionary:
 	var before: Dictionary = sim.data.buildings.duplicate(true)
 	sim.data.erase(Growth.MARK)
-	check(sim.save() == OK, "save the old village")
+	_check(sim.save() == OK, "save the old village")
 	sim = Sim.new()
-	check(sim.open(Worlds.SEED, path).is_empty(), "open the old village")
-	check(sim.data.get(Growth.MARK, false) and FileAccess.file_exists(path + Growth.BACKUP), "mark the village and keep a copy of it")
+	_check(sim.open(Worlds.SEED, path).is_empty(), "open the old village")
+	_check(sim.data.get(Growth.MARK, false) and FileAccess.file_exists(path + Growth.BACKUP), "mark the village and keep a copy of it")
 	return before
 
 func _check_village(before: Dictionary, reached: Dictionary) -> void:
 	var taken := {}
 	var doors := {}
-	check(sim.data.buildings.size() == before.size(), "no building is lost")
+	_check(sim.data.buildings.size() == before.size(), "no building is lost")
 	for id: String in sim.data.buildings:
 		var building: Dictionary = sim.data.buildings[id]
 		if building.owner != owner:
 			continue
 		for cell in Placement.building_cells(building):
-			check(not taken.has(cell), "%s overlaps another building at %s" % [building.type, cell])
-			check(sim.footprint.get(cell) == id, "%s fills its plot" % building.type)
-			check(sim.world.is_walkable(cell), "%s stands on land" % building.type)
+			_check(not taken.has(cell), "%s overlaps another building at %s" % [building.type, cell])
+			_check(sim.footprint.get(cell) == id, "%s fills its plot" % building.type)
+			_check(sim.world.is_walkable(cell), "%s stands on land" % building.type)
 			taken[cell] = true
-		check(Placement.size_of(building) >= Placement.size_of(before[id]), building.type + " does not shrink")
-		check(building.hp == before[id].hp and building.stock.hash() == before[id].stock.hash(), building.type + " keeps its strength and goods")
+		_check(Placement.size_of(building) >= Placement.size_of(before[id]), building.type + " does not shrink")
+		_check(building.hp == before[id].hp and building.stock.hash() == before[id].stock.hash(), building.type + " keeps its strength and goods")
 		if not Placement.is_open_sided(building.type):
 			doors[Placement.entrance_of(building)] = building.type
 	var now := _reach()
 	for door: Vector2i in doors:
-		check(not taken.has(door) and now.has(door), "the door of %s is open" % doors[door])
+		_check(not taken.has(door) and now.has(door), "the door of %s is open" % doors[door])
 	for cell: Vector2i in reached:
-		check(now.has(cell) or taken.has(cell), "the way to %s is lost" % cell)
+		_check(now.has(cell) or taken.has(cell), "the way to %s is lost" % cell)
 	var hall: Dictionary = sim.data.buildings[sim.altar_id(owner)]
-	check(Placement.point(sim.data.settlements[owner]) == Placement.point(hall), "the settlement moves with its town hall")
+	_check(Placement.point(sim.data.settlements[owner]) == Placement.point(hall), "the settlement moves with its town hall")
 	for group in ["players", "npcs", "drops"]:
 		for thing: Dictionary in sim.data[group].values():
-			check(not taken.has(Vector2i(Placement.point(thing).round())), "nothing of %s is left in the walls" % group)
+			_check(not taken.has(Vector2i(Placement.point(thing).round())), "nothing of %s is left in the walls" % group)
 
 ## Where the people of the village can walk.
 func _reach() -> Dictionary:
@@ -153,15 +147,15 @@ func _check_roomy() -> void:
 	_check_village(before, reached)
 	for id: String in [hall, house, smith, tower]:
 		var building: Dictionary = sim.data.buildings[id]
-		check(Placement.size_of(building) == Growth.full_size(building), building.type + " grows to its full size")
+		_check(Placement.size_of(building) == Growth.full_size(building), building.type + " grows to its full size")
 		var plot := Rect2i(Vector2i(Placement.point(building)), Placement.size_of(building))
-		check(plot.has_point(Vector2i(Placement.point(before[id]))), building.type + " stays where it stood")
+		_check(plot.has_point(Vector2i(Placement.point(before[id]))), building.type + " stays where it stood")
 	var grown: Dictionary = sim.data.buildings.duplicate(true)
-	check(sim.save() == OK, "save the large village")
+	_check(sim.save() == OK, "save the large village")
 	sim = Sim.new()
-	check(sim.open(Worlds.SEED, path).is_empty(), "open the large village")
+	_check(sim.open(Worlds.SEED, path).is_empty(), "open the large village")
 	for id: String in grown:
-		check(Placement.building_cells(grown[id]) == Placement.building_cells(sim.data.buildings[id]), "the village grows only once")
+		_check(Placement.building_cells(grown[id]) == Placement.building_cells(sim.data.buildings[id]), "the village grows only once")
 
 ## A palisade around a full yard, with one opening in the south.
 func _check_dense() -> void:
@@ -185,4 +179,4 @@ func _check_dense() -> void:
 	var yard := Rect2i(center + Vector2i(-3, -4), Vector2i(9, 8))
 	for building: Dictionary in sim.data.buildings.values():
 		if building.owner == owner and not Placement.is_fence(building.type):
-			check(yard.encloses(Rect2i(Vector2i(Placement.point(building)), Placement.size_of(building))), building.type + " stays inside the palisade")
+			_check(yard.encloses(Rect2i(Vector2i(Placement.point(building)), Placement.size_of(building))), building.type + " stays inside the palisade")
