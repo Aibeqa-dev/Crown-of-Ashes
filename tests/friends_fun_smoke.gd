@@ -162,7 +162,7 @@ func _check_carry_ends() -> void:
 	sim.logout(3)
 	_check(sim.teamwork.carrier_of(friend).is_empty() and sim.fallen.has(friend), "a carrier who leaves the game lets go")
 	_run_for(0.1)
-	_check(int(hurt.respawns) == 1, "and with nobody left the hero dies as before")
+	_check(sim.fallen.is_dead(friend), "and with nobody left the hero dies")
 	# The water stops whoever carries.
 	_open()
 	hurt = sim.data.players[friend]
@@ -176,7 +176,7 @@ func _check_carry_ends() -> void:
 	_run_for(19.0)
 	_check(sim.fallen.has(friend) and sim.teamwork.load_of(hero) == friend, "carried, they live longer than twenty seconds")
 	_run_for(45.0)
-	_check(not sim.fallen.has(friend) and int(hurt.respawns) == 1 and sim.teamwork.load_of(hero).is_empty(), "but not forever")
+	_check(sim.fallen.is_dead(friend) and sim.teamwork.load_of(hero).is_empty(), "but not forever")
 
 func _check_carry_guard() -> void:
 	_open()

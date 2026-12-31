@@ -145,6 +145,8 @@ func check_death_and_saves() -> void:
 	var fall := Sim.position(player)
 	sim.clock += 60.0
 	sim._apply_player_damage(world.id, player, 500.0)
+	_check(player.gear == IRON, "the body keeps the armour on")
+	sim.respawn(world.id, player)
 	_check(player.gear.is_empty() and player.max_health == 100.0 and sim.data.death_packs.size() == 1, "the armour stays where the hero died")
 	var lost: String = sim.data.death_packs.keys()[0]
 	_check(sim.data.death_packs[lost].gear == IRON and sim.save() == OK and again.open(0, world.path).is_empty() and again.data.death_packs[lost].gear == IRON, "the lost armour is saved")

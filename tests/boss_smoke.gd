@@ -140,8 +140,12 @@ func check_fight() -> void:
 		var hp := float(sim.data.buildings[village.altar].hp)
 		var casts := 0
 		var casting := false
+		var hero: String = sim.sessions[1]
 		for _i in 480:
 			step()
+			# The hero keeps coming back into the fight, as a player does.
+			if sim.fallen.is_dead(hero):
+				sim.respawn(hero, village.player)
 			casts += int(boss.has("cast") and not casting)
 			casting = boss.has("cast")
 			_check(is_finite(float(boss.x)) and sim.can_move(Sim.position(boss)), kind + " stays on open ground")
