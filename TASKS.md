@@ -1,5 +1,10 @@
 # Crown of Ashes — задачи и статус
 
+## NAMES-133 · Казахские имена и сборка 0.1.32
+
+- На проверке. Ветка claude/kazakh-names от main (032d152) вместе с PR 132, просьба Айбека 2026-12-31. Затронуты people_names (новый), rescue_system, newcomers, map_events, lost_village, clans, raid_bosses, simulation, farewell, world_voices, people_overhaul, три записи голосов вождей, номер версии и документы.
+- Критерии: у каждого встреченного человека казахское имя; в прежних мирах имена меняются, пол и имя героя сохраняются; голос и одежда подходят имени. Протокол 90 и JSON v16 прежние.
+
 ## SPEED-131 · Оптимизация после атмосферы, жителей и командных приёмов
 
 - На проверке. Ветка claude/optimize-all от main (aa5e550, вместе с PR 126 и 127), просьба Айбека 2026-12-31 «просто оптимизируй», без сборки. Затронуты snapshot_stream, simulation, player_report, network_system, inventory_system, view_rehearsal, battlefield_3d, raid_omens_3d, teamwork_3d; новые замеры tests/whole_load.gd и tests/first_sight.gd; документы.
