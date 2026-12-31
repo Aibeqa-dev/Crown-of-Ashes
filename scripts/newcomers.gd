@@ -11,6 +11,7 @@ const Placement = preload("res://scripts/building_placement.gd")
 const Rescues = preload("res://scripts/rescue_system.gd")
 const World = preload("res://scripts/world_system.gd")
 const Couple = preload("res://scripts/married_couple.gd")
+const Names = preload("res://scripts/people_names.gd")
 
 const SPEED := 1.9
 const LONGEST_WALK := 45
@@ -22,7 +23,6 @@ const RETRY := 5.0
 const LEAVING_SECONDS := 90.0
 const WAY_NODES := 3000
 const LAST_ARRIVAL_MINUTE := 18 * 60
-const NAMES := ["Мирослава", "Ждан", "Веселина", "Богдан", "Забава", "Радим", "Любава", "Тихон", "Услада", "Горазд", "Дарёна", "Прохор"]
 
 ## Captives come with these. The peddler has his own.
 const RESCUED_CRAFTS := ["smith", "hunter", "medic"]
@@ -171,9 +171,9 @@ func _expect(sim: RefCounted) -> void:
 		used[person.name] = true
 	for index in number:
 		var id: String = sim.next_id("n")
-		var name: String = NAMES[posmod(int(sim.data.seed) + id.hash(), NAMES.size())]
-		for step in NAMES.size():
-			var other: String = NAMES[posmod(int(sim.data.seed) + id.hash() + step, NAMES.size())]
+		var name: String = Names.REFUGEES[posmod(int(sim.data.seed) + id.hash(), Names.REFUGEES.size())]
+		for step in Names.REFUGEES.size():
+			var other: String = Names.REFUGEES[posmod(int(sim.data.seed) + id.hash() + step, Names.REFUGEES.size())]
 			if not used.has(other):
 				name = other
 				break

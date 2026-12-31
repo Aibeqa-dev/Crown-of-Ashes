@@ -4,6 +4,7 @@ extends RefCounted
 
 const Library = preload("res://scripts/sound_library.gd")
 const Looks = preload("res://art/character_sprites.gd")
+const Names = preload("res://scripts/people_names.gd")
 
 const RAIDERS := ["harry", "callum", "ivan"]
 ## Elshibek has five lines of his own, see elshibek.gd. The server says when they sound, so here he is silent.
@@ -16,8 +17,6 @@ const HEROINES := ["ann", "lumi", "elen"]
 const HERO_PITCH := 1.12
 const MAN := "artyom"
 const WOMAN := "elizaveta"
-## Keep names from older worlds so rescued residents retain their voices.
-const WOMEN := ["Ивена", "Снежа", "Береслава", "Ясена", "Лесана", "Огнея", "Mira", "Vera", "Darya", "Lada", "Мира", "Вера", "Дарья", "Лада", "Алёна", "Гульжан"]
 const DB := {"death": 0.0, "hurt": -2.0, "roar": 0.0, "arrive": 3.0, "move": 2.0, "cheer": 1.0, "wounded": 1.0, "tired": 1.0, "hungry": 1.0, "dirty": 1.0}
 ## Two people never start to speak within this time. Cries of pain do not wait.
 const SPEECH_GAP := 1.6
@@ -60,7 +59,7 @@ static func voice_of(group: String, id: String, variant: String, data := {}) -> 
 		"players":
 			return HEROES[Looks.normalized(data.get("appearance", {})).voice]
 		"npcs":
-			return WOMAN if str(data.get("name", "")).get_slice(" ", 0) in WOMEN else MAN
+			return WOMAN if Names.is_woman(str(data.get("name", ""))) else MAN
 		"bandits":
 			return variant if variant in SILENT else BOSSES.get(variant, RAIDERS[posmod(id.hash(), RAIDERS.size())])
 	return ""

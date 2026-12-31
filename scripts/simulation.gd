@@ -35,6 +35,7 @@ const Storms = preload("res://scripts/storm_system.gd")
 const TreeFalls = preload("res://scripts/tree_falls.gd")
 const GameOver = preload("res://scripts/game_over.gd")
 const Chronicle = preload("res://scripts/chronicle.gd")
+const Names = preload("res://scripts/people_names.gd")
 const Fallen = preload("res://scripts/fallen_heroes.gd")
 const Teamwork = preload("res://scripts/teamwork.gd")
 const Traps = preload("res://scripts/trap_system.gd")
@@ -259,6 +260,7 @@ func open(seed: int, path: String) -> String:
 	if not data.get("mild_until") is float:
 		data.mild_until = Winter.grace(calendar_time())
 	data.version = Saves.VERSION
+	Names.restore(data)
 	Chronicle.open(self)
 	last_save = clock
 	world = World.new(int(data.seed), int(data.layout))
@@ -634,7 +636,7 @@ func hire_fighter(owner: String, player: Dictionary) -> String:
 	var id := next_id("n")
 	var health: float = Clans.FIGHTERS[clan].health * RaidRewards.factor(data, owner, "guard_hp")
 	data.npcs[id] = {
-		"owner": owner, "name": Clans.FIGHTER_NAMES[posmod(hash([owner, hired, int(data.seed)]), Clans.FIGHTER_NAMES.size())],
+		"owner": owner, "name": Names.FIGHTERS[posmod(hash([owner, hired, int(data.seed)]), Names.FIGHTERS.size())],
 		"fighter": clan, "x": place.x, "y": place.y, "health": health, "max_health": health, "role": "guard",
 		"state": "idle", "carried": 0, "worked": 0, "delivered": 0, "bag": Pack.new_bag(),
 	}

@@ -11,6 +11,7 @@ const Places = preload("res://scripts/rare_places.gd")
 const Spirits = preload("res://scripts/shrine_spirits.gd")
 const Village = preload("res://scripts/lost_village.gd")
 const Elshibek = preload("res://scripts/elshibek.gd")
+const Names = preload("res://scripts/people_names.gd")
 ## The first captive waits from the first day, then one more may appear every so many days.
 const CAPTIVE_DAYS := 4
 ## Worlds without the field `captive_days` counted by ten.
@@ -46,7 +47,6 @@ const VALUABLE_KINDS := {"near": 1, "far": 3, "caravan": 4}
 ## A caravan carries more of everything and one piece of iron armour.
 const CARAVAN_SHARE := 2
 const CARAVAN_ARMOR := ["iron_helmet", "iron_pauldrons", "iron_armor", "iron_gloves", "iron_greaves", "iron_boots"]
-const RESCUE_NAMES := ["Ивена", "Твердис", "Снежа", "Рудан", "Береслава", "Градомир", "Ясена", "Лавр"]
 const ENEMIES := {
 	"sentry": {"health": 34.0, "damage": 6.0, "weapon": "stone_knife"},
 	"enforcer": {"health": 52.0, "damage": 11.0, "weapon": "stone_sword"},
@@ -263,7 +263,7 @@ func _place_camp(sim: RefCounted, cell: Vector2i, crew: Array, wealth: String, s
 		var captive_id := camp_id + "_captive_1"
 		camp.captives.append(captive_id)
 		sim.data.captives[captive_id] = {"x": cell.x, "y": cell.y, "camp_id": camp_id, "owner": "",
-			"name": RESCUE_NAMES[posmod(int(sim.data.seed) + captive_round(sim), RESCUE_NAMES.size())]}
+			"name": Names.CAPTIVES[posmod(int(sim.data.seed) + captive_round(sim), Names.CAPTIVES.size())]}
 		if captive_round(sim) > 0:
 			# Whoever comes after the first one knows a craft.
 			sim.data.captives[captive_id].craft = sim.Newcomers.next_craft(sim, captive_round(sim))

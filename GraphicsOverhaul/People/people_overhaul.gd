@@ -7,13 +7,12 @@ const StandingPoses = preload("res://GraphicsOverhaul/People/standing_poses.gd")
 const Avatar = preload("res://scripts/world_avatar_3d.gd")
 const Looks = preload("res://art/character_sprites.gd")
 const Motion = preload("res://scripts/asset_motion_3d.gd")
+const Names = preload("res://scripts/people_names.gd")
 const SEARCH_SECONDS := 0.25
 const DRESSED := &"people_overhaul"
 const OWN_SCALE := &"people_overhaul_scale"
 const OWN_IDLE := &"people_overhaul_idle"
 const STANCE := &"people_overhaul_stance"
-# Men whose names end like the names of women.
-const MEN := ["Савва", "Никита", "Илья", "Фома", "Лука", "Кузьма", "Данила", "Savva", "Nikita", "Ilya", "Foma", "Luka"]
 ## Plant dyes: madder, woad, weld, walnut, moss, undyed wool, rust and lichen.
 const DYES: Array[Color] = [
 	Color("5e2c26"), Color("33465a"), Color("76602f"), Color("453529"), Color("414c2f"), Color("706654"), Color("66432a"), Color("4c3d4b"),
@@ -79,9 +78,6 @@ func _dress(entity: Dictionary) -> void:
 		_clothe(entity, data)
 	_stand(entity)
 
-static func is_woman(name: String) -> bool:
-	return name.right(1) in ["а", "я", "a"] and name not in MEN
-
 ## Hair and dye of a resident. Neighbors of the same sex get another dye as long as there are enough of them.
 func _colors(id: String) -> Vector2i:
 	if _colors_of.has(id):
@@ -92,10 +88,10 @@ func _colors(id: String) -> Vector2i:
 	for other: String in ids:
 		if _colors_of.has(other):
 			continue
-		var woman := is_woman(str(npcs[other].get("name", "")))
+		var woman := Names.is_woman(str(npcs[other].get("name", "")))
 		var free := range(DYES.size())
 		for known: String in _colors_of:
-			if free.size() > 1 and npcs.has(known) and is_woman(str(npcs[known].get("name", ""))) == woman:
+			if free.size() > 1 and npcs.has(known) and Names.is_woman(str(npcs[known].get("name", ""))) == woman:
 				free.erase(_colors_of[known].y)
 		var seed_value := absi(hash([other, "look"]))
 		_colors_of[other] = Vector2i(seed_value / 19 % Looks.NATURAL_HAIR, free[seed_value / 11 % free.size()])
@@ -108,7 +104,7 @@ func _clothe(entity: Dictionary, data: Dictionary) -> void:
 	if body == null:
 		return
 	var seed_value := absi(hash([entity.id, "look"]))
-	var woman := is_woman(str(data.get("name", "")))
+	var woman := Names.is_woman(str(data.get("name", "")))
 	var look := Looks.normalized(_view._resident_look(entity.id))
 	look.gender = int(woman)
 	look.hair_style = seed_value % Looks.LOOSE_HAIR

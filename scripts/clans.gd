@@ -60,7 +60,6 @@ const FIGHTERS := {
 		"health": 220.0, "damage": 18.0, "interval": 1.1, "speed": 3.0, "armor": 0.6, "taunt": true,
 	},
 }
-const FIGHTER_NAMES := ["Ветран", "Острен", "Витослав", "Лютобор", "Бурей", "Северин"]
 const HEALING_RADIUS := 5.0
 const SPLASH_RADIUS := 1.7
 ## How far a fighter leaves their place to meet a raid. Ordinary guards stay closer.

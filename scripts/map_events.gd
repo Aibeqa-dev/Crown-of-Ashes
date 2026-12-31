@@ -9,6 +9,7 @@ const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
 const Rescues = preload("res://scripts/rescue_system.gd")
 const World = preload("res://scripts/world_system.gd")
+const Names = preload("res://scripts/people_names.gd")
 
 const DAY := Calendar.DAY_SECONDS
 ## How long each kind waits for the heroes, in seconds.
@@ -46,7 +47,6 @@ const TITLES := {
 }
 ## The healed peddler waits at least this long for an invitation to live in the village.
 const TRADER_STAYS := 0.5 * DAY
-const TRADER_NAMES := ["Лукьян", "Пахом", "Ермил", "Савва", "Фрол"]
 const SIDES := [["к востоку", "east"], ["к юго-востоку", "south-east"], ["к югу", "south"], ["к юго-западу", "south-west"],
 	["к западу", "west"], ["к северо-западу", "north-west"], ["к северу", "north"], ["к северо-востоку", "north-east"]]
 
@@ -314,7 +314,7 @@ func invite(owner: String, player: Dictionary, id: String) -> String:
 		return "trader_gone"
 	if not sim.can_reach_resource(player, Vector2i(Rescues.point(event))):
 		return "too_far"
-	var result: String = sim.accept_rescued_resident(owner, {"name": TRADER_NAMES[posmod(hash([int(sim.data.seed), id]), TRADER_NAMES.size())],
+	var result: String = sim.accept_rescued_resident(owner, {"name": Names.TRADERS[posmod(hash([int(sim.data.seed), id]), Names.TRADERS.size())],
 		"x": event.x, "y": event.y, "craft": "trader", "look": id, "far": true})
 	if result != "rescued":
 		return sim.Newcomers.refusal(sim, owner, result)
