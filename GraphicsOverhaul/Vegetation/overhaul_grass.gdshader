@@ -37,11 +37,11 @@ void vertex() {
 		// The tuft starts in the ground color, so it reads as the same meadow.
 		float dry = clamp(straw + (COLOR.b - 0.5) * 0.30 + (UV.y - 0.5) * 0.34 - 0.10 * lush, 0.0, 1.0);
 		vec3 turf = turf_color(dry, COLOR.r);
-		turf = mix(turf, turf * vec3(0.80, 1.06, 0.74), lush * (1.0 - autumn));
+		turf = mix(turf, turf * vec3(0.80, 0.98, 0.80), lush * (1.0 - autumn));
 		blade = turf * mix(0.46, 1.50 + 0.55 * COLOR.b, tip);
 		// Ripe heads catch the sun over the tall islands.
 		float ripe = lush * step(0.72, UV.y) * smoothstep(0.55, 1.0, tip);
-		blade = mix(blade, vec3(0.40, 0.31, 0.15), 0.55 * ripe);
+		blade = mix(blade, vec3(0.31, 0.265, 0.165), 0.55 * ripe);
 		blade *= 1.0 - 0.20 * rain;
 		blade = mix(blade, vec3(0.62, 0.67, 0.72), snow * (0.45 + 0.50 * tip));
 
@@ -79,7 +79,7 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 	ALBEDO = pigment(blade);
 #if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
-	BACKLIGHT = ALBEDO * vec3(0.42, 0.46, 0.20);
+	BACKLIGHT = ALBEDO * vec3(0.38, 0.42, 0.26);
 #endif
 	EMISSION = UNKNOWN_LAND * unexplored;
 	SPECULAR = 0.10 + 0.12 * shine;

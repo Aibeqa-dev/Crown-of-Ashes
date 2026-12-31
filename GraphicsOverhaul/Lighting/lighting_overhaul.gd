@@ -92,25 +92,26 @@ func _light() -> void:
 	var risen := smoothstep(0.10, 0.36, day)
 	var low_sun := smoothstep(0.12, 0.42, day) * (1.0 - smoothstep(0.50, 0.92, day)) * (1.0 - cloud)
 
-	_sun.light_color = Color("8fabec").lerp(Color("ffe9c9"), risen).lerp(Color("ffb676"), low_sun * 0.6) \
+	_sun.light_color = Color("8fabec").lerp(Color("eae8e2"), risen).lerp(Color("f0a873"), low_sun * 0.6) \
 		.lerp(Color("c9d7e8"), cloud * 0.75)
-	_sun.light_energy = lerpf(0.42, 2.05, risen * lerpf(0.72, 1.0, day)) * (1.0 - 0.68 * cloud) + weather.flash * 2.2
+	# The clear day is subdued, so rain needs no more dimming than before.
+	_sun.light_energy = lerpf(0.42, lerpf(1.72, 2.15, cloud), risen * lerpf(0.72, 1.0, day)) * (1.0 - 0.68 * cloud) + weather.flash * 2.2
 	# An angular size of the sun would speckle the thin shadows of people, so the blur stays even.
 	_sun.shadow_blur = lerpf(1.0, 3.2, cloud) * _blur_scale()
 	# The game lets the haze of the morning glow so much that the picture loses its shadows.
 	_sun.light_volumetric_fog_energy = lerpf(1.2, 0.9, low_sun)
 	_sun.shadow_opacity = lerpf(1.0, 0.80, cloud)
 
-	var zenith := _mix(Vector3(0.036, 0.062, 0.150), Vector3(0.130, 0.225, 0.410), risen)
-	var horizon := _mix(Vector3(0.066, 0.096, 0.180), Vector3(0.330, 0.385, 0.440), risen)
+	var zenith := _mix(Vector3(0.036, 0.062, 0.150), Vector3(0.140, 0.215, 0.345), risen)
+	var horizon := _mix(Vector3(0.066, 0.096, 0.180), Vector3(0.300, 0.365, 0.435), risen)
 	horizon = _mix(horizon, Vector3(0.400, 0.270, 0.190), low_sun * 0.7)
-	var bounce := _mix(Vector3(0.022, 0.026, 0.034), Vector3(0.150, 0.115, 0.068), risen * lerpf(0.5, 1.0, day))
+	var bounce := _mix(Vector3(0.022, 0.026, 0.034), Vector3(0.112, 0.100, 0.082), risen * lerpf(0.5, 1.0, day))
 	bounce = _mix(bounce, _mix(Vector3(0.05, 0.06, 0.10), Vector3(0.24, 0.27, 0.31), risen), weather.snow * 0.8)
 	# Under clouds light comes evenly from the whole sky.
 	var grey := _mix(Vector3(0.034, 0.042, 0.066), Vector3(0.325, 0.375, 0.425), risen)
 	zenith = _mix(zenith, grey * 1.15, cloud * 0.85)
 	horizon = _mix(horizon, grey, cloud * 0.85)
-	var glow := _mix(Vector3(0.05, 0.07, 0.12), Vector3(0.30, 0.24, 0.16), risen)
+	var glow := _mix(Vector3(0.05, 0.07, 0.12), Vector3(0.24, 0.23, 0.22), risen)
 	glow = _mix(glow, Vector3(0.75, 0.36, 0.14), low_sun * 0.7) * (1.0 - cloud)
 	_paint_sky([zenith, horizon, bounce, glow, _sun.global_basis.z])
 	_environment.ambient_light_energy = 1.0 + weather.flash * 3.0
@@ -118,9 +119,9 @@ func _light() -> void:
 
 	_environment.volumetric_fog_ambient_inject = lerpf(HAZE_GLOW, STORM_GLOW, weather.gale)
 
-	_environment.tonemap_exposure = lerpf(1.22, 1.03, day) * (1.0 - 0.22 * weather.snow)
+	_environment.tonemap_exposure = lerpf(1.31, lerpf(0.95, 1.03, cloud), day) * (1.0 - 0.22 * weather.snow)
 	_environment.adjustment_contrast = lerpf(1.05, 1.10, day) + 0.03 * low_sun
-	_environment.adjustment_saturation = lerpf(1.08, 1.13, day)
+	_environment.adjustment_saturation = lerpf(0.92, 0.96, day)
 
 func _paint_sky(colors: Array[Vector3]) -> void:
 	var fresh := _painted.is_empty()
