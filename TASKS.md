@@ -1,5 +1,11 @@
 # Crown of Ashes — задачи и статус
 
+## MENU-120 · Новое главное меню
+
+- На проверке. Ветка claude/new-menu от claude/remove-porthole (PR 119), просьба Айбека 2026-12-31, вид выбран им по макету. Затронуты launch_menu, menu_landscape, client, character_profiles, новые world_card, world_card_list и world_summary, проверки и CHANGELOG.
+- Критерии: последний мир открывается с первой кнопки, на карточках день, волна и дата; сперва персонаж, потом мир; герой на фоне не закрыт; все страницы помещаются на экран на двух языках. Протокол 87 и JSON v16 прежние.
+- main_menu_smoke проверяет порядок миров, карточки, кнопки, даты и размер страниц; character_ui_smoke проходит меню от начала до сетевой игры; `tests/menu_views.gd` снимает страницы.
+
 ## TORCH-124 · Факел в руку
 
 - На проверке. Ветка claude/hand-torch от main (4b0e3c2), просьба Айбека 2026-12-31. Затронуты inventory_system, pack_inventory, simulation, settlement_services, resident_jobs, held_item_3d, hearths_3d, character_preview_3d, world_view_3d, world_models_3d, world_news, client, окна инвентаря, сундука и жителя, item_guide, art/nature/flame.*, relief.gd, значок hand_torch и документы.
