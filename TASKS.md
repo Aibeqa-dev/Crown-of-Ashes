@@ -1,5 +1,11 @@
 # Crown of Ashes — задачи и статус
 
+## CODE-122 · Вход по коду друга
+
+- На проверке. Ветка claude/friend-code от claude/new-menu (PR 121), просьба Айбека 2026-12-31. Новый scripts/friend_code.gd, затронуты steam_link, friend_links, last_server, launch_menu, pause_menu, client, проверки и документы.
+- Критерии: хозяин видит код в лобби и в меню игры; друг входит без лобби и дружбы в Steam; опечатка видна сразу; старый код не открывает новый мир; переподключение по коду работает; вход из списка друзей и по приглашению прежний. Протокол 87 и JSON v16 прежние.
+- steam_link_smoke на подменном Steam проверяет код, опечатки, вход третьего игрока, возврат, чужих и подбор кода; main_menu_smoke — что лобби помещается на экран. С настоящим Steam и двумя аккаунтами не проверялось.
+
 ## MENU-120 · Новое главное меню
 
 - На проверке. Ветка claude/new-menu от claude/remove-porthole (PR 119), просьба Айбека 2026-12-31, вид выбран им по макету. Затронуты launch_menu, menu_landscape, client, character_profiles, новые world_card, world_card_list и world_summary, проверки и CHANGELOG.

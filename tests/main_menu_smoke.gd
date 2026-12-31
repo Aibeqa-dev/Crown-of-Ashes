@@ -57,6 +57,10 @@ func _run() -> void:
 		menu._show_host_details(true)
 		await _fits(menu.network_page, 0.0, "friends " + language)
 		menu._show_host_details(false)
+		menu.show_lobby({"title": "Волчий брод", "host": true, "started": false, "self": 1, "rows": [{"peer": 1, "name": "Рогнеда", "playing": false}]}, "192.168.0.12:24680")
+		menu.set_friend_code("7K3QD-0XW5M")
+		menu.set_steam_friends([{"id": 1, "name": "Мирон", "playing": true}], true, "Друзья в Steam видят ваш мир на странице «Сетевая игра».")
+		await _fits(menu.lobby_page, 0.0, "lobby " + language)
 	menu.free()
 	_finish()
 

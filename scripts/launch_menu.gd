@@ -24,6 +24,7 @@ signal settings_requested
 const Landscape = preload("res://scripts/menu_landscape.gd")
 const Editor = preload("res://scripts/character_editor.gd")
 const SteamLink = preload("res://scripts/steam_link.gd")
+const FriendCode = preload("res://scripts/friend_code.gd")
 const Royal = preload("res://art/royal/royal.gd")
 const WorldCard = preload("res://scripts/world_card.gd")
 const WorldCardList = preload("res://scripts/world_card_list.gd")
@@ -96,6 +97,8 @@ var address: LineEdit
 var lobby_name: Label
 var lobby_endpoint: LineEdit
 var lobby_endpoint_row: HBoxContainer
+var lobby_code_row: HBoxContainer
+var lobby_code: Label
 var lobby_steam_row: HBoxContainer
 var lobby_steam_friends: OptionButton
 var lobby_steam_status: Label
@@ -268,6 +271,14 @@ func _build_lobby() -> void:
 	_header(form, "Сетевое лобби", "Multiplayer lobby", _leave_lobby)
 	lobby_name = Royal.label("", 24, GOLD)
 	form.add_child(lobby_name)
+	lobby_code_row = Royal.row(12, Control.MOUSE_FILTER_PASS)
+	form.add_child(lobby_code_row)
+	_caption(lobby_code_row, "Код для друга", "Code for a friend", 17, IVORY)
+	lobby_code = Royal.label("", 26, GOLD)
+	lobby_code.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lobby_code_row.add_child(lobby_code)
+	_action(lobby_code_row, "Копировать код", "Copy code", _copy_code)
+	lobby_code_row.hide()
 	lobby_endpoint_row = Royal.row(8, Control.MOUSE_FILTER_PASS)
 	form.add_child(lobby_endpoint_row)
 	lobby_endpoint = _line(120)
@@ -491,6 +502,10 @@ func show_lobby(state: Dictionary, endpoint: String) -> void:
 	_refresh_lobby()
 	_refresh_controls()
 
+func set_friend_code(code: String) -> void:
+	lobby_code.text = code
+	_refresh_steam_visibility()
+
 func set_steam_friends(friends: Array, open: bool, text: String) -> void:
 	var picked: int = lobby_steam_friends.get_selected_metadata() if lobby_steam_friends.selected >= 0 else 0
 	lobby_steam_friends.clear()
@@ -506,6 +521,7 @@ func set_steam_friends(friends: Array, open: bool, text: String) -> void:
 
 func _refresh_steam_visibility() -> void:
 	var is_host := page == "lobby" and bool(lobby_state.get("host", false))
+	lobby_code_row.visible = is_host and not lobby_code.text.is_empty()
 	lobby_steam_row.visible = is_host and lobby_steam_row.get_meta("open", false)
 	lobby_steam_status.visible = is_host and not lobby_steam_status.text.is_empty()
 
@@ -668,10 +684,17 @@ func _submit_direct() -> void:
 		return
 	var endpoint := address.text.strip_edges()
 	if endpoint.is_empty():
-		set_status(_t("Введите адрес.", "Enter an address."), false)
+		set_status(_t("Введите код друга или адрес.", "Enter a friend code or an address."), false)
 		return
 	if endpoint.left(SteamLink.INVITE_PREFIX.length()).to_lower() == SteamLink.INVITE_PREFIX:
 		steam_join_requested.emit(endpoint.substr(SteamLink.INVITE_PREFIX.length()).strip_edges())
+		return
+	if FriendCode.resembles(endpoint):
+		var code := FriendCode.tidy(endpoint)
+		if code.is_empty():
+			set_status(_t("В коде друга ошибка. Проверьте все 10 знаков.", "The friend code has a mistake. Check all 10 characters."), false)
+		else:
+			steam_join_requested.emit(code)
 		return
 	var target_port := local_port
 	if endpoint.count(":") == 1:
@@ -685,6 +708,10 @@ func _submit_direct() -> void:
 		endpoint = host
 		target_port = parsed_port
 	network_join_requested.emit(endpoint, target_port)
+
+func _copy_code() -> void:
+	DisplayServer.clipboard_set(lobby_code.text)
+	set_status(_t("Код скопирован. Отправьте его другу.", "Code copied. Send it to your friend."), false)
 
 func _copy_endpoint() -> void:
 	DisplayServer.clipboard_set(lobby_endpoint.text)
@@ -753,7 +780,7 @@ func _translate() -> void:
 	_show_facts()
 	_fill_servers()
 	new_world_hero.text = _t("Герой: %s", "Hero: %s") % new_world_hero.get_meta("hero", "")
-	address.placeholder_text = _t("Или введите адрес друга", "Or type a friend's address")
+	address.placeholder_text = _t("Код друга или адрес", "Friend code or address")
 	edition.text = "%s  ·  Pre-Alpha" % ProjectSettings.get_setting("application/config/version", "0.1.0")
 	language_button.text = _t("English", "Русский")
 	_refresh_controls()
