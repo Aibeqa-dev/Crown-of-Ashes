@@ -132,7 +132,7 @@ static func is_in_sight(tile: Vector2i, sight: Array) -> bool:
 static func has_explored(tile: Vector2i, explored: Dictionary) -> bool:
 	var chunk := _chunk(tile)
 	var bitmap: PackedByteArray = explored.get(chunk, PackedByteArray())
-	return bitmap.size() == CHUNK_BYTES and _marked(bitmap, tile - chunk * SIDE)
+	return bitmap.size() == CHUNK_BYTES and is_marked(bitmap, tile - chunk * SIDE)
 
 static func survey(history: Dictionary, sight: Array, limits: Rect2i) -> void:
 	for disc: Vector3i in sight:
@@ -195,6 +195,7 @@ static func _decode(value: Variant) -> PackedByteArray:
 			return bitmap
 	return PackedByteArray()
 
-static func _marked(bitmap: PackedByteArray, local: Vector2i) -> bool:
+## Whether the bitmap of a chunk knows a tile, counted from the corner of the chunk.
+static func is_marked(bitmap: PackedByteArray, local: Vector2i) -> bool:
 	var index := local.y * SIDE + local.x
 	return (bitmap[index >> 3] & (1 << (index & 7))) != 0
