@@ -74,7 +74,7 @@ flowchart LR
 | `simulation.gd` | `river_people` — river_people.gd | лёд под людьми, падение в воду и выход |
 | `simulation.gd` | `ruins` — ruins.gd | разрушение постройки, её люди, поручения и запас |
 | `simulation.gd` | `report` — player_report.gd | снимок мира для одного игрока |
-| `client.gd` | `links` — friend_links.gd | вход к другу через Porthole и Steam |
+| `client.gd` | `links` — friend_links.gd | вход к другу через Steam |
 | `client.gd` | `news` — world_news.gd | сообщения о событиях мира |
 | `client.gd` | `building_actions` — building_actions.gd | кнопки и подсказки у постройки |
 | `client.gd` | `interaction` — interaction.gd | что под указателем и что делает E |

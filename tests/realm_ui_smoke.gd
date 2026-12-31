@@ -13,7 +13,7 @@ func _run() -> void:
 		for viewport_size in [Vector2(1440, 900), Vector2(1280, 720), Vector2(1152, 720)]:
 			await _check_language(language, viewport_size)
 	if _passed:
-		print("REALM_UI_OK 111 transparent thumbnails, RU/EN, materials, 24 bag slots, hotbars, slot moves, panel bounds, hints, needs, notices, bow icons, ledger tasks, center rebuilding and Porthole")
+		print("REALM_UI_OK 111 transparent thumbnails, RU/EN, materials, 24 bag slots, hotbars, slot moves, panel bounds, hints, needs, notices, bow icons, ledger tasks, center rebuilding and multiplayer menu")
 	quit(0 if _passed else 1)
 
 func _check_assets() -> void:
@@ -267,24 +267,20 @@ func _check_menu(stage: Control, language: String) -> void:
 	_check(menu.play_button.text == ("Играть" if language == "ru" else "Play"), "menu language " + language)
 	_check(menu.title_page.get_rect().end.y <= stage.size.y, "title controls fit " + language)
 	menu.show_network_setup([], PackedStringArray(["127.0.0.1"]), 24680)
-	menu.set_porthole_available(false)
-	_check(menu.porthole_download_button.is_visible_in_tree(), "Porthole download action can be shown " + language)
 	var requests: Array = []
-	menu.porthole_join_requested.connect(func(code: String) -> void: requests.append(["invite", code]))
+	menu.steam_join_requested.connect(func(lobby: String) -> void: requests.append(["steam", lobby]))
 	menu.network_join_requested.connect(func(address: String, port: int) -> void: requests.append([address, port]))
-	menu.address.text = "porthole: realm-test-invite"
+	menu.address.text = "steam: 109775240000000001"
 	menu._submit_direct()
 	menu.address.text = "127.0.0.1:24680"
 	menu._submit_direct()
-	_check(requests == [["invite", "realm-test-invite"], ["127.0.0.1", 24680]], "both join paths dispatch " + language)
-	menu.set_porthole_available(true)
+	_check(requests == [["steam", "109775240000000001"], ["127.0.0.1", 24680]], "both join paths dispatch " + language)
 	menu.show_lobby({"title": "Realm", "host": true, "self": 1, "started": false, "rows": []}, "127.0.0.1:24680")
-	menu.set_porthole_invite("porthole:realm-test-invite", "")
-	_check(menu.lobby_endpoint_row.is_visible_in_tree() and menu.lobby_invite_row.is_visible_in_tree()
-		and menu.invite_copy_button.text == ("Копировать приглашение" if language == "ru" else "Copy invite"),
-		"host can still share both endpoint and invite " + language)
+	menu.set_steam_friends([{"id": 1, "name": "Friend", "playing": false}], true, "")
+	_check(menu.lobby_endpoint_row.is_visible_in_tree() and menu.lobby_steam_row.is_visible_in_tree(),
+		"host can share the endpoint and invite through Steam " + language)
 	menu.show_lobby({"title": "Realm", "host": false, "self": 2, "started": false, "rows": []}, "")
-	_check(not menu.lobby_invite_row.is_visible_in_tree(), "guests do not see a host invite action " + language)
+	_check(not menu.lobby_steam_row.is_visible_in_tree(), "guests do not see a host invite action " + language)
 	menu.free()
 
 func _check_ledger(stage: Control, language: String) -> void:

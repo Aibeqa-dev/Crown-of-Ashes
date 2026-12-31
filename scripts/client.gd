@@ -5,7 +5,6 @@ const World = preload("res://scripts/world_system.gd")
 const WorldScene = preload("res://World3D.tscn")
 const GraphicsOverhaul = preload("res://GraphicsOverhaul/graphics_overhaul.gd")
 const LaunchMenu = preload("res://scripts/launch_menu.gd")
-const PortholeTunnel = preload("res://scripts/porthole_tunnel.gd")
 const SteamLink = preload("res://scripts/steam_link.gd")
 const Fortifications = preload("res://scripts/fortifications.gd")
 const PlayerPrediction = preload("res://scripts/player_prediction.gd")
@@ -90,19 +89,8 @@ const RESULTS := {
 	"fort_guard_unreachable": ["Лучники не могут пройти к этой секции.", "The archers cannot reach this section."],
 	"ladder_hit": ["Лестница повреждена.", "Ladder damaged."],
 	"ladder_broken": ["Лестница сломана.", "Ladder broken."],
-	"porthole_unavailable": ["Установите Porthole для подключения через интернет.", "Install Porthole to connect over the internet."],
-	"porthole_unsupported": ["Porthole доступен в сборке Windows x64. Можно подключиться по IP.", "Porthole is available on Windows x64. You can connect by IP."],
-	"porthole_invalid_invite": ["Проверьте приглашение. Скопируйте его целиком из лобби хоста.", "Copy the entire invitation from the host's lobby."],
-	"porthole_start_failed": ["Не удалось запустить Porthole. Проверьте установку и попробуйте снова.", "Could not start Porthole. Check the installation and try again."],
-	"porthole_timeout": ["Porthole не ответил. Проверьте интернет и попросите хоста проверить лобби.", "Porthole did not respond. Check your internet and ask the host to check the lobby."],
-	"porthole_closed": ["Туннель Porthole закрылся.", "The Porthole tunnel closed."],
-	"porthole_installing": ["Скачиваем Porthole…", "Downloading Porthole…"],
-	"porthole_install_failed": ["Не удалось установить Porthole. Попробуйте скачать его ещё раз.", "Could not install Porthole. Try the download again."],
-	"porthole_installed": ["Porthole готов. Создайте сервер или вставьте приглашение.", "Porthole is ready. Create a server or paste an invitation."],
-	"porthole_opening": ["Создаём приглашение через интернет…", "Creating the internet invitation…"],
-	"porthole_connecting": ["Подключаемся через Porthole…", "Connecting through Porthole…"],
 	"steam_unsupported": ["Вход через Steam есть только в сборке для Windows.", "Steam multiplayer is only in the Windows build."],
-	"steam_not_running": ["Запустите Steam, чтобы играть с друзьями без Porthole и IP.", "Start Steam to play with friends without Porthole or an IP address."],
+	"steam_not_running": ["Запустите Steam, чтобы играть с друзьями без IP.", "Start Steam to play with friends without an IP address."],
 	"steam_start_failed": ["Не удалось подключиться к Steam. Перезапустите Steam и войдите в аккаунт.", "Could not connect to Steam. Restart Steam and sign in."],
 	"steam_lobby_failed": ["Steam не открыл лобби. Проверьте интернет.", "Steam did not open a lobby. Check your internet."],
 	"steam_lobby_closed": ["Этот мир уже закрыт или доступен только друзьям хоста.", "That world is closed or only open to the host's friends."],
@@ -492,18 +480,12 @@ func _ready() -> void:
 	session.disconnected.connect(_disconnected)
 	session.servers_changed.connect(_discovered_servers)
 	session.lobby_updated.connect(links._lobby_updated)
-	add_child(links.porthole)
-	links.porthole.ready_to_host.connect(links._porthole_host_ready)
-	links.porthole.ready_to_join.connect(links._porthole_guest_ready)
-	links.porthole.failed.connect(links._porthole_failed)
 	add_child(links.steam)
 	links.steam.ready_to_join.connect(links._steam_guest_ready)
 	links.steam.failed.connect(links._steam_failed)
 	links.steam.invited.connect(links._steam_invited)
 	links.steam.join_asked.connect(links._steam_join_asked)
 	links.steam.friends_changed.connect(links._update_steam_menu)
-	add_child(links.porthole_setup)
-	links.porthole_setup.finished.connect(links._porthole_setup_finished)
 	join_timeout = Timer.new()
 	join_timeout.one_shot = true
 	join_timeout.wait_time = 10.0
@@ -611,7 +593,6 @@ func _settings_changed(prefs: Dictionary) -> void:
 		tutorial.set_language(language)
 		if is_instance_valid(menu):
 			menu.set_language(language)
-			links._update_porthole_menu()
 			links._update_steam_menu()
 		if is_instance_valid(view):
 			view.set_language(language)
@@ -628,10 +609,7 @@ func _link_summary() -> String:
 	var ping: int = session.ping_ms() if not frame.is_empty() else -1
 	if ping < 0:
 		return ""
-	var text := loc(" · пинг %d мс", " · ping %d ms") % ping
-	if links.porthole.relayed:
-		text += loc(" · через ретранслятор", " · relayed")
-	return text
+	return loc(" · пинг %d мс", " · ping %d ms") % ping
 
 func _key_labels(keys: Dictionary) -> Dictionary:
 	var labels := {}
@@ -640,7 +618,7 @@ func _key_labels(keys: Dictionary) -> Dictionary:
 	return labels
 
 func show_menu(reason := "") -> void:
-	links._stop_tunnels()
+	links._stop_steam()
 	_cancel_strategy_drag()
 	_end_bow_draw()
 	death_screen.dismiss()
@@ -683,8 +661,6 @@ func show_menu(reason := "") -> void:
 		menu.lobby_enter_requested.connect(links._enter_lobby_world)
 		menu.lobby_left.connect(links._leave_lobby)
 		menu.network_join_requested.connect(_join_from_creator)
-		menu.porthole_join_requested.connect(links._join_porthole)
-		menu.porthole_download_requested.connect(links._setup_porthole)
 		menu.steam_join_requested.connect(links._join_steam)
 		menu.steam_invite_requested.connect(links._invite_steam_friend)
 		menu.discovery_requested.connect(_refresh_discovery)
@@ -802,9 +778,6 @@ func _show_network_setup(selected_id := "") -> void:
 	menu.show_network_setup(profiles.list_worlds("network"), session.local_ipv4_addresses(), session.default_port(), selected_id)
 
 func _menu_page_changed(page: String) -> void:
-	if page != "network" and links.porthole_role.is_empty():
-		links.porthole_join_invite = ""
-	links._update_porthole_menu()
 	if page == "network" and DisplayServer.get_name() != "headless":
 		links.steam.start()
 	links._update_steam_menu()
@@ -836,23 +809,19 @@ func save_new_world(record: Dictionary) -> bool:
 		return false
 	return true
 
-func _join_from_creator(address: String, port: int, invite := "", steam_lobby := "") -> void:
+func _join_from_creator(address: String, port: int, steam_lobby := "") -> void:
 	if joining:
 		return
 	address = address.strip_edges()
 	if address.is_empty() or port < 1 or port > 65535:
 		menu.set_status(message("unreachable"), false)
 		return
-	links.porthole_join_invite = ""
 	if not steam_lobby.is_empty():
 		retry_guest = links._join_steam.bind(steam_lobby)
 		guest_target = {"steam": steam_lobby}
-	elif invite.is_empty():
+	else:
 		retry_guest = _join_from_creator.bind(address, port)
 		guest_target = {"address": address, "port": port}
-	else:
-		retry_guest = links._join_porthole.bind(invite)
-		guest_target = {"invite": invite}
 	guest_needs_character = false
 	joining = true
 	stop_discovery()
@@ -874,8 +843,6 @@ func _rejoin() -> void:
 	rejoining = true
 	if target.has("steam"):
 		links._join_steam(target.steam)
-	elif target.has("invite"):
-		links._join_porthole(target.invite)
 	else:
 		_join_from_creator(target.address, target.port)
 
@@ -1241,7 +1208,7 @@ func _update_starter_hint() -> void:
 		hud.set_starter_hint(loc("Подойдите к веткам и камням. %s — подобрать", "Move close to branches and stones. %s — pick up") % interact_key)
 
 func _disconnected(reason: String) -> void:
-	links._stop_tunnels()
+	links._stop_steam()
 	pending_host = {}
 	if connecting_after_bind_failure:
 		if reason == "unreachable":
@@ -1425,7 +1392,7 @@ func _quit_client() -> void:
 	if is_instance_valid(view):
 		LastServer.forget()
 	_end_bow_draw()
-	links._stop_tunnels()
+	links._stop_steam()
 	session.close()
 	audio.stop_playback()
 	await get_tree().create_timer(0.1).timeout

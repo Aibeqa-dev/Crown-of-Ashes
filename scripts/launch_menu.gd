@@ -10,8 +10,6 @@ signal continue_requested
 signal rejoin_requested
 signal server_requested(name: String, bind_ip: String, port: int, world_id: String)
 signal network_join_requested(address: String, port: int)
-signal porthole_join_requested(code: String)
-signal porthole_download_requested
 signal steam_join_requested(lobby: String)
 signal steam_invite_requested(friend: int)
 signal discovery_requested
@@ -30,7 +28,6 @@ const GOLD := Royal.GOLD
 const IVORY := Royal.BONE
 const DIM := Royal.DIM
 const DEFAULT_PORT := 24680
-const PORTHOLE_PREFIX := "porthole:"
 
 var language := "ru"
 var local_port := DEFAULT_PORT
@@ -83,15 +80,9 @@ var steam_note: Label
 var steam_join_button: Button
 var address: LineEdit
 var port: SpinBox
-var porthole_available := true
-var porthole_download_button: Button
 var lobby_name: Label
 var lobby_endpoint: LineEdit
 var lobby_endpoint_row: HBoxContainer
-var lobby_invite: LineEdit
-var lobby_invite_row: HBoxContainer
-var lobby_invite_status: Label
-var lobby_porthole_download_button: Button
 var lobby_steam_row: HBoxContainer
 var lobby_steam_friends: OptionButton
 var lobby_steam_status: Label
@@ -99,7 +90,6 @@ var lobby_roster: ItemList
 var lobby_note: Label
 var lobby_enter: Button
 var copy_button: Button
-var invite_copy_button: Button
 var lobby_state := {}
 
 func setup(initial_language: String) -> void:
@@ -249,12 +239,10 @@ func _build_network() -> void:
 	address = _line(120)
 	address.text = "127.0.0.1"
 	address.text_submitted.connect(func(_value: String) -> void: _submit_direct())
-	_field(guest, "Адрес или код", "Address or invite", address)
+	_field(guest, "Адрес", "Address", address)
 	port = _port()
 	_field(guest, "Порт UDP", "UDP port", port)
 	_action(guest, "Подключиться", "Connect", _submit_direct, true)
-	porthole_download_button = _action(guest, "Скачать Porthole", "Download Porthole", porthole_download_requested.emit)
-	porthole_download_button.hide()
 
 func _build_lobby() -> void:
 	lobby_page = _center()
@@ -273,17 +261,6 @@ func _build_lobby() -> void:
 	_word(copy_button, "Копировать адрес", "Copy address")
 	copy_button.pressed.connect(_copy_endpoint)
 	lobby_endpoint_row.add_child(copy_button)
-	lobby_invite_row = Royal.row(8, Control.MOUSE_FILTER_PASS)
-	form.add_child(lobby_invite_row)
-	lobby_invite = _line(120)
-	lobby_invite.editable = false
-	lobby_invite.add_theme_color_override("font_uneditable_color", IVORY)
-	lobby_invite.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lobby_invite_row.add_child(lobby_invite)
-	invite_copy_button = _action(lobby_invite_row, "Копировать приглашение", "Copy invite", _copy_invite)
-	lobby_invite_status = Royal.label("", 14, DIM)
-	lobby_invite_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	form.add_child(lobby_invite_status)
 	lobby_steam_row = Royal.row(8, Control.MOUSE_FILTER_PASS)
 	form.add_child(lobby_steam_row)
 	lobby_steam_friends = OptionButton.new()
@@ -299,10 +276,6 @@ func _build_lobby() -> void:
 	form.add_child(lobby_steam_status)
 	lobby_steam_row.hide()
 	lobby_steam_status.hide()
-	lobby_porthole_download_button = _action(form, "Скачать Porthole", "Download Porthole", porthole_download_requested.emit)
-	lobby_invite_row.hide()
-	lobby_invite_status.hide()
-	lobby_porthole_download_button.hide()
 	_caption(form, "Игроки", "Players", 17, IVORY)
 	lobby_roster = ItemList.new()
 	lobby_roster.name = "LobbyRoster"
@@ -439,16 +412,6 @@ func show_lobby(state: Dictionary, endpoint: String) -> void:
 	_refresh_lobby()
 	_refresh_controls()
 
-func set_porthole_available(available: bool) -> void:
-	porthole_available = available
-	porthole_download_button.visible = not available
-	_refresh_porthole_visibility()
-
-func set_porthole_invite(invite: String, invite_status: String) -> void:
-	lobby_invite.text = invite
-	lobby_invite_status.text = invite_status
-	_refresh_porthole_visibility()
-
 func set_steam_friends(friends: Array, open: bool, text: String) -> void:
 	var picked: int = lobby_steam_friends.get_selected_metadata() if lobby_steam_friends.selected >= 0 else 0
 	lobby_steam_friends.clear()
@@ -460,18 +423,15 @@ func set_steam_friends(friends: Array, open: bool, text: String) -> void:
 			lobby_steam_friends.select(index)
 	lobby_steam_status.text = text
 	lobby_steam_row.set_meta("open", open and not friends.is_empty())
-	_refresh_porthole_visibility()
+	_refresh_steam_visibility()
 
-func _refresh_porthole_visibility() -> void:
+func _refresh_steam_visibility() -> void:
 	var is_host := page == "lobby" and bool(lobby_state.get("host", false))
 	lobby_steam_row.visible = is_host and lobby_steam_row.get_meta("open", false)
 	lobby_steam_status.visible = is_host and not lobby_steam_status.text.is_empty()
-	lobby_invite_row.visible = is_host and not lobby_invite.text.is_empty()
-	lobby_invite_status.visible = is_host and not lobby_invite_status.text.is_empty()
-	lobby_porthole_download_button.visible = is_host and not porthole_available
 
 func _refresh_lobby() -> void:
-	_refresh_porthole_visibility()
+	_refresh_steam_visibility()
 	if lobby_state.is_empty():
 		return
 	var is_host := bool(lobby_state.host)
@@ -523,10 +483,7 @@ func show_title_screen() -> void:
 	_set_page("title")
 
 func _set_page(next: String) -> void:
-	var leaving_lobby := page == "lobby" and next != "lobby"
 	page = next
-	if leaving_lobby:
-		set_porthole_invite("", "")
 	title_page.visible = page == "title"
 	world_page.visible = page == "worlds"
 	network_page.visible = page == "network"
@@ -630,14 +587,7 @@ func _submit_direct() -> void:
 		return
 	var endpoint := address.text.strip_edges()
 	if endpoint.is_empty():
-		set_status(_t("Введите адрес или приглашение.", "Enter an address or invite."), false)
-		return
-	if endpoint.left(PORTHOLE_PREFIX.length()).to_lower() == PORTHOLE_PREFIX:
-		var code := endpoint.substr(PORTHOLE_PREFIX.length()).strip_edges()
-		if code.is_empty():
-			set_status(_t("Вставьте приглашение целиком.", "Paste the full invite."), false)
-			return
-		porthole_join_requested.emit(code)
+		set_status(_t("Введите адрес.", "Enter an address."), false)
 		return
 	if endpoint.left(SteamLink.INVITE_PREFIX.length()).to_lower() == SteamLink.INVITE_PREFIX:
 		steam_join_requested.emit(endpoint.substr(SteamLink.INVITE_PREFIX.length()).strip_edges())
@@ -684,10 +634,6 @@ func _server_selected(index: int) -> void:
 func _copy_endpoint() -> void:
 	DisplayServer.clipboard_set(lobby_endpoint.text)
 	set_status(_t("Адрес скопирован.", "Address copied."), false)
-
-func _copy_invite() -> void:
-	DisplayServer.clipboard_set(lobby_invite.text)
-	set_status(_t("Приглашение скопировано.", "Invite copied."), false)
 
 func _leave_lobby() -> void:
 	lobby_state = {}
@@ -756,7 +702,7 @@ func _translate() -> void:
 	_fill_servers()
 	world_heading.text = _t("Продолжить игру", "Continue game") if world_mode == "continue" else _t("Одиночные миры", "Solo worlds")
 	world_title.placeholder_text = _t("Название нового мира", "New world name")
-	address.placeholder_text = _t("IP:порт или приглашение", "IP:port or invite")
+	address.placeholder_text = _t("IP:порт", "IP:port")
 	edition.text = "Crown of Ashes    /    %s    ·    Pre-Alpha" % ProjectSettings.get_setting("application/config/version", "0.1.0")
 	language_button.text = _t("English", "Русский")
 	_refresh_controls()
