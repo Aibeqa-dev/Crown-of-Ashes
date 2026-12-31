@@ -59,6 +59,7 @@ static func lift(sim: RefCounted, helper: String, id: String) -> String:
 	if sim.fallen.has(helper) or sim.is_swimming(sim.data.players[helper]):
 		return "in_water"
 	_rise(npc, HEALTH_SHARE)
+	sim.Chronicle.add(sim, helper, "saved")
 	sim.emit_world_sound("level-up", to)
 	return "guard_lifted"
 
@@ -104,6 +105,7 @@ static func _bury(sim: RefCounted, id: String, npc: Dictionary) -> void:
 		goods[item] = maxi(int(goods.get(item, 0)), int(npc.cargo[item]))
 	sim.ruins.leave_goods("grave:" + id, sim.position(npc), goods)
 	sim.RaidStats.defender(sim.data.first_raid, id, npc, true)
+	sim.Chronicle.lose(sim, npc.name)
 	Traces.mourn(sim)
 	var list: Array = sim.data.get_or_add("graves", [])
 	var middle: Dictionary = Village.center_for(sim, npc)

@@ -67,13 +67,13 @@ static func text(variant: String, field: String, language: String) -> String:
 	return str(Clans.text(KINDS.get(variant, {}), field, language))
 
 ## Engines of the raid of this strength.
-static func train(wave: int) -> Array[String]:
+static func train(wave: int, scenario := "") -> Array[String]:
 	var found: Array[String] = []
 	for kind: String in KINDS:
 		for from: String in ["from", "second"]:
 			if wave >= int(KINDS[kind][from]):
 				found.append(kind)
-	found.append_array(Scenarios.extra_engines(wave))
+	found.append_array(Scenarios.extra_engines(wave, scenario))
 	return found
 
 ## Axes cut the wood quickly, arrows only stick in it.
@@ -90,7 +90,7 @@ static func arrive(raids: RefCounted, sim: RefCounted, raid: Dictionary) -> void
 	var growth: float = raids.Rules.Difficulty.health_multiplier(wave)
 	var hands := warriors(raids, sim, raid)
 	var serial := int(raid.get("serial", 1))
-	var kinds := train(wave)
+	var kinds := train(wave, str(raid.get("scenario", "")))
 	if kinds.is_empty() or hands.is_empty():
 		return
 	var places := _far_places(raids, sim, raid, sim.data.bandits[hands.back()], kinds.size())

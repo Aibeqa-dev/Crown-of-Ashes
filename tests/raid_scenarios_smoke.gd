@@ -11,6 +11,7 @@ func _run() -> void:
 	var raid := Rules._schedule_at({"wave": 1, "serial": 1}, ordinary_hour, 0)
 	for wave in range(2, 151):
 		raid = Rules.schedule_next(raid, int(raid.due_minute))
+		raid.merge({"state": "completed", "repelled": true}, true)
 		_check(int(raid.day) == wave * 2 and int(raid.slot_minute) == ordinary_hour, "Two-day schedule on wave %d" % wave)
 		_check(str(raid.scenario).is_empty() == (wave % 5 != 0), "Special on every fifth raid")
 		if raid.scenario == "mist":
