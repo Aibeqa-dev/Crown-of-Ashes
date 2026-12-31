@@ -4,7 +4,7 @@
 
 - На проверке. Ветка codex/116-nature-shores от main (9f23925), шаг 4 из 5 списка Айбека о природе. Затронуты leaves.py, plants.py, scans.py, валуны, рогоз и речные камни в art/ash/nature, foliage.gdshader, overhaul_ground.gdshader, world_models_3d, world_terrain_3d, edge_hills, nature_views, storm_speed, terrain_relief_smoke и документы.
 - Критерии: у воды мокрая тёмная кромка, галька и рогоз; валуны крупные и разной формы, но не шире своей клетки; броды и мосты чистые; рогоз и речные камни не мешают ходить и строить. Правила, протокол 87 и JSON v16 прежние.
-- terrain_relief_smoke проверяет высоту рогоза и камней над водой, чистый брод и размеры валунов; `tests/nature_views.gd --only=lake,shore,hill,lake_winter` снимает берег и скалы.
+- terrain_relief_smoke проверяет высоту рогоза и камней над водой, чистый брод и размеры валунов; `tests/nature_views.gd --only=lake,shore,hill,lake_winter` снимает берег и скалы. Полный прогон 132 из 134; raid_smoke и trench_smoke упали под нагрузкой, отдельно прошли 3 раза из 3. RTX 3050, время видеокарты на кадр у берега: high 10,49 → 10,50 мс, medium 6,90 → 6,84 мс.
 
 ## NATURE-114 · Реалистичный лес
 
