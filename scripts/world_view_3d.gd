@@ -1815,10 +1815,13 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		entity.labor = SnowMotion.SIT
 	elif entity.group == "npcs" and data.get("job_status") == Routine.AT_FIRE:
 		entity.labor = FiresideTalk.clip_of(entity.id, float(_frame.get("game_time", 0.0)))
-	var hand := "hammer" if entity.labor == &"Build" else ("" if entity.lifting or entity.labor in SnowMotion.SEATED else held)
+	var hand := "hammer" if entity.labor == &"Build" and held != Sim.Items.TORCH else ("" if entity.lifting or entity.labor in SnowMotion.SEATED else held)
 	entity.held_item = hand
 	if player:
 		Avatar.set_held_item(entity.visual, "" if not climb.is_empty() or entity.get("swim_pose", false) or entity.prone else hand)
+		var holding := Avatar.held_node(entity.visual)
+		if holding != null:
+			holding.torch_low = data.get("torch_low", false)
 	elif entity.look != "" and (not native_props or data.has("fighter") or boss):
 		Avatar.set_held_item(entity.visual, hand)
 	if snap:

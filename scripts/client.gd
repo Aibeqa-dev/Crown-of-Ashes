@@ -1110,6 +1110,7 @@ func _snapshot(next: Dictionary) -> void:
 		prediction.observe(frame, current)
 	news._observe_house_fire()
 	news._observe_repair(worked_on)
+	news._observe_torch()
 	hud.set_weather(view.weather.kind, Calendar.is_night(float(frame.get("calendar_time", 0.0))))
 	audio.observe_world_sounds(frame.get("sound_events", []), player_position(), initial)
 	hud.refresh(frame, own_id)

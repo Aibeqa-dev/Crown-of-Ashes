@@ -54,6 +54,7 @@ const ITEM_NAMES := {
 	"stone_knife": ["Кремнёвый нож", "Flint knife"],
 	"stone_sword": ["Меч из сланца", "Slate sword"],
 	"bow": ["Охотничий лук", "Hunter’s bow"], "arrow": ["Кремнёвая стрела", "Flint arrow"],
+	"hand_torch": ["Факел", "Torch"],
 	"fiber": ["Луговое волокно", "Meadow fibre"], "reed": ["Речной тростник", "River reeds"],
 	"clay": ["Сырая глина", "Wet clay"], "iron_ore": ["Бурая железная руда", "Brown iron ore"],
 	"cotton": ["Дикий хлопок", "Wild cotton"], "seeds": ["Горсть семян", "Handful of seeds"],
@@ -597,7 +598,7 @@ func _refresh_selected() -> void:
 		clothing_button.text = _t("Надеть", "Equip") if worn_clothing.is_empty() else _t("Заменить одежду", "Change outfit")
 	else:
 		clothing_button.text = _t("Снять одежду", "Take off clothing")
-	if item in ["bow", "arrow"]:
+	if item in ["bow", "arrow", Items.TORCH]:
 		selected_note.text = _item_use(item)
 	elif weapon_level > 0:
 		var damage := String.num(Items.melee_damage(item), 1).trim_suffix(".0")
@@ -626,7 +627,14 @@ func _weapon_durability(entry: Dictionary) -> String:
 	var maximum := Items.weapon_max_uses(str(entry.get("item", "")))
 	if maximum <= 0:
 		return ""
-	return _t("Прочность %d / %d", "Durability %d / %d") % [PACK.remaining_durability(entry), maximum]
+	return condition_text(str(entry.item), PACK.remaining_durability(entry), language)
+
+## How much is left of a tool, or how long a torch will burn.
+static func condition_text(item: String, remaining: int, selected_language: String) -> String:
+	var russian := selected_language == "ru"
+	if item == Items.TORCH:
+		return ("Гореть ещё %d:%02d" if russian else "Burns for %d:%02d more") % [remaining / 60, remaining % 60]
+	return ("Прочность %d / %d" if russian else "Durability %d / %d") % [remaining, Items.weapon_max_uses(item)]
 
 func _build_hotbar() -> void:
 	world_hotbar = Royal.plate(Royal.card(Vector4(14, 10, 14, 7)))
@@ -1112,6 +1120,8 @@ func _item_use(item: String) -> String:
 		"bow": return _t("Выберите лук на панели быстрого доступа. На выстрел нужна одна стрела.",
 			"Select the bow on the hotbar. Each shot requires one arrow.")
 		"arrow": return _t("Боеприпас для лука.", "Ammunition for the bow.")
+		"hand_torch": return _t("Светит и немного греет, пока он в руке, зимой греет слабее. Горит 3 минуты, убранный не тратится. В воде гаснет.",
+			"Gives light and a little warmth while in your hand, less in winter. Burns for 3 minutes and lasts while put away. Goes out in water.")
 		"iron_pickaxe": return _t("Металлический инструмент для камня и руды", "Metal tool for stone and ore deposits")
 		"camp_meal", "fried_eggs", "roast_chicken", "roast_meat", "roast_venison", "meal": return _t("Утоляет голод, восстанавливает здоровье и выносливость", "Satisfies hunger and restores health and stamina")
 		"cloth": return _t("Ткань из хлопка", "Cotton fabric")
