@@ -176,7 +176,7 @@ func verify_drag_preview() -> bool:
 	client._unhandled_input(press)
 	client.pointer_position = client.view.camera.unproject_position(Vector3(end.x, 0.0, end.y))
 	client._physics_process(0.0)
-	if not _check(client.fence_drag_start == origin and client.view._preview_line == Placement.fence_path(origin, end, true),
+	if not _check(client.fence_drag_start == origin and client.view.preview._preview_line == Placement.fence_path(origin, end, true),
 			"hold LMB to draw a fence corner"):
 		return false
 	var alt := InputEventKey.new()
@@ -184,11 +184,11 @@ func verify_drag_preview() -> bool:
 	alt.pressed = true
 	client._unhandled_input(alt)
 	client._physics_process(0.0)
-	if not _check(client.view._preview_line == Placement.fence_path(origin, end, false),
+	if not _check(client.view.preview._preview_line == Placement.fence_path(origin, end, false),
 			"Alt reroutes the fence from the same start to the same end"):
 		return false
 	client.clear_build()
-	return _check(client.fence_drag_start == Vector2i.MAX and client.view._preview_line.is_empty(), "cancel clears the line preview")
+	return _check(client.fence_drag_start == Vector2i.MAX and client.view.preview._preview_line.is_empty(), "cancel clears the line preview")
 
 func verify_native_navigation() -> bool:
 	var viewport := SubViewport.new()

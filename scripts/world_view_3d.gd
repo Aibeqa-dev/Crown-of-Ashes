@@ -72,7 +72,6 @@ const GLIDE_PACE := 1.9
 const GLOW_RANGE := 3.4
 const GLOW_ENERGY := 1.5
 const PICKUP_REACH := 2.25
-# Things lie low, so a pointer on what stands behind them does not catch them.
 const HEALTH_BAR_WIDTH := 56
 const BUILDING_FADE_RANGE := 8.0
 const BUILDING_FADE_RAY_LENGTH := 12.0
@@ -86,8 +85,6 @@ const CLIP_FRAMES := 2
 const HIDDEN_FRAMES := 4
 # How far beyond the picture a raider still counts as seen, so that shadows and heads do not freeze at the edge.
 const SEEN_MARGIN := 2.5
-# Fighters that are drawn once while the world opens.
-const REHEARSAL_FRAMES := 4
 const PICTURE_MSAA := {"high": Viewport.MSAA_4X, "medium": Viewport.MSAA_2X}
 # Model simplification error allowed on screen, in pixels.
 const PICTURE_LOD := {"high": 1.0, "medium": 2.0, "low": 2.0}
@@ -106,12 +103,10 @@ const Casts = preload("res://scripts/view_casts.gd")
 const Spawner = preload("res://scripts/view_models.gd")
 const GROUPS := ["players", "npcs", "bandits", "animals", "buildings", "drops", "settlements", "camps", "chests", "captives", "sites", "places", "strangers"]
 const PLACE_MODELS := {"smithy": "old_smithy", "mine": "lost_mine", "shrine": "shrine", "den": "bear_den"}
-# Work repeats these clips, a blow or a shot plays them once.
 const SWING_CLIPS := {"axe": &"Chop", "pickaxe": &"Mine", "iron_pickaxe": &"Mine", "bow": &"Shoot"}
 # When the string and the torch leave the hand in the clips Shoot and Attack.
 const BOW_LOOSED := 0.55
 const TORCH_LOOSED := 0.30
-## Light of a standing torch against the one of a campfire.
 const ACTION_CLIPS := [&"Chop", &"Mine", &"Attack", &"Shoot", &"Hit", &"Howl", &"Charge", &"Slam", &"Cast"]
 const TALL_SOURCES := ["wood", "stone", "iron_ore"]
 # A standing founder is the reference: a door is a little higher than a person and a floor holds one easily.
@@ -228,8 +223,6 @@ var _newcomers: Array[Array] = []
 var _late := {}
 var _late_at_once := 0
 var _frame_count := 0
-var _rehearsal: Node3D
-# Keep the alpha shader alive when the rehearsal mesh leaves the tree.
 var _warming_fades := false
 var _warm_fades: Array[BuildingFade] = []
 # Somebody has already appeared with the snapshot of this frame.
@@ -264,9 +257,6 @@ var _target_ring: MeshInstance3D
 var _target_paint: StandardMaterial3D
 var _hint: Label3D
 var _book: Node3D
-var _preview: Node3D
-var _preview_turns := -1
-var _preview_line: Array[Vector2i] = []
 var _sound_serial := 0
 var _calendar := 0.0
 var _village := VillageGround.new()

@@ -5,6 +5,7 @@ const Placement = preload("res://scripts/building_placement.gd")
 const Sim = preload("res://scripts/simulation.gd")
 const Places = preload("res://scripts/rare_places.gd")
 
+# Things lie low, so a pointer on what stands behind them does not catch them.
 const DROP_EXTENT := Vector3(0.6, 0.22, 0.6)
 
 var _target_mark: Node3D

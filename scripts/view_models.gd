@@ -29,7 +29,9 @@ const PLACE_WIDTH := 3.0
 const PLACE_NAME_HEIGHT := 2.5
 ## With this width the pack is a little over a third of the height of a hero.
 const BACKPACK_WIDTH := 0.28
+# Work repeats these clips, a blow or a shot plays them once.
 const WORK_CLIPS := [&"Chop", &"Mine", &"Shoot"]
+## Light of a standing torch against the one of a campfire.
 const TORCH_LIGHT := 0.6
 const SPRUNG := {"spike_pit": "spike_pit_open", "jaw_trap": "jaw_trap_shut", "log_trap": "log_trap_spent"}
 const TRAP_HEIGHT := 0.14

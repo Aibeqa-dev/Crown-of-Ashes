@@ -37,7 +37,6 @@ const Calendar = preload("res://scripts/game_calendar.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const Engines = preload("res://scripts/siege_engines.gd")
 const Warriors = preload("res://scripts/raid_warriors.gd")
-# Seconds of calendar time before a raid when the lookouts speak up. Six hours of a game day.
 const Pack = preload("res://scripts/pack_inventory.gd")
 const Items = preload("res://scripts/inventory_system.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
@@ -401,8 +400,6 @@ var hero_view: Control
 var clan_offered := false
 ## The clan is being chosen from the ledger, which opens again afterwards.
 var clan_from_book := false
-## Results of the map events that the player has heard of, empty while an event lasts.
-# What the client last told about the ice: that it bears people or that it melts.
 var resident_zone_selecting := false
 var strategy_before_zone := false
 var layer: CanvasLayer

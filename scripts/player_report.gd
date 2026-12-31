@@ -15,6 +15,7 @@ const Places = preload("res://scripts/rare_places.gd")
 const Village = preload("res://scripts/lost_village.gd")
 const RaidRewards = preload("res://scripts/raid_rewards.gd")
 
+# The entrance of a building lies at its walls, so a hero in reach of it stands no farther than this from the corner.
 const STATION_SEARCH := 8.0
 const STATION_KINDS := ["carpenter", "smith", "garden", "herbalist", "trader", "campfire", "bonfire", "kitchen", "tailor"]
 

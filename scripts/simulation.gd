@@ -73,7 +73,6 @@ const MAX_WORLD_SOUNDS := 64
 const SAVE_PERIOD := 5.0
 const GAME_DAY_SECONDS := Calendar.DAY_SECONDS
 const MAX_GROUND_PILES := 512
-# The entrance of a building lies at its walls, so a hero in reach of it stands no farther than this from the corner.
 const UNLIMITED_STORAGE_TYPES := ["warehouse", "player_house"]
 const UNLIMITED_STOCK_CAPACITY := 1 << 40
 const MAX_STOCK_MOVE := Pack.STACK_LIMIT

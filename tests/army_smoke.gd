@@ -113,10 +113,10 @@ func _check_rehearsal() -> void:
 		_check(Avatar._bodies.has(body) and Avatar._cloth.has(Avatar._bodies[body][0]), "the %s is ready" % body)
 	for hero: String in ["hero_m0", "hero_f3"]:
 		_check(Avatar._heads.has(Avatar._bodies[hero][0]), "%s can fall and wake up in shorts" % hero)
-	_check(is_instance_valid(view._rehearsal), "the fighters are drawn once")
-	for _index in view.REHEARSAL_FRAMES:
+	_check(is_instance_valid(view.rehearsal._rehearsal), "the fighters are drawn once")
+	for _index in view.rehearsal.REHEARSAL_FRAMES:
 		view._process(0.01)
-	_check(view._rehearsal == null, "and then leave")
+	_check(view.rehearsal._rehearsal == null, "and then leave")
 	var paints := {}
 	for serial in 2:
 		var burst: Node3D = view.Impact.new()

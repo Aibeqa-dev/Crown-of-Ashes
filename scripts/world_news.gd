@@ -35,6 +35,7 @@ const EVENT_NEWS := {
 		"won": ["Стая с пустошей перебита. Заберите добычу из логова. Все герои получили опыт.", "The wasteland pack is slain. Take the spoils from the den. All heroes gain experience."],
 		"lost": ["Стая с пустошей ушла от деревни.", "The wasteland pack has left the village."]},
 }
+# Seconds of calendar time before a raid when the lookouts speak up. Six hours of a game day.
 const RAID_WARNING := 120.0
 const PLACE_HINTS := {
 	"smithy": ["Серые Плащи стерегут сундук с чертежом баллисты.", "Greycloaks guard a chest with the drawing of a ballista."],
@@ -54,8 +55,10 @@ var known_refugees := {}
 var known_places := {}
 var known_village := {}
 var known_boons := {}
+## Results of the map events that the player has heard of, empty while an event lasts.
 var known_events := {}
 var observed_season := ""
+# What the client last told about the ice: that it bears people or that it melts.
 var observed_ice := ""
 var ice_warned_at := -INF
 var observed_winter := {}

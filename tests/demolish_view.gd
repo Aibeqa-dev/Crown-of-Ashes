@@ -32,7 +32,7 @@ func _run() -> void:
 	_check(client.demolishing and client.panel.is_empty(), "the button starts it and closes the panel")
 	_point_at(client, fences[1])
 	await _pass(5)
-	_check(client.view._preview != null and client.view._preview.name == "DemolitionMark", "the building under the pointer is marked")
+	_check(client.view.preview._preview != null and client.view.preview._preview.name == "DemolitionMark", "the building under the pointer is marked")
 	_check(client.hud.preview_info.visible and client.hud.preview_cost.visible, "with what comes back")
 	await _shoot("fence")
 	client.primary()
@@ -68,7 +68,7 @@ func _run() -> void:
 	press.button_index = MOUSE_BUTTON_RIGHT
 	press.pressed = true
 	client._unhandled_input(press)
-	_check(not client.demolishing and client.view._preview == null and not client.hud.preview_info.visible, "the right button puts the tool away")
+	_check(not client.demolishing and client.view.preview._preview == null and not client.hud.preview_info.visible, "the right button puts the tool away")
 	_check(client._play_key(KEY_X) and client.demolishing, "X takes it again")
 	client._play_key(KEY_X)
 	_check(not client.demolishing, "and puts it away")

@@ -80,9 +80,9 @@ func check_build_rotation() -> bool:
 	key.physical_keycode = KEY_Q
 	key.pressed = true
 	root.push_input(key, true)
-	if not await wait_for(func() -> bool: return client.view._preview_turns == 1, "Q rotates the visible preview"):
+	if not await wait_for(func() -> bool: return client.view.preview._preview_turns == 1, "Q rotates the visible preview"):
 		return false
-	var preview: Node3D = client.view._preview
+	var preview: Node3D = client.view.preview._preview
 	var holder: Node3D = preview.get_child(8)
 	var entrance_marker: Node3D = preview.get_child(9)
 	if not _check(preview.get_child(1).position.is_equal_approx(client.view._ground(Vector2(cell + Vector2i.RIGHT)))

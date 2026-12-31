@@ -15,10 +15,14 @@ const WorldMotion = preload("res://scripts/world_motion_3d.gd")
 const Elshibek = preload("res://scripts/elshibek.gd")
 const WorldSounds = preload("res://scripts/world_sounds_3d.gd")
 
+const REHEARSAL_FRAMES := 4
+# Fighters that are drawn once while the world opens.
 const REHEARSAL_DEPTH := 300.0
 
+var _rehearsal: Node3D
 var _rehearsal_frames := 0
 var _battle_rehearsed := false
+# Keep the alpha shader alive when the rehearsal mesh leaves the tree.
 var _fade_materials: Array[Material] = []
 var _view: Node3D
 
@@ -74,13 +78,13 @@ func _prepare_resource(asset: String, source: String) -> void:
 	model.free()
 
 func _begin_rehearsal() -> void:
-	_rehearsal_frames = _view.REHEARSAL_FRAMES
-	if is_instance_valid(_view._rehearsal):
+	_rehearsal_frames = REHEARSAL_FRAMES
+	if is_instance_valid(_rehearsal):
 		return
-	_view._rehearsal = Node3D.new()
-	_view._rehearsal.name = "Rehearsal"
-	_view._rehearsal.position.y = -REHEARSAL_DEPTH
-	_view.add_child(_view._rehearsal)
+	_rehearsal = Node3D.new()
+	_rehearsal.name = "Rehearsal"
+	_rehearsal.position.y = -REHEARSAL_DEPTH
+	_view.add_child(_rehearsal)
 
 ## Draws one fighter of every kind deep under the ground, so that the graphics driver builds their shaders now and not in battle.
 func _rehearse(bodies: Array) -> void:
@@ -91,25 +95,25 @@ func _rehearse(bodies: Array) -> void:
 	for body: String in bodies:
 		for clan: String in ["", Clans.FIGHTERS.keys()[0]]:
 			var figure: Node3D = _view._models.instantiate_model("rival", true)
-			_view._rehearsal.add_child(figure)
+			_rehearsal.add_child(figure)
 			Avatar.apply(figure, _view._resident_look(body), "", body, true, false, clan)
 	for undressed: bool in [false, true]:
 		var hero: Node3D = _view._models.instantiate_model("player", true)
-		_view._rehearsal.add_child(hero)
+		_rehearsal.add_child(hero)
 		Avatar.apply(hero, {}, "", "", false, undressed)
-	_view._rehearsal.add_child(_view._models.instantiate_model("loot_death_backpack"))
+	_rehearsal.add_child(_view._models.instantiate_model("loot_death_backpack"))
 	for animal: String in Models.ANIMAL_SCALE:
-		_view._rehearsal.add_child(_view._models.animal_model(animal))
+		_rehearsal.add_child(_view._models.animal_model(animal))
 	for cue: String in ["stone-break", "tree-fall"]:
 		var burst := Impact.new()
-		_view._rehearsal.add_child(burst)
+		_rehearsal.add_child(burst)
 		burst.burst(cue, 0, false)
 	var arrow := WorldMotion.Arrow.new()
-	_view._rehearsal.add_child(arrow)
+	_rehearsal.add_child(arrow)
 	arrow.setup(Vector3.ZERO, Vector3.FORWARD * 20.0, null, func(_at: Vector3) -> void: pass)
 	arrow.kindle(null)
 	for engine: String in Engines.KINDS:
-		_view._rehearsal.add_child(_view._models.instantiate_model(engine, true))
+		_rehearsal.add_child(_view._models.instantiate_model(engine, true))
 
 func _rehearse_occlusion() -> void:
 	# Use the same meshes, surfaces and pass as a building obscuring the hero.
@@ -122,7 +126,7 @@ func _rehearse_occlusion() -> void:
 	for kind in ["house", "town_hall"]:
 		samples.append(_view._models.instantiate_model(kind))
 	for building in samples:
-		_view._rehearsal.add_child(building)
+		_rehearsal.add_child(building)
 		var surfaces: Array[MeshInstance3D] = _view._meshes(building)
 		BuildingFade.new(surfaces, true).update(true, 0.0, true)
 		for mesh in surfaces:
@@ -148,9 +152,9 @@ func prepare_occlusion() -> void:
 	_view._warm_fades.clear()
 
 func _end_rehearsal() -> void:
-	if _view._rehearsal == null:
+	if _rehearsal == null:
 		return
 	_rehearsal_frames -= 1
 	if _rehearsal_frames <= 0:
-		_view._rehearsal.queue_free()
-		_view._rehearsal = null
+		_rehearsal.queue_free()
+		_rehearsal = null
