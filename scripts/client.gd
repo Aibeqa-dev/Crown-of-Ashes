@@ -251,6 +251,22 @@ const RESULTS := {
 	"lift_stopped": ["Вы отпустили друга.", "You let go of your friend."],
 	"guard_lifted": ["Боец снова на ногах.", "The defender is back on their feet."],
 	"lift_far": ["Подойдите к другу ближе.", "Move closer to your friend."],
+	"carry_taken": ["Раненого уже несёт другой.", "Somebody else carries the wounded."],
+	"carrying": ["Вы несёте раненого. Он истекает кровью втрое медленнее.", "You carry the wounded, who bleed three times slower now."],
+	"carry_down": ["Вы положили раненого.", "You laid the wounded down."],
+	"carry_wall": ["Со стены раненого не унести. Поднимите его на месте.", "Nobody can be carried off a wall. Help them up there."],
+	"boosted": ["Друг летит на стену.", "Your friend flies up onto the wall."],
+	"boost_nobody": ["Рядом нет друга.", "There is no friend nearby."],
+	"boost_far": ["Подойдите к другу ближе.", "Move closer to your friend."],
+	"boost_busy": ["Другу сейчас не до прыжков.", "Your friend is busy now."],
+	"boost_no_wall": ["Пусть друг встанет вплотную к своему забору или стене.", "Your friend has to stand right at your fence or wall."],
+	"jumped_down": ["", ""],
+	"jump_blocked": ["Под стеной нет свободного места.", "There is no free ground below the wall."],
+	"hands_busy": ["Сейчас не получится: руки заняты.", "Your hands are not free now."],
+	"pushed": ["", ""],
+	"push_rest": ["Дайте рукам отдохнуть пару секунд.", "Rest your arms for a moment."],
+	"push_nobody": ["Толкать некого. Подойдите к врагу вплотную.", "Nobody to push. Step right up to an enemy."],
+	"push_heavy": ["Такого с места не сдвинуть.", "This one will not budge."],
 	"lift_late": ["Друга уже не нужно поднимать.", "Your friend no longer needs help."],
 	"in_snow": ["Сначала выберитесь из сугроба.", "Get out of the snowdrift first."],
 	"miss": ["Промах.", "Miss."],
@@ -1737,6 +1753,9 @@ func _play_key(code: int) -> bool:
 			interaction.gather()
 		else:
 			_open_resident_inventory(resident)
+		return true
+	if panel != "inventory" and not strategy and code == settings.key("team"):
+		interaction.help_friends()
 		return true
 	if panel != "inventory" and code == settings.key("reset_camera"):
 		camera_anchor = player_position()

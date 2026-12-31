@@ -6,6 +6,10 @@ extends RefCounted
 const HALF_WIDTH := 0.62
 const FOOTING := 0.46
 const DURATION := 3.0
+## A friend throws a hero up, or the hero jumps down. That needs no stairs.
+const TOSS_SECONDS := 0.7
+## Highest point of the way above the straight line, as a share of the height of the wall.
+const TOSS_ARC := 0.45
 const FOOT_REACH := 0.64
 const MOUNT_PHASE := 0.165
 const TURN_START := 0.41
@@ -32,7 +36,7 @@ static func point(change: Dictionary, x: String, y: String) -> Vector2:
 	return Vector2(float(change[x]), float(change[y]))
 
 static func progress(change: Dictionary, clock: float) -> float:
-	return clampf((clock - float(change.started_at)) / DURATION, 0.0, 1.0)
+	return clampf((clock - float(change.started_at)) / (TOSS_SECONDS if change.has("toss") else DURATION), 0.0, 1.0)
 
 static func landing(center: Vector2, side: Vector2) -> Vector2:
 	return center + Vector2(side.y, -side.x) * (START_X + 0.10)
@@ -41,9 +45,18 @@ static func landing(center: Vector2, side: Vector2) -> Vector2:
 static func exit_point(center: Vector2, foot: Vector2) -> Vector2:
 	return center.lerp(foot, EXIT_OFFSET)
 
+## From the ground at the foot to the place on the deck, or back.
+static func _fly(change: Dictionary, share: float) -> Vector3:
+	var down := bool(change.down)
+	var from := point(change, "start_x", "start_y")
+	var place := from.lerp(point(change, "foot_x", "foot_y") if down else point(change, "center_x", "center_y"), share)
+	return Vector3(place.x, (1.0 - share if down else share) + 4.0 * share * (1.0 - share) * TOSS_ARC, place.y)
+
 ## Horizontal coordinates are shared with the simulation. Height is normalised so
 ## the renderer can fit the stairs to the actual terrain under the first tread.
 static func sample(change: Dictionary, progress_value: float) -> Vector3:
+	if change.has("toss"):
+		return _fly(change, progress_value)
 	var center := point(change, "center_x", "center_y")
 	var foot := point(change, "foot_x", "foot_y")
 	var out := foot - center

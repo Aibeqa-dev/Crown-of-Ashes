@@ -285,10 +285,48 @@ static func climb_wall(sim: RefCounted, player: Dictionary, id: String, building
 	}
 	return "fort_ladder_descending" if down else "fort_ladder_ascending"
 
+## A friend throws the hero onto the nearest part of the walk. It needs no ladder.
+static func toss_up(sim: RefCounted, player: Dictionary, id: String) -> void:
+	var wall: Dictionary = sim.data.buildings[id]
+	var from: Vector2 = sim.position(player)
+	var margin := Vector2.ONE * WALK_MARGIN
+	var middle: Vector2 = sim.position(wall)
+	var landing := from.clamp(middle - margin, middle + margin)
+	player.erase("below_deck")
+	player.fort_climb = {
+		"wall": id, "started_at": sim.clock, "down": false, "toss": true, "height": deck_height(wall),
+		"start_x": from.x, "start_y": from.y, "center_x": landing.x, "center_y": landing.y, "foot_x": roundi(from.x), "foot_y": roundi(from.y),
+	}
+
+## Down to free ground beside the wall, on the side that the hero looks to if there is room.
+static func jump_down(sim: RefCounted, player: Dictionary, direction: Vector2) -> String:
+	var id := str(player.get("fort_stand", ""))
+	var wall: Dictionary = sim.data.buildings.get(id, {})
+	if not is_wall_deck(wall) or player.has("fort_climb"):
+		return "denied"
+	var middle := Vector2i(sim.position(wall).round())
+	var from: Vector2 = sim.position(player)
+	var foot := Vector2i.MAX
+	var best := -INF
+	for side: Vector2i in SIDES:
+		var along := Vector2(side).dot(direction)
+		if along > best and _ladder_landing(sim, middle + side):
+			best = along
+			foot = middle + side
+	if foot == Vector2i.MAX:
+		return "jump_blocked"
+	player.erase("fort_stand")
+	player.erase("fort_height")
+	player.fort_climb = {
+		"wall": id, "started_at": sim.clock, "down": true, "toss": true, "height": deck_height(wall),
+		"start_x": from.x, "start_y": from.y, "center_x": middle.x, "center_y": middle.y, "foot_x": foot.x, "foot_y": foot.y,
+	}
+	return "jumped_down"
+
 static func advance_climb(sim: RefCounted, player: Dictionary) -> void:
 	var climb: Dictionary = player.fort_climb
 	var wall: Dictionary = sim.data.buildings.get(climb.wall, {})
-	if not is_wall_deck(wall) or WallLadder.direction(wall) == Vector2i.ZERO:
+	if not is_wall_deck(wall) or (WallLadder.direction(wall) == Vector2i.ZERO and not climb.has("toss")):
 		cancel_climb(sim, player)
 		return
 	var share := WallLadder.progress(climb, sim.clock)
@@ -298,8 +336,9 @@ static func advance_climb(sim: RefCounted, player: Dictionary) -> void:
 	if share < 1.0:
 		return
 	if not bool(climb.down) or not _ladder_landing(sim, Vector2i(WallLadder.point(climb, "foot_x", "foot_y"))):
-		player.x = float(wall.x)
-		player.y = float(wall.y)
+		if bool(climb.down) or not climb.has("toss"):
+			player.x = float(wall.x)
+			player.y = float(wall.y)
 		player.fort_stand = str(climb.wall)
 		player.fort_height = deck_height(wall)
 	player.erase("fort_climb")

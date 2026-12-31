@@ -36,6 +36,7 @@ const TreeFalls = preload("res://scripts/tree_falls.gd")
 const GameOver = preload("res://scripts/game_over.gd")
 const Chronicle = preload("res://scripts/chronicle.gd")
 const Fallen = preload("res://scripts/fallen_heroes.gd")
+const Teamwork = preload("res://scripts/teamwork.gd")
 const Traps = preload("res://scripts/trap_system.gd")
 const Homes = preload("res://scripts/homes.gd")
 const Growth = preload("res://scripts/village_growth.gd")
@@ -115,6 +116,7 @@ const COMMAND_INTERVALS := {
 	"choose_clan": 0.5, "hire_fighter": 0.5,
 	"learn_skill": 0.2, "forget_skills": 0.5, "use_skill": 0.1,
 	"lift": 0.25, "give_up": 0.5,
+	"boost": 0.5, "jump_down": 0.5, "carry": 0.35, "push": 0.35,
 	"begin_prologue": 0.5, "wake_up": 0.2,
 	"work_stop": 0.15, "resident_task": 0.25, "resident_cancel": 0.25, "resident_gear": 0.25, "resident_post": 0.25,
 }
@@ -146,6 +148,8 @@ var snowbound: Dictionary[String, Dictionary] = {}
 var sunk: Dictionary[String, Dictionary] = {}
 # Heroes without health who wait for a friend.
 var fallen := Fallen.new()
+# Heroes who carry the wounded, and raiders who fly after a push.
+var teamwork := Teamwork.new()
 # Heroes who dig trenches.
 var trenches := Trenches.new()
 # The bridges over the rivers and the old dams.
@@ -792,6 +796,7 @@ func _free_join_cell(arrival: Vector2i, start: Vector2i) -> Vector2i:
 
 func logout(peer: int) -> void:
 	var id: String = sessions.get(peer, "")
+	teamwork.forget(self, id)
 	if fallen.has(id):
 		respawn(id, data.players[id])
 	fallen.forget(id)
@@ -817,14 +822,15 @@ func _input_summary(id: String, player: Dictionary) -> Dictionary:
 	var stage := snow_stage(id)
 	var walk := 0.0 if prologue.holds(self, id) or (fallen.has(id) and not fallen.can_crawl(id, clock)) else Drifts.speed(stage, drifts.depth_at(position(player), calendar_time(), footprint))
 	# A hero who is being thrown does not choose the way, so the guest waits for the host.
-	var share := _pace_share(player) if _shove_of(id) == Vector2.ZERO else 0.0
-	var able := stage.is_empty() and float(player.stamina) > 8.0
+	var share := _pace_share(player) * teamwork.pace(id) if _shove_of(id) == Vector2.ZERO else 0.0
+	var laden := not teamwork.load_of(id).is_empty()
+	var able := stage.is_empty() and float(player.stamina) > 8.0 and not laden
 	var swim := World.SWIM_SPEED * (RiverIce.PLUNGE_PACE if _floundering(intent) else 1.0)
 	return {
 		"serial": int(intent.get("input_serial", 0)), "age": clock - float(intent.get("input_at", clock)),
 		"pace": {"walk": walk * share, "run": (RUN_SPEED if able else walk) * share,
-			"block": (minf(walk, BLOCK_SPEED) if float(player.stamina) > 1.0 else walk) * share, "swim": swim * share, "puddle": minf(walk, World.PUDDLE_SPEED) * share,
-			"crouch": (minf(walk, CROUCH_SPEED) if stage.is_empty() else walk) * share},
+			"block": (minf(walk, BLOCK_SPEED) if float(player.stamina) > 1.0 and not laden else walk) * share, "swim": 0.0 if laden else swim * share, "puddle": minf(walk, World.PUDDLE_SPEED) * share,
+			"crouch": (minf(walk, CROUCH_SPEED) if stage.is_empty() and not laden else walk) * share},
 	}
 
 ## The hero has just fallen through the ice and is still coming up.
@@ -867,9 +873,10 @@ func advance(delta: float) -> void:
 		if prone:
 			intent.erase("work_on")
 			intent.erase("bow_draw")
-		var blocking: bool = not swimming and not prone and current and intent.get("block", false) and player.stamina > 1.0
+		var laden := not teamwork.load_of(id).is_empty()
+		var blocking: bool = not swimming and not prone and not laden and current and intent.get("block", false) and player.stamina > 1.0
 		var crouching := is_crouching(id)
-		var running: bool = not swimming and not wading and not prone and str(snow.stage).is_empty() and current and intent.get("sprint", false) and not blocking and not crouching \
+		var running: bool = not swimming and not wading and not prone and not laden and str(snow.stage).is_empty() and current and intent.get("sprint", false) and not blocking and not crouching \
 			and direction.length_squared() > 0.01 and player.stamina > 8.0
 		var speed := World.SWIM_SPEED if swimming else (RUN_SPEED if running else Drifts.speed(snow.stage, depth))
 		if fallen.has(id):
@@ -882,7 +889,7 @@ func advance(delta: float) -> void:
 			speed = minf(speed, CROUCH_SPEED)
 		if wading:
 			speed = minf(speed, World.PUDDLE_SPEED)
-		speed *= _pace_share(player)
+		speed *= _pace_share(player) * teamwork.pace(id)
 		if swimming and _floundering(intent):
 			speed *= RiverIce.PLUNGE_PACE
 		if not swimming:
@@ -913,8 +920,8 @@ func advance(delta: float) -> void:
 		var others: Array[Vector3] = []
 		if step != Vector2.ZERO:
 			others = Obstacles.loose(point, _standing_sites(), rescue.overview(point), data.captives)
-		# Nobody crawls into deep water.
-		var swims := not dashing and not shoved and not fallen.has(id)
+		# Nobody crawls into deep water, or goes there with somebody on the shoulders.
+		var swims := not dashing and not shoved and not fallen.has(id) and not laden
 		for _index in steps:
 			var before := point
 			if _hero_passes(point, point + Vector2(step.x, 0.0), swims):
@@ -931,6 +938,7 @@ func advance(delta: float) -> void:
 		if float(player.health) > 0.0:
 			Sites.visit(self, player, point)
 
+	teamwork.advance(self, delta)
 	yards.advance(delta, data.buildings, _landmark_cells)
 	wildlife.advance(delta)
 	storms.advance(self, delta)
@@ -1034,13 +1042,13 @@ func active_block(id: String) -> bool:
 	var intent: Dictionary = intents.get(id, {})
 	var player: Dictionary = data.players[id]
 	return intent.get("block", false) and clock < float(intent.get("input_until", 0.0)) \
-		and not player.has("fort_climb") and not is_prone(id) and player.stamina > 8.0 and not is_swimming(player)
+		and not player.has("fort_climb") and not is_prone(id) and teamwork.load_of(id).is_empty() and player.stamina > 8.0 and not is_swimming(player)
 
 ## Sneaking takes firm ground under the feet, so neither snow nor water allows it.
 func is_crouching(id: String) -> bool:
 	var intent: Dictionary = intents.get(id, {})
 	return intent.get("crouch", false) and clock < float(intent.get("input_until", 0.0)) \
-		and not data.players[id].has("fort_climb") and snow_stage(id).is_empty() \
+		and not data.players[id].has("fort_climb") and snow_stage(id).is_empty() and teamwork.load_of(id).is_empty() \
 		and _dash_direction(intent) == Vector2.ZERO and not is_wet(data.players[id])
 
 ## Whether somebody who sees a walking hero this far away notices this one.
@@ -1052,7 +1060,7 @@ func is_prone(id: String) -> bool:
 
 ## Falling, getting up and keeping above the water take all of a person's attention.
 func is_pinned(id: String) -> bool:
-	return sunk.has(id) or snow_stage(id) in [Drifts.FALL, Drifts.RISE, Drifts.SLEEP, Drifts.WAKE]
+	return sunk.has(id) or teamwork.is_thrown(id) or snow_stage(id) in [Drifts.FALL, Drifts.RISE, Drifts.SLEEP, Drifts.WAKE]
 
 func snow_stage(id: String) -> String:
 	var lying := fallen.stage(id, clock)
@@ -1143,6 +1151,7 @@ func command(peer: int, action: String, args: Array) -> String:
 		return "" if fallen.is_rising(id) else "in_snow"
 	if action in HAND_ACTIONS:
 		fallen.let_go(id)
+		teamwork.put_down(self, id)
 		if action != "dig":
 			trenches.stop(id)
 		if action != "river":
@@ -1213,7 +1222,20 @@ func command(peer: int, action: String, args: Array) -> String:
 			if args.size() == 1 and args[0] is String and args[0].length() <= 24:
 				if is_prone(id):
 					return "in_snow"
+				teamwork.put_down(self, id)
 				return Wounded.lift(self, id, args[0]) if data.npcs.has(args[0]) else fallen.lift(self, id, args[0])
+		"boost":
+			if args.size() == 1 and args[0] is String and args[0].length() <= 24:
+				return teamwork.boost(self, id, args[0])
+		"jump_down":
+			if args.size() == 1 and args[0] is Vector2 and args[0].is_finite():
+				return teamwork.jump_down(self, id, args[0])
+		"carry":
+			if args.size() == 1 and args[0] is String and args[0].length() <= 24:
+				return teamwork.carry(self, id, args[0])
+		"push":
+			if args.size() == 2 and args[0] is Vector2 and args[0].is_finite() and args[1] is String and args[1].length() <= 24:
+				return teamwork.push(self, id, args[0], args[1])
 		"give_up":
 			if args.is_empty() and fallen.has(id):
 				respawn(id, player)
@@ -3088,6 +3110,7 @@ func flood_hit(slayer: String, bandit_id: String, damage: float) -> void:
 func respawn(id: String, player: Dictionary) -> void:
 	RaidStats.defender(data.first_raid, "%s/%d" % [id, int(player.get("respawns", 0))],
 		{"owner": settlement_owner(id)}, true)
+	teamwork.forget(self, id)
 	Chronicle.add(self, id, "fell")
 	fallen.forget(id)
 	prologue.forget(id)
@@ -3189,6 +3212,7 @@ func refresh_moving() -> void:
 		var friend := fallen.helped_by(id)
 		if not friend.is_empty():
 			record.lifting = friend
+		teamwork.show(id, record, clock)
 		var labor := river.labor(self, id)
 		if not labor.is_empty():
 			record.river_work = labor
@@ -3211,6 +3235,7 @@ func refresh_moving() -> void:
 				if Workers.Routine.is_indoors(record):
 					continue
 				record = spatial_npc(record)
+				teamwork.show(id, record, clock)
 				if snowbound.has(id):
 					record.snow = snow_stage(id)
 				var digging: Dictionary = worker_system.trench_helpers.public(self, worker_system, id)
