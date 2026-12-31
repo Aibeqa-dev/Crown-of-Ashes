@@ -133,10 +133,6 @@ func cancel() -> void:
 	hide()
 	set_process(false)
 
-## The hero stands, or the camera is still close to the ground.
-func hides_the_game() -> bool:
-	return active
-
 ## How much of the world the camera takes in while the hero gets up.
 func zoom() -> float:
 	return lerpf(CLOSE_UP, STANDING, smoothstep(0.35, 1.0, maxf(0.0, _rising) / Drifts.WAKE_SECONDS))

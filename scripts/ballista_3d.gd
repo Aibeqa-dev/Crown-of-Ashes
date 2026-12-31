@@ -3,7 +3,6 @@ extends Node3D
 
 const TURN_PACE := 7.0
 const KICK := 0.12
-const KICK_SECONDS := 0.5
 ## The crew puts the next bolt in shortly before the ballista is ready again.
 const LOADED_AFTER := 3.6
 

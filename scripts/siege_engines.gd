@@ -150,7 +150,7 @@ static func warriors(raids: RefCounted, sim: RefCounted, raid: Dictionary) -> Ar
 			found.append(id)
 	return found
 
-static func summary(raids: RefCounted, sim: RefCounted, living: Array[String]) -> Array[Dictionary]:
+static func summary(sim: RefCounted, living: Array[String]) -> Array[Dictionary]:
 	var found: Array[Dictionary] = []
 	for id in living:
 		var engine: Dictionary = sim.data.bandits[id]
@@ -159,7 +159,7 @@ static func summary(raids: RefCounted, sim: RefCounted, living: Array[String]) -
 	return found
 
 ## Nobody is left to push the engines, so they fall apart. Returns true when that ended the raid.
-static func abandon(raids: RefCounted, sim: RefCounted, raid: Dictionary, living: Array[String]) -> bool:
+static func abandon(raids: RefCounted, sim: RefCounted, living: Array[String]) -> bool:
 	if living.any(func(id: String) -> bool: return not is_engine(sim.data.bandits[id].get("variant", ""))):
 		return false
 	for id in living:

@@ -800,7 +800,6 @@ func input_for(peer: int, direction: Vector2, sprint: bool, block: bool, serial 
 ## What a guest needs to move its own hero without waiting: the input applied here, for how long, and the hero's speeds.
 func _input_summary(id: String, player: Dictionary) -> Dictionary:
 	var intent: Dictionary = intents[id]
-	var snow: Dictionary = intent.get("snow", {})
 	var stage := snow_stage(id)
 	var walk := 0.0 if prologue.holds(self, id) or (fallen.has(id) and not fallen.can_crawl(id, clock)) else Drifts.speed(stage, drifts.depth_at(position(player), calendar_time(), footprint))
 	# A hero who is being thrown does not choose the way, so the guest waits for the host.

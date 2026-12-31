@@ -130,7 +130,7 @@ func hit(id: String, damage: float, attacker_pos: Vector2) -> String:
 			DenBear.wake(sim, attacker_pos)
 			anger(id)
 			return "animal_hit"
-		if _provoke(sim, id, animal, damage):
+		if _provoke(sim, id, animal):
 			return "animal_hit"
 		animal.state = "flee"
 		animal.flee_until = sim.clock + FLIGHT_TIME
@@ -377,7 +377,7 @@ func _startle(sim: RefCounted, id: String, animal: Dictionary, point: Vector2, d
 
 
 ## A wounded hunter turns on the nearest hero together with its pack. False when it runs instead.
-func _provoke(sim: RefCounted, id: String, animal: Dictionary, damage: float) -> bool:
+func _provoke(sim: RefCounted, id: String, animal: Dictionary) -> bool:
 	var rule: Dictionary = Catalog.SPECIES[animal.species]
 	if not rule.has("hunt") or float(animal.hp) < float(animal.max_hp) * COURAGE:
 		_calm(id, animal)

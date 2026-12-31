@@ -273,7 +273,7 @@ static func _shoot(raids: RefCounted, sim: RefCounted, raid: Dictionary, id: Str
 				bandit.state = "aim"
 				if sim.clock >= float(bandit.aim.at):
 					bandit.erase("aim")
-					_loose(raids, sim, raid, id, bandit, origin, target.position)
+					_loose(sim, raid, id, bandit, origin, target.position)
 				return true
 		bandit.erase("aim")
 	if not targets.is_empty():
@@ -322,7 +322,7 @@ static func _step_back(raids: RefCounted, sim: RefCounted, id: String, bandit: D
 	bandit.retreat_until = 0.0
 	return false
 
-static func _loose(raids: RefCounted, sim: RefCounted, raid: Dictionary, id: String, bandit: Dictionary, origin: Vector2, where: Vector2) -> void:
+static func _loose(sim: RefCounted, raid: Dictionary, id: String, bandit: Dictionary, origin: Vector2, where: Vector2) -> void:
 	var way := line(sim, origin, where)
 	bandit.attack_at = sim.clock + SHOT_REST
 	if not way.clear or where.distance_to(origin) > SHOT_REACH + 1.5:

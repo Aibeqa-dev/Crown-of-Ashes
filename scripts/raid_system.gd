@@ -85,7 +85,7 @@ func summary() -> Dictionary:
 			public[field] = raid[field]
 	if raid.state == "active":
 		var living := living_ids(sim, raid.id)
-		public.engines = Engines.summary(self, sim, living)
+		public.engines = Engines.summary(sim, living)
 		public.stones = raid.get("stones", [])
 		public.missiles = raid.get("missiles", [])
 		public.ladders = raid.get("ladders", {})
@@ -159,7 +159,7 @@ func _begin_step(sim: RefCounted, raid: Dictionary) -> bool:
 		if pending(raid) == 0:
 			finish_raid(sim, raid, true)
 		return false
-	if Engines.abandon(self, sim, raid, attackers):
+	if Engines.abandon(self, sim, attackers):
 		return false
 	var anchor := siege_origin(sim, raid)
 	Engines.advance_stones(self, sim, raid, anchor)

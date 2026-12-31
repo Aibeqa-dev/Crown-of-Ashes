@@ -3,9 +3,6 @@ extends Control
 signal closed
 
 const Royal = preload("res://art/royal/royal.gd")
-const INK := Royal.INK
-const SURFACE := Royal.SURFACE
-const RIM := Royal.EDGE
 const GOLD := Royal.GOLD
 const BONE := Royal.BONE
 const DIM := Royal.DIM
@@ -142,7 +139,7 @@ func _build() -> void:
 	shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	root_frame.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var shell := _plate(INK, RIM, Vector4(25, 22, 25, 18), 7)
+	var shell := _plate(Vector4(25, 22, 25, 18), 7)
 	root_frame.add_child(shell)
 	_center(shell, Vector2(1056, 662))
 	var content := _column(15)
@@ -390,7 +387,7 @@ func _key_group(parent: Control, caption: String, actions: Array) -> void:
 		_key_row(group, action, _action_name(action))
 
 func _key_row(parent: Control, action: String, label: String) -> void:
-	var plate := _plate(SURFACE, RIM, Vector4(13, 3, 4, 3))
+	var plate := _plate(Vector4(13, 3, 4, 3))
 	plate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(plate)
 	var row := _row(7)
@@ -517,7 +514,7 @@ func _slider(key: String, caption: String, low: int, high: int) -> void:
 		_edit(key, int(value)))
 
 func _field(caption: String, hint := "") -> HBoxContainer:
-	var plate := _plate(SURFACE, RIM, Vector4(16, 10, 13, 10))
+	var plate := _plate(Vector4(16, 10, 13, 10))
 	form.add_child(plate)
 	var row := _row(12)
 	plate.add_child(row)
@@ -584,7 +581,7 @@ func _build_review() -> void:
 	shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	timeout_layer.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var card := _plate(INK, GOLD, Vector4(20, 19, 20, 18), 6)
+	var card := _plate(Vector4(20, 19, 20, 18), 6)
 	timeout_layer.add_child(card)
 	_center(card, Vector2(494, 172))
 	var rows := _column(13)
@@ -662,7 +659,7 @@ func _line() -> HSeparator:
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return line
 
-func _plate(fill: Color, stroke: Color, margins: Vector4, shadow_size := 0) -> PanelContainer:
+func _plate(margins: Vector4, shadow_size := 0) -> PanelContainer:
 	var plate := PanelContainer.new()
 	var box: StyleBox = Royal.card(margins) if shadow_size > 0 else Royal.inset(margins)
 	plate.add_theme_stylebox_override("panel", box)

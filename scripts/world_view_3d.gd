@@ -72,7 +72,6 @@ const FlyingLeaves = preload("res://scripts/flying_leaves_3d.gd")
 const CAMERA_OFFSET := Vector3(13.4, 15.6, 18.2)
 const START_ZOOM := 19.2
 # How fast the picture follows the wheel, and how slowly it backs away from a hero who has just stood up.
-const ZOOM_PACE := 11.0
 const GLIDE_PACE := 1.9
 # A soft light on the hero of the prologue, who may lie in the shade or wake up at night.
 const GLOW_RANGE := 3.4

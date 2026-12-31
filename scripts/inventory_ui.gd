@@ -21,7 +21,6 @@ const BAG_SLOT_COUNT := PACK.BACKPACK_COUNT
 const Royal = preload("res://art/royal/royal.gd")
 const INK := Royal.INK
 const CELL := Royal.SURFACE
-const EDGE := Royal.EDGE
 const SHADE := Color("120f0ee0")
 const GOLD := Royal.GOLD
 const BONE := Royal.BONE
@@ -631,7 +630,7 @@ func _weapon_durability(entry: Dictionary) -> String:
 	return _t("Прочность %d / %d", "Durability %d / %d") % [PACK.remaining_durability(entry), maximum]
 
 func _build_hotbar() -> void:
-	world_hotbar = _plate(INK, EDGE, Vector4(14, 10, 14, 7))
+	world_hotbar = _plate(INK, Vector4(14, 10, 14, 7))
 	_pin(world_hotbar, Vector2(0.5, 1), Rect2(-262, -112, 524, 88))
 	var stack := _column(2)
 	world_hotbar.add_child(stack)
@@ -665,7 +664,7 @@ func _build_inventory_hotbar(parent: VBoxContainer) -> void:
 		inventory_quick_slots.append(slot)
 
 func _build_inventory() -> void:
-	pane = _plate(INK, EDGE, Vector4(23, 18, 23, 19))
+	pane = _plate(INK, Vector4(23, 18, 23, 19))
 	pane.mouse_filter = Control.MOUSE_FILTER_STOP
 	_pin(pane, Vector2(0.5, 0.5), Rect2(-484, -364, 968, 664))
 	var stack := _column(12)
@@ -857,7 +856,7 @@ func _gear_slot(id: String) -> GearSlot:
 	return slot
 
 func _build_stats(parent: Control) -> void:
-	var plate := _plate(CELL, EDGE, Vector4(13, 10, 13, 11))
+	var plate := _plate(CELL, Vector4(13, 10, 13, 11))
 	plate.custom_minimum_size.x = 218
 	parent.add_child(plate)
 	var column := _column(5)
@@ -978,7 +977,7 @@ func _show_recipes(show: bool) -> void:
 	_refresh_preview()
 
 func _build_garden(parent: Control) -> void:
-	garden_panel = _plate(CELL, EDGE, Vector4(12, 9, 12, 9))
+	garden_panel = _plate(CELL, Vector4(12, 9, 12, 9))
 	parent.add_child(garden_panel)
 	var contents := _column(6)
 	garden_panel.add_child(contents)
@@ -996,7 +995,7 @@ func _build_garden(parent: Control) -> void:
 	garden_panel.hide()
 
 func _build_recipe(parent: Control, item: String, cost: Dictionary) -> void:
-	var card := _plate(CELL, EDGE, Vector4(12, 9, 12, 9))
+	var card := _plate(CELL, Vector4(12, 9, 12, 9))
 	recipe_cards[item] = card
 	parent.add_child(card)
 	var column := _column(6)
@@ -1168,7 +1167,7 @@ func _pin(control: Control, anchor: Vector2, box: Rect2) -> void:
 	if control is PanelContainer:
 		Royal.keep_fit(control)
 
-func _plate(fill: Color, line: Color, padding: Vector4) -> PanelContainer:
+func _plate(fill: Color, padding: Vector4) -> PanelContainer:
 	var plate := PanelContainer.new()
 	var style: StyleBox = Royal.card(padding) if fill == INK else Royal.inset(padding)
 	plate.add_theme_stylebox_override("panel", style)

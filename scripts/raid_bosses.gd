@@ -8,7 +8,6 @@ const FIRST_WAVE := 2
 ## From this raid on two leaders come together.
 const PAIR_WAVE := 8
 const ORDER := ["boss_ulf", "boss_ragna", "boss_gundar", "boss_morana"]
-const PREFIX := "boss_"
 const CAST_CLIPS := {"howl": &"Howl", "leap": &"Charge", "slam": &"Slam", "fire": &"Cast"}
 const FRENZY_SECONDS := 8.0
 const FRENZY_PACE := 1.3

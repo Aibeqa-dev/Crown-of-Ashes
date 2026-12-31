@@ -19,7 +19,6 @@ const KINDS := {
 }
 
 var _next := 0
-var _live := 0
 var _ages := PackedFloat32Array()
 var _spots := PackedVector3Array()
 var _speeds := PackedVector3Array()
@@ -87,12 +86,6 @@ func clear() -> void:
 		if _ages[index] < INF:
 			_hide_particle(index)
 	set_process(false)
-
-func live_count() -> int:
-	var live := 0
-	for age in _ages:
-		live += int(age < INF)
-	return live
 
 func _process(delta: float) -> void:
 	delta = minf(delta, 0.05)

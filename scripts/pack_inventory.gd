@@ -302,12 +302,6 @@ static func recipe_stations(item: String) -> Array[String]:
 static func is_workstation(kind: String) -> bool:
 	return kind in ["garden", "bonfire"] or RECIPE_STATIONS.find_key(kind) != null
 
-static func available_station(item: String, available_station_names) -> String:
-	for station in recipe_stations(item):
-		if available_station_names.has(station):
-			return station
-	return ""
-
 static func craft(bag: Array, item: String, station := "") -> String:
 	if not RECIPES.has(item):
 		return "denied"
