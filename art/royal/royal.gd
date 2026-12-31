@@ -302,6 +302,21 @@ static func plate(style: StyleBox) -> PanelContainer:
 	made.add_theme_stylebox_override("panel", style)
 	return made
 
+## Fills the screen with a window that darkens the game and takes the mouse. What goes into the result stands in the middle.
+static func cover(window: Control, tint: Color) -> CenterContainer:
+	window.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	window.mouse_filter = Control.MOUSE_FILTER_STOP
+	var shade := ColorRect.new()
+	shade.color = tint
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	window.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	window.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return center
+
 ## Holds a control at a point of the window's edge or middle, and `box` is counted from there.
 static func pin(window: Control, control: Control, anchor: Vector2, box: Rect2) -> void:
 	window.add_child(control)

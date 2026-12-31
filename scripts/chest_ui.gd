@@ -117,19 +117,9 @@ var _stock_rows := 1
 
 func setup(language: String) -> void:
 	_language = language
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_STOP
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	theme = _theme()
-	var shade := ColorRect.new()
-	shade.color = Color("090908b9")
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(shade)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var center := CenterContainer.new()
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := Royal.cover(self, Color("090908b9"))
 	_frame = Royal.plate(Royal.card(Vector4(24,18,24,20)))
 	center.add_child(_frame)
 	var page := Royal.column(8, Control.MOUSE_FILTER_PASS)

@@ -44,18 +44,8 @@ var _message: Label
 
 func setup(language: String) -> void:
 	_language = language
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_STOP
 	theme = Royal.theme()
-	var shade := ColorRect.new()
-	shade.color = Color("090908b9")
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(shade)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var center := CenterContainer.new()
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := Royal.cover(self, Color("090908b9"))
 	var frame := Royal.plate(Royal.card(Vector4(22, 16, 22, 16)))
 	center.add_child(frame)
 	var page := VBoxContainer.new()

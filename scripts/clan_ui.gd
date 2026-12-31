@@ -21,19 +21,9 @@ var join_buttons: Dictionary[String, Button] = {}
 func setup(selected_language: String) -> void:
 	name = "ClanPanel"
 	language = selected_language
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_STOP
 	z_index = 11
 	theme = Royal.theme()
-	var shade := ColorRect.new()
-	shade.color = Color("12130fc8")
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(shade)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var center := CenterContainer.new()
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := Royal.cover(self, Color("12130fc8"))
 	frame_box = Royal.plate(Royal.card(Vector4(24, 18, 24, 20)))
 	center.add_child(frame_box)
 	_rebuild()

@@ -11,17 +11,7 @@ var transition: Tween
 func _ready() -> void:
 	name = "DeathScreen"
 	z_index = 30
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_STOP
-	var shade := ColorRect.new()
-	shade.color = Color("201a18eb")
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(shade)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var center := CenterContainer.new()
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := Royal.cover(self, Color("201a18eb"))
 	contents = Royal.column(12)
 	center.add_child(contents)
 	var rule := ColorRect.new()
