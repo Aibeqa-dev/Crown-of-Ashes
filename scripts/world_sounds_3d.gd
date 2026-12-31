@@ -375,7 +375,7 @@ func _call_out(entity: Dictionary, delta: float) -> void:
 		return
 	play_at(entity.spec, entity.target, -5.0, NATURE)
 
-# Voices of the woods that nobody sees: crows by day, owls and wolves at night, a rooster in the morning.
+# Voices that nobody sees: owls and wolves at night, a rooster in the morning. By day wild birds are heard only from the passing flock.
 func _call_from_afar(delta: float) -> void:
 	if _frame.is_empty():
 		return
@@ -391,14 +391,11 @@ func _call_from_afar(delta: float) -> void:
 	if _far_wait > 0.0:
 		return
 	_far_wait = _rng.randf_range(28.0, 75.0)
-	if _motion.climate.x > 0.3 or not _woods_nearby():
+	if not night or _motion.climate.x > 0.3 or not _woods_nearby():
 		return
 	var place := _focus + Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(12.0, 17.0)
 	var winter := Calendar.is_winter(float(_frame.get("calendar_time", 0.0)))
-	if night:
-		play_at("wolf-howl" if _rng.randf() < (0.7 if winter else 0.35) else "owl", place, -3.0, NATURE)
-	else:
-		play_at("crow", place, -4.0, NATURE)
+	play_at("wolf-howl" if _rng.randf() < (0.7 if winter else 0.35) else "owl", place, -3.0, NATURE)
 
 func _is_night() -> bool:
 	return Calendar.is_night(float(_frame.get("calendar_time", 0.0)))

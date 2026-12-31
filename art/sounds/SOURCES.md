@@ -42,7 +42,6 @@
 | [203086](https://freesound.org/s/203086/) | Mafon2 | Two thumps | `body-fall` |
 | [219480](https://freesound.org/s/219480/) | JarredGibb | Door - Close 02.wav | `gate-close` |
 | [219627](https://freesound.org/s/219627/) | andrescompovigo | anvil1.wav | `anvil` |
-| [223127](https://freesound.org/s/223127/) | keweldog | general birdsong.wav | `birds-loop` |
 | [233093](https://freesound.org/s/233093/) | JarredGibb | Chicken - Buck - 96kHz.wav | `chicken` |
 | [233097](https://freesound.org/s/233097/) | JarredGibb | Chicken - Buck 2 - 96kHz.wav | `chicken` |
 | [233159](https://freesound.org/s/233159/) | JarredGibb | Pig - Snort 8 - 96kHz.wav | `pig` |
@@ -107,7 +106,6 @@
 | [386222](https://freesound.org/s/386222/) | ldezem | Wood - Chopping 4 | `wood-chop` |
 | [386224](https://freesound.org/s/386224/) | ldezem | Wood - Chopping 1 snappy | `wood-chop` |
 | [389609](https://freesound.org/s/389609/) | 16coreyn | Crows-Clean_mixdown.wav | `crow` |
-| [391277](https://freesound.org/s/391277/) | ANARKYA | Spring Birds Forest 04 Amp.wav | `birds-loop` |
 | [391952](https://freesound.org/s/391952/) | ssierra1202 | swing | `arrow-shot`, `swing` |
 | [394178](https://freesound.org/s/394178/) | saturdaysoundguy | Longbow Release 1.wav | `arrow-shot` |
 | [394180](https://freesound.org/s/394180/) | saturdaysoundguy | Arrow Loose and Flyby | `arrow-shot` |

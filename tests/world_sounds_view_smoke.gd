@@ -48,7 +48,7 @@ func _check_recordings() -> void:
 		_check(Library.cue(cue) != null, "a recording of " + cue)
 	for surface: String in SURFACES:
 		_check(Library.cue("step-" + surface).streams_count >= 4, "enough different steps on " + surface)
-	for loop in ["rain", "storm-rain", "wind", "blizzard", "birds", "crickets", "fire", "wildfire", "stream", "cart"]:
+	for loop in ["rain", "storm-rain", "wind", "blizzard", "crickets", "fire", "wildfire", "stream", "cart"]:
 		var stream := Library.loop(loop) as AudioStreamOggVorbis
 		_check(stream != null and stream.loop, loop + " goes on without an end")
 	for voice: String in Voices.RAIDERS:
