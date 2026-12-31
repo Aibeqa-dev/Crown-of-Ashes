@@ -177,6 +177,8 @@ const ACTOR_WARP_DISTANCE_SQUARED := 36.0
 # Seconds behind the server. Fighters stay closer to their real position.
 const RESIDENT_DELAY := 0.42
 const FIGHTER_DELAY := 0.20
+## Metres a second at which a hero on wall stairs follows land that has just changed its height.
+const CLIMB_SETTLE_SPEED := 0.7
 const RUN_PACE := 3.4
 
 var _world: RefCounted
@@ -2540,6 +2542,8 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		if not entity.has("fort_climb") or entity.fort_climb.started_at != climb.started_at:
 			entity.fort_climb_time = sample_at
 			entity.fort_climb_heading = float(entity.heading)
+			entity.erase("fort_climb_levels")
+			entity.erase("fort_climb_slip")
 		else:
 			entity.fort_climb_time = maxf(float(entity.fort_climb_time), sample_at)
 		entity.fort_climb = climb
@@ -2547,6 +2551,8 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		entity.erase("fort_climb")
 		entity.erase("fort_climb_time")
 		entity.erase("fort_climb_heading")
+		entity.erase("fort_climb_levels")
+		entity.erase("fort_climb_slip")
 	var snap := spawned or ended_climb or _actor_warps(entity, data, target)
 	entity.respawns = int(data.get("respawns", 0))
 	if snap:
@@ -3075,16 +3081,26 @@ func _move_ladder_climber(entity: Dictionary, delta: float) -> void:
 	var down := bool(climb.down)
 	var phase := 1.0 - share if down else share
 	var began := WallLadder.point(climb, "start_x", "start_y")
-	var y := bottom + rise * sample.y
-	if phase < WallLadder.MOUNT_PHASE:
-		var landing := _ground(WallLadder.exit_point(center, foot) if down else began).y
-		y = lerpf(landing, bottom, smoothstep(0.0, WallLadder.MOUNT_PHASE, phase))
-	elif phase > WallLadder.DISMOUNT_PHASE:
-		y = lerpf(deck, _deck_y(began if down else center, climb.height), smoothstep(WallLadder.DISMOUNT_PHASE, 1.0, phase))
+	# Heights of the approach, the first step, the top step and the place on the deck.
+	var levels := PackedFloat32Array([_ground(WallLadder.exit_point(center, foot) if down else began).y, bottom, deck,
+		_deck_y(began if down else center, climb.height)])
+	var y := _climb_height(levels, phase, sample.y)
+	var before: PackedFloat32Array = entity.get("fort_climb_levels", levels)
+	# The land around a new building is shaped on a worker thread. If it arrives now, the hero follows the wall without a jerk.
+	entity.fort_climb_slip = move_toward(float(entity.get("fort_climb_slip", 0.0)) + _climb_height(before, phase, sample.y) - y,
+		0.0, CLIMB_SETTLE_SPEED * delta)
+	entity.fort_climb_levels = levels
 	var node: Node3D = entity.node
-	node.position = Vector3(sample.x, y, sample.z)
+	node.position = Vector3(sample.x, y + float(entity.fort_climb_slip), sample.z)
 	LadderMotion.walk(entity, climb, share, rise)
 	_move_combat_health(entity)
+
+static func _climb_height(levels: PackedFloat32Array, phase: float, share: float) -> float:
+	if phase < WallLadder.MOUNT_PHASE:
+		return lerpf(levels[0], levels[1], smoothstep(0.0, WallLadder.MOUNT_PHASE, phase))
+	if phase > WallLadder.DISMOUNT_PHASE:
+		return lerpf(levels[2], levels[3], smoothstep(WallLadder.DISMOUNT_PHASE, 1.0, phase))
+	return lerpf(levels[1], levels[2], share)
 
 ## The feet go down to the bottom of a puddle, a little at a time where its edge is steep.
 func _stand_in_puddle(entity: Dictionary, point: Vector2, delta: float, snap_pose: bool) -> void:
