@@ -272,6 +272,9 @@ func _check_raid() -> void:
 	var caught := {}
 	for _step in 1200:
 		sim.advance(STEP)
+		# The hero keeps coming back, or the village falls and the world stops.
+		if sim.fallen.is_dead(id):
+			sim.respawn(id, player)
 		for foe: String in sim.data.bandits:
 			if sim.data.bandits[foe].has("held_by"):
 				caught[foe] = true

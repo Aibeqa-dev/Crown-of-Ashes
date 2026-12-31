@@ -1,5 +1,11 @@
 # Crown of Ashes — задачи и статус
 
+## RESPAWN-128 · Возрождение в деревне по кнопке
+
+- На проверке. Ветка claude/respawn-button от main после PR 127, просьба Айбека 2026-12-31: после смерти камера сразу переходила в деревню, и гибель было не заметить. Затронуты fallen_heroes, simulation, teamwork, death_screen, client, world_news, world_sounds_3d, world_view_3d, network_system, проверки и документы.
+- Критерии: герой и камера остаются на месте гибели до кнопки «Возродиться в деревне»; подъём и переноска раненых работают как прежде; экраны победы и поражения важнее экрана смерти. Протокол 90, JSON v16 прежний, новое поле героя died необязательно.
+- Проверено 2026-12-31 в облаке без окна, частями: 138 из 142 прошли сразу, четыре (hero_gear, boss, traps, resident_work) ждали, что герой оживает сам; в них добавлено возвращение, и отдельно они прошли. tests/fallen_friend_view.gd с двумя играми по сети прошла: гибель, нажатие кнопки мышью, гибель в глубокой воде, победа во время экрана смерти. На настоящей видеокарте и через Steam не проверено.
+
 ## FRIENDS-126 · Веселье с друзьями
 
 - Готово к проверке. Ветка claude/friends-fun поверх claude/atmosphere (PR 122), просьба Айбека 2026-12-31 «доделай сперва что ты предложил». Новые scripts/teamwork.gd (правила на сервере), teamwork_3d.gd и teamwork_pose_3d.gd (движения), проверка tests/friends_fun_smoke.gd и две игры рядом tests/friends_fun_view.gd. Затронуты fallen_heroes, wounded_guards, fortifications, fort_ladder_path, simulation, interaction, client, world_news, fallen_ui, settings_system, settings_ui, world_view_3d, network_system и документы.

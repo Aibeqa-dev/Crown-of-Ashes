@@ -595,6 +595,7 @@ func _build_overlays() -> void:
 	fps_label.add_theme_color_override("font_outline_color", Color("#111711"))
 	fps_label.add_theme_constant_override("outline_size", 5)
 	overlay.add_child(death_screen)
+	death_screen.return_requested.connect(func() -> void: session.send_action("return_home"))
 	overlay.add_child(game_over_screen)
 	game_over_screen.menu_requested.connect(_pause_action.bind("menu"))
 	game_over_screen.play_on_requested.connect(func() -> void: news._play_on())
@@ -1114,22 +1115,21 @@ func _snapshot(next: Dictionary) -> void:
 			clear_build()
 	var current := player_record()
 	var respawned := int(current.get("respawns", 0)) > int(previous.get("respawns", 0))
-	if bow_started_msec >= 0 and (respawned or not _can_draw_bow() or int(frame.get("equipped", -1)) != bow_slot):
+	var died: bool = not initial and _lies_dead(current) and not _lies_dead(previous)
+	if bow_started_msec >= 0 and (died or not _can_draw_bow() or int(frame.get("equipped", -1)) != bow_slot):
 		_end_bow_draw()
-	var took_damage := not initial and (respawned or float(current.get("health", 100)) < float(previous.get("health", 100)))
+	var took_damage := not initial and (died or float(current.get("health", 100)) < float(previous.get("health", 100)))
 	var took_hit := took_damage
 	if not initial and current.has("combat_hits"):
 		took_hit = int(current.combat_hits) > int(previous.get("combat_hits", current.combat_hits))
 	# Hunger and cold hurt too, but only a blow is heard.
-	if took_hit and not (current.get("block", false) and not respawned):
+	if took_hit and not (current.get("block", false) and not died):
 		audio.play_cue("hit")
-	if farewell.active and took_hit:
+	if farewell.active and (took_hit or died):
 		farewell.cancel()
 	if initial or respawned:
 		camera_anchor = player_position()
 		view.snap_focus(camera_anchor)
-		if not initial:
-			news._show_death(current)
 	var dug: Dictionary = previous.get("digging", {})
 	var was_trench: bool = not dug.is_empty() and world.is_trench(dug.cell)
 	var river: Dictionary = view.river.states
@@ -1178,6 +1178,7 @@ func _snapshot(next: Dictionary) -> void:
 		news._show_game_over()
 		return
 	news._observe_play_on()
+	news._observe_death()
 	if frame.has("clan") and not clan_offered and not prologue_view.active and not tutorial.active:
 		clan_offered = true
 		if frame.clan.is_empty() and panel.is_empty():
@@ -1405,6 +1406,10 @@ func _held(action: String) -> bool:
 func _movement_held(action: String, arrow: Key) -> bool:
 	return _held(action) or (Input.is_physical_key_pressed(arrow) and arrow not in settings.values.get("keys", {}).values())
 
+## Unlike a wounded hero, a dead one only returns to the village.
+static func _lies_dead(hero: Dictionary) -> bool:
+	return hero.get("fallen", {}).has("dead")
+
 ## The world stands still, after a defeat or a victory.
 func _has_ended() -> bool:
 	return frame.has("victory") or not frame.get("game_over", {}).is_empty()
@@ -1456,7 +1461,10 @@ func _input(event: InputEvent) -> void:
 		# Only its own button answers.
 		return
 	if death_screen.is_visible_in_tree():
-		get_viewport().set_input_as_handled()
+		# The mouse goes on to the only button.
+		if not event is InputEventMouse:
+			death_screen.take_key(event)
+			get_viewport().set_input_as_handled()
 		return
 	if farewell.active and (event is InputEventKey or event is InputEventMouseButton):
 		if event.is_pressed() and (event is InputEventMouseButton or event.physical_keycode in [KEY_SPACE, KEY_ESCAPE, KEY_ENTER]):

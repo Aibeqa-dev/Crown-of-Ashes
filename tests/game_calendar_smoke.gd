@@ -152,6 +152,8 @@ func _check_cold_exposure() -> bool:
 	player.health = 0.5
 	player.warmth = 1.0
 	sim.advance(1.0)
+	if not _check(sim.fallen.is_dead(owner) and sim.command(1, "return_home", []) == "", "lethal cold kills"):
+		return false
 	if not _check(int(player.respawns) == respawns + 1 and is_equal_approx(float(player.health), 100.0)
 			and is_equal_approx(float(player.warmth), 70.0), "lethal cold triggers normal respawn with restored body warmth"):
 		return false

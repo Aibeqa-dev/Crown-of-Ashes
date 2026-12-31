@@ -153,6 +153,7 @@ const BOSS_LOOK := {"skin": 1, "hair_color": 1}
 const SWIMMERS := ["players", "bandits"]
 const SWIM_TILT := 1.28
 const SWIM_MIDDLE := 0.44
+const AFLOAT_DEPTH := 0.12
 # The share of a drift that stays under a lying body, and half the length of that body.
 const LYING_ON_SNOW := 0.55
 const LYING_REACH := 0.36
@@ -1772,6 +1773,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	motion.aim(entity, aim, snap)
 	entity.target = target
 	entity.swimming = player and bool(data.get("swimming", false))
+	entity.dead = player and data.get("fallen", {}).has("dead")
 	if player:
 		entity.told_below = [Vector2i(target.round()), bool(data.get("below_deck", false))]
 	var stage := str(data.get("snow", ""))
@@ -2093,6 +2095,10 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 		# The snapshot's swim flag controls actions. The pose follows the rendered avatar at the waterline.
 		swim_pose = is_equal_approx(node.position.y, World.WATER_SURFACE_Y) \
 			and motion.ice.is_open_water_at(Vector2i(point.round()), below)
+		if swim_pose and entity.get("dead", false):
+			# The body does not swim. It lies in the water, half below the surface.
+			swim_pose = false
+			node.position.y -= AFLOAT_DEPTH
 		if swim_pose:
 			entity.bathed = true
 		entity.swim_pose = swim_pose
