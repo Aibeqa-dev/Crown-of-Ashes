@@ -170,6 +170,8 @@ var _obstacles_at := -INF
 var by_owner := {}
 ## What the snapshots tell about people and animals, and about buildings and finds, by chunk.
 var spatial := {}
+## What everybody may see of the residents outdoors, by id, since the last look at the moving things.
+var shown_people := {}
 var _still := {}
 ## Key and cell of the deposits by chunk. A deposit never leaves the list, so only new ones have to be added.
 var _deposit_keys := {}
@@ -3203,6 +3205,7 @@ func refresh_still() -> void:
 ## People and animals, whose places every snapshot tells anew.
 func refresh_moving() -> void:
 	spatial.clear()
+	shown_people = {}
 	for id: String in combat_until.keys():
 		if float(combat_until[id]) <= clock:
 			combat_until.erase(id)
@@ -3258,6 +3261,9 @@ func refresh_moving() -> void:
 				if Workers.Routine.is_indoors(record):
 					continue
 				record = spatial_npc(record)
+				shown_people[id] = record
+				# What follows is only for those who see the resident.
+				record = record.duplicate(false)
 				teamwork.show(id, record, clock)
 				if snowbound.has(id):
 					record.snow = snow_stage(id)

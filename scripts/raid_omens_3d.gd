@@ -144,6 +144,13 @@ func _torch(place: Vector2, rng: RandomNumberGenerator) -> Dictionary:
 	return {"root": root, "at": place, "share": 0.0, "turn": rng.randf() * TAU, "gone": false,
 		"from": rng.randf_range(TORCHES_FROM * 0.45, TORCHES_FROM)}
 
+## A torch of a scout, for the driver to build its shaders before the evening of a raid.
+func sample() -> Node3D:
+	var root: Node3D = _torch(Vector2.ZERO, RandomNumberGenerator.new()).root
+	remove_child(root)
+	root.show()
+	return root
+
 ## The torch moves a little with the hand that holds it.
 func _carry(torch: Dictionary, delta: float, burns: bool) -> void:
 	torch.share = move_toward(torch.share, 1.0 if burns else 0.0, delta / FADE)

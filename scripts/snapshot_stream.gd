@@ -19,11 +19,16 @@ class Sender extends RefCounted:
 	var base_frame := {}
 	var pending := {}
 
-	## Returns {"serial", "bytes", "reliable"}. The frame may refer to live records, so it is copied.
+	## Returns {"serial", "bytes", "reliable"}. The frame may refer to live records, so whatever has changed is copied.
 	func pack(live: Dictionary) -> Dictionary:
-		var frame := live.duplicate(true)
+		var frame := {}
 		serial += 1
-		var body: Dictionary = Patch.between(base_frame, frame) if base > 0 else frame
+		var body: Dictionary
+		if base > 0:
+			body = Patch.between(base_frame, live, frame)
+		else:
+			frame = live.duplicate(true)
+			body = frame
 		var bytes := var_to_bytes([base, body]).compress(FileAccess.COMPRESSION_DEFLATE)
 		var reliable := base == 0 or bytes.size() > PAYLOAD * LOOSE_PARTS
 		if reliable:
@@ -106,23 +111,29 @@ class Receiver extends RefCounted:
 
 class Patch extends RefCounted:
 	## What turns `before` into `after`: "set" holds new values, "inner" changes inside dictionaries, "gone" removed keys.
-	static func between(before: Dictionary, after: Dictionary) -> Dictionary:
+	## An empty `kept` becomes a copy of `after` that shares with `before` everything that did not change.
+	static func between(before: Dictionary, after: Dictionary, kept := {}) -> Dictionary:
 		var set_values := {}
 		var inner := {}
 		var gone := []
 		for key: Variant in after:
 			var value: Variant = after[key]
-			if not before.has(key):
-				set_values[key] = value
-				continue
-			var old: Variant = before[key]
-			if typeof(old) != typeof(value):
-				set_values[key] = value
-			elif value is Dictionary:
-				if value != old:
-					inner[key] = between(old, value)
-			elif value != old:
-				set_values[key] = value
+			var old: Variant = before.get(key)
+			if typeof(old) == typeof(value) and before.has(key):
+				if value == old:
+					kept[key] = old
+					continue
+				if value is Dictionary:
+					var copy := {}
+					inner[key] = between(old, value, copy)
+					kept[key] = copy
+					continue
+			if value is Dictionary or value is Array:
+				value = value.duplicate(true)
+			elif typeof(value) >= TYPE_PACKED_BYTE_ARRAY:
+				value = value.duplicate()
+			kept[key] = value
+			set_values[key] = value
 		for key: Variant in before:
 			if not after.has(key):
 				gone.append(key)

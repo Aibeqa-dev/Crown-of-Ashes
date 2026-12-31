@@ -56,7 +56,7 @@ static func fly(entity: Dictionary, climb: Dictionary, share: float, ground: flo
 ## Runs when everybody has already moved. The body lies across the shoulders and follows the one who carries it.
 static func place_loads(entities: Dictionary, delta: float, at_once: bool) -> void:
 	for entity: Dictionary in entities.values():
-		if str(entity.get("carrying", "")).is_empty():
+		if not entity.get("carrying"):
 			continue
 		var load: Dictionary = entities.get("players:" + entity.carrying, entities.get("npcs:" + entity.carrying, {}))
 		if load.is_empty():
