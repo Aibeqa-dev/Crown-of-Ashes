@@ -21,7 +21,7 @@ func _run() -> void:
 	await _pass(75)
 	var lying: Dictionary = host.client.view._entities["players:" + id]
 	_check(lying.prone and lying.animation.current_animation == SnowMotion.REST, "the friend sees a lying hero: %s" % lying.animation.current_animation)
-	_check(host.client._interaction_target() == {"action": "lift", "id": id} and "Ярослав" in host.client.hud.interaction_hint, "and a hint: " + host.client.hud.interaction_hint)
+	_check(host.client.interaction._interaction_target() == {"action": "lift", "id": id} and "Ярослав" in host.client.hud.interaction_hint, "and a hint: " + host.client.hud.interaction_hint)
 	await _shoot("1-upal")
 
 	_place(host, middle + Vector2(-26.0, 0.0))
@@ -31,7 +31,7 @@ func _run() -> void:
 	_place(host, middle + Vector2(-1.1, 0.0))
 	await _pass(20)
 
-	host.client.gather()
+	host.client.interaction.gather()
 	await _until(func() -> bool: return host.client.player_record().has("lifting"), "the same key starts to help")
 	await _pass(35)
 	var helper: Dictionary = host.client.view._entities["players:" + host.client.own_id]

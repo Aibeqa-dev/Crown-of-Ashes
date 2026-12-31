@@ -33,7 +33,7 @@ func _bridge() -> void:
 	_check(shown.position.y > World.WATER_SURFACE_Y + 0.05, "stands on the planks at %.2f" % shown.position.y)
 	await _shoot("0-bridge")
 	await _go(guest, Vector2(site.far))
-	guest.client.gather()
+	guest.client.interaction.gather()
 	await _until(func() -> bool: return guest.client.player_record().has("river_work"), "the guest breaks it with the interact key")
 	await _pass(40)
 	await _shoot("1-breaking")
@@ -83,7 +83,7 @@ func _dam() -> void:
 	var player: Dictionary = sim.data.players[guest.client.own_id]
 	Pack.add(player.bag, "wood", 10)
 	Pack.add(player.bag, "stone", 6)
-	guest.client.gather()
+	guest.client.interaction.gather()
 	await _until(func() -> bool: return guest.client.player_record().has("river_work"), "the guest mends the dam")
 	sim.data.river_works[id].seconds = Works.DAM_SECONDS - 1.0
 	await _until(func() -> bool: return guest.client.view.river.states[id].state == Works.FILLING, "it fills up")
@@ -105,7 +105,7 @@ func _dam() -> void:
 	var before: int = sim.raid.living_ids(sim, raid.id).size()
 	await _until(func() -> bool: return wading.call().size() >= 3, "raiders wade through the ford")
 	await _shoot("5-waders")
-	guest.client.gather()
+	guest.client.interaction.gather()
 	await _until(func() -> bool: return guest.client.view.river.states[id].state == Works.FLOOD, "the guest opens it")
 	var due := Works.arrival(site.flood.bed[cells[cells.size() / 2]])
 	for shot: int in 4:

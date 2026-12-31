@@ -49,8 +49,8 @@ func _visit(kind: String) -> void:
 	for guard: String in camp.guards.duplicate():
 		sim.rescue.hit(guard, 1000.0, center, true)
 	_place(guest, center + Vector2(0.0, 1.0))
-	await _until(func() -> bool: return guest.client._interaction_target().get("action", "") == "open_chest", "the chest can be opened")
-	guest.client.gather()
+	await _until(func() -> bool: return guest.client.interaction._interaction_target().get("action", "") == "open_chest", "the chest can be opened")
+	guest.client.interaction.gather()
 	await _until(func() -> bool: return host.client.news.known_boons.has(Places.KINDS[kind].boon), "both hear of the treasure")
 	await _pass(12)
 	await _shoot(kind + "-treasure")
@@ -63,10 +63,10 @@ func _cleanse() -> void:
 	_place(host, center + Vector2(0.0, 4.5))
 	_place(guest, spots[2] + Vector2(-0.3, 0.8))
 	await _until(func() -> bool: return guest.client.view._shrines.count() == 4, "the guest sees four spirits")
-	await _until(func() -> bool: return guest.client._interaction_target().get("action", "") == "light_brazier", "a brazier is at hand")
+	await _until(func() -> bool: return guest.client.interaction._interaction_target().get("action", "") == "light_brazier", "a brazier is at hand")
 	await _pass(6)
 	await _shoot("shrine-dark")
-	guest.client.gather()
+	guest.client.interaction.gather()
 	await _until(func() -> bool: return float(guest.client.frame.shrines[id].kindling[2]) > 0.3, "it catches fire")
 	await _until(func() -> bool:
 		_heal()
@@ -74,7 +74,7 @@ func _cleanse() -> void:
 		if sim.intents[guest.client.own_id].has("kindle"):
 			sim.intents[guest.client.own_id].kindle.health = 0.0
 		elif not rite.lit[2]:
-			guest.client.gather()
+			guest.client.interaction.gather()
 		return guest.client.frame.shrines[id].lit[2], "it burns")
 	await _until(func() -> bool:
 		_heal()

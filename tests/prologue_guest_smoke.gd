@@ -53,7 +53,7 @@ func _run() -> void:
 	var hero: Dictionary = sim.data.players[id]
 	hero.merge({"x": hero.shorts.x, "y": hero.shorts.y}, true)
 	await _until(func() -> bool: return guest.client.view.get_nearby_drop_id() == Prologue.DROP_ID, "the shorts are at hand")
-	guest.client.gather()
+	guest.client.interaction.gather()
 	await _until(func() -> bool: return host.client.frame.players[id].clothing == "shorts", "the host sees them on the guest")
 	await _until(func() -> bool: return guest.client.tutorial.step == "camera", "the next task comes")
 	guest.client._pause_action("tutorial")

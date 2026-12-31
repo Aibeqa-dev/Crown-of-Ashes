@@ -38,7 +38,6 @@ const Bosses = preload("res://scripts/raid_bosses.gd")
 const Engines = preload("res://scripts/siege_engines.gd")
 const Warriors = preload("res://scripts/raid_warriors.gd")
 # Seconds of calendar time before a raid when the lookouts speak up. Six hours of a game day.
-const RIVER_NEWS_DISTANCE := 16.0
 const Pack = preload("res://scripts/pack_inventory.gd")
 const Items = preload("res://scripts/inventory_system.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
@@ -49,18 +48,15 @@ const Profiles = preload("res://scripts/character_profiles.gd")
 const Resources = preload("res://scripts/resource_rules.gd")
 const Trenches = preload("res://scripts/trench_system.gd")
 const Drawbridge = preload("res://scripts/drawbridge.gd")
-const RiverSites = preload("res://scripts/river_sites.gd")
-const RiverWorks = preload("res://scripts/river_works.gd")
 const Obstacles = preload("res://scripts/obstacles.gd")
 const Places = preload("res://scripts/rare_places.gd")
 const Village = preload("res://scripts/lost_village.gd")
 const FriendLinks = preload("res://scripts/friend_links.gd")
 const WorldNews = preload("res://scripts/world_news.gd")
 const BuildingActions = preload("res://scripts/building_actions.gd")
+const Interaction = preload("res://scripts/interaction.gd")
 const BOW_DRAW_SECONDS := preload("res://scripts/simulation.gd").BOW_DRAW_SECONDS
 const RANGE_SQUARED := 2.25 * 2.25
-const FOE_NEAR := 6.0
-const FAR_HINT := 10.0
 const DEMOLISH_ASK_MSEC := 4000
 # A nervous double click is not an answer.
 const DEMOLISH_PAUSE_MSEC := 350
@@ -381,6 +377,7 @@ class BowReticle extends Control:
 		draw_circle(CENTER, 1.25, color, true, -1.0, true)
 
 
+var interaction := Interaction.new(self)
 var building_actions := BuildingActions.new(self)
 var news := WorldNews.new(self)
 var links := FriendLinks.new(self)
@@ -429,7 +426,6 @@ var active_building := ""
 var active_storage_id := ""
 var active_resident_id := ""
 var pointer_position := Vector2.INF
-var interaction_mark: Array[String] = ["", ""]
 var preview_cell := Vector2i(1000000, 1000000)
 var preview_kind := ""
 var preview_turns := -1
@@ -1131,7 +1127,7 @@ func _snapshot(next: Dictionary) -> void:
 	var was_trench: bool = not dug.is_empty() and world.is_trench(dug.cell)
 	var river: Dictionary = view.river.states
 	view.set_snapshot(frame, own_id)
-	_observe_river(river, frame.get("river", {}))
+	interaction._observe_river(river, frame.get("river", {}))
 	if not dug.is_empty() and world.is_trench(dug.cell) != was_trench:
 		hud.notify(loc("Ров засыпан.", "The trench is filled in.") if was_trench \
 			else loc("Клетка выкопана, вода пошла. Копайте следующую рядом.", "The tile is dug and water flows in. Dig the next one beside it."))
@@ -1189,8 +1185,8 @@ func _snapshot(next: Dictionary) -> void:
 	if panel == "resident_inventory":
 		_refresh_resident_inventory()
 	_update_starter_hint()
-	_update_interaction_hint()
-	felling = _tree_to_fell()
+	interaction._update_interaction_hint()
+	felling = interaction._tree_to_fell()
 	if rebuilding and (not same_settlement or not was_rebuilding):
 		hud.notify(loc("Вечевой двор разрушен. Восстановите его, чтобы снова строить.",
 			"The council yard was destroyed. Rebuild it to resume construction."))
@@ -1667,9 +1663,9 @@ func _end_bow_draw(released := false) -> void:
 	if not fire:
 		session.send_action("bow_cancel", [bow_gesture])
 		return
-	var target := _combat_target()
+	var target := interaction._combat_target()
 	var point: Vector2 = target.get("point", pointer_on_map())
-	_attack_target(str(target.get("id", "")), point, true)
+	interaction._attack_target(str(target.get("id", "")), point, true)
 
 func _update_selection_box(screen: Vector2) -> void:
 	var area := Rect2(selection_start, screen - selection_start).abs()
@@ -1732,7 +1728,7 @@ func _play_key(code: int) -> bool:
 	if panel != "inventory" and code == settings.key("interact"):
 		var resident := _selected_resident_for_inspection() if strategy else ""
 		if resident.is_empty():
-			gather()
+			interaction.gather()
 		else:
 			_open_resident_inventory(resident)
 		return true
@@ -1818,24 +1814,24 @@ func primary() -> void:
 		_open_resident_inventory(resident)
 		return
 	var pointer := pointer_on_map()
-	var sitter := _sitter_at_pointer()
+	var sitter := interaction._sitter_at_pointer()
 	if not sitter.is_empty():
-		_act_on({"action": "talk", "id": sitter})
+		interaction._act_on({"action": "talk", "id": sitter})
 		return
-	var target := _combat_target()
+	var target := interaction._combat_target()
 	if not target.is_empty():
 		if equipped_item() == "bow":
 			_start_bow_draw()
 		else:
-			_attack_target(target.id, target.point)
+			interaction._attack_target(target.id, target.point)
 		return
-	if equipped_item() != "bow" and not _foe_near():
-		var aimed := _aimed_target()
+	if equipped_item() != "bow" and not interaction._foe_near():
+		var aimed := interaction._aimed_target()
 		if aimed.get("action") == "work" and frame.get("manual_work", "") == aimed.id:
 			_open_building_use(aimed.id)
 			return
 		if aimed.get("action", "resource") != "resource":
-			_act_on(aimed)
+			interaction._act_on(aimed)
 			return
 	var fence_id: String = view.fence_at_point(pointer, settlement_owner())
 	if not fence_id.is_empty():
@@ -1863,12 +1859,12 @@ func primary() -> void:
 ## Whether a press of the left button may begin a line of trench. Whatever stands under the pointer comes first.
 func _can_mark_trench() -> bool:
 	if strategy or not panel.is_empty() or resident_zone_selecting or _pointer_builds() or news._is_down() \
-			or not Resources.tool_matches("shovel", equipped_item()) or _foe_near():
+			or not Resources.tool_matches("shovel", equipped_item()) or interaction._foe_near():
 		return false
 	var pointer := pointer_on_map()
 	var source: String = view.resource_at_point(pointer).get("source", "")
 	return (source.is_empty() or source in Placement.COVERED_SOURCES) and _resident_at_pointer().is_empty() \
-		and _combat_target().is_empty()
+		and interaction._combat_target().is_empty()
 
 func _cancel_unhandled_trench(id: int) -> void:
 	if id == trench_drag_id:
@@ -1959,362 +1955,6 @@ func _trench_hint() -> String:
 		return line if reason == "too_far" else ""
 	return (loc("ЛКМ · Засыпать ров · 30 с", "LMB · Fill in the trench · 30 s") if world.is_trench(cursor_cell())
 		else loc("ЛКМ · Копать ров · 30 с", "LMB · Dig a trench · 30 s")) + "\n" + line
-
-func _combat_target() -> Dictionary:
-	var pointer := pointer_on_map()
-	var aim: Dictionary = view.building_attack_target(pointer_on_screen())
-	var before_distance := float(aim.get("distance", INF))
-	var bandit_id: String = view.bandit_at_point(pointer, before_distance)
-	var bandit: Dictionary = frame.get("bandits", {}).get(bandit_id, {})
-	if not bandit.is_empty() and float(bandit.get("health", 100.0)) > 0.0:
-		return {"id": bandit_id, "point": point(bandit)}
-	var animal_id: String = view.animal_at_point(pointer, before_distance)
-	var animal: Dictionary = frame.get("animals", {}).get(animal_id, {})
-	if not animal.is_empty() and animal.get("state") != "dead" and float(animal.get("health", 100.0)) > 0.0:
-		return {"id": animal_id, "point": point(animal)}
-	var tar_id: String = view.building_at_point(pointer) if equipped_item() == "bow" else ""
-	var tar: Dictionary = frame.get("buildings", {}).get(tar_id, {})
-	if tar.get("type") == "tar_patch" and float(tar.progress) >= 100.0 and not tar.has("alight"):
-		return {"id": tar_id, "point": point(tar)}
-	return {}
-
-func _attack_target(id: String, target: Vector2, bow_release := false) -> void:
-	var direction := target - player_position()
-	if direction.is_zero_approx():
-		direction = Vector2.DOWN
-	view.face_target(target)
-	if bow_release:
-		session.send_action("bow_release", [direction.normalized(), id, bow_gesture])
-	else:
-		session.send_action("attack", [direction.normalized(), id])
-
-func gather() -> void:
-	_act_on(_interaction_target())
-
-func _act_on(target: Dictionary) -> void:
-	var id := str(target.get("id", ""))
-	match target.action:
-		"rescue", "open_chest", "tend", "welcome", "pickup", "lift", "talk": session.send_action(target.action, [id])
-		"light_brazier":
-			view.face_target(target.at)
-			session.send_action("light_brazier", target.brazier)
-		"book": _open_resident_book()
-		"work": _manual_build(id)
-		"storage": _open_storage(id)
-		"building": _open_building_use(id)
-		"resource":
-			var cell: Vector2i = target.cell
-			view.face_target(Vector2(cell))
-			session.send_action("mine" if target.source in MINE_SOURCES else "gather", [cell])
-		"river":
-			view.face_target(RiverWorks.work_point(view.river.sites[id], player_position()))
-			session.send_action("river", [id])
-		"feedback": hud.notify(message(target.code))
-
-func _interaction_target() -> Dictionary:
-	var friend := news._fallen_friend()
-	if not friend.is_empty():
-		return {"action": "lift", "id": friend}
-	if player_record().has("river_work"):
-		return {"action": "river", "id": player_record().river_work.site}
-	var working: String = frame.get("manual_work", "")
-	if not working.is_empty() and _building_within_reach(working) and not str(frame.buildings[working].get("fence_line", "")).is_empty():
-		return {"action": "work", "id": working}
-	var captive_id: String = view.get_nearby_captive_id()
-	var captive: Dictionary = frame.get("captives", {}).get(captive_id, {})
-	if not captive.is_empty() and int(captive.get("remaining", 0)) == 0:
-		return {"action": "rescue", "id": captive_id}
-	var brazier: Array = view.get_nearby_brazier()
-	if not brazier.is_empty():
-		return {"action": "light_brazier", "brazier": brazier, "at": Places.braziers(frame.camps[brazier[0]])[brazier[1]]}
-	var chest_id: String = view.get_nearby_chest_id()
-	var chest_camp: Dictionary = frame.get("camps", {}).get(chest_id, {})
-	if not chest_camp.is_empty() and int(chest_camp.remaining) == 0:
-		return {"action": "open_chest", "id": chest_id}
-	var refugee: String = view.get_nearby_refugee_id()
-	if not refugee.is_empty():
-		return {"action": "welcome", "id": refugee}
-	var stranger: String = view.get_nearby_stranger_id()
-	if not stranger.is_empty():
-		if not frame.events[stranger].has("invite"):
-			return {"action": "tend", "id": stranger}
-		if view.get_nearby_drop_id().is_empty():
-			return {"action": "welcome", "id": stranger}
-	var sitter := _sitter_at_pointer()
-	if not sitter.is_empty():
-		return {"action": "talk", "id": sitter}
-	var target := _aimed_target()
-	if target.is_empty():
-		target = _target_by_pointer()
-	# Whoever stands at a bridge or a dam came for it, not for the grass on the bank.
-	if target.get("action", "resource") == "resource":
-		var crossing := RiverWorks.nearby(view.river.sites, player_position())
-		if not crossing.is_empty() and not world.is_bridged(Vector2i(player_position().round())):
-			return {"action": "river", "id": crossing}
-	if not target.is_empty():
-		return target
-	# A fence or a trap in good order answers only when nothing else is at hand.
-	var building := _near_building()
-	if not building.is_empty():
-		return {"action": "building", "id": building}
-	if not captive.is_empty() or not chest_camp.is_empty():
-		return {"action": "feedback", "code": "captive_guarded"}
-	var held := equipped_item()
-	if held in ["pickaxe", "iron_pickaxe"]:
-		return {"action": "feedback", "code": "mine_control"}
-	if held == "axe":
-		return {"action": "feedback", "code": "no_tree_nearby"}
-	return {"action": "feedback", "code": "nothing_to_pick_up"}
-
-## Elshibek under the pointer, while he sits and does not fight.
-func _sitter_at_pointer() -> String:
-	var id: String = view.bandit_at_point(pointer_on_map())
-	return id if frame.get("bandits", {}).get(id, {}).get("state", "") == "sit" else ""
-
-## What the pointer rests on, if the hero can reach it.
-func _aimed_target() -> Dictionary:
-	var screen := pointer_on_screen()
-	if _book_available() and view.book_at_screen_point(screen):
-		return {"action": "book"}
-	var drop: String = view.drop_under_cursor(screen)
-	if not drop.is_empty():
-		return {"action": "pickup", "id": drop}
-	var drawn := str(view.building_attack_target(screen).get("id", ""))
-	if _building_within_reach(drawn):
-		return _building_target(drawn, true)
-	var pointer := pointer_on_map()
-	var covered: String = view.building_at_point(pointer)
-	var resource := _pointed_resource(pointer)
-	# Grass and stones in front of a building do not hide it. A tree does.
-	if resource.get("source", "") != "wood" and _building_within_reach(covered):
-		return _building_target(covered, true)
-	return resource
-
-## With the pointer on nothing, everything within reach competes, and the closest to the pointer wins.
-func _target_by_pointer() -> Dictionary:
-	var pointer := pointer_on_map()
-	var best := {}
-	var closest := INF
-	for id: String in view.drops_in_reach():
-		var distance := pointer.distance_to(point(frame.drops[id]))
-		if distance < closest:
-			closest = distance
-			best = {"action": "pickup", "id": id}
-	var buildings: Dictionary = frame.get("buildings", {})
-	for id: String in buildings:
-		var building: Dictionary = buildings[id]
-		if not _building_within_reach(id) or (Placement.is_open_sided(str(building.type)) and not Placement.is_gate(building)
-				and not building.has("sprung") and not _building_needs_work(building)):
-			continue
-		for cell in Placement.building_cells(building):
-			var distance := pointer.distance_to(Vector2(cell))
-			if distance < closest:
-				closest = distance
-				best = _building_target(id, false)
-	if _book_available() and pointer.distance_to(view.book_position()) < closest:
-		best = {"action": "book"}
-	# Plants grow everywhere, so they do not compete with a door or a thing on the ground.
-	return best if not best.is_empty() else _near_resource()
-
-func _building_target(id: String, aimed: bool) -> Dictionary:
-	var building: Dictionary = frame.buildings[id]
-	if building.has("sprung"):
-		return {"action": "work", "id": id}
-	# Pointing at a damaged warehouse or house offers the repair. Otherwise its door opens.
-	if aimed and _building_needs_repair(building):
-		return {"action": "building", "id": id}
-	if _building_needs_work(building):
-		return {"action": "work", "id": id}
-	if _direct_storage(building) and (aimed or _storage_in_reach(id)):
-		return {"action": "storage", "id": id}
-	return {"action": "building", "id": id}
-
-## In a fight a click has to strike, whatever lies under the pointer.
-func _foe_near() -> bool:
-	var origin := player_position()
-	for foe: Dictionary in frame.get("bandits", {}).values():
-		if float(foe.get("health", 100.0)) > 0.0 and origin.distance_to(point(foe)) <= FOE_NEAR:
-			return true
-	return false
-
-func _pointed_resource(pointer: Vector2) -> Dictionary:
-	var pointed: Dictionary = view.resource_at_point(pointer)
-	if not pointed.is_empty() and player_position().distance_squared_to(Vector2(pointed.cell)) <= RANGE_SQUARED \
-			and _resource_tool_ready(pointed.source, equipped_item()):
-		return {"action": "resource", "cell": pointed.cell, "source": pointed.source}
-	return {}
-
-func _near_resource() -> Dictionary:
-	var origin := player_position()
-	var held := equipped_item()
-	var cell := Vector2i(origin.round())
-	var best := RANGE_SQUARED + 0.0001
-	var target := {}
-	for y in range(-2, 3):
-		for x in range(-2, 3):
-			var candidate := cell + Vector2i(x, y)
-			var distance := Vector2(candidate).distance_squared_to(origin)
-			if distance > RANGE_SQUARED or distance >= best:
-				continue
-			var source: String = world.resource_at(candidate)
-			if not _resource_tool_ready(source, held):
-				continue
-			var key := "%d,%d" % [candidate.x, candidate.y]
-			if int(frame.deposits.get(key, {}).get("left", 1)) <= 0:
-				continue
-			target = {"action": "resource", "cell": candidate, "source": source}
-			best = distance
-	return target
-
-func _resource_tool_ready(source: String, held: String) -> bool:
-	var rule: Dictionary = Resources.RULES.get(source, {})
-	if rule.is_empty():
-		return false
-	return Resources.tool_matches(rule.tool, held)
-
-## The tree that the axe in the hand would strike now.
-func _tree_to_fell() -> Vector2i:
-	if strategy or not panel.is_empty() or _pointer_builds() or _modal_open() or news._is_down() \
-			or not Resources.tool_matches("axe", equipped_item()):
-		return Vector2i.MAX
-	var target := _pointed_resource(pointer_on_map())
-	if target.is_empty():
-		target = _near_resource()
-	return target.cell if target.get("source") == "wood" else Vector2i.MAX
-
-func _update_interaction_hint() -> void:
-	interaction_mark = ["", ""]
-	_refresh_interaction_hint()
-	view.set_interaction_target(interaction_mark[0], interaction_mark[1], hud.interaction_hint.replace(" · ", "  ") if interaction_mark[0] == "buildings" else "")
-
-func _refresh_interaction_hint() -> void:
-	var hint := ""
-	if not frame.is_empty() and panel.is_empty() and not _pointer_builds() and not _modal_open():
-		if news._is_down():
-			hud.set_interaction_hint("")
-			return
-		if strategy:
-			if not _selected_resident_for_inspection().is_empty():
-				var key := OS.get_keycode_string(settings.key("interact"))
-				hint = "%s · %s" % [key, loc("Инвентарь жителя", "Resident inventory")]
-			hud.set_interaction_hint(hint)
-			return
-		if not _resident_at_pointer().is_empty() and news._fallen_friend().is_empty():
-			hud.set_interaction_hint(loc("ЛКМ · Инвентарь жителя", "LMB · Resident inventory"))
-			return
-		if player_record().has("digging") or trench_drag_start != Vector2i.MAX:
-			hud.set_interaction_hint(_trench_hint())
-			return
-		var target := _interaction_target()
-		var key := OS.get_keycode_string(settings.key("interact"))
-		if target.action in ["work", "storage", "building"]:
-			interaction_mark = ["buildings", target.id]
-		elif target.action == "pickup":
-			interaction_mark = ["drops", target.id]
-		match target.action:
-			"lift":
-				var verb := loc("Отпустить", "Let go") if player_record().has("lifting") else loc("Поднять друга", "Help up")
-				hint = "%s · %s · %s" % [key, verb, frame.fallen.get(target.id, {}).get("name", "")]
-			"work":
-				var site: Dictionary = frame.buildings[target.id]
-				var upgrading := not str(site.get("upgrade_to", "")).is_empty()
-				var progress := float(site.get("upgrade_progress", 0.0)) if upgrading else float(site.progress)
-				var verb := loc("Строить", "Build") if not upgrading else loc("Улучшить", "Upgrade")
-				if site.has("sprung"):
-					verb = _rearm_label(site.type)
-					progress = 100.0 * float(site.hp) / float(Economy.BUILDINGS[site.type].hit_points)
-				if _is_center_rebuild_site(target.id, site):
-					verb = loc("Достроить", "Finish")
-				if _construction_waits_for_center(target.id, site):
-					verb = loc("Осмотреть стройплощадку", "Inspect construction site")
-				elif frame.get("manual_work", "") == target.id:
-					verb = loc("Остановить работу", "Stop work")
-				hint = "%s · %s · %s %d%%" % [key, verb, hud.building_name(site.type), floori(progress)]
-			"resource": hint = _resource_hint(target, key)
-			"talk": hint = loc("ЛКМ · Поговорить с Елшибеком", "LMB · Talk to Elshibek")
-			"river": hint = _river_hint(target.id, key)
-			"feedback": hint = _hover_hint()
-			# Pickups, captives and chests already display a prompt next to their sprites.
-			"storage": hint = "%s · %s" % [key, loc("Открыть амбар", "Open storehouse")
-				if frame.buildings.get(target.id, {}).get("type") == "warehouse" else loc("Открыть свой дом", "Open your house")]
-			"book": hint = "%s · %s" % [key, loc("Открыть книгу поселения", "Open the settlement ledger")]
-			"building":
-				var building: Dictionary = frame.buildings[target.id]
-				var caption: String = hud.building_name(building.type)
-				if _building_needs_repair(building):
-					caption = loc("Осмотреть и ремонтировать · %s", "Inspect and repair · %s") % caption
-				hint = "%s · %s" % [key, caption]
-	hud.set_interaction_hint(hint)
-
-func _river_hint(id: String, key: String) -> String:
-	var state: Dictionary = view.river.states.get(id, {})
-	var kind: String = view.river.sites[id].kind
-	var work: Dictionary = player_record().get("river_work", {})
-	if work.get("site") == id:
-		var verb := loc("Чиним плотину", "Mending the dam")
-		if kind == RiverSites.BRIDGE:
-			verb = loc("Чиним мост", "Mending the bridge") if state.broken else loc("Ломаем мост", "Breaking the bridge")
-		return "%s · %d%% · %s · %s" % [verb, floori(100.0 * float(work.share)), key, loc("Остановиться", "Stop")]
-	var price: String = hud.cost_text(RiverWorks.price(kind))
-	if kind == RiverSites.BRIDGE:
-		return "%s · %s" % [key, loc("Починить мост · ", "Mend the bridge · ") + price if state.broken else loc("Сломать мост", "Break the bridge")]
-	match str(state.state):
-		RiverWorks.FILLING: return loc("Плотина набирает воду · %d%%", "The dam is filling up · %d%%") % floori(100.0 * float(state.share))
-		RiverWorks.READY: return "%s · %s" % [key, loc("Открыть плотину", "Open the dam")]
-		RiverWorks.FLOOD: return loc("Вода идёт вниз по реке", "The water runs down the river")
-	return "%s · %s" % [key, loc("Починить старую плотину · ", "Mend the old dam · ") + price]
-
-## Whoever is near hears what has become of a bridge or a dam.
-func _observe_river(before: Dictionary, now: Dictionary) -> void:
-	for id: String in now:
-		if not before.has(id) or not view.river.sites.has(id):
-			continue
-		var near := player_position().distance_to(Vector2(view.river.sites[id].near)) <= RIVER_NEWS_DISTANCE
-		if now[id].has("broken"):
-			if near and now[id].broken != before[id].broken:
-				hud.notify(loc("Мост сломан. Серым Плащам придётся идти в обход.", "The bridge is down. The Greycloaks have to go around.") if now[id].broken
-					else loc("Мост снова цел.", "The bridge is whole again."))
-		elif now[id].state != before[id].state:
-			if near and now[id].state == RiverWorks.FILLING:
-				hud.notify(loc("Плотина закрыта. Вода наберётся примерно за две минуты.", "The dam is shut. It fills up in about two minutes."))
-			elif now[id].state == RiverWorks.READY:
-				hud.notify(loc("Плотина полна. Откройте её, когда Серые Плащи пойдут вброд.", "The dam is full. Open it when the Greycloaks wade through the ford."))
-
-func _resource_hint(target: Dictionary, key: String) -> String:
-	var source: String = target.source
-	var item: String = Resources.RULES[source].item
-	var verb := loc("Собрать", "Gather")
-	if source == "wood":
-		verb = loc("Рубить дерево", "Chop tree")
-	elif source in MINE_SOURCES:
-		verb = loc("Добывать %s", "Mine %s") % InventoryUI.item_name(item, language).to_lower()
-	else:
-		verb = "%s · %s" % [verb, InventoryUI.item_name(item, language)]
-	var cell: Vector2i = target.cell
-	var deposit: Dictionary = frame.deposits.get("%d,%d" % [cell.x, cell.y], {})
-	var hits := int(deposit.get("chop_hits_left", deposit.get("mine_hits_left", 0)))
-	if hits > 0:
-		verb += " · " + loc("Ударов осталось %d", "%d hits left") % hits
-	return "%s · %s" % [key, verb]
-
-func _hover_hint() -> String:
-	var pointer := pointer_on_map()
-	var site: Dictionary = frame.buildings.get(view.building_at_point(pointer), {})
-	if site.get("owner") == settlement_owner() and _building_needs_work(site):
-		return loc("Подойдите ко входу на стройплощадку", "Approach the construction site entrance")
-	if site.get("owner") == settlement_owner() and not Placement.is_open_sided(str(site.type)) \
-			and player_position().distance_to(point(site)) <= FAR_HINT:
-		return loc("Подойдите ко входу · %s", "Approach the entrance · %s") % hud.building_name(site.type)
-	var resource: Dictionary = view.resource_at_point(pointer)
-	if resource.is_empty():
-		var trench := _trench_hint()
-		return trench if not trench.is_empty() else _nearby_resident_hint()
-	if player_position().distance_squared_to(Vector2(resource.cell)) > RANGE_SQUARED:
-		return loc("Подойдите ближе к ресурсу", "Move closer to the resource")
-	var tool: String = Resources.RULES[resource.source].tool
-	if not tool.is_empty() and not _resource_tool_ready(resource.source, equipped_item()):
-		return loc("Возьмите инструмент · %s", "Equip a tool · %s") % InventoryUI.item_name(tool, language)
-	return ""
 
 func _nearby_resident_hint() -> String:
 	var origin := player_position()
