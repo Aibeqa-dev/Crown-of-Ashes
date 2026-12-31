@@ -199,7 +199,7 @@ func home_deposits() -> bool:
 func destroyed_house() -> bool:
 	var id: String = Homes.house_of(sim, ids[1])
 	sim.data.buildings[id].stock = {"clay": 7}
-	sim._damage_building(id, 100000.0)
+	sim.ruins._damage_building(id, 100000.0)
 	return _check(sim.data.drops.values().any(func(drop: Dictionary) -> bool: return drop.item == "clay" and int(drop.qty) == 7)
 		and Homes.house_of(sim, ids[1]).is_empty(), "a destroyed house leaves the belongings on the ground and may be rebuilt")
 

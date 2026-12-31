@@ -33,9 +33,9 @@ func _run() -> void:
 	sim.raid.hit("leader", 150, origin, true, "", "ballista", turret)
 	sim.raid.hit("warrior", 30, origin, true, "", "guard")
 	_check(sim.raid.hit("warrior", 30, origin, true, "", "guard") == "miss", "Defeated raiders cannot be counted twice")
-	sim._damage_building(wall, 20)
-	sim._damage_building(wall, 10)
-	sim._damage_building(pit, 999)
+	sim.ruins._damage_building(wall, 20)
+	sim.ruins._damage_building(wall, 10)
+	sim.ruins._damage_building(pit, 999)
 	Stats.defender(raid, "guard", {"owner": owner}, false)
 	Stats.defender(raid, "guard", {"owner": owner}, false)
 	sim.clock += 22.0

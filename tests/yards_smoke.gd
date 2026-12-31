@@ -163,7 +163,7 @@ func _check_building(path: String) -> void:
 	var id: String = sim.place_building(sim.data.settlements.keys()[0], "warehouse", cell, {})
 	sim.advance(STEP)
 	_check(not sim.yards.solid.has(cell), "The thing gives way to the building")
-	sim._destroy_building(id, sim.data.buildings[id])
+	sim.ruins._destroy_building(id, sim.data.buildings[id])
 	sim.advance(STEP)
 	_check(sim.yards.solid.has(cell), "The thing comes back when the building is gone")
 	var plan := sim.yards.plan.duplicate(true)

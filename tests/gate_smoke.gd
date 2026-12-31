@@ -45,9 +45,9 @@ func _run() -> void:
 	var left := build(center + Vector2i.LEFT, "wood_fence")
 	var right := build(center + Vector2i.RIGHT, "wood_fence")
 	stand(center + Vector2i.DOWN)
-	if not _check(sim.convert_gate(sim.settlement_owner(owner), player, left) == "gate_straight_required"
-			and sim.convert_gate("another_owner", player, gate_id) == "denied"
-			and sim.convert_gate(sim.settlement_owner(owner), player, gate_id) == "cost", "reject an end, another owner's fence, and missing materials"):
+	if not _check(sim.gates.convert_gate(sim.settlement_owner(owner), player, left) == "gate_straight_required"
+			and sim.gates.convert_gate("another_owner", player, gate_id) == "denied"
+			and sim.gates.convert_gate(sim.settlement_owner(owner), player, gate_id) == "cost", "reject an end, another owner's fence, and missing materials"):
 		return
 	var corner := build(center + Vector2i.DOWN, "wood_fence")
 	if not _check(Placement.gate_axis(sim.data.buildings[gate_id], sim.data.buildings, sim.footprint).is_empty(),
@@ -57,13 +57,13 @@ func _run() -> void:
 	sim.footprint.erase(center + Vector2i.DOWN)
 	sim.by_owner[sim.settlement_owner(owner)].erase(corner)
 	var fork := build(center + Vector2i.RIGHT + Vector2i.DOWN, "wood_fence")
-	if not _check(sim.convert_gate(sim.settlement_owner(owner), player, gate_id) == "gate_straight_required", "preserve a corner at the edge of the gate"):
+	if not _check(sim.gates.convert_gate(sim.settlement_owner(owner), player, gate_id) == "gate_straight_required", "preserve a corner at the edge of the gate"):
 		return
 	sim.data.buildings.erase(fork)
 	sim.footprint.erase(center + Vector2i.RIGHT + Vector2i.DOWN)
 	sim.by_owner[sim.settlement_owner(owner)].erase(fork)
 	sim.data.buildings[right].progress = 50.0
-	if not _check(sim.convert_gate(sim.settlement_owner(owner), player, gate_id) == "gate_straight_required", "require finished neighbors"):
+	if not _check(sim.gates.convert_gate(sim.settlement_owner(owner), player, gate_id) == "gate_straight_required", "require finished neighbors"):
 		return
 	sim.data.buildings[right].progress = 100.0
 
@@ -115,7 +115,7 @@ func _run() -> void:
 			"the gate spans three sections under a pitched roof (%s)" % gate_bounds):
 		return
 	var wing := center + Vector2i.RIGHT
-	if not _check(sim.convert_gate(sim.settlement_owner(owner), player, gate_id) == "denied" and not sim.can_move(Vector2(center))
+	if not _check(sim.gates.convert_gate(sim.settlement_owner(owner), player, gate_id) == "denied" and not sim.can_move(Vector2(center))
 			and not sim.can_move(Vector2(wing)) and not sim.can_move(Vector2(center + Vector2i.LEFT))
 			and not gate.barrier.disabled and not gate.passage.enabled, "start closed across all lanes and reject repeat conversion"):
 		return
@@ -139,7 +139,7 @@ func _run() -> void:
 		return
 	sim.worker_system.tick_worker(sim, "gate-test", resident, 0.4)
 	if not _check(Vector2i(Sim.position(resident)) == wing
-			and sim.set_gate(sim.settlement_owner(owner), player, gate_id, false) == "gate_occupied", "a resident crosses onto the tile and protects the busy passage"):
+			and sim.gates.set_gate(sim.settlement_owner(owner), player, gate_id, false) == "gate_occupied", "a resident crosses onto the tile and protects the busy passage"):
 		return
 	sim.data.npcs.erase("gate-test")
 	sim.worker_system.routes.erase("gate-test")
@@ -149,7 +149,7 @@ func _run() -> void:
 		return
 	if not _check(not sim.can_move(Vector2(center)) and sim.navigation_blockers().has(center), "restore the blocked waypoint"):
 		return
-	if not _check(sim.set_gate(sim.settlement_owner(owner), player, gate_id, true) == "gate_opened" and sim.save() == OK, "save an open gate"):
+	if not _check(sim.gates.set_gate(sim.settlement_owner(owner), player, gate_id, true) == "gate_opened" and sim.save() == OK, "save an open gate"):
 		return
 	var loaded := Sim.new()
 	if not _check(loaded.open(0, sim.save_path).is_empty() and loaded.footprint[center] == gate_id

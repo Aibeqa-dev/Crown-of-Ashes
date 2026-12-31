@@ -121,7 +121,7 @@ func check_old_world() -> void:
 	var world := fresh(1848)
 	var sim: RefCounted = world.sim
 	for id: String in Village.record(sim).buildings.values():
-		sim._destroy_building(id, sim.data.buildings[id])
+		sim.ruins._destroy_building(id, sim.data.buildings[id])
 	for guard: String in garrison(sim):
 		sim.data.bandits.erase(guard)
 	sim.data.rescue_camps.erase(Village.ID)

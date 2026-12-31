@@ -63,7 +63,7 @@ func _start_world() -> bool:
 		return false
 	# The fights here stand on an open plain without the abandoned village.
 	for id: String in sim.data.buildings.keys():
-		sim._destroy_building(id, sim.data.buildings[id])
+		sim.ruins._destroy_building(id, sim.data.buildings[id])
 	sim.data.lost_village = {}
 	sim.world = SiegeWorld.new(1848)
 	sim.last_save = INF
@@ -130,7 +130,7 @@ func _arrows() -> bool:
 			"a closed gate blocks the shot"):
 		return false
 	cover.gate_open = true
-	sim._sync_gate_passage(cover)
+	sim.gates._sync_gate_passage(cover)
 	sim.world.mountain = Vector2i(5, 4)
 	if not _check(sim.attack(ids.Guard, archer, Vector2.RIGHT, raider) == "miss" and float(sim.data.bandits[raider].health) == 100.0,
 			"a mountain blocks a shot through an open gate"):
@@ -145,7 +145,7 @@ func _arrows() -> bool:
 			and Pack.summary(archer.bag).arrow == 0, "the bow's final shot hits at range and uses the last arrow"):
 		return false
 	target.gate_open = true
-	sim._sync_gate_passage(target)
+	sim.gates._sync_gate_passage(target)
 	sim.navigation_blockers()
 	if not _check(sim.npc_attack_building(Vector2(9, 2.8), gate, 200.0) == "building_destroyed"
 			and cells.all(func(cell: Vector2i) -> bool:

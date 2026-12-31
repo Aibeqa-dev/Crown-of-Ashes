@@ -126,7 +126,7 @@ static func _apply(sim: RefCounted, owner: String, perk: String, amount: int) ->
 	if STOCK.has(perk):
 		var altar: String = sim.altar_id(owner)
 		if not altar.is_empty():
-			sim.leave_goods(sim.next_id("r"), sim.position(sim.data.buildings[altar]), {STOCK[perk]: amount})
+			sim.ruins.leave_goods(sim.next_id("r"), sim.position(sim.data.buildings[altar]), {STOCK[perk]: amount})
 		return
 	var previous := rank(sim.data, owner, perk)
 	rewards.perks[perk] = mini(_limit(perk), previous + amount)

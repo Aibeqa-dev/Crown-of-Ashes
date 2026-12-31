@@ -39,7 +39,6 @@ const Traps = preload("res://scripts/trap_system.gd")
 const Homes = preload("res://scripts/homes.gd")
 const Growth = preload("res://scripts/village_growth.gd")
 const Trenches = preload("res://scripts/trench_system.gd")
-const Drawbridge = preload("res://scripts/drawbridge.gd")
 const RiverWorks = preload("res://scripts/river_works.gd")
 const Prologue = preload("res://scripts/prologue.gd")
 const Places = preload("res://scripts/rare_places.gd")
@@ -49,6 +48,10 @@ const Fortifications = preload("res://scripts/fortifications.gd")
 const GateDefenses = preload("res://scripts/gate_defenses.gd")
 const RaidRewards = preload("res://scripts/raid_rewards.gd")
 const RaidStats = preload("res://scripts/raid_statistics.gd")
+const Gates = preload("res://scripts/gates.gd")
+const RiverPeople = preload("res://scripts/river_people.gd")
+const Ruins = preload("res://scripts/ruins.gd")
+const PlayerReport = preload("res://scripts/player_report.gd")
 const BUILDINGS := Economy.BUILDINGS
 const REACH := 2.25
 const TERRITORY := Placement.TERRITORY
@@ -71,8 +74,6 @@ const SAVE_PERIOD := 5.0
 const GAME_DAY_SECONDS := Calendar.DAY_SECONDS
 const MAX_GROUND_PILES := 512
 # The entrance of a building lies at its walls, so a hero in reach of it stands no farther than this from the corner.
-const STATION_SEARCH := 8.0
-const STATION_KINDS := ["carpenter", "smith", "garden", "herbalist", "trader", "campfire", "bonfire", "kitchen", "tailor"]
 const UNLIMITED_STORAGE_TYPES := ["warehouse", "player_house"]
 const UNLIMITED_STOCK_CAPACITY := 1 << 40
 const MAX_STOCK_MOVE := Pack.STACK_LIMIT
@@ -126,6 +127,10 @@ var yards: Yards
 var worker_system: RefCounted
 var wildlife: RefCounted
 var raid: RefCounted
+var report: PlayerReport
+var ruins: Ruins
+var river_people: RiverPeople
+var gates: Gates
 var rescue: RefCounted
 var map_events: MapEvents
 var newcomers: Newcomers
@@ -162,7 +167,6 @@ var spatial := {}
 var _still := {}
 ## Key and cell of the deposits by chunk. A deposit never leaves the list, so only new ones have to be added.
 var _deposit_keys := {}
-var _told_kinds := {}
 var _deposits_known := 0
 var _last_sight: Dictionary = {}
 var world_sounds: Array[Dictionary] = []
@@ -256,6 +260,10 @@ func open(seed: int, path: String) -> String:
 	ice.select(calendar_time())
 	sunk.clear()
 	worker_system = Workers.new(self)
+	report = PlayerReport.new(self)
+	ruins = Ruins.new(self)
+	river_people = RiverPeople.new(self)
+	gates = Gates.new(self)
 	footprint.clear()
 	open_gate_cells.clear()
 	bridges.clear()
@@ -264,14 +272,14 @@ func open(seed: int, path: String) -> String:
 	var old_chests := Homes.retire_chests(data)
 	for id in data.buildings:
 		index_building(id)
-	_widen_saved_gates()
+	gates._widen_saved_gates()
 	for guard: Dictionary in data.npcs.values():
 		if guard.has("fort_stand"):
 			var post: Dictionary = data.buildings.get(guard.fort_stand, {})
 			if post.get("owner") == guard.owner and Fortifications.is_wall_deck(post):
 				Fortifications.place_wall_guard(self, guard, post, guard.fort_stand)
 	river.open(self)
-	_lay_bridges()
+	gates._lay_bridges()
 	for id in data.buildings:
 		var building: Dictionary = data.buildings[id]
 		if not building.has("entry_dx"):
@@ -831,7 +839,7 @@ func advance(delta: float) -> void:
 	gale = Calendar.weather(calendar_time(), weather_seed()) == "blizzard"
 	wind = Wind.at(calendar_time(), weather_seed())
 	var thawed := ice.select(calendar_time())
-	_lay_bridges()
+	gates._lay_bridges()
 	for id in intents:
 		var player: Dictionary = data.players[id]
 		var intent: Dictionary = intents[id]
@@ -925,8 +933,8 @@ func advance(delta: float) -> void:
 	tree_falls.advance(self)
 	traps.advance(delta)
 	_advance_snowbound(delta)
-	_advance_ice(delta)
-	_advance_sunk(delta)
+	river_people._advance_ice(delta)
+	river_people._advance_sunk(delta)
 	fallen.advance(self, delta)
 	trenches.advance(self, delta)
 	river.advance(self, delta)
@@ -939,7 +947,7 @@ func advance(delta: float) -> void:
 	map_events.advance()
 	newcomers.advance(delta)
 	worker_system.advance(delta)
-	_retry_siege_loot()
+	ruins._retry_siege_loot()
 	services_elapsed += delta
 	if services_elapsed >= 0.5:
 		Services.advance(self, services_elapsed)
@@ -1092,140 +1100,6 @@ func _pass_under(player: Dictionary, from: Vector2, to: Vector2) -> void:
 	else:
 		player.erase("below_deck")
 
-## Everyone who is in or on the water now, before a bridge comes down over it.
-func people_in_river() -> Dictionary:
-	var low := {"players": [], "bandits": []}
-	if sessions.is_empty():
-		# The world is being opened, and its people already stand where they belong.
-		return low
-	for id: String in sessions.values():
-		var player: Dictionary = data.players[id]
-		var cell := Vector2i(position(player).round())
-		if world.is_water(cell) and (player.get("below_deck", false) or not world.is_bridged(cell)):
-			low.players.append(player)
-	for bandit: Dictionary in data.bandits.values():
-		var cell := Vector2i(position(bandit).round())
-		if world.is_water(cell) and not world.is_bridged(cell) and not bandit.has("leap"):
-			low.bandits.append(bandit)
-	return low
-
-## A new deck lifts nobody up. Heroes stay below it, and raiders are pushed aside.
-func keep_below(low: Dictionary) -> void:
-	for player: Dictionary in low.players:
-		if world.is_bridged(Vector2i(position(player).round())):
-			player.below_deck = true
-	for bandit: Dictionary in low.bandits:
-		var cell := Vector2i(position(bandit).round())
-		if not world.is_bridged(cell):
-			continue
-		var aside := cell
-		for x in range(-3, 4):
-			for y in range(-3, 4):
-				var next := cell + Vector2i(x, y)
-				if (ice.is_wet(next) or can_cross(Vector2(next))) and not world.is_bridged(next) and not navigation_blockers().has(next) \
-						and (aside == cell or next.distance_squared_to(cell) < aside.distance_squared_to(cell)):
-					aside = next
-		bandit.x = float(aside.x)
-		bandit.y = float(aside.y)
-
-func _advance_ice(delta: float) -> void:
-	if not ice.firm:
-		return
-	var people: Array[Vector3] = []
-	for id: String in intents:
-		var place := position(data.players[id])
-		people.append(Vector3(place.x, place.y, 1.0))
-	for bandit: Dictionary in data.bandits.values():
-		if float(bandit.health) > 0.0:
-			people.append(Vector3(float(bandit.x), float(bandit.y),
-				RiverIce.LEADER_WEIGHT if Raids.Bosses.is_boss(bandit.get("variant", "")) else 1.0))
-	var events := ice.advance(people, clock, delta)
-	if events.has("creak"):
-		emit_world_sound("ice-crack", events.creak)
-	if not events.has("broken"):
-		return
-	break_ice(events.broken)
-
-## Whoever stands on these cells falls into the water.
-func break_ice(broken: Array[Vector2i]) -> void:
-	if broken.is_empty():
-		return
-	emit_world_sound("ice-break", Vector2(broken[0]))
-	for id: String in intents.keys():
-		if Vector2i(position(data.players[id]).round()) in broken:
-			_plunge(id)
-
-## The ice gave way under a hero.
-func _plunge(id: String) -> void:
-	var player: Dictionary = data.players[id]
-	var intent: Dictionary = intents[id]
-	for busy: String in ["dash", "work_on", "bow_draw"]:
-		intent.erase(busy)
-	intent.plunged_until = clock + RiverIce.PLUNGE_SECONDS
-	player.stamina = maxf(0.0, float(player.stamina) - RiverIce.PLUNGE_STAMINA)
-	player.warmth = maxf(0.0, float(player.get("warmth", Services.DEFAULT_WARMTH)) - RiverIce.PLUNGE_WARMTH)
-	_apply_player_damage(id, player, RiverIce.PLUNGE_DAMAGE)
-
-## Raiders do not swim well. In the water they cannot fight, lose health and look for the nearest edge.
-## A puddle does them no harm, they only have to climb out of it.
-func _advance_sunk(delta: float) -> void:
-	for id: String in sunk.keys():
-		if not data.bandits.has(id):
-			sunk.erase(id)
-	for id: String in data.bandits.keys():
-		var bandit: Dictionary = data.bandits[id]
-		if bandit.has("leap") or float(bandit.health) <= 0.0:
-			continue
-		if not in_water(position(bandit)):
-			if sunk.erase(id):
-				bandit.state = "waiting"
-				if not ice.firm:
-					raid.leave_stranded(self, [id])
-			continue
-		var deep := afloat(position(bandit))
-		var damage := RiverIce.DROWNING * delta
-		if not sunk.has(id):
-			sunk[id] = {"since": clock, "path": raid.crossing(self, id)}
-			damage = RiverIce.PLUNGE_DAMAGE
-			bandit.erase("cast")
-			bandit.state = "sunk"
-			bandit.swing_until = 0.0
-			raid.forget_actor_route(id)
-		_paddle(bandit, sunk[id], delta)
-		if not deep:
-			continue
-		var system: RefCounted = rescue if bandit.has("camp_id") else raid
-		system.hit(id, damage, position(bandit), true)
-
-func _paddle(bandit: Dictionary, state: Dictionary, delta: float) -> void:
-	if clock - float(state.since) < RiverIce.FLOUNDER_SECONDS:
-		return
-	var path: Array = state.get("path", [])
-	if path.is_empty() or not (ice.is_wet(path[0]) or can_cross(Vector2(path[0]))):
-		if clock < float(state.get("search_at", 0.0)):
-			return
-		state.search_at = clock + 1.0
-		var dry := func(cell: Vector2i) -> bool:
-			return not navigation_blockers().has(cell) and can_cross(Vector2(cell))
-		var shore := func(cell: Vector2i) -> bool: return dry.call(cell) and not world.is_bridged(cell)
-		var here := Vector2i(position(bandit).round())
-		path = ice.way_out(here, func(cell: Vector2i) -> bool: return shore.call(cell) and not is_obstacle(cell))
-		if path.is_empty():
-			path = ice.way_out(here, shore)
-		if path.is_empty():
-			# Walls close the banks all around, so the deck is the only way out.
-			path = ice.way_out(here, dry)
-		state.path = path
-		if path.is_empty():
-			return
-	var before := position(bandit)
-	var place := before.move_toward(Vector2(path[0]), RiverIce.PADDLE_SPEED * delta)
-	Raids.face(bandit, place - before)
-	bandit.x = place.x
-	bandit.y = place.y
-	if place.is_equal_approx(Vector2(path[0])):
-		path.pop_front()
-
 func command(peer: int, action: String, args: Array) -> String:
 	if not sessions.has(peer):
 		return "denied"
@@ -1289,13 +1163,13 @@ func command(peer: int, action: String, args: Array) -> String:
 				return work_at(id, player, args[0])
 		"upgrade_fence":
 			if args.size() == 1 and args[0] is String:
-				return upgrade_fence(owner, player, args[0])
+				return gates.upgrade_fence(owner, player, args[0])
 		"convert_gate":
 			if args.size() == 1 and args[0] is String and args[0].length() <= 24:
-				return convert_gate(owner, player, args[0])
+				return gates.convert_gate(owner, player, args[0])
 		"set_gate":
 			if args.size() == 2 and args[0] is String and args[0].length() <= 24 and args[1] is bool:
-				return set_gate(owner, player, args[0], args[1])
+				return gates.set_gate(owner, player, args[0], args[1])
 		"choose_clan":
 			if args.size() == 1 and args[0] is String and args[0].length() <= 24:
 				return choose_clan(owner, args[0])
@@ -2080,7 +1954,7 @@ func demolish(id: String, player: Dictionary, building_id: String) -> String:
 	if not problem.is_empty():
 		return problem
 	# Otherwise a doomed yard could be taken down a moment before the raiders break it.
-	if _is_main_center(building) and GameOver.raid_runs(self, building.owner):
+	if ruins._is_main_center(building) and GameOver.raid_runs(self, building.owner):
 		return "demolish_under_raid"
 	var returned := Demolition.refund(building)
 	for item: String in returned:
@@ -2088,7 +1962,7 @@ func demolish(id: String, player: Dictionary, building_id: String) -> String:
 		if left > 0:
 			building.stock[item] = int(building.stock.get(item, 0)) + left
 	var spilled := Items.count(building.stock) > 0
-	_destroy_building(building_id, building, false)
+	ruins._destroy_building(building_id, building, false)
 	return "demolished_spilled" if spilled else "demolished"
 
 func _placement_frame(owner: String, player: Dictionary) -> Dictionary:
@@ -2212,7 +2086,7 @@ func hand_over(id: String, owner: String) -> void:
 		by_owner[owner] = []
 	by_owner[owner].append(id)
 	if not previous.is_empty():
-		_clear_building_assignments(id, previous, building.get("fence_line", ""))
+		ruins._clear_building_assignments(id, previous, building.get("fence_line", ""))
 	yards.touch()
 
 func _add_outpost(settlement: Dictionary, center: Dictionary) -> void:
@@ -2356,219 +2230,6 @@ func next_fence_segment(owner: String, line: String) -> String:
 			next = id
 			step = index
 	return next
-
-func upgrade_fence(owner: String, player: Dictionary, id: String) -> String:
-	var building: Dictionary = data.buildings.get(id, {})
-	if building.get("owner") != owner or building.get("type") != "wood_fence":
-		return "denied"
-	if center_rebuild_required(owner):
-		return "rebuild_center_first"
-	if float(building.progress) < 100.0 or building.has("upgrade_to"):
-		return "build_in_progress"
-	if not near_entrance(player, building):
-		return "near_entrance"
-	var design: Resource = BUILDINGS.stone_fence
-	for requirement: String in design.requires:
-		if not has_completed_building(owner, requirement):
-			return "prerequisite"
-	var payment := prepare_payment(owner, player, design.cost())
-	if payment.is_empty():
-		return "cost"
-	commit_payment(player, payment)
-	building.upgrade_to = design.kind
-	building.upgrade_progress = 0.0
-	return "fence_upgrade_started"
-
-func convert_gate(owner: String, player: Dictionary, id: String) -> String:
-	var building: Dictionary = data.buildings.get(id, {})
-	if building.get("owner") != owner or not Placement.is_fence(str(building.get("type", ""))) or Placement.gate_span(building) > 1:
-		return "denied"
-	if center_rebuild_required(owner):
-		return "rebuild_center_first"
-	if float(building.progress) < 100.0 or building.has("upgrade_to"):
-		return "build_in_progress"
-	if not near_entrance(player, building):
-		return "near_entrance"
-	var axis := Placement.gate_axis(building, data.buildings, footprint)
-	if axis.is_empty():
-		return "gate_straight_required"
-	var blocked := _gate_conversion_problem(building, axis)
-	if not blocked.is_empty():
-		return blocked
-	if Placement.is_gate(building):
-		_widen_gate(id, axis)
-		return "gate_widened"
-	var payment := prepare_payment(owner, player, Placement.GATE_COSTS[building.type])
-	if payment.is_empty():
-		return "cost"
-	commit_payment(player, payment)
-	building.gate_open = false
-	_widen_gate(id, axis)
-	return "gate_converted"
-
-## A manual conversion and the automatic upgrade of old saves must protect the same three sections.
-func _gate_conversion_problem(building: Dictionary, axis: String) -> String:
-	var center := Vector2i(position(building))
-	var along := Placement.gate_along(axis)
-	for cell: Vector2i in [center - along, center, center + along]:
-		var section: String = footprint[cell]
-		if Fortifications.wall_armed(data.buildings[section]):
-			return "gate_armed"
-		if not Fortifications.guards_at(data.npcs, building.owner, section).is_empty():
-			return "fort_guard_busy"
-		for hero: Dictionary in data.players.values():
-			if hero.get("fort_stand") == section or hero.get("fort_climb", {}).get("wall") == section:
-				return "gate_deck_busy"
-	return ""
-
-## Some older saves have a paid mount firing from the road after a conversion.
-## Return it once at the gate, without also counting it towards the demolition refund.
-func _recover_gate_mount(id: String, gate: Dictionary) -> void:
-	var refund := {}
-	if gate.erase("mounted_ballista"):
-		refund = Fortifications.MOUNT_COST.duplicate()
-		var paid: Dictionary = gate.get("fort_paid", {})
-		for item: String in refund:
-			var remaining := int(paid.get(item, 0)) - int(refund[item])
-			if remaining > 0:
-				paid[item] = remaining
-			else:
-				paid.erase(item)
-	if gate.get("fort_project", {}).get("mount", false):
-		refund = gate.fort_project.cost.duplicate()
-		gate.erase("fort_project")
-		gate.erase("upgrade_to")
-		gate.erase("upgrade_progress")
-	leave_goods("gate-mount:" + id, Vector2(entrance_of(gate)), refund)
-
-func _widen_saved_gates() -> void:
-	for id: String in data.buildings.keys():
-		var building: Dictionary = data.buildings.get(id, {})
-		if not Placement.is_gate(building):
-			continue
-		if Fortifications.wall_armed(building):
-			_recover_gate_mount(id, building)
-		if Placement.gate_span(building) > 1 or float(building.get("progress", 0.0)) < 100.0 or building.has("upgrade_to"):
-			continue
-		var axis := Placement.gate_axis(building, data.buildings, footprint)
-		if not axis.is_empty() and _gate_conversion_problem(building, axis).is_empty():
-			_widen_gate(id, axis)
-
-func _widen_gate(id: String, axis: String) -> void:
-	var building: Dictionary = data.buildings[id]
-	var center := Vector2i(position(building))
-	var along := Placement.gate_along(axis)
-	for cell: Vector2i in [center - along, center + along]:
-		var section: String = footprint[cell]
-		data.buildings.erase(section)
-		by_owner[building.owner].erase(section)
-		for action: Dictionary in intents.values():
-			if action.get("work_on") == section:
-				action.erase("work_on")
-	building.gate_axis = axis
-	building.gate_span = Placement.WIDE_GATE_SPAN
-	var size := Placement.size_of(building)
-	building.width = size.x
-	building.height = size.y
-	for cell in Placement.building_cells(building):
-		footprint[cell] = id
-	_sync_gate_passage(building)
-
-func set_gate(owner: String, player: Dictionary, id: String, open: bool) -> String:
-	var building: Dictionary = data.buildings.get(id, {})
-	if building.get("owner") != owner or not Placement.is_gate(building):
-		return "denied"
-	_lay_bridges()
-	var decks: Array = bridges.get(id, [])
-	if not near_entrance(player, building) and not (Drawbridge.is_at_far_end(decks, position(player)) and not is_swimming(player)):
-		return "near_entrance"
-	if Placement.gate_open(building) == open:
-		return ""
-	if not open and (_gate_occupied(building) or _bridge_occupied(decks)):
-		return "gate_occupied"
-	building.gate_open = open
-	_sync_gate_passage(building)
-	_lay_bridges()
-	if not decks.is_empty():
-		return "bridge_lowered" if open else "bridge_raised"
-	return "gate_opened" if open else "gate_closed"
-
-## Lowers and raises the drawbridges after the gates, the buildings or the land have changed.
-func _lay_bridges() -> void:
-	if not _bridges_changed:
-		return
-	_bridges_changed = false
-	bridges = Drawbridge.all(world, data.buildings, footprint)
-	var before: Array[Vector2i] = world.bridged_cells()
-	var low := people_in_river()
-	if not world.set_bridged(Drawbridge.covered(world, data.buildings, bridges)):
-		return
-	keep_below(low)
-	if raid != null:
-		raid.march.renew()
-	var gone := {}
-	for cell in before:
-		if world.is_swimmable(cell):
-			gone[cell] = true
-	_send_ashore(gone)
-
-## The ways over the river have changed. `gone` holds the cells that nobody can walk on any more.
-func crossings_changed(gone: Dictionary) -> void:
-	_bridges_changed = true
-	if raid != null:
-		raid.march.renew()
-	_send_ashore(gone)
-
-## A bridge is gone. Heroes and raiders fall into the water, the others jump ashore.
-func _send_ashore(gone: Dictionary) -> void:
-	if gone.is_empty():
-		return
-	for group: String in ["npcs", "animals", "captives", "refugees"]:
-		for actor: Dictionary in data[group].values():
-			var cell := Vector2i(position(actor).round())
-			if gone.has(cell):
-				var shore := _clear_standing_cell(cell, cell)
-				actor.x = float(shore.x)
-				actor.y = float(shore.y)
-
-func _bridge_occupied(decks: Array) -> bool:
-	for deck: Dictionary in decks:
-		for id: String in sessions.values():
-			if Vector2i(position(data.players[id]).round()) in deck.cells and not data.players[id].get("below_deck", false):
-				return true
-		for group: String in ["npcs", "animals", "bandits", "captives", "refugees"]:
-			for actor: Dictionary in data[group].values():
-				if float(actor.get("health", actor.get("hp", 100.0))) > 0.0 and Vector2i(position(actor).round()) in deck.cells:
-					return true
-	return false
-
-func _sync_gate_passage(building: Dictionary) -> void:
-	var open := Placement.gate_open(building)
-	for cell in Placement.building_cells(building):
-		if open:
-			open_gate_cells[cell] = true
-		else:
-			open_gate_cells.erase(cell)
-	_route_footprint_dirty = true
-	_bridges_changed = true
-
-func _gate_occupied(building: Dictionary) -> bool:
-	var center := position(building)
-	var extent := Vector2(Placement.size_of(building)) * 0.5 + Vector2.ONE * 0.06
-	for id: String in sessions.values():
-		if _actor_in_gate(data.players[id], center, extent):
-			return true
-	for group in ["npcs", "animals", "bandits", "captives", "refugees"]:
-		for actor: Dictionary in data.get(group, {}).values():
-			if _actor_in_gate(actor, center, extent):
-				return true
-	return false
-
-static func _actor_in_gate(actor: Dictionary, center: Vector2, extent: Vector2) -> bool:
-	if actor.has("fort_stand"):
-		return false
-	var offset := (position(actor) - center).abs()
-	return offset.x <= extent.x and offset.y <= extent.y and float(actor.get("health", actor.get("hp", 100.0))) > 0.0
 
 func navigation_blockers() -> Dictionary:
 	if open_gate_cells.is_empty():
@@ -3180,237 +2841,7 @@ func npc_attack_building(origin: Vector2, target_id: String, damage: float) -> S
 	var heading := building_attack_point(origin, building) - origin
 	if not can_attack_building(origin, building, heading, MELEE_REACH):
 		return "miss"
-	return _damage_building(target_id, damage)
-
-func _damage_building(id: String, damage: float) -> String:
-	var building: Dictionary = data.buildings[id]
-	if building.type in Places.BLESSED and Places.has_boon(self, "walls"):
-		damage /= Places.BLESSED_STRENGTH
-	building.hp = maxf(0.0, float(building.hp) - damage)
-	if float(building.hp) > 0.0:
-		RaidStats.building_hit(data.first_raid, id, building, false)
-		return "building_hit"
-	_destroy_building(id, building)
-	return "building_destroyed"
-
-func _destroy_building(id: String, building: Dictionary, count_loss := true) -> void:
-	if count_loss:
-		RaidStats.building_hit(data.first_raid, id, building, true)
-	for cell: Vector2i in Placement.building_cells(building):
-		if footprint.get(cell) == id:
-			footprint.erase(cell)
-			open_gate_cells.erase(cell)
-	yards.touch()
-	_route_footprint_dirty = true
-	_bridges_changed = true
-	for group in [data.players, data.npcs]:
-		for record: Dictionary in group.values():
-			if record.get("fort_climb", {}).get("wall") == id:
-				Fortifications.cancel_climb(self, record)
-				record.health = maxf(1.0, float(record.health) - 12.0)
-			elif record.get("fort_stand") == id:
-				Fortifications.descend(self, record)
-				record.health = maxf(1.0, float(record.health) - 12.0)
-			if record.get("fort_order") == id:
-				record.erase("fort_order")
-	var owner: String = building.owner
-	var owned: Array = by_owner.get(owner, [])
-	owned.erase(id)
-	if owned.is_empty():
-		by_owner.erase(owner)
-	data.buildings.erase(id)
-	if Fortifications.is_wall_deck(building) or Fortifications.has_gallery(building):
-		_rescue_cut_off_heroes()
-	if building.type == "settlement_center":
-		if count_loss and _is_main_center(building):
-			GameOver.declare(self, owner)
-			# The end of this step writes the finished world down.
-			last_save = -INF
-		_update_settlement_after_destruction(owner, id, building)
-	forget_building(id, owner, building.get("fence_line", ""))
-	leave_goods(id, position(building), building.stock)
-
-## Losing one section can strand heroes on other intact sections. Keep them on decks
-## with an alternate stair, otherwise let them down safely on the settlement side.
-func _rescue_cut_off_heroes() -> void:
-	for hero: Dictionary in data.players.values():
-		if not hero.has("fort_stand"):
-			continue
-		var deck: Dictionary = data.buildings.get(hero.fort_stand, {})
-		if not Fortifications.is_wall_deck(deck) and not Fortifications.has_gallery(deck):
-			continue
-		if Fortifications.has_exit(self, hero.fort_stand):
-			continue
-		var home := Vector2i(int(hero.spawn_x), int(hero.spawn_y))
-		var preferred := position(data.settlements[deck.owner]) if data.settlements.has(deck.owner) else Vector2(home)
-		if not Fortifications.descend(self, hero, preferred):
-			var landing := _clear_standing_cell(Vector2i(position(hero).round()), home)
-			hero.x = landing.x
-			hero.y = landing.y
-			hero.erase("fort_stand")
-			hero.erase("fort_height")
-
-## Nobody raids, serves or works at a building that is gone.
-func forget_building(id: String, owner: String, fence_line := "") -> void:
-	if data.first_raid.get("target") == id:
-		data.first_raid.target = altar_id(owner)
-	_clear_building_assignments(id, owner, fence_line)
-
-## The finished council yard that the settlement was founded on, neither an outpost hall nor a building site.
-func _is_main_center(building: Dictionary) -> bool:
-	var settlement: Dictionary = data.settlements.get(building.owner, {})
-	return building.type == "settlement_center" and not settlement.is_empty() and float(building.progress) >= 100.0 \
-		and not center_rebuild_required(building.owner) and position(settlement) == position(building)
-
-func _update_settlement_after_destruction(owner: String, id: String, building: Dictionary) -> void:
-	var settlement: Dictionary = data.settlements.get(owner, {})
-	if settlement.is_empty():
-		return
-	if settlement.get("center_rebuild_site") == id:
-		settlement.center_rebuild_site = ""
-		return
-	var lost := position(building)
-	if _is_main_center(building):
-		settlement.center_rebuild_site = ""
-		worker_system.pause_construction(self, owner)
-	var outposts: Array = settlement.get("outposts", [])
-	var surviving := outposts.filter(func(outpost: Dictionary) -> bool: return position(outpost) != lost)
-	if surviving.is_empty():
-		settlement.erase("outposts")
-	else:
-		settlement.outposts = surviving
-
-func _clear_building_assignments(id: String, owner: String, fence_line: String) -> void:
-	var line_finished := not fence_line.is_empty() and next_fence_segment(owner, fence_line).is_empty()
-	for action: Dictionary in intents.values():
-		if action.get("work_on") == id or (line_finished and action.get("work_line") == fence_line):
-			action.erase("work_on")
-			action.erase("work_line")
-	for player: Dictionary in data.players.values():
-		if player.get("home_building") == id:
-			player.erase("home_building")
-	worker_system.construction_sites.erase(id)
-	for resident_id: String in data.npcs:
-		var npc: Dictionary = data.npcs[resident_id]
-		var route: Dictionary = worker_system.routes.get(resident_id, {})
-		var route_target: Variant = route.get("target")
-		if route_target is String and route_target == id:
-			if route.task == "auto_build":
-				worker_system.release_construction_helper(resident_id, npc)
-			else:
-				worker_system.routes.erase(resident_id)
-				if npc.get("state") == route.task:
-					worker_system.jobs.status(npc, "idle")
-		if npc.get("home") == id:
-			npc.erase("home")
-			if not npc.get("arrived", true):
-				_relocate_arriving_resident(resident_id, npc)
-		if npc.get("priority_target") == id:
-			worker_system.priorities.clear(resident_id, npc)
-		if npc.get("production", {}).get("station") == id:
-			npc.erase("production")
-			worker_system.jobs.reset(resident_id)
-		if npc.get("assist_target") == id:
-			npc.erase("assist_target")
-			worker_system.jobs.reset(resident_id)
-		_release_task(id, resident_id, npc)
-		if npc.get("job_detail") == id:
-			npc.job_detail = ""
-
-## Residents stop carrying things to and from a store that is closed to them.
-func release_store_tasks(id: String) -> void:
-	for resident_id: String in data.npcs:
-		var npc: Dictionary = data.npcs[resident_id]
-		for order: Dictionary in [npc.get("task", {}), npc.get("pending_task", {})]:
-			# A craft order names its workshop as the source, and that is no store.
-			if order.get("destination") == id or (order.get("source") == id and order.get("kind") != "craft"):
-				_release_task(id, resident_id, npc)
-				break
-
-func _release_task(id: String, resident_id: String, npc: Dictionary) -> void:
-	var pending: Dictionary = npc.get("pending_task", {})
-	if _task_targets_building(pending, id):
-		npc.pending_task = {}
-	var task: Dictionary = npc.get("task", {})
-	if task.get("destination") == id:
-		if task.get("auto_destination", false) or task.has("work_anchor"):
-			task.destination = ""
-			task.auto_destination = true
-			worker_system.jobs.reset(resident_id)
-		else:
-			_return_siege_cargo(id, resident_id, npc)
-	if _task_targets_building(task, id):
-		# A pending order can take over after the resident unloads any existing cargo.
-		if npc.get("pending_task", {}).is_empty():
-			worker_system.clear_task(npc.owner, resident_id)
-		else:
-			worker_system.jobs.reset(resident_id)
-		for field: String in ["source", "target", "destination"]:
-			if task.get(field) == id:
-				task[field] = ""
-
-func _task_targets_building(task: Dictionary, id: String) -> bool:
-	return task.get("target") == id or task.get("source") == id or task.get("destination") == id
-
-func _return_siege_cargo(building_id: String, resident_id: String, npc: Dictionary) -> void:
-	var jobs: RefCounted = worker_system.jobs
-	jobs.prepare(npc)
-	jobs.clear_legacy_cargo(npc)
-	jobs.unload_bag(npc, npc.bag, "", 0)
-	var remainder: Dictionary = jobs.cargo_categories(npc).duplicate()
-	npc.cargo.clear()
-	npc.erase("cargo_durabilities")
-	leave_goods("%s:%s" % [building_id, resident_id], position(npc), remainder)
-
-func _relocate_arriving_resident(id: String, npc: Dictionary) -> void:
-	var altar := altar_id(npc.owner, position(npc))
-	if not altar.is_empty() and worker_system.send_to(id, entrance_of(data.buildings[altar])):
-		return
-	worker_system.routes.erase(id)
-	npc.arrived = true
-	npc.erase("arrival_x")
-	npc.erase("arrival_y")
-	worker_system.jobs.status(npc, "idle")
-
-func leave_goods(id: String, point: Vector2, stock: Dictionary) -> void:
-	_scatter_siege_stock(point, stock)
-	if Items.count(stock) > 0:
-		data.get_or_add("siege_loot", {})[id] = {"x": point.x, "y": point.y, "stock": stock}
-
-func _scatter_siege_stock(point: Vector2, stock: Dictionary) -> void:
-	for key: String in stock.keys():
-		if data.drops.size() >= MAX_GROUND_PILES:
-			return
-		var item := key.get_slice("@", 0)
-		var quantity := int(stock[key])
-		if quantity <= 0 or item not in Items.STORABLE:
-			stock.erase(key)
-			continue
-		var durability := Items.stock_durability(key)
-		while quantity > 0 and data.drops.size() < MAX_GROUND_PILES:
-			var moved := mini(quantity, Pack.STACK_LIMIT) if durability > 0 else quantity
-			var drop := {"x": point.x, "y": point.y, "item": item, "qty": moved}
-			if durability > 0:
-				var wear := []
-				wear.resize(moved)
-				wear.fill(durability)
-				drop.durabilities = wear
-			data.drops[next_id("d")] = drop
-			quantity -= moved
-		if quantity == 0:
-			stock.erase(key)
-		else:
-			stock[key] = quantity
-
-func _retry_siege_loot() -> void:
-	var pending: Dictionary = data.get("siege_loot", {})
-	for id: String in pending.keys():
-		if data.drops.size() >= MAX_GROUND_PILES:
-			return
-		var parcel: Dictionary = pending[id]
-		_scatter_siege_stock(position(parcel), parcel.stock)
-		if parcel.stock.is_empty():
-			pending.erase(id)
+	return ruins._damage_building(target_id, damage)
 
 func _attack_path_clear(origin: Vector2, target: Vector2, building_id: String, ranged: bool) -> bool:
 	# Cell centers are integers. Walk the ray through the boundaries at half-integer coordinates.
@@ -3793,26 +3224,6 @@ func index_snapshot(index: Dictionary, kind: String, id: String, record: Diction
 		record.combat_until = combat_until[id]
 	index[chunk].append([kind, id, record])
 
-func _survey_snapshot(id: String, player: Dictionary, owner: String) -> Dictionary:
-	var center := Vector2i(position(player).round())
-	var sight: Array[Vector3i] = []
-	if float(player.get("health", 0.0)) > 0.0 or fallen.has(id):
-		sight.append(Vector3i(center.x, center.y, Fog.PLAYER_RADIUS))
-	for resident: Dictionary in data.npcs.values():
-		if resident.owner != owner or not resident.get("arrived", true) or Workers.Routine.is_indoors(resident) \
-				or float(resident.get("health", 100.0)) <= 0.0:
-			continue
-		var tile := Vector2i(position(resident).round())
-		sight.append(Vector3i(tile.x, tile.y, Fog.RESIDENT_RADIUS))
-	var history: Dictionary = data.exploration.get_or_add(id, {})
-	var previous: Array = _last_sight.get(id, [])
-	if previous != sight:
-		var moved: Array = sight.filter(func(disc: Vector3i) -> bool: return disc not in previous)
-		Fog.survey(history, moved, Fog.world_limits(world))
-		_last_sight[id] = sight
-	var bounds := Fog.snapshot_bounds(world, center)
-	return {"bounds": bounds, "sight": sight, "explored": Fog.chunks_in(history, bounds)}
-
 ## People of a settlement without its fighters, also those who are still on the way.
 func population(owner: String) -> int:
 	return data.npcs.values().filter(func(npc: Dictionary) -> bool: return npc.owner == owner and not npc.has("fighter")).size()
@@ -3825,233 +3236,8 @@ func beds_taken() -> Dictionary:
 		taken[home] = int(taken.get(home, 0)) + 1
 	return taken
 
-func _clan_summary(owner: String) -> Dictionary:
-	var clan := clan_of(owner)
-	if clan.is_empty():
-		return {}
-	var repelled := int(data.raids_repelled.get(owner, 0))
-	return {"id": clan, "repelled": repelled, "fighters": fighter_ids(owner).size(), "limit": fighter_capacity(owner)}
-
-## What the player `id` learns about the world. Everyone shares one village, so snapshots made one after another
-## can take the same `shared` dictionary and describe each building only once.
 func snapshot(id: String, shared := {}) -> Dictionary:
-	var views: Dictionary = shared.get_or_add("views", {})
-	var stocks: Dictionary = shared.get_or_add("stocks", {})
-	var ledger: Dictionary = shared.get_or_add("ledger", {})
-	yards.refresh(data.buildings, _landmark_cells)
-	var player: Dictionary = data.players[id]
-	var owner := settlement_owner(id)
-	var point := position(player)
-	var start: Vector2i = world.chunk_coord(Vector2i(point) - Vector2i.ONE * SNAPSHOT_RANGE)
-	var end: Vector2i = world.chunk_coord(Vector2i(point) + Vector2i.ONE * SNAPSHOT_RANGE)
-	var fog := _survey_snapshot(id, player, owner)
-	var sight: Array = fog.sight
-	var explored: Dictionary = fog.explored
-	var settlements := {}
-	for sid: String in data.settlements:
-		var settlement: Dictionary = data.settlements[sid]
-		if sid == owner or Fog.has_explored(Vector2i(position(settlement).round()), explored):
-			settlements[sid] = settlement
-	var status := building_counts(owner)
-	var center := altar_id(owner, point)
-	var book := {"available": false, "clock": clock, "residents": {}, "sites": {}}
-	if not center.is_empty():
-		var entrance := entrance_of(data.buildings[center])
-		book.altar = entrance
-		book.available = near_ledger(player, entrance)
-		book.post = not Village.hall(self).is_empty()
-	var result := {
-		"game_over": GameOver.record(self), "game_time": clock, "calendar_time": calendar_time(), "players": {}, "npcs": {}, "buildings": {}, "deposits": {}, "drops": {}, "animals": {},
-		"bandits": {}, "raid": raid.summary(), "clans": data.clans, "clan": _clan_summary(owner), "winter": Winter.summary(self, owner),
-		"raid_reward": RaidRewards.offer(self, owner), "raid_report": data.get("td_reports", {}).get(owner, {}),
-		"construction_discount": RaidRewards.rank(data, owner, "build_price") / 100.0,
-		"captives": {}, "camps": rescue.overview(point), "fog": fog,
-		"sound_events": nearby_world_sounds(point),
-		"settlements": {}, "known_settlements": settlements,
-		"inventory": Pack.summary(player.bag), "bag": player.bag.duplicate(true), "equipped": int(player.equipped),
-		"clothing": player.clothing,
-		"stock": Items.empty_stock(), "stations": {}, "craft_stations": {}, "storages": {}, "residents": {}, "resident_inventories": {}, "map_marks": {},
-		"completed": status.completed, "build_counts": status.counts, "own_houses": int(not Homes.house_of(self, id).is_empty()),
-		"available_materials": available_materials(owner, player),
-		"delivered": 0, "population": 0, "own_settlement": data.settlements.get(owner, {}), "settlement_owner": owner,
-		"center_rebuild_required": center_rebuild_required(owner), "center_rebuild_placed": center_rebuild_placed(owner),
-		"resident_book": book, "manual_work": intents[id].get("work_on", ""),
-	}
-	result.skill_ready = intents[id].get("skill_ready", {}).duplicate()
-	result.input = _input_summary(id, player)
-	var cracks := ice.visible(point, SNAPSHOT_RANGE * 0.5)
-	for cell: Vector2i in cracks.keys():
-		if not Fog.is_in_sight(cell, sight):
-			cracks.erase(cell)
-	if not cracks.is_empty():
-		result.ice = cracks
-	if world.has_trenches():
-		result.trenches = world.trench_list()
-	if not trenches.plan_list().is_empty():
-		result.trench_plan = trenches.plan_list()
-	if not river.plan.is_empty():
-		result.river = river.public(self)
-	_tell(result, "strikes", storms.visible_strikes(point))
-	_tell(result, "friends", _friends_of(id))
-	_tell(result, "slain", nearby_slain(point))
-	_tell(result, "fallen", fallen.overview(self))
-	_tell(result, "needs", _player_needs(player, Calendar.is_night(result.calendar_time) or Winter.is_harsh(self), true))
-	_tell(result, "sites", Sites.known(self, explored, sight))
-	result.places = Places.known(self, func(cell: Vector2i) -> bool: return Fog.is_in_sight(cell, sight))
-	result.boons = data.get("boons", {})
-	_tell(result, "village", Village.known(self, func(cell: Vector2i) -> bool: return Fog.is_in_sight(cell, sight)))
-	_tell(result, "shrines", rescue.spirits.overview(self, point, rescue.CAMP_MARK_RANGE))
-	_tell(result, "events", map_events.overview())
-	_tell(result, "refugees", newcomers.overview())
-	if newcomers.repair_share(owner) < 1.0:
-		result.repair_share = newcomers.repair_share(owner)
-	var draw := _active_bow_draw(player, intents[id])
-	if not draw.is_empty():
-		result.bow_draw = {"id": draw.id, "ready_at": draw.ready_at}
-	var shorts := Prologue.drop(player)
-	if not shorts.is_empty():
-		result.drops[Prologue.DROP_ID] = shorts
-	for item: String in STARTER_OFFSETS:
-		var drop := starter_drop(player, item)
-		if not drop.is_empty() and Fog.is_in_sight(Vector2i(position(drop).round()), sight):
-			result.drops["starter_" + item] = drop
-	for x in range(start.x, end.x + 1):
-		for y in range(start.y, end.y + 1):
-			var chunk := Vector2i(x, y)
-			# The fog is kept by the same chunks, so there is nothing to look for in an unknown one.
-			if explored.has(chunk):
-				var seen: PackedByteArray = explored[chunk]
-				for source: Array in _deposit_keys.get(chunk, []):
-					var place: Vector2i = source[1]
-					if Vector2(place).distance_squared_to(point) > SNAPSHOT_RANGE * SNAPSHOT_RANGE or not Fog.is_marked(seen, place - chunk * Fog.SIDE):
-						continue
-					var deposit: Dictionary = data.deposits.get(source[0], {})
-					if not deposit.is_empty() and (int(deposit.left) != 0 or not resource_ready(place, deposit)):
-						result.deposits[source[0]] = deposit
-			for entry: Array in _still.get(chunk, []) + spatial.get(chunk, []):
-				var kind: String = entry[0]
-				if kind == "buildings" and not data.buildings.has(entry[1]):
-					continue
-				var record: Dictionary = entry[2]
-				var location := position(record)
-				if location.distance_squared_to(point) > SNAPSHOT_RANGE * SNAPSHOT_RANGE:
-					continue
-				var cell := Vector2i(location.round())
-				if kind in Fog.MOVING_GROUPS:
-					if (kind != "players" or entry[1] != id) and not Fog.is_in_sight(cell, sight):
-						continue
-				elif (kind != "buildings" or record.owner != owner) and not Fog.has_explored(cell, explored):
-					continue
-				if kind == "buildings":
-					if not views.has(entry[1]):
-						record = record.duplicate(false)
-						if not yards.plan.get(entry[1], []).is_empty():
-							record.yard = yards.plan[entry[1]]
-						if record.owner == owner and not Homes.is_house(record):
-							record.stock = Items.stock_totals(record.stock)
-						else:
-							record.erase("stock")
-						if record.has("keeper"):
-							record.keeper_name = data.players.get(record.keeper, {}).get("name", "")
-						views[entry[1]] = record
-					record = views[entry[1]]
-				result[kind][entry[1]] = record
-	var near_kinds := {}
-	for bid in by_owner.get(owner, []):
-		var building: Dictionary = data.buildings[bid]
-		# Most of a village is fences, and there is nothing to tell about them away from the ledger.
-		if not book.available and not _is_told(building.type):
-			continue
-		var capacity := resident_storage_capacity(building)
-		if building.type in STATION_KINDS and point.distance_squared_to(position(building)) <= STATION_SEARCH * STATION_SEARCH:
-			near_kinds[building.type] = true
-		var private := Homes.is_house(building)
-		if capacity <= 0 and not private and not book.available and building.type != "warning_sign" and not Pack.is_workstation(building.type):
-			continue
-		# Only the keeper learns what lies in a house.
-		var opens: bool = private and (building.get("keeper", "") == id or (str(building.get("keeper", "")).is_empty() and result.own_houses == 0))
-		if not stocks.has(bid):
-			stocks[bid] = Items.stock_totals(building.stock)
-		var stock: Dictionary = stocks[bid] if not private or opens else {}
-		if Pack.is_workstation(building.type) and not reachable_station(owner, player, bid).is_empty():
-			result.craft_stations[bid] = {"type": building.type, "crop": building.get("crop", {})}
-		if building.type == "warning_sign" and float(building.progress) >= 100.0 and building.get("marked", true):
-			result.map_marks[bid] = {"x": building.x, "y": building.y, "type": building.type, "marked": true}
-		if book.available:
-			if not ledger.has(bid):
-				var entry := entrance_of(building)
-				ledger[bid] = {"type": building.type, "x": building.x, "y": building.y, "progress": building.progress,
-					"entry_x": entry.x, "entry_y": entry.y, "capacity": capacity, "stock": {} if private else stock}
-			book.sites[bid] = ledger[bid]
-		if opens:
-			capacity = storage_capacity(building)
-		if capacity > 0:
-			result.storages[bid] = {"type": building.type, "stock": stock, "near": near_entrance(player, building),
-				"capacity": capacity, "unlimited": capacity == UNLIMITED_STOCK_CAPACITY, "progress": building.progress}
-			if result.storages[bid].near and building.type in UNLIMITED_STORAGE_TYPES and float(building.progress) >= 100.0:
-				var next_uses := Items.next_stock_uses(building.stock)
-				if not next_uses.is_empty():
-					result.storages[bid].next_uses = next_uses
-			if not private:
-				for kind: String in stock:
-					result.stock[kind] += int(stock[kind])
-	for kind: String in STATION_KINDS:
-		if not near_kinds.has(kind):
-			continue
-		var station := station_near(owner, player, kind)
-		if not station.is_empty():
-			result.stations[kind] = {"id": station, "crop": data.buildings[station].get("crop", {})}
-	for nid in data.npcs:
-		var npc: Dictionary = data.npcs[nid]
-		if npc.owner == owner and npc.get("arrived", true):
-			result.residents[nid] = spatial_npc(npc)
-			if accessible_resident(owner, npc) and resident_in_reach(player, npc):
-				result.resident_inventories[nid] = resident_inventory(npc)
-			if npc.has("fighter"):
-				continue
-			if book.available:
-				var record: Dictionary = npc.duplicate(false)
-				# The ledger displays material totals. Real slots are published only within reach.
-				record.erase("cargo_durabilities")
-				record.erase("bag_cargo")
-				record.erase("cargo_delivery")
-				var supplies := []
-				var totals := Pack.summary(npc.get("bag", []))
-				for item: String in totals:
-					if int(totals[item]) > 0:
-						supplies.append({"item": item, "qty": totals[item]})
-				record.bag = supplies
-				book.residents[nid] = record
-			result.population += 1
-			result.delivered += int(npc.delivered)
-	return result
-
-## Whether a player needs to know about buildings of this kind wherever the player is.
-func _is_told(kind: String) -> bool:
-	if not _told_kinds.has(kind):
-		_told_kinds[kind] = kind in STATION_KINDS or kind in UNLIMITED_STORAGE_TYPES or kind in [Homes.HOUSE, "warning_sign"] or Pack.is_workstation(kind)
-	return _told_kinds[kind]
-
-## Leaves out what has nothing to tell, so that the network does not carry empty fields.
-static func _tell(result: Dictionary, field: String, value: Variant) -> void:
-	if not value.is_empty():
-		result[field] = value
-
-## Everyone plays on one team, so the map shows the other players wherever they are.
-func _friends_of(id: String) -> Dictionary:
-	var friends := {}
-	for other: String in sessions.values():
-		if other != id:
-			var friend: Dictionary = data.players[other]
-			friends[other] = {"name": friend.name, "x": snappedf(friend.x, 0.1), "y": snappedf(friend.y, 0.1)}
-	return friends
-
-func resident_inventory(npc: Dictionary) -> Dictionary:
-	var bag: Variant = npc.get("bag")
-	return {"bag": bag.duplicate(true) if Pack.valid(bag) else Pack.new_bag(),
-		"name": npc.get("name", ""), "health": npc.get("health", 100.0), "max_health": npc.get("max_health", 100.0),
-		"role": npc.get("role", "idle"), "state": npc.get("state", "idle"), "job_status": npc.get("job_status", "idle"),
-		"tool": npc.get("tool", ""), "tool_durability": resident_tool_durability(npc), "clothing": npc.get("clothing", "")}
+	return report.snapshot(id, shared)
 
 func spatial_npc(npc: Dictionary) -> Dictionary:
 	var public := {}

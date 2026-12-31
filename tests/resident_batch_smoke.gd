@@ -60,7 +60,7 @@ func _withdraw_and_reload() -> bool:
 	var slot_amount := 0
 	for frame in 600:
 		game.advance(0.25)
-		var bag: Array = game.resident_inventory(npc).bag
+		var bag: Array = game.report.resident_inventory(npc).bag
 		for index in bag.size():
 			if bag[index].get("item") == "branch" and int(bag[index].qty) >= 10:
 				slot = index
@@ -90,7 +90,7 @@ func _withdraw_and_reload() -> bool:
 	restored.last_save = INF
 	fixture.game = restored
 	fixture.npc = restored.data.npcs[fixture.id]
-	if not _check(Pack.summary(restored.resident_inventory(fixture.npc).bag).branch == slot_amount - 3,
+	if not _check(Pack.summary(restored.report.resident_inventory(fixture.npc).bag).branch == slot_amount - 3,
 			"reload exactly the pending branches left in the bag"):
 		return false
 	var deliveries := _deliveries(fixture, "branch")

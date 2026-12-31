@@ -383,4 +383,4 @@ static func advance_stones(raids: RefCounted, sim: RefCounted, raid: Dictionary,
 		for id: String in sim.by_owner.get(raid.owner, []).duplicate():
 			var building: Dictionary = sim.data.buildings.get(id, {})
 			if raids.local_structure(sim, raid.owner, anchor, building) and sim.building_attack_point(spot, building).distance_to(spot) <= radius * 0.6:
-				sim._damage_building(id, float(stone.wreck) * Clans.bonus(sim.clan_of(raid.owner), "structure_damage"))
+				sim.ruins._damage_building(id, float(stone.wreck) * Clans.bonus(sim.clan_of(raid.owner), "structure_damage"))

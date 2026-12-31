@@ -128,7 +128,7 @@ func _build() -> bool:
 					sim.data.buildings[id].progress = 100.0
 					if lane == 0:
 						gate = id
-				sim._widen_gate(gate, "x" if side.x == 0 else "z")
+				sim.gates._widen_gate(gate, "x" if side.x == 0 else "z")
 				for lane in range(-6, 7):
 					for step in range(1, wide + 1):
 						var cell := at + line * lane + side * step

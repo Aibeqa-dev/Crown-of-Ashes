@@ -114,7 +114,7 @@ func _run() -> void:
 	again.advance(1.6)
 	_check(again.data.players[hero].get("fort_stand") == wall, "Complete the saved ascent")
 	_check(again.command(1, "use_building", [wall, "descend_fort"]) == "fort_ladder_descending", "Descend after reconnecting")
-	again._damage_building(wall, 90000.0)
+	again.ruins._damage_building(wall, 90000.0)
 	_check(not again.data.players[hero].has("fort_stand") and not again.data.players[hero].has("fort_climb")
 		and not again.data.buildings.has(wall), "Destroying the wall releases the climber")
 	var legacy := {"type": "stone_fence", "progress": 100.0, "hp": 101.0}
@@ -294,7 +294,7 @@ func _check_gallery() -> void:
 			var hero := {"x": -2 * along.x, "y": -2 * along.y, "fort_stand": "left", "fort_height": 1.8}
 			for i in 20:
 				Forts.walk(sim, hero, "team", Vector2(along) * 0.1)
-			_check(hero.fort_stand == "span" and not Sim._actor_in_gate(hero, Vector2.ZERO, Vector2.ONE),
+			_check(hero.fort_stand == "span" and not Sim.Gates._actor_in_gate(hero, Vector2.ZERO, Vector2.ONE),
 				"Walk above the gate independently of the doors")
 			Forts.walk(sim, hero, "team", Vector2(across) * 0.9)
 			_check(hero.fort_stand == "span" and Sim.position(hero).length() < 0.3, "The posts block lateral movement")

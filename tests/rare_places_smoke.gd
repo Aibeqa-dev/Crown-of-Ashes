@@ -191,13 +191,13 @@ func check_walls() -> void:
 	var fence: String = sim.place_building(owner, "stone_fence", Vector2i(8, 0), {})
 	var house: String = sim.place_building(owner, "house", Vector2i(10, 4), {})
 	var plain: float = sim.data.buildings[fence].hp
-	sim._damage_building(fence, 15.0)
+	sim.ruins._damage_building(fence, 15.0)
 	_check(is_equal_approx(plain - sim.data.buildings[fence].hp, 15.0), "a plain wall")
 	Places.grant(sim, "walls")
-	sim._damage_building(fence, 15.0)
+	sim.ruins._damage_building(fence, 15.0)
 	_check(is_equal_approx(plain - sim.data.buildings[fence].hp, 25.0), "a blessed wall takes less damage")
 	var roof: float = sim.data.buildings[house].hp
-	sim._damage_building(house, 15.0)
+	sim.ruins._damage_building(house, 15.0)
 	_check(is_equal_approx(roof - sim.data.buildings[house].hp, 15.0), "houses are not blessed")
 
 func shrine(seed_value := 1848) -> Dictionary:

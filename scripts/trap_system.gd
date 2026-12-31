@@ -98,7 +98,7 @@ func advance(delta: float) -> void:
 			continue
 		if building.has("alight"):
 			if sim.clock >= float(building.alight) + TAR_SECONDS:
-				sim._destroy_building(id, building)
+				sim.ruins._destroy_building(id, building)
 				continue
 			if is_alight(building, sim.clock):
 				burning[id] = building

@@ -23,7 +23,7 @@ func _run() -> void:
 	var owner: String = sim.settlement_owner(host.client.own_id)
 	for id: String in sim.data.buildings.keys():
 		if sim.data.buildings[id].type == "campfire" and sim.data.buildings[id].owner == owner:
-			sim._destroy_building(id, sim.data.buildings[id], false)
+			sim.ruins._destroy_building(id, sim.data.buildings[id], false)
 	for game in [host, guest]:
 		sim.intents[game.client.own_id].grace_until = INF
 	var fire := _clearing()

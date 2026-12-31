@@ -18,7 +18,7 @@ func _run() -> void:
 	host.client.toggle_panel("build")
 	guest.client.pause_view.show()
 	_check([host, guest].all(func(game: Dictionary) -> bool: return not game.client.game_over_screen.visible), "nobody sees the end yet")
-	sim._damage_building(sim.altar_id(owner), 1.0e6)
+	sim.ruins._damage_building(sim.altar_id(owner), 1.0e6)
 	await _until(func() -> bool: return [host, guest].all(func(game: Dictionary) -> bool: return game.client.game_over_screen.visible), "both see the last screen")
 	await _pass(10)
 	for game: Dictionary in [host, guest]:

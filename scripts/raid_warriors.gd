@@ -385,7 +385,7 @@ static func advance_missiles(raids: RefCounted, sim: RefCounted, raid: Dictionar
 static func _land_torch(raids: RefCounted, sim: RefCounted, raid: Dictionary, anchor: Vector2, missile: Dictionary) -> void:
 	if raids.local_structure(sim, raid.owner, anchor, sim.data.buildings.get(missile.target, {})):
 		sim.storms.ignite_building(sim, missile.target)
-		sim._damage_building(missile.target, THROW_WRECK * Clans.bonus(sim.clan_of(raid.owner), "structure_damage"))
+		sim.ruins._damage_building(missile.target, THROW_WRECK * Clans.bonus(sim.clan_of(raid.owner), "structure_damage"))
 
 ## Hits whoever stands nearest to the place at that moment.
 static func _land_arrow(raids: RefCounted, sim: RefCounted, missile: Dictionary) -> void:

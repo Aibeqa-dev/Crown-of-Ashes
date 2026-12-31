@@ -60,7 +60,7 @@ func _verify() -> bool:
 	if not _check(sim.data.buildings[building].progress == 0.0 and not site.opened and sim.data.drops.is_empty()
 			and not sim.snapshot(owner).get("sites", {}).has(cache_id), "unfinished building conceals and protects the site"):
 		return false
-	sim._destroy_building(building, sim.data.buildings[building])
+	sim.ruins._destroy_building(building, sim.data.buildings[building])
 	var guest := sim.login(2, GUEST_TOKEN, "Visitor")
 	_stand(sim.data.players[guest], cell)
 

@@ -155,12 +155,12 @@ func _check_gate() -> void:
 	var owner: String = sim.settlement_owner(id)
 	for item: String in Placement.GATE_COSTS.wood_fence:
 		Pack.add(player.bag, item, Placement.GATE_COSTS.wood_fence[item])
-	var made := sim.convert_gate(owner, player, gate)
+	var made := sim.gates.convert_gate(owner, player, gate)
 	_check(made == "gate_converted", "Make a gate: " + made)
 	for open: bool in [false, true, false]:
 		player.x = middle.x
 		player.y = middle.y + 1.0
-		sim.set_gate(owner, player, gate, open)
+		sim.gates.set_gate(owner, player, gate, open)
 		for heading: float in [1.0, -1.0]:
 			var way := _walk(Vector2(middle) - Vector2(0.0, 1.6 * heading), Vector2(0.0, heading), Vector2(middle), 0.7)
 			_check(((way.end.y - middle.y) * heading > 0.0) == open and way.apart < 0.02, "An open gate lets through, a closed one does not: %s" % open)
@@ -180,7 +180,7 @@ func _check_things() -> void:
 		player.x = spot.x - 0.9
 		player.y = spot.y
 		_check(sim.near_entrance(player, sim.data.buildings[thing]), "The hero can still use " + kind)
-		sim._destroy_building(thing, sim.data.buildings[thing])
+		sim.ruins._destroy_building(thing, sim.data.buildings[thing])
 	sim.data.expedition_sites = {"check": {"kind": "ruins", "x": spot.x, "y": spot.y, "opened": false}}
 	_check_round(Vector2(spot), Obstacles.SITE, "ruins")
 	_check(sim.data.expedition_sites.check.opened, "The ruins open for a hero who comes near")

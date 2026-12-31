@@ -90,7 +90,7 @@ func _check_raiders() -> void:
 	var before := lane[0]
 	for step in 1200:
 		sim.clock += STEP
-		sim._advance_sunk(STEP)
+		sim.river_people._advance_sunk(STEP)
 		var cell := Vector2i(Sim.position(sim.data.bandits.raider).round())
 		_check(not sim.world.is_deck_edge(before, cell), "a raider climbs onto the bridge at %s" % cell)
 		before = cell
