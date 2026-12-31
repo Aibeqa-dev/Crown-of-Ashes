@@ -304,7 +304,7 @@ func _physics_process(delta: float) -> void:
 	if _pending_host_entry or simulation.sessions.is_empty():
 		return
 	simulation.refresh_spatial()
-	_shared_views = {}
+	_shared_views = {"moving": {"people": simulation.shown_people}}
 	_waiting_guests.clear()
 	for peer: int in simulation.sessions:
 		if peer != 1:
@@ -326,7 +326,7 @@ func _serve_guests() -> void:
 		return
 	# Everyone gets the places of people and animals at this very moment, not at the start of the turn.
 	simulation.refresh_moving()
-	_shared_views.erase("moving")
+	_shared_views.moving = {"people": simulation.shown_people}
 	for _index in mini(_guests_per_step, _waiting_guests.size()):
 		var peer: int = _waiting_guests.pop_front()
 		if simulation.sessions.has(peer) and is_connected_peer(peer):

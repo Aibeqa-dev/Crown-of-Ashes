@@ -303,6 +303,8 @@ func check_network(path: String) -> bool:
 	var door: Vector2i = sim.entrance_of(sim.data.buildings[altar])
 	move_to(sim.data.players[owner], Vector2(door))
 	move_to(sim.data.players[guest], Vector2(door + Vector2i.RIGHT))
+	# The place where the raid comes out depends on its number, and so does the time until the guest sees all of it.
+	sim.data.first_raid.id = "first-smoke"
 	sim.clock = float(sim.data.first_raid.due_at) - 0.75
 	if not _check(sim.save() == OK, "save a network world just before the raid"):
 		return false

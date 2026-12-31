@@ -120,6 +120,22 @@ func advance(delta: float, day: float, focus: Vector2, wind: Vector2) -> void:
 	if _ash.emitting:
 		_ash.position = _ground.call(focus) + Vector3.UP * ASH_HEIGHT
 
+## One of everything that a raid leaves, for the driver to build the shaders before the raid.
+func samples() -> Array[MultiMeshInstance3D]:
+	var list: Array[MultiMeshInstance3D] = []
+	for layer: MultiMeshInstance3D in _layers.values() + [_mounds, _crows]:
+		var one := layer.duplicate() as MultiMeshInstance3D
+		one.multimesh = layer.multimesh.duplicate()
+		one.multimesh.instance_count = 1
+		one.multimesh.visible_instance_count = 1
+		# A new instance has no size at all until it gets a place, and then nobody draws it.
+		one.multimesh.set_instance_transform(0, Transform3D.IDENTITY)
+		one.show()
+		# Under the ground it is out of the picture, see _rehearse_occlusion in view_rehearsal.gd.
+		RenderingServer.instance_set_ignore_culling(one.get_instance(), true)
+		list.append(one)
+	return list
+
 func light_candles(graves: Array) -> void:
 	if is_instance_valid(_candles):
 		_candles.queue_free()
