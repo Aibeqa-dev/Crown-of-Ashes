@@ -9,6 +9,9 @@ const Warriors = preload("res://scripts/raid_warriors.gd")
 const ID := "first_raid"
 const FIRST_DAY := 2
 const INTERVAL_DAYS := 2
+## The first raid from this day on is the great assault. It comes again until the village repels it once.
+const FINAL_DAY := 30
+const FINAL_FORCE := 1.25
 ## After this day the UI describes a raid as an army.
 const ARMY_AFTER_DAY := 20
 const BANDIT_HEALTH := 42.0
@@ -48,21 +51,35 @@ static func schedule(seed_value: int, world_id := "", now_minute := Calendar.STA
 ## Skip slots missed during a long siege instead of sending several waves at once.
 static func _schedule_at(raid: Dictionary, minute: int, earliest: int) -> Dictionary:
 	var wave := int(raid.get("wave", 1))
-	var due_hour := Scenarios.minute(wave, minute)
-	var first := (FIRST_DAY - 1) * Calendar.MINUTES_PER_DAY + due_hour
-	var interval := INTERVAL_DAYS * Calendar.MINUTES_PER_DAY
-	var due := first + maxi(0, ceili(float(earliest - first) / interval)) * interval
+	var scenario := Scenarios.kind(wave)
+	var due_hour := minute
+	var due := _next_slot(due_hour, earliest)
+	if due >= (FINAL_DAY - 1) * Calendar.MINUTES_PER_DAY and not raid.get("won", false):
+		scenario = Scenarios.FINAL
+	else:
+		due_hour = Scenarios.minute(wave, minute)
+		due = _next_slot(due_hour, earliest)
 	var day := floori(float(due) / Calendar.MINUTES_PER_DAY) + 1
 	raid.merge({
-		"fixed_days": true, "day": day, "minute": due_hour, "slot_minute": minute, "scenario": Scenarios.kind(wave),
-		"size": group_size(wave, day, 1),
+		"fixed_days": true, "day": day, "minute": due_hour, "slot_minute": minute, "scenario": scenario,
+		"size": force(wave, day, 1, scenario),
 		"due_minute": due, "due_at": (due - Calendar.START_MINUTE) * Calendar.DAY_SECONDS / Calendar.MINUTES_PER_DAY,
 	}, true)
 	return raid
 
+static func _next_slot(due_hour: int, earliest: int) -> int:
+	var first := (FIRST_DAY - 1) * Calendar.MINUTES_PER_DAY + due_hour
+	var interval := INTERVAL_DAYS * Calendar.MINUTES_PER_DAY
+	return first + maxi(0, ceili(float(earliest - first) / interval)) * interval
+
 ## Old worlds keep their wave, loot and any attack already announced or waiting for a settlement.
 static func restore_schedule(raid: Dictionary, now: float) -> void:
-	if raid.state != "scheduled" or raid.get("fixed_days", false) or now >= float(raid.due_at) - WARNING:
+	if raid.state != "scheduled" or now >= float(raid.due_at) - WARNING:
+		return
+	if raid.get("fixed_days", false):
+		# A world from before the great assault may already be past its day.
+		if int(raid.day) >= FINAL_DAY and not raid.get("won", false):
+			raid.scenario = Scenarios.FINAL
 		return
 	_schedule_at(raid, int(raid.minute), Calendar.minutes(now + WARNING) + 1)
 
@@ -75,6 +92,8 @@ static func schedule_next(previous: Dictionary, now_minute: int, world_id := "")
 		"state": "scheduled", "owner": "", "target": "", "loot_pending": previous.get("loot_pending", {}),
 		"serial": serial, "wave": wave,
 	}
+	if previous.get("won", false) or is_won(previous):
+		raid.won = true
 	var day_index := floori(float(previous.get("due_minute", 0)) / Calendar.MINUTES_PER_DAY)
 	var next_day := (day_index + INTERVAL_DAYS) * Calendar.MINUTES_PER_DAY
 	var earliest := maxi(now_minute + 1, next_day)
@@ -84,11 +103,23 @@ static func schedule_next(previous: Dictionary, now_minute: int, world_id := "")
 static func group_size(wave: int, _day: int, heroes: int) -> int:
 	return Difficulty.headcount(wave, heroes)
 
+## The same for the raid with its scenario: the great assault is larger than its wave.
+static func force(wave: int, day: int, heroes: int, scenario: String) -> int:
+	var size := group_size(wave, day, heroes)
+	return ceili(size * FINAL_FORCE) if scenario == Scenarios.FINAL else size
+
+static func is_final(raid: Dictionary) -> bool:
+	return raid.get("scenario", "") == Scenarios.FINAL
+
+## Whether this raid was the great assault and the village has stood.
+static func is_won(raid: Dictionary) -> bool:
+	return is_final(raid) and raid.get("state") == "completed" and raid.get("repelled", false)
+
 static func is_army(day: int) -> bool:
 	return day > ARMY_AFTER_DAY
 
-static func front_count(wave: int) -> int:
-	if wave >= 31 or Scenarios.kind(wave) == "army":
+static func front_count(wave: int, scenario := "") -> int:
+	if wave >= 31 or Scenarios.of(wave, scenario) in ["army", Scenarios.FINAL]:
 		return 4
 	if wave >= 16:
 		return 3
@@ -96,10 +127,10 @@ static func front_count(wave: int) -> int:
 
 ## The first places belong to the leaders, the next ones to raiders with a trade of their own. The first and then every fourth warrior behind them is a brute from the second raid on.
 ## A small group leaves at least one raider for every engine.
-static func warrior(wave: int, index: int, size := 1 << 30, first_batch := 0) -> Dictionary:
-	var leaders := Bosses.leaders(wave)
+static func warrior(wave: int, index: int, size := 1 << 30, first_batch := 0, scenario := "") -> Dictionary:
+	var leaders := Bosses.leaders(wave, scenario)
 	var variant := ""
-	var engines := Engines.train(wave).size()
+	var engines := Engines.train(wave, scenario).size()
 	var party := Warriors.party(wave, size - leaders.size() - engines)
 	var batch := first_batch if first_batch > 0 else size
 	var needed := engines * Engines.CREW if batch < size else engines
@@ -113,7 +144,7 @@ static func warrior(wave: int, index: int, size := 1 << 30, first_batch := 0) ->
 		variant = party[order]
 	else:
 		var reserve_index := order - party.size()
-		var featured := str(Scenarios.SPECIALISTS.get(Scenarios.kind(wave), ""))
+		var featured := str(Scenarios.SPECIALISTS.get(Scenarios.of(wave, scenario), ""))
 		if not featured.is_empty() and reserve_index % 3 != 2:
 			variant = featured
 		elif wave >= BRUTE_WAVE and reserve_index % 4 == 0:

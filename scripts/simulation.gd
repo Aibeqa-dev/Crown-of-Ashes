@@ -34,6 +34,7 @@ const Wind = preload("res://scripts/wind.gd")
 const Storms = preload("res://scripts/storm_system.gd")
 const TreeFalls = preload("res://scripts/tree_falls.gd")
 const GameOver = preload("res://scripts/game_over.gd")
+const Chronicle = preload("res://scripts/chronicle.gd")
 const Fallen = preload("res://scripts/fallen_heroes.gd")
 const Traps = preload("res://scripts/trap_system.gd")
 const Homes = preload("res://scripts/homes.gd")
@@ -252,6 +253,7 @@ func open(seed: int, path: String) -> String:
 	if not data.get("mild_until") is float:
 		data.mild_until = Winter.grace(calendar_time())
 	data.version = Saves.VERSION
+	Chronicle.open(self)
 	last_save = clock
 	world = World.new(int(data.seed), int(data.layout))
 	world.set_trenches(Trenches.saved(data))
@@ -802,7 +804,7 @@ func logout(peer: int) -> void:
 
 func input_for(peer: int, direction: Vector2, sprint: bool, block: bool, serial := 0, crouch := false) -> void:
 	var id: String = sessions.get(peer, "")
-	if id.is_empty() or GameOver.is_over(self):
+	if id.is_empty() or GameOver.stands_still(self):
 		return
 	intents[id].merge({
 		"direction": direction.limit_length(), "sprint": sprint, "block": block, "crouch": crouch,
@@ -833,7 +835,7 @@ func _pace_share(player: Dictionary) -> float:
 	return (1.0 + Heroes.gain(player, "stride") + Gear.total(player, "speed")) * (Winter.HERO_PACE if gale else 1.0)
 
 func advance(delta: float) -> void:
-	if GameOver.is_over(self):
+	if GameOver.stands_still(self):
 		_watch_writing()
 		return
 	var last_day := floori(calendar_time() / GAME_DAY_SECONDS)
@@ -1123,8 +1125,10 @@ func _pass_under(player: Dictionary, from: Vector2, to: Vector2) -> void:
 func command(peer: int, action: String, args: Array) -> String:
 	if not sessions.has(peer):
 		return "denied"
-	if GameOver.is_over(self):
-		return "game_over"
+	if action == "play_on":
+		return GameOver.play_on(self)
+	if GameOver.stands_still(self):
+		return "game_over" if GameOver.is_over(self) else "game_won"
 	var id: String = sessions[peer]
 	var player: Dictionary = data.players[id]
 	var owner := settlement_owner(id)
@@ -3063,6 +3067,8 @@ func _hit_bandit(actor: Dictionary, bandit_id: String, damage: float, origin: Ve
 	elif result == "bandit_defeated":
 		var kind := "leader" if Raids.Bosses.is_boss(variant) else ("brute" if variant in ["brute", "enforcer", "shieldman", "elshibek"] else "warrior")
 		var engine: bool = Raids.Engines.is_engine(variant)
+		if not engine and variant != rescue.Elshibek.VARIANT:
+			Chronicle.add(self, hero_id(actor), "kills")
 		_grant_kill(actor, Heroes.XP["engine" if engine else kind], not camp)
 		if engine:
 			return "engine_broken"
@@ -3081,6 +3087,7 @@ func flood_hit(slayer: String, bandit_id: String, damage: float) -> void:
 func respawn(id: String, player: Dictionary) -> void:
 	RaidStats.defender(data.first_raid, "%s/%d" % [id, int(player.get("respawns", 0))],
 		{"owner": settlement_owner(id)}, true)
+	Chronicle.add(self, id, "fell")
 	fallen.forget(id)
 	prologue.forget(id)
 	player.erase("fort_climb")

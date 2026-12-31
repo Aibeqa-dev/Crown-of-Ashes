@@ -660,6 +660,7 @@ func construct(sim: RefCounted, building: Dictionary, work: float) -> void:
 	building.progress = progress
 	if progress >= 100.0:
 		sim.building_finished(building)
+		sim.Chronicle.raised(sim, building)
 	if progress > previous:
 		construction_sound(sim, building, progress >= 100.0)
 

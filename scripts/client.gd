@@ -133,6 +133,8 @@ const RESULTS := {
 	"demolished_spilled": ["Постройка снесена. Часть вещей лежит на её месте.", "The building is demolished. Some things lie where it stood."],
 	"demolish_under_raid": ["Во время набега вечевой двор снести нельзя.", "The council yard cannot be demolished during a raid."],
 	"game_over": ["Игра окончена.", "The game is over."],
+	"game_won": ["Победа! Мир ждёт, пока кто-нибудь не решит играть дальше.", "Victory! The world waits until somebody chooses to play on."],
+	"played_on": ["Деревня живёт дальше. Набеги продолжаются, следующий через два дня.", "The village lives on. The raids continue, the next one comes in two days."],
 	"demolish_not_yours": ["Это чужой дом. Снести его может только хозяин.", "This is someone else’s house. Only its keeper can demolish it."],
 	"no_resource": ["Рядом нет доступного источника.", "No available source nearby."],
 	"no_tree_nearby": ["Рядом нет дерева, которое можно срубить.", "No tree close enough to chop."],
@@ -578,6 +580,7 @@ func _build_overlays() -> void:
 	overlay.add_child(death_screen)
 	overlay.add_child(game_over_screen)
 	game_over_screen.menu_requested.connect(_pause_action.bind("menu"))
+	game_over_screen.play_on_requested.connect(func() -> void: news._play_on())
 
 func _sync_preferences() -> void:
 	var prefs: Dictionary = settings.values
@@ -1118,7 +1121,7 @@ func _snapshot(next: Dictionary) -> void:
 	if not dug.is_empty() and world.is_trench(dug.cell) != was_trench:
 		hud.notify(loc("Ров засыпан.", "The trench is filled in.") if was_trench \
 			else loc("Клетка выкопана, вода пошла. Копайте следующую рядом.", "The tile is dug and water flows in. Dig the next one beside it."))
-	if frame.get("game_over", {}).is_empty():
+	if not _has_ended():
 		news._observe_prologue(current, initial)
 	if not session.server_mode:
 		prediction.observe(frame, current)
@@ -1130,7 +1133,7 @@ func _snapshot(next: Dictionary) -> void:
 	hud.refresh(frame, own_id)
 	news._observe_fallen(lay, stood, initial)
 	var raid: Dictionary = frame.get("raid", {})
-	var over: bool = not frame.get("game_over", {}).is_empty()
+	var over := _has_ended()
 	var raid_on_our_settlement: bool = not over and raid.get("state") == "active" and raid.get("owner") == settlement_owner()
 	# A host of an older version does not tell when the fight begins.
 	var fighting: bool = raid_on_our_settlement and raid.get("engaged", true)
@@ -1157,6 +1160,7 @@ func _snapshot(next: Dictionary) -> void:
 	if over:
 		news._show_game_over()
 		return
+	news._observe_play_on()
 	if frame.has("clan") and not clan_offered and not prologue_view.active and not tutorial.active:
 		clan_offered = true
 		if frame.clan.is_empty() and panel.is_empty():
@@ -1383,6 +1387,10 @@ func _held(action: String) -> bool:
 
 func _movement_held(action: String, arrow: Key) -> bool:
 	return _held(action) or (Input.is_physical_key_pressed(arrow) and arrow not in settings.values.get("keys", {}).values())
+
+## The world stands still, after a defeat or a victory.
+func _has_ended() -> bool:
+	return frame.has("victory") or not frame.get("game_over", {}).is_empty()
 
 func _modal_open() -> bool:
 	return game_over_screen.visible or death_screen.visible or settings_view.visible or pause_view.visible or prologue_view.active or farewell.active or panel == "storage"

@@ -285,6 +285,7 @@ func welcome(owner: String, player: Dictionary, id: String) -> String:
 	if result != "rescued":
 		return refusal(sim, owner, result)
 	_forget(sim, id)
+	sim.Chronicle.add(sim, sim.hero_id(player), "saved")
 	return "refugee_welcomed"
 
 ## Why somebody cannot move in, said to the hero who asks.
