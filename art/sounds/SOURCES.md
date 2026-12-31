@@ -25,7 +25,6 @@
 | [135446](https://freesound.org/s/135446/) | jwb4 | ice1.wav | `ice-break`, `ice-crack` |
 | [148317](https://freesound.org/s/148317/) | timgormly | Medium Splash 1.aif | `ice-break`, `splash` |
 | [154465](https://freesound.org/s/154465/) | lucaslara | Hammering on Wood_1-2.aif | `construction-complete`, `construction-work`, `craft` |
-| [157870](https://freesound.org/s/157870/) | gfrog | Owl in Arkansas Backyard 01 | `owl` |
 | [164584](https://freesound.org/s/164584/) | Adam_N | Thump 2.wav | `catapult-shot`, `stone-break`, `tree-land` |
 | [164585](https://freesound.org/s/164585/) | Adam_N | Thump 1.wav | `tree-land` |
 | [164595](https://freesound.org/s/164595/) | Adam_N | Water splash 6.wav | `splash` |
@@ -42,7 +41,6 @@
 | [203086](https://freesound.org/s/203086/) | Mafon2 | Two thumps | `body-fall` |
 | [219480](https://freesound.org/s/219480/) | JarredGibb | Door - Close 02.wav | `gate-close` |
 | [219627](https://freesound.org/s/219627/) | andrescompovigo | anvil1.wav | `anvil` |
-| [223127](https://freesound.org/s/223127/) | keweldog | general birdsong.wav | `birds-loop` |
 | [233093](https://freesound.org/s/233093/) | JarredGibb | Chicken - Buck - 96kHz.wav | `chicken` |
 | [233097](https://freesound.org/s/233097/) | JarredGibb | Chicken - Buck 2 - 96kHz.wav | `chicken` |
 | [233159](https://freesound.org/s/233159/) | JarredGibb | Pig - Snort 8 - 96kHz.wav | `pig` |
@@ -107,18 +105,15 @@
 | [386222](https://freesound.org/s/386222/) | ldezem | Wood - Chopping 4 | `wood-chop` |
 | [386224](https://freesound.org/s/386224/) | ldezem | Wood - Chopping 1 snappy | `wood-chop` |
 | [389609](https://freesound.org/s/389609/) | 16coreyn | Crows-Clean_mixdown.wav | `crow` |
-| [391277](https://freesound.org/s/391277/) | ANARKYA | Spring Birds Forest 04 Amp.wav | `birds-loop` |
 | [391952](https://freesound.org/s/391952/) | ssierra1202 | swing | `arrow-shot`, `swing` |
 | [394178](https://freesound.org/s/394178/) | saturdaysoundguy | Longbow Release 1.wav | `arrow-shot` |
 | [394180](https://freesound.org/s/394180/) | saturdaysoundguy | Arrow Loose and Flyby | `arrow-shot` |
 | [394185](https://freesound.org/s/394185/) | saturdaysoundguy | Arrow  Loose.wav | `arrow-shot` |
-| [398734](https://freesound.org/s/398734/) | Anthousai | owl.wav | `owl` |
 | [398778](https://freesound.org/s/398778/) | Anthousai | footsteps - gravel 01.wav | `step-stone` |
 | [400504](https://freesound.org/s/400504/) | swordofkings128 | very noisey apple eating 1 | `eat` |
 | [405632](https://freesound.org/s/405632/) | Anthousai | footsteps - ice 03.wav | `step-ice` |
 | [405633](https://freesound.org/s/405633/) | Anthousai | footsteps - ice 02.wav | `step-ice` |
 | [405634](https://freesound.org/s/405634/) | Anthousai | footsteps - ice 01.wav | `step-ice` |
-| [415153](https://freesound.org/s/415153/) | howebzar | Owl Hooting.mp3 | `owl` |
 | [419928](https://freesound.org/s/419928/) | 14FPanskaSilovsky_Petr | Chopping wood.wav | `wood-chop` |
 | [419931](https://freesound.org/s/419931/) | 14FPanskaSilovsky_Petr | Walk on a gravel.wav | `step-stone` |
 | [420482](https://freesound.org/s/420482/) | isaacpauls | river_01.WAV | `stream-loop` |

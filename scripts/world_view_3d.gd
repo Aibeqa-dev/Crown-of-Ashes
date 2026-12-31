@@ -64,6 +64,7 @@ const Bridge3D = preload("res://scripts/drawbridge_3d.gd")
 const Lightning = preload("res://scripts/lightning_3d.gd")
 const WorldSounds = preload("res://scripts/world_sounds_3d.gd")
 const FlyingLeaves = preload("res://scripts/flying_leaves_3d.gd")
+const BirdFlock = preload("res://scripts/bird_flock_3d.gd")
 const CAMERA_OFFSET := Vector3(13.4, 15.6, 18.2)
 const START_ZOOM := 19.2
 # How fast the picture follows the wheel, and how slowly it backs away from a hero who has just stood up.
@@ -274,6 +275,7 @@ var _hero_lines := HeroLines.new()
 var _fireside := FiresideTalk.new()
 var _moss: StandardMaterial3D
 var _leaves := FlyingLeaves.new()
+var _flock := BirdFlock.new()
 var _leaves_in := 0.0
 var _strike_seen := 0
 
@@ -320,6 +322,10 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	sounds.name = "Sounds"
 	add_child(sounds)
 	sounds.setup(world, _ground, motion, _entities, _resources, _wildfire._fires, _village.wear_at)
+	_flock.setup(int(world.get("_world_seed")))
+	_flock.caw = sounds.play_at
+	_flock.caw_kind = sounds.NATURE
+	add_child(_flock)
 	_hero_lines.name = "HeroLines"
 	_hero_lines.setup(_entities, sounds.voices)
 	add_child(_hero_lines)
@@ -873,6 +879,7 @@ func _process(delta: float) -> void:
 	motion.climate = Vector2(weather.wet, weather.snow)
 	sounds.voices.weather(weather.snow > 0.3, weather.kind == "storm")
 	sounds.advance(delta, _camera_center, _yaw)
+	_flock.advance(delta, _calendar, _ground(_camera_center), _camera_side())
 	if motion.wake.advance(delta):
 		_terrain.set_wake(motion.wake.rings)
 	_terrain.set_ice(weather.ice, motion.ice.cells, _camera_center)

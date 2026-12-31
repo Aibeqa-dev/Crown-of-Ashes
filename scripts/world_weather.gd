@@ -9,10 +9,8 @@ const RAIN_GAIN := 0.55
 const DOWNPOUR_GAIN := 0.65
 const BLIZZARD_GAIN := 0.8
 const WIND_GAIN := 0.75
-const BIRDS_GAIN := 0.8
 const CRICKETS_GAIN := 0.7
-## How much birds and crickets there are in every season.
-const BIRDS := {"spring": 1.0, "summer": 0.8, "autumn": 0.35, "winter": 0.0}
+## How many crickets there are in every season.
 const CRICKETS := {"spring": 0.4, "summer": 1.0, "autumn": 0.45, "winter": 0.0}
 ## A bolt this close cracks instead of rumbling.
 const CRACK_REACH := 18.0
@@ -49,7 +47,6 @@ var _shower: AudioStreamPlayer
 var _downpour: AudioStreamPlayer
 var _howl: AudioStreamPlayer
 var _breeze: AudioStreamPlayer
-var _birds: AudioStreamPlayer
 var _crickets: AudioStreamPlayer
 var _thunder: AudioStreamPlayer
 var _last_thunder := -1
@@ -71,7 +68,6 @@ func setup(seed_value: int) -> void:
 	_downpour = _audio_player(Library.loop("storm-rain"))
 	_howl = _audio_player(Library.loop("blizzard"))
 	_breeze = _audio_player(Library.loop("wind"))
-	_birds = _audio_player(Library.loop("birds"))
 	_crickets = _audio_player(Library.loop("crickets"))
 	_thunder = _audio_player(Library.cue("thunder-far"))
 	_thunder.max_polyphony = 2
@@ -199,13 +195,12 @@ func _update_audio(clock: float, phase: float, winter: bool) -> void:
 	var power := wind.length()
 	var season := Calendar.season(clock)
 	var sun := Calendar.daylight(clock)
-	# Birds fall silent in the rain and in a strong wind.
+	# Crickets fall silent in the rain and in a strong wind.
 	var calm := (1.0 - 0.9 * fall) * (1.0 - smoothstep(0.35, 0.8, power)) * (1.0 - snow)
 	_play_loop(_shower, RAIN_GAIN * fall * (1.0 - 0.7 * pour))
 	_play_loop(_downpour, DOWNPOUR_GAIN * fall * pour)
 	_play_loop(_howl, BLIZZARD_GAIN * gale)
 	_play_loop(_breeze, WIND_GAIN * smoothstep(0.08, 0.8, power) * (1.0 - 0.6 * gale))
-	_play_loop(_birds, BIRDS_GAIN * float(BIRDS[season]) * smoothstep(-0.12, 0.25, sun) * calm)
 	_play_loop(_crickets, CRICKETS_GAIN * float(CRICKETS[season]) * smoothstep(0.05, -0.25, sun) * calm)
 
 func _play_loop(player: AudioStreamPlayer, gain: float) -> void:

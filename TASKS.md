@@ -1,5 +1,11 @@
 # Crown of Ashes — задачи и статус
 
+## SOUND-118 · Птицы слышны только в пролёте стаи
+
+- На проверке. Ветка claude/no-birdsong от main (7ce2967), просьба Айбека 2026-12-31. Затронуты scripts/world_weather.gd, scripts/world_sounds_3d.gd, scripts/world_view_3d.gd, scripts/sound_library.gd, новые scripts/bird_flock_3d.gd и art/nature/birds.gdshader, art/sounds (удалены записи birds-loop и owl), новая проверка tests/bird_flock_smoke.gd, tests/world_sounds_view_smoke.gd и документы.
+- Критерии: птиц не слышно весь день, кроме одного утреннего пролёта стаи; стая одна в день, у всех игроков в один час, в ясную погоду; ветер, дождь, метель, вода и сверчки прежние. Протокол 87 и JSON v16 прежние.
+- Проверки: @@
+
 ## NATURE-116 · Берега и скалы
 
 - На проверке. Ветка codex/116-nature-shores от main (9f23925), шаг 4 из 5 списка Айбека о природе. Затронуты leaves.py, plants.py, scans.py, валуны, рогоз и речные камни в art/ash/nature, foliage.gdshader, overhaul_ground.gdshader, world_models_3d, world_terrain_3d, edge_hills, nature_views, storm_speed, terrain_relief_smoke и документы.
