@@ -5,7 +5,7 @@ extends Node3D
 const MODEL := "res://art/ash/tools/%s.glb"
 const LEFT := ["bow", "bowl", "iron_shield", "shield", "raid_shield", "basket"]
 const POLES := ["spear", "fork", "rod", "seer_staff"]
-const MODELS := {"iron_shield": "shield"}
+const MODELS := {"iron_shield": "shield", "hand_torch": "torch"}
 const WORK := {&"Build": "hammer", &"Chop": "axe", &"Mine": "pickaxe", &"Shoot": "bow", &"Carry": "crate", &"snow/Dig": "shovel", &"snow/Eat": "bowl"}
 const CALM := [&"Idle", &"Walk", &"Run"]
 ## In these clips the shield covers the front, whatever the wrist does. Otherwise it follows the hand.
@@ -24,6 +24,14 @@ const STRING_TIP := Vector3(0.0, 0.585, -0.108)
 const TORCH_TOP := Vector3(0.0, 0.44, 0.0)
 const TORCH_FLAME := Vector3(0.34, 0.52, 0.34)
 const TORCH_LIGHT := Color("ff9a48")
+## The torch that a hero carries for light: how far and how strongly it shines at night and at noon.
+const HAND_TORCH := "hand_torch"
+const HAND_TORCH_REACH := Vector2(10.0, 4.0)
+const HAND_TORCH_POWER := Vector2(5.5, 0.9)
+const HAND_TORCH_FALLOFF := 1.15
+## The light hangs over the flame, or it would only bleach the grass at the feet.
+const HAND_TORCH_LIFT := 0.65
+const DYING_FLAME := 0.45
 
 var item := ""
 ## Used when the character holds nothing of their own, such as the spear of a guard.
@@ -31,8 +39,12 @@ var spare := ""
 var shown := ""
 ## Residents need both hands to crawl out of the snow.
 var put_away := false
+## Its flame, when it is not drawn over the world but in a portrait.
+var own_flame: ShaderMaterial
 ## A shield that stays on the left arm while the right hand fights.
 var offhand := ""
+## The torch in the hand is about to burn out.
+var torch_low := false
 ## Weapons that this character shows as another model.
 var looks := {}
 
@@ -45,7 +57,14 @@ var _strings: Array[MeshInstance3D] = []
 var _arrow: Node3D
 var _guard: Node3D
 var _cover := 1.0
+## The burning torch of a hero. It moves to the left hand while the right one swings the hammer.
+var _torch: Node3D
+var _left_torch: Node3D
+var _burning := 0.0
 
+## 0 at night, 1 at noon.
+static var day := 0.0
+static var calm := false
 static var _scenes: Dictionary[String, PackedScene] = {}
 static var _cord: CylinderMesh
 ## The living flame of the camp fires. The view shares it, so a torch burns in the same wind and fog.
@@ -83,6 +102,7 @@ func refresh() -> void:
 		# Iron tools stay in the hand when they fit the work.
 		wanted = item if item.contains(work) else work
 	_show(wanted)
+	_show_left_torch(item == HAND_TORCH and clip == &"Build" and not put_away)
 	_show_guard(not put_away and clip not in [&"water/Swim", &"water/Tread"])
 
 func _show_guard(on: bool) -> void:
@@ -97,6 +117,20 @@ func _show_guard(on: bool) -> void:
 	_guard.transform = Transform3D(GRIP, GRIP_POINT)
 	_hands.L.add_child(_guard)
 	_hold_guard(0.0)
+
+func _show_left_torch(on: bool) -> void:
+	if on == is_instance_valid(_left_torch):
+		return
+	if not on:
+		_left_torch.queue_free()
+		_left_torch = null
+		return
+	_left_torch = torch()
+	_left_torch.name = "LeftTorch"
+	_left_torch.transform = Transform3D(GRIP, GRIP_POINT)
+	_hands.L.add_child(_left_torch)
+	_torch = _left_torch
+	_burn(0.0)
 
 func _show(next: String) -> void:
 	if next == shown:
@@ -113,11 +147,14 @@ func _show(next: String) -> void:
 	var scene := _scene(MODELS.get(next, next))
 	if scene == null:
 		return
-	_model = torch() if next == "torch" else scene.instantiate() as Node3D
+	_model = torch() if MODELS.get(next, next) == "torch" else scene.instantiate() as Node3D
 	_model.name = "EquippedItem"
 	_hands["L" if next in LEFT else "R"].add_child(_model)
 	if next == "bow":
 		_string_bow()
+	elif next == HAND_TORCH:
+		_torch = _model
+		_burn(0.0)
 	_place(0.0)
 
 func _process(delta: float) -> void:
@@ -129,6 +166,26 @@ func follow(delta: float) -> void:
 		_place(delta)
 	if is_instance_valid(_guard) and is_visible_in_tree():
 		_hold_guard(delta)
+	if is_instance_valid(_torch) and is_visible_in_tree():
+		_burn(delta)
+
+## The light trembles with the flame. By day it hardly shows.
+func _burn(delta: float) -> void:
+	_burning += delta
+	var wave := 0.0 if calm else 0.08 * sin(_burning * 7.9) + 0.05 * sin(_burning * 13.3) + 0.04 * sin(_burning * 24.7)
+	var share := DYING_FLAME if torch_low else 1.0
+	var power := lerpf(HAND_TORCH_POWER.x, HAND_TORCH_POWER.y, day) if own_flame == null else HAND_TORCH_POWER.y
+	var light := _torch.get_node("Light") as OmniLight3D
+	light.omni_attenuation = HAND_TORCH_FALLOFF
+	if _torch.is_inside_tree():
+		light.global_position = _torch.global_transform * TORCH_TOP + Vector3.UP * HAND_TORCH_LIFT
+	light.omni_range = lerpf(HAND_TORCH_REACH.x, HAND_TORCH_REACH.y, day) * lerpf(1.0, share, 0.5)
+	light.light_energy = power * share * (1.0 + wave)
+	var fire := _torch.get_node_or_null("Flame") as Node3D
+	if fire != null:
+		if own_flame != null:
+			fire.material_override = own_flame
+		fire.scale = TORCH_FLAME * share
 
 # The hand carries the shield, but its face keeps looking ahead, so that everybody sees which side is covered.
 func _hold_guard(delta: float) -> void:

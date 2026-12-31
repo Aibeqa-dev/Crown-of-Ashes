@@ -328,7 +328,9 @@ func _set_slot(slot: Slot, entry: Dictionary, selected: bool, held: bool) -> voi
 	else:
 		slot.tooltip_text = "%s ×%d" % [Inventory.item_name(item, _language), entry.qty]
 		var durability := int(entry.get("durability", 0))
-		if durability > 0:
+		if durability > 0 and item == Items.TORCH:
+			slot.tooltip_text += "\n" + Inventory.condition_text(item, durability, _language)
+		elif durability > 0:
 			var format_text := _t("Прочность %d / %d", "Durability %d / %d") if slot.is_bag else \
 				_t("Прочность при выдаче %d / %d", "Next item durability %d / %d")
 			slot.tooltip_text += "\n" + format_text % [durability, Items.weapon_max_uses(item)]
