@@ -1,5 +1,10 @@
 # Crown of Ashes — задачи и статус
 
+## PEOPLE-125 · Характеры жителей, Асылбек и Гульжан
+
+- В работе. Ветка claude/resident-characters поверх claude/atmosphere (PR 122), просьба Айбека 2026-12-31. Новые scripts/tempers.gd, married_couple.gd, couple_lines.gd, resident_rescuers.gd, resident_lines.gd, модели art/ash/people/asylbek и gulzhan. Затронуты worker_system, resident_priorities, resident_routine, raid_system, wounded_guards, newcomers, simulation, fireside_talk, battlefield_3d, world_view_3d, view_models, world_models_3d, world_avatar_3d, world_voices, world_news, resident_book_ui, проверки и документы.
+- Критерии: у каждого жителя характер, который виден в набег, у костра, в книге и на могиле; Асылбек с женой приходят утром после второй волны, живут в одной избе и ссорятся на отдыхе без потери здоровья. Протокол 87 и JSON v16 прежние, новые поля необязательны.
+
 ## MOOD-119 · Атмосфера вокруг набегов
 
 - На проверке. Ветка claude/atmosphere от main (4cae6eb), просьба Айбека 2026-12-31 «делай всё потом оптимизируй». Новые scripts/battle_traces.gd, wounded_guards.gd, raid_omens_3d.gd, battlefield_3d.gd, damp_ground.gd, проверка tests/atmosphere_smoke.gd и снимки tests/atmosphere_views.gd, звуки лая, смеха и напева. Затронуты raid_system, resident_priorities, worker_system, siege_engines, ruins, simulation, player_report, fog_of_war_manager, fireside_talk, world_voices, world_view_3d, forward_look_3d, mist.gdshader и документы.

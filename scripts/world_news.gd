@@ -322,7 +322,15 @@ func _observe_refugees() -> void:
 		var news: String = _client.loc("К деревне пришли беженцы: %d. Подойдите и примите их, они ждут до вечера. Метка на карте (%s).",
 			"Refugees have come to the village: %d. Go and take them in, they wait until the evening. See the map (%s).") \
 			% [int(refugees.count), OS.get_keycode_string(_client.settings.key("map"))]
-		if int(refugees.room) < int(refugees.count):
+		if refugees.get("couple", false):
+			news = _client.loc("К деревне пришли супруги Асылбек и Гульжан. Он уже жалуется, она уже ругается. Им нужна одна изба на двоих, ждут до вечера. Метка на карте (%s).",
+				"Asylbek and his wife Gulzhan have come to the village. He is complaining, she is scolding. They need one cottage for two and wait until the evening. See the map (%s).") \
+				% OS.get_keycode_string(_client.settings.key("map"))
+			if int(refugees.count) > 2:
+				news += " " + _client.loc("С ними ещё беженцы: %d.", "Other refugees with them: %d.") % (int(refugees.count) - 2)
+			if int(refugees.room) < int(refugees.count) - 1:
+				news += " " + _client.loc("Свободных изб: %d.", "Free cottages: %d.") % int(refugees.room)
+		elif int(refugees.room) < int(refugees.count):
 			news += " " + _client.loc("Свободных изб: %d.", "Free cottages: %d.") % int(refugees.room)
 		_client.hud.notify(news)
 	elif refugees.leaving and not known_refugees.get("leaving", true):

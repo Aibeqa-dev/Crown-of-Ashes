@@ -10,6 +10,7 @@ const MapEvents = preload("res://scripts/map_events.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const Rescues = preload("res://scripts/rescue_system.gd")
 const World = preload("res://scripts/world_system.gd")
+const Couple = preload("res://scripts/married_couple.gd")
 
 const SPEED := 1.9
 const LONGEST_WALK := 45
@@ -111,6 +112,22 @@ func raid_repelled(raid: Dictionary) -> void:
 	# One and two take turns. Which comes first depends on the world.
 	state.count = 1 + posmod(int(raid.get("wave", 1)) + int(sim.data.seed), 2)
 
+## After the second raid Asylbek and Gulzhan set out for the village, whether it was repelled or not.
+## `couple` in the state says where they are: "due", "gate" or "home".
+func raid_over(raid: Dictionary) -> void:
+	var state: Dictionary = _simulation.get_ref().data.newcomers
+	if state.has("couple") or int(raid.get("wave", 1)) < Couple.WAVE:
+		return
+	state.couple = "due"
+	if not state.has("due_minute"):
+		_expect_couple()
+
+## Only the two of them come on the next morning.
+func _expect_couple() -> void:
+	var sim: RefCounted = _simulation.get_ref()
+	sim.data.newcomers.due_minute = (_morning(sim) + 1) * Calendar.MINUTES_PER_DAY + Calendar.SUNRISE_MINUTE
+	sim.data.newcomers.count = 0
+
 func advance(delta: float) -> void:
 	var sim: RefCounted = _simulation.get_ref()
 	for id: String in sim.data.refugees.keys():
@@ -137,7 +154,8 @@ func _expect(sim: RefCounted) -> void:
 		return
 	var owner: String = sim.SHARED_OWNER
 	var altar: String = sim.altar_id(owner)
-	var number := mini(int(state.get("count", 1)), _limit(sim, owner) - sim.population(owner))
+	var couple: Array = Couple.PEOPLE.keys() if state.get("couple", "") == "due" else []
+	var number := maxi(0, mini(int(state.get("count", 1)), _limit(sim, owner) - sim.population(owner))) + couple.size()
 	if altar.is_empty() or number <= 0:
 		state.erase("due_minute")
 		return
@@ -159,13 +177,20 @@ func _expect(sim: RefCounted) -> void:
 			if not used.has(other):
 				name = other
 				break
+		var persona: String = couple[index] if index < couple.size() else ""
+		if not persona.is_empty():
+			name = Couple.PEOPLE[persona].name
 		used[name] = true
 		# They walk and stand one behind the other.
 		var start := way[mini(number - 1 - index, way.size() - 1)]
 		var spot := way[maxi(0, way.size() - 1 - index)]
 		sim.data.refugees[id] = {"name": name, "x": start.x, "y": start.y, "from_x": way[0].x, "from_y": way[0].y,
 			"goal_x": spot.x, "goal_y": spot.y}
+		if not persona.is_empty():
+			sim.data.refugees[id].merge({"persona": persona, "temper": Couple.PEOPLE[persona].temper})
 		_paths[id] = way.slice(way.find(start) + 1, way.find(spot) + 1)
+	if not couple.is_empty():
+		state.couple = "gate"
 
 ## The way of the refugees from a place out of sight to the gate. A gate may be shut and the village may have no gate at all,
 ## so the search goes through gates first and through everything that is built after that.
@@ -264,6 +289,11 @@ func _wait(sim: RefCounted) -> void:
 	for id: String in sim.data.refugees.keys():
 		if not MapEvents._seen(eyes, Rescues.point(sim.data.refugees[id])) or sim.clock >= float(state.left_at) + LEAVING_SECONDS:
 			_forget(sim, id)
+	if sim.data.refugees.is_empty() and state.get("couple", "") == "gate":
+		# Nobody had a house for the two. They try again tomorrow.
+		state.couple = "due"
+		if not state.has("due_minute"):
+			_expect_couple()
 
 func _forget(sim: RefCounted, id: String) -> void:
 	sim.data.refugees.erase(id)
@@ -280,12 +310,39 @@ func welcome(owner: String, player: Dictionary, id: String) -> String:
 		return "refugee_gone"
 	if not sim.can_reach_resource(player, Vector2i(Rescues.point(person).round())):
 		return "too_far"
+	if person.has("persona"):
+		return _welcome_couple(sim, owner)
 	# The same id keeps the same face.
 	var result: String = sim.accept_rescued_resident(owner, {"name": person.name, "x": person.x, "y": person.y, "id": id})
 	if result != "rescued":
 		return refusal(sim, owner, result)
 	_forget(sim, id)
 	return "refugee_welcomed"
+
+## The two move in together, into one house with one bed.
+func _welcome_couple(sim: RefCounted, owner: String) -> String:
+	var ids: Array = sim.data.refugees.keys().filter(func(id: String) -> bool: return sim.data.refugees[id].has("persona"))
+	var home := ""
+	for index in ids.size():
+		var id: String = ids[index]
+		var record: Dictionary = sim.data.refugees[id].duplicate()
+		record.id = id
+		record.spouse = ids[(index + 1) % ids.size()]
+		var result := ""
+		if home.is_empty():
+			result = sim.accept_rescued_resident(owner, record)
+		else:
+			result = sim.send_rescued_resident(owner, record, home, Vector2i(Rescues.point(record).round()), sim.entrance_of(sim.data.buildings[home]))
+		if result != "rescued":
+			for guest: String in ids.slice(0, index):
+				sim.worker_system.forget(guest)
+				sim.data.npcs.erase(guest)
+			return refusal(sim, owner, result) if result != "beds" else "guest_beds"
+		home = sim.data.npcs[id].home
+	for id: String in ids:
+		_forget(sim, id)
+	sim.data.newcomers.couple = "home"
+	return "couple_welcomed"
 
 ## Why somebody cannot move in, said to the hero who asks.
 static func refusal(sim: RefCounted, owner: String, result: String) -> String:
@@ -341,10 +398,13 @@ func overview() -> Dictionary:
 	var state: Dictionary = sim.data.newcomers
 	var first: Dictionary = sim.data.refugees.values()[0]
 	var until: float = float(int(state.until_minute) - Calendar.START_MINUTE) * Calendar.DAY_SECONDS / Calendar.MINUTES_PER_DAY - sim.calendar_offset
-	return {"count": sim.data.refugees.size(), "x": first.goal_x, "y": first.goal_y, "until": until,
+	return {"count": sim.data.refugees.size(), "couple": state.get("couple", "") == "gate", "x": first.goal_x, "y": first.goal_y, "until": until,
 		"leaving": state.get("leaving", false), "room": room(sim, sim.SHARED_OWNER)}
 
 ## Refugees look like residents to the client, but belong to nobody.
 static func public(person: Dictionary, leaving: bool) -> Dictionary:
-	return {"owner": "", "name": person.name, "x": person.x, "y": person.y, "health": 100.0, "max_health": 100.0,
+	var public := {"owner": "", "name": person.name, "x": person.x, "y": person.y, "health": 100.0, "max_health": 100.0,
 		"role": "idle", "state": "leaving" if leaving else "refugee", "refugee": true, "job_status": "idle", "carried": 0}
+	if person.has("persona"):
+		public.persona = person.persona
+	return public

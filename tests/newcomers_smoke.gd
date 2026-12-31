@@ -42,6 +42,8 @@ func quiet(sim: Sim) -> void:
 	sim.data.first_raid.due_minute = 1000000000
 	sim.data.first_raid.due_at = 1e9
 	sim.data.map_events.next_at = 1e9
+	# Asylbek and Gulzhan have a check of their own.
+	sim.data.newcomers.couple = "home"
 
 func reload(sim: Sim) -> Sim:
 	_check(sim.save() == OK, "save")

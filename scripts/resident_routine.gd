@@ -8,6 +8,7 @@ const Placement = preload("res://scripts/building_placement.gd")
 const Village = preload("res://scripts/lost_village.gd")
 const Priorities = preload("res://scripts/resident_priorities.gd")
 const Drifts = preload("res://scripts/snow_drifts.gd")
+const Tempers = preload("res://scripts/tempers.gd")
 
 const TO_FIRE := "to_fire"
 const AT_FIRE := "at_fire"
@@ -118,7 +119,7 @@ func _wish(now: float, id: String, npc: Dictionary) -> String:
 	if minute < MORNING or minute >= BEDTIME:
 		return "bed"
 	var free: bool = npc.get("task", {}).is_empty() and npc.get("role", "idle") == "idle"
-	return "fire" if minute >= (LEISURE if free else WORK_ENDS) else ""
+	return "fire" if minute >= (LEISURE if free else WORK_ENDS + Tempers.overtime(npc)) else ""
 
 ## The last load of the day still goes to the store.
 func _finishes_load(npc: Dictionary) -> bool:
@@ -185,6 +186,10 @@ func _seat(sim: RefCounted, npc: Dictionary) -> Dictionary:
 	for id: String in sim.by_owner.get(npc.owner, []):
 		doors[sim.entrance_of(sim.data.buildings[id])] = true
 	var from := Vector2i(_point(npc).round())
+	# A grumpy one sits apart from the others, and a married couple side by side.
+	var apart: bool = npc.get("temper", "") == Tempers.GRUMPY
+	var spouse: Dictionary = plans.get(npc.get("spouse", ""), {})
+	var beside: bool = spouse.get("kind", "") == "seat"
 	var tries := 0
 	for id: String in order:
 		var fire := Vector2i(_point(sim.data.buildings[id]))
@@ -198,9 +203,11 @@ func _seat(sim: RefCounted, npc: Dictionary) -> Dictionary:
 						and (not doors.has(cell) or cell == sim.entrance_of(sim.data.buildings[id])):
 					seats.append(cell)
 		seats.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+			if beside and a.distance_squared_to(spouse.goal) != b.distance_squared_to(spouse.goal):
+				return a.distance_squared_to(spouse.goal) < b.distance_squared_to(spouse.goal)
 			var first := a.distance_squared_to(fire)
 			var second := b.distance_squared_to(fire)
-			return first < second if first != second else a.distance_squared_to(from) < b.distance_squared_to(from))
+			return (first < second) != apart if first != second else a.distance_squared_to(from) < b.distance_squared_to(from))
 		for cell in seats:
 			if tries >= MOST_WAYS:
 				return {}
@@ -279,7 +286,18 @@ func _follow(sim: RefCounted, id: String, npc: Dictionary, plan: Dictionary, int
 	npc.rest = {"x": fire.x, "y": fire.y}
 	Priorities.status(npc, AT_FIRE)
 	var morale := float(npc.get("morale", 50.0))
-	npc.morale = maxf(morale, minf(HIGH_SPIRITS, morale + COMFORT * interval))
+	var merry := _hears_jokes(sim, plan.id)
+	npc.morale = maxf(morale, minf(Tempers.MERRY_SPIRITS if merry else HIGH_SPIRITS,
+		morale + COMFORT * (Tempers.MERRY_COMFORT if merry else 1.0) * interval))
+
+## Whether somebody merry sits at this fire.
+func _hears_jokes(sim: RefCounted, fire: String) -> bool:
+	for id: String in plans:
+		if plans[id].id == fire and plans[id].kind == "seat":
+			var other: Dictionary = sim.data.npcs.get(id, {})
+			if other.get("temper", "") == Tempers.MERRY and other.get("job_status", "") == AT_FIRE:
+				return true
+	return false
 
 static func _point(record: Dictionary) -> Vector2:
 	return Vector2(float(record.x), float(record.y))

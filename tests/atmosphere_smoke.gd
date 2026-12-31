@@ -36,6 +36,9 @@ func open_village() -> void:
 	hero = sim.login(1, KEY, "Мира")
 	Worlds.settle(sim, hero, 0.0, {"log": 6, "firewood": 40, "camp_meal": 20})
 	guard = sim.data.npcs.keys()[0]
+	# Everybody hides and falls alike here. The tempers have a check of their own.
+	for npc: Dictionary in sim.data.npcs.values():
+		npc.temper = "merry"
 	sim.data.npcs[guard].role = "guard"
 	sim.data.npcs[guard].health = 100.0
 	sim.data.first_raid.fixed_days = true

@@ -12,6 +12,9 @@ const Village = preload("res://scripts/lost_village.gd")
 const TrenchHelpers = preload("res://scripts/trench_helpers.gd")
 const Routine = preload("res://scripts/resident_routine.gd")
 const Traces = preload("res://scripts/battle_traces.gd")
+const Tempers = preload("res://scripts/tempers.gd")
+const Rescuers = preload("res://scripts/resident_rescuers.gd")
+const Couple = preload("res://scripts/married_couple.gd")
 const UPDATE_STEP := 0.25
 ## Whoever is on the way from one village to the other looks for a new way no more often than this.
 const TREK_RETRY := 4.0
@@ -45,6 +48,8 @@ var construction_sites: Dictionary[String, bool] = {}
 var next_construction_dispatch := 0.0
 var trench_helpers := TrenchHelpers.new()
 var routine := Routine.new()
+var rescuers := Rescuers.new()
+var couple := Couple.new()
 
 func _init(owner: RefCounted) -> void:
 	simulation = weakref(owner)
@@ -219,6 +224,7 @@ func tick_resident(sim: RefCounted, id: String, npc: Dictionary, interval: float
 	if not npc.get("arrived", true):
 		arrive(sim, id, npc, interval)
 		return
+	Tempers.tick(sim, id, npc)
 	if sim.raid.tick_guard(id, npc, minf(interval, UPDATE_STEP)):
 		if not sim.data.npcs.has(id):
 			# The defender has just died of the wounds.
@@ -226,6 +232,7 @@ func tick_resident(sim: RefCounted, id: String, npc: Dictionary, interval: float
 		var swinging: bool = npc.get("swing", false)
 		var swing_until := float(npc.get("swing_until", 0.0))
 		priorities.clear(id, npc)
+		routine.leave(id, npc)
 		enter_override(sim, id, npc, "guard_combat")
 		npc.job_status = "recovering_guard" if npc.has("raid_recover_at") else "defending"
 		npc.swing = swinging
@@ -234,6 +241,7 @@ func tick_resident(sim: RefCounted, id: String, npc: Dictionary, interval: float
 		return
 	if is_guard(npc) and settlement_under_attack(sim, npc.owner):
 		priorities.clear(id, npc)
+		routine.leave(id, npc)
 		enter_override(sim, id, npc, "guard_post")
 		tick_worker(sim, id, npc, interval)
 		return
@@ -244,9 +252,17 @@ func tick_resident(sim: RefCounted, id: String, npc: Dictionary, interval: float
 		npc.health = minf(float(npc.max_health), float(npc.health) + Clans.FIGHTER_REST_HEALING * interval)
 		tick_worker(sim, id, npc, interval)
 		return
+	if rescuers.tick(sim, id, npc, interval):
+		priorities.clear(id, npc)
+		routine.leave(id, npc)
+		enter_override(sim, id, npc, Rescuers.HELPING)
+		return
 	if priorities.tick(sim, id, npc, interval):
 		routine.leave(id, npc)
 		enter_override(sim, id, npc, "needs_or_shelter")
+		return
+	if couple.tick(sim, self, id, npc, interval):
+		enter_override(sim, id, npc, Couple.SPAT)
 		return
 	# Cold and hungry residents walk and work slower.
 	interval *= Winter.pace(npc)
@@ -255,7 +271,7 @@ func tick_resident(sim: RefCounted, id: String, npc: Dictionary, interval: float
 		return
 	if overrides.erase(id):
 		routes.erase(id)
-		if npc.get("job_status") in ["defending", "recovering_guard"]:
+		if npc.get("job_status") in ["defending", "recovering_guard", Rescuers.HELPING, Couple.SPAT]:
 			npc.job_status = "idle"
 	if routes.get(id, {}).get("task") in ["auto_build", TrenchHelpers.TASK] or not jobs.tick(sim, id, npc, interval):
 		tick_worker(sim, id, npc, interval)
@@ -471,7 +487,7 @@ func choose_guard_post(sim: RefCounted, id: String, npc: Dictionary, from: Vecto
 			npc.job_status = status
 			npc.job_detail = bid
 			return
-	if npc.has("fighter"):
+	if npc.has("fighter") or npc.has("volunteer"):
 		choose_idle_activity(sim, id, npc, from)
 		return
 	npc.job_status = "station_required" if towers.is_empty() else "no_path"
@@ -523,11 +539,12 @@ func _place_to_visit(sim: RefCounted, npc: Dictionary, rng: RandomNumberGenerato
 ## A resident is no more. Nobody else waits for them or for what they had reserved.
 func forget(id: String) -> void:
 	jobs.reset(id)
+	rescuers.forget(id)
 	for memory: Dictionary in [routes, resident_updates, overrides, trek_retry_at, priorities.routes, priorities.care_retry_at, routine.plans]:
 		memory.erase(id)
 
 static func is_guard(npc: Dictionary) -> bool:
-	return npc.get("role") == "guard" or npc.get("task", {}).get("kind") == "guard"
+	return Tempers.defends(npc)
 
 func idle(id: String, npc: Dictionary, state: String) -> void:
 	npc.state = state

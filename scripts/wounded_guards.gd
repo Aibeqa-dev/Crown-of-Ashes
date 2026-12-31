@@ -58,6 +58,11 @@ static func lift(sim: RefCounted, helper: String, id: String) -> String:
 	sim.emit_world_sound("level-up", to)
 	return "guard_lifted"
 
+## Another resident has helped, see resident_rescuers.gd.
+static func lift_by_resident(sim: RefCounted, npc: Dictionary) -> void:
+	_rise(npc, HEALTH_SHARE)
+	sim.emit_world_sound("level-up", sim.position(npc))
+
 ## The raid is over, so nobody dies of these wounds any more.
 static func raid_over(sim: RefCounted) -> void:
 	for npc: Dictionary in sim.data.npcs.values():
@@ -105,7 +110,10 @@ static func _bury(sim: RefCounted, id: String, npc: Dictionary) -> void:
 	var place := _free_place(sim, list, Vector2i(sim.position(npc if middle.is_empty() else middle).round()))
 	if list.size() >= MOST_GRAVES:
 		list.pop_front()
-	list.append({"name": npc.name, "at": sim.calendar_time(), "x": place.x, "y": place.y})
+	var grave := {"name": npc.name, "at": sim.calendar_time(), "x": place.x, "y": place.y}
+	if npc.has("temper"):
+		grave.temper = npc.temper
+	list.append(grave)
 	sim.worker_system.forget(id)
 	sim.raid.forget_actor_route("guard/" + id)
 	sim.data.npcs.erase(id)
