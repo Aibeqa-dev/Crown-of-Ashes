@@ -25,13 +25,14 @@ const NATURE_PROPS := ["pine", "spruce", "birch", "tree", "stump", "banner", "ol
 # Extra shapes of the same thing. The cell picks one, so neighbors do not look copied.
 const VARIANTS := {"tree": ["tree", "tree_b", "tree_c", "tree_d", "tree_e", "tree_dry"], "birch": ["birch", "birch_b", "birch_c", "birch_d"],
 	"pine": ["pine", "pine_b", "pine_c", "pine_dry"], "spruce": ["spruce", "spruce_b", "spruce_c", "spruce_d", "spruce_dry"],
-	"rock": ["rock", "rock_b", "rock_c"]}
+	"rock": ["rock", "rock_b", "rock_c", "rock_d", "rock_e", "rock_f", "rock_g", "rock_h"]}
 # A dead tree stands last in its list, and only one of so many trees is dead.
 const DRY := "_dry"
 const LIVING_PER_DRY := 11
 const TREES := ["tree", "birch", "spruce", "pine"]
 # Undergrowth that only decorates the land. The terrain plants it.
-const UNDERGROWTH := ["fern", "bush", "shrub", "nettle", "sapling", "flowers", "tall_grass", "pebbles", "old_stump", "fallen_log", "old_log"]
+const UNDERGROWTH := ["fern", "bush", "shrub", "nettle", "sapling", "flowers", "tall_grass", "pebbles", "old_stump", "fallen_log", "old_log",
+	"cattails", "river_stones"]
 
 # Leaf colors in the shade, in the sun, and where a crown turns warmer.
 const LEAF_PAINT := {
@@ -46,6 +47,7 @@ const LEAF_PAINT := {
 	"fern": [Vector3(0.014, 0.034, 0.008), Vector3(0.112, 0.162, 0.042), Vector3(0.170, 0.170, 0.046)],
 	"flowers": [Vector3(0.020, 0.038, 0.010), Vector3(0.120, 0.165, 0.040), Vector3(0.180, 0.180, 0.050)],
 	"tall_grass": [Vector3(0.024, 0.036, 0.011), Vector3(0.150, 0.180, 0.056), Vector3(0.235, 0.205, 0.080)],
+	"cattails": [Vector3(0.012, 0.022, 0.012), Vector3(0.108, 0.136, 0.062), Vector3(0.205, 0.178, 0.086)],
 }
 # What the leaves turn into in autumn: the shade, the sun and the brightest crowns. Needles stay green.
 const FALL_PAINT := {
@@ -56,7 +58,9 @@ const FALL_PAINT := {
 	"nettle": [Vector3(0.030, 0.026, 0.010), Vector3(0.170, 0.140, 0.050), Vector3(0.220, 0.170, 0.060)],
 	"fern": [Vector3(0.036, 0.022, 0.008), Vector3(0.210, 0.130, 0.040), Vector3(0.270, 0.170, 0.050)],
 	"tall_grass": [Vector3(0.040, 0.030, 0.012), Vector3(0.270, 0.205, 0.090), Vector3(0.340, 0.250, 0.110)],
+	"cattails": [Vector3(0.036, 0.027, 0.013), Vector3(0.235, 0.180, 0.092), Vector3(0.300, 0.232, 0.122)],
 }
+const CATTAIL_HEAD := Vector3(0.150, 0.078, 0.036)
 # These lose their leaves for the winter.
 const LEAFLESS := ["tree", "birch", "bush", "shrub"]
 # Paint, desaturation, moss and gloss for the solid parts of nature models.
@@ -64,13 +68,15 @@ const MATTER := {
 	"clay": [Color(0.88, 0.80, 0.70), 0.52, 0.0, 0.25],
 	"branch": [Color(1.9, 1.65, 1.35), 0.10, 0.10, 0.0],
 	"ore_deposit": [Color(2.0, 1.85, 1.75), 0.60, 0.10, 0.30],
-	"rock": [Color(3.1, 3.05, 2.95), 0.60, 0.50, 0.0],
+	"rock": [Color(2.55, 2.52, 2.45), 0.60, 0.50, 0.0],
 	"stone": [Color(4.6, 4.5, 4.3), 0.65, 0.0, 0.0],
 	"birch": [Color(0.92, 0.92, 0.92), 0.0, 0.4, 0.0],
 	"tree": [Color(0.80, 0.74, 0.66), 0.0, 0.5, 0.0],
 	"pine": [Color(1.05, 0.72, 0.52), 0.0, 0.4, 0.0],
 	"spruce": [Color(0.72, 0.64, 0.58), 0.0, 0.4, 0.0],
 	"pebbles": [Color(3.8, 3.7, 3.5), 0.65, 0.0, 0.0],
+	# Washed by the water: darker and with some shine.
+	"river_stones": [Color(2.0, 2.0, 2.0), 0.70, 0.15, 0.45],
 	"dry": [Color(1.55, 1.45, 1.32), 0.35, 0.15, 0.0],
 	"old_stump": [Color(1.25, 1.15, 1.02), 0.25, 0.45, 0.0],
 	"fallen_log": [Color(1.25, 1.15, 1.02), 0.25, 0.5, 0.0],
@@ -302,6 +308,9 @@ func _foliage(id: String) -> ShaderMaterial:
 	material.set_shader_parameter(&"fall_bright", fall[1])
 	material.set_shader_parameter(&"fall_warm", fall[2])
 	material.set_shader_parameter(&"sheds", family in LEAFLESS)
+	if id == "cattails":
+		material.set_shader_parameter(&"petal", CATTAIL_HEAD)
+		material.set_shader_parameter(&"snow_hold", 0.35)
 	if id in UNDERGROWTH:
 		material.set_shader_parameter(&"ground_plant", true)
 	else:

@@ -1,6 +1,6 @@
 """Turns Poly Haven scans (CC0) into light game assets: bark, rocks, stump and branch.
 
-Usage: python3 scans.py <folder with the downloaded scans> [courses | windfall]. See README.md for the list. The ground is made by ground.py.
+Usage: python3 scans.py <folder with the downloaded scans> [courses | windfall | crags]. See README.md for the list. The ground is made by ground.py.
 """
 import os, sys
 import bpy, bmesh
@@ -132,6 +132,59 @@ def rocks():
                        settle(r[4], 0.08, 40, (-0.01, -0.12), 3.0, 0.2)], *tex)
 
 
+# Scans on the sheet of the crags, by quarter.
+CRAGS = ["boulder_01", "namaqualand_boulder_03", "namaqualand_boulder_04", "rock_moss_set_02"]
+
+
+def crags():
+    """Large single boulders and the stones of the river banks. Four scans share one sheet, toned like the rocks above."""
+    find = lambda scan, part: next(os.path.join(SRC, scan, "textures", f) for f in sorted(os.listdir(os.path.join(SRC, scan, "textures"))) if part in f)
+    like = np.asarray(Image.open(f"{NATURE}/boulder.jpg").convert("RGB")).astype(float).mean((0, 1)) / 255
+    color, normal = np.zeros((2 * N, 2 * N, 3)), np.zeros((2 * N, 2 * N, 3))
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    found = {}
+    for quarter, scan in enumerate(CRAGS):
+        at = (slice(quarter // 2 * N, (quarter // 2 + 1) * N), slice(quarter % 2 * N, (quarter % 2 + 1) * N))
+        rgb = np.asarray(Image.open(find(scan, "_diff")).convert("RGB").resize((N, N), Image.LANCZOS)).astype(float) / 255
+        grey = rgb.mean(-1, keepdims=True)
+        # The red desert stones keep only a trace of their color. Wide stains go with it.
+        broad = gaussian_filter(grey[..., 0], 60)[..., None]
+        light = grey / (0.45 * broad + 0.55 * grey.mean())
+        hue = 1 + (rgb / np.maximum(grey, 0.03) / (rgb.mean((0, 1)) / grey.mean()) - 1) * 0.30
+        color[at] = np.clip(light, 0.12, 2.4) * hue * like * 1.2
+        normal[at] = np.asarray(Image.open(find(scan, "_nor")).convert("RGB").resize((N, N), Image.LANCZOS)).astype(float) / 255
+        before = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=os.path.join(SRC, scan, scan + ".gltf"))
+        parts = sorted((o for o in bpy.data.objects if o.type == "MESH" and o not in before), key=lambda o: o.name)
+        for part in parts:
+            # Some scans come with every face apart, and those cannot be made lighter.
+            bm = bmesh.new()
+            bm.from_mesh(part.data)
+            bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+            bm.to_mesh(part.data)
+            bm.free()
+            uv = np.empty(len(part.data.loops) * 2)
+            layer = part.data.uv_layers.active.data
+            layer.foreach_get("uv", uv)
+            uv = np.clip(uv.reshape(-1, 2), 0.002, 0.998)
+            uv = (uv + [quarter % 2, 1 - quarter // 2]) * 0.5
+            layer.foreach_set("uv", uv.ravel())
+        found[scan] = parts
+    Image.fromarray((np.clip(color, 0, 1) * 255).astype("uint8")).save(f"{NATURE}/crag.jpg", quality=90)
+    Image.fromarray((normal * 255).astype("uint8")).save(f"{NATURE}/crag_normal.jpg", quality=92, subsampling=0)
+    tex = ("crag.jpg", "crag_normal.jpg")
+    block, slab, hulk, moss = found["boulder_01"][0], found["namaqualand_boulder_03"][0], found["namaqualand_boulder_04"][0], found["rock_moss_set_02"]
+    export("rock_d", [settle(hulk, 1.00, 1100, (0.0, 0.03), 0.6, 0.10, 1.20), settle(moss[1], 0.30, 180, (0.36, -0.36), 0.9, 0.15)], *tex)
+    export("rock_e", [settle(slab, 1.10, 1100, (0.0, 0.0), 2.1, 0.12, 1.30), settle(moss[5], 0.28, 160, (-0.40, 0.34), 2.9, 0.15)], *tex)
+    export("rock_f", [settle(block, 1.04, 1100, (0.04, 0.02), 1.0, 0.08, 1.40), settle(moss[2], 0.36, 180, (-0.42, -0.34), 0.4, 0.15)], *tex)
+    export("rock_g", [settle(moss[4], 0.98, 800, (0.10, 0.08), 0.2, 0.08, 1.35), settle(moss[6], 0.80, 500, (-0.22, -0.26), 1.4, 0.10, 1.05)], *tex)
+    export("rock_h", [settle(hulk, 0.90, 800, (-0.06, 0.08), 3.6, 0.10, 1.35), settle(block, 0.54, 400, (0.34, -0.24), 5.0, 0.12)], *tex)
+    # Washed stones lie flat and half in the silt.
+    export("river_stones", [settle(moss[3], 0.40, 130, (0.02, 0.02), 0.3, 0.34, 0.75), settle(moss[0], 0.24, 80, (0.30, -0.12), 1.7, 0.32, 0.8),
+                            settle(moss[5], 0.19, 60, (-0.25, 0.20), 2.6, 0.32, 0.8), settle(moss[1], 0.13, 40, (-0.17, -0.22), 4.0, 0.3),
+                            settle(moss[2], 0.10, 40, (0.16, 0.28), 5.1, 0.3), settle(moss[0], 0.09, 30, (0.34, 0.14), 3.3, 0.3)], *tex)
+
+
 def deadwood():
     tex = maps("tree_stump_01", "stump", 512)
     export("stump", [settle(pieces("tree_stump_01")[0], 0.56, 900, sink=0.02, squash=1.15)], *tex)
@@ -181,5 +234,7 @@ if __name__ == "__main__":
         courses()
     elif sys.argv[2:] == ["windfall"]:
         windfall()
+    elif sys.argv[2:] == ["crags"]:
+        crags()
     else:
-        bark(), rocks(), deadwood(), windfall(), fabric(), courses()
+        bark(), rocks(), crags(), deadwood(), windfall(), fabric(), courses()

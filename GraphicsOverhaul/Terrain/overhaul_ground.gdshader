@@ -28,6 +28,8 @@ const float STONES = 6.0;
 const float HAY = 7.0;
 
 const float MOST_PUDDLES = 0.265;
+// Keep in step with WATER_SURFACE_Y in world_system.gd.
+const float WATER_LEVEL = -0.21;
 
 varying vec2 world_tile;
 varying float slope;
@@ -223,11 +225,24 @@ void fragment() {
 		float sunk = smoothstep(0.24, 0.51, wetness);
 		vec3 silt = mix(vec3(0.225, 0.172, 0.104), vec3(0.262, 0.216, 0.142), medium.b) * mix(1.0, 0.42, smoothstep(0.10, 0.30, wetness));
 		lay(tone, relief, p * 0.33, dx * 0.33, dy * 0.33, SOIL, silt, verge, 0.7);
-		float gravel = smoothstep(0.50, 0.62, broad.g * 0.55 + medium.b * 0.45 + 0.10 * sunk) * smoothstep(0.10, 0.34, wetness + (fine.b - 0.5) * 0.14);
-		vec3 bank = mix(vec3(0.250, 0.215, 0.165), vec3(0.085, 0.080, 0.062), sunk);
+		float gravel = smoothstep(0.43, 0.56, broad.g * 0.55 + medium.b * 0.45 + 0.10 * sunk) * smoothstep(0.10, 0.34, wetness + (fine.b - 0.5) * 0.14);
+		vec3 bank = mix(vec3(0.232, 0.218, 0.190), vec3(0.085, 0.080, 0.062), sunk);
 		lay(tone, relief, p * 0.46, dx * 0.46, dy * 0.46, PEBBLES, bank, gravel, 1.6);
 		thirst = mix(thirst, 0.7, verge);
 		dry = mix(dry, 0.84 - 0.18 * relief.b, verge);
+		// What the waves have just left is dark and shines. The line wanders, and the soil above it stays damp.
+		float lapped = 0.0;
+		if (wetness > 0.12) {
+			float above = ground_position.y - WATER_LEVEL + (medium.r - 0.5) * 0.070 + (fine.g - 0.5) * 0.040 + (relief.b - 0.5) * 0.030;
+			// The bed under the water keeps its own look, or it would glitter through.
+			float ashore = smoothstep(0.12, 0.26, wetness) * smoothstep(-0.050, -0.004, ground_position.y - WATER_LEVEL);
+			lapped = (1.0 - smoothstep(0.022, 0.050, above)) * ashore;
+			float seeped = (1.0 - smoothstep(0.040, 0.130, above)) * ashore;
+			tone *= (1.0 - 0.22 * seeped) * (1.0 - 0.38 * lapped);
+			// The last high water left a thin line of dead reeds and leaves.
+			float drift = smoothstep(0.050, 0.064, above) * (1.0 - smoothstep(0.070, 0.092, above)) * verge * smoothstep(0.42, 0.60, fine.r * 0.6 + medium.g * 0.4);
+			tone = mix(tone, vec3(0.070, 0.050, 0.028) * (0.6 + 0.8 * relief.b), 0.62 * drift);
+		}
 
 		// Deep gaps between blades and stones stay dark.
 		tone *= 0.62 + 0.62 * relief.b;
@@ -252,7 +267,8 @@ void fragment() {
 			roughness = mix(roughness, 0.06, puddle);
 			highlights = mix(highlights + 0.12 * damp + 0.14 * mud * thirst, 0.55, puddle);
 		}
-		roughness -= 0.22 * smoothstep(0.24, 0.45, wetness);
+		roughness = mix(roughness - 0.22 * smoothstep(0.24, 0.45, wetness), 0.34 - 0.08 * relief.b, 0.85 * lapped);
+		highlights = mix(highlights, 0.42, lapped);
 		float frost = 0.0;
 		if (snow > 0.0) {
 			frost = frost_at(broad, medium, fine.g, slope * 0.59 + 0.3 * rut + 0.36 * verge + 0.25 * trodden);

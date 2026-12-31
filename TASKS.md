@@ -1,8 +1,14 @@
 # Crown of Ashes — задачи и статус
 
+## NATURE-116 · Берега и скалы
+
+- На проверке. Ветка codex/116-nature-shores от main (9f23925), шаг 4 из 5 списка Айбека о природе. Затронуты leaves.py, plants.py, scans.py, валуны, рогоз и речные камни в art/ash/nature, foliage.gdshader, overhaul_ground.gdshader, world_models_3d, world_terrain_3d, edge_hills, nature_views, storm_speed, terrain_relief_smoke и документы.
+- Критерии: у воды мокрая тёмная кромка, галька и рогоз; валуны крупные и разной формы, но не шире своей клетки; броды и мосты чистые; рогоз и речные камни не мешают ходить и строить. Правила, протокол 87 и JSON v16 прежние.
+- terrain_relief_smoke проверяет высоту рогоза и камней над водой, чистый брод и размеры валунов; `tests/nature_views.gd --only=lake,shore,hill,lake_winter` снимает берег и скалы. Полный прогон 132 из 134; raid_smoke и trench_smoke упали под нагрузкой, отдельно прошли 3 раза из 3. RTX 3050, время видеокарты на кадр у берега: high 10,49 → 10,50 мс, medium 6,90 → 6,84 мс.
+
 ## NATURE-114 · Реалистичный лес
 
-- На проверке. Ветка codex/114-nature-forest поверх codex/111-nature-ground (PR 112) и main (3033e81). Затронуты make_trees.py, leaves.py, plants.py, scans.py, модели деревьев и подлеска, foliage.gdshader, world_models_3d, world_terrain_3d, edge_hills, nature_views, terrain_relief_smoke и документы.
+- Готово, влито в main (PR 114). Ветка codex/114-nature-forest поверх codex/111-nature-ground (PR 112) и main (3033e81). Затронуты make_trees.py, leaves.py, plants.py, scans.py, модели деревьев и подлеска, foliage.gdshader, world_models_3d, world_terrain_3d, edge_hills, nature_views, terrain_relief_smoke и документы.
 - Критерии: дубы, липы, берёзы, ели, сосны и сухие стволы разных форм; пни, упавшие стволы, кусты и папоротник не мешают ходить и строить; кадр не дороже прежнего больше чем на несколько процентов. Правила, протокол 87 и JSON v16 прежние.
 - terrain_relief_smoke проверяет место всего подлеска и обоих концов упавшего ствола; `tests/nature_views.gd --only=wood,deep_wood,wood_winter` снимает лес.
 
@@ -364,4 +370,4 @@
 
 - [x] Проверка лестницы на заборе (просьба Айбека 2026-12-31). Ветка `codex/115-ladder-check` от `main`. Затронут только `tests/fortifications_smoke.gd`, игра не менялась. Проверка сохраняла мир, пока герой на лестнице, а первая игра шла дальше и через 1,6 с записывала в тот же файл мир, где герой уже наверху. Если эта запись успевала раньше чтения, проверка падала. Теперь она читает копию файла, снятую посреди подъёма. На прежней проверке с дождавшейся записью сбой 3 из 3, с правкой 3 из 3 проходит; под нагрузкой 32 из 32.
 
-- [ ] 111 · реалистичная природа, шаги 1 и 2 из 5: земля и трава (просьба Айбека 2026-12-31). Ветка `codex/111-nature-ground` от `main` после PR 110. Затронуты `art/nature/ground_*.jpg`, `art/nature/landscape.gdshaderinc`, `art/forge/ground.py`, `art/forge/scans.py`, `GraphicsOverhaul/Terrain/overhaul_ground.gdshader`, `GraphicsOverhaul/Vegetation/overhaul_grass.gdshader`, `scripts/world_terrain_3d.gd`, `tests/nature_views.gd`. Протокол 86 и сохранения прежние. Дальше по списку: лес, берега и скалы, цвет.
+- [x] 111 · реалистичная природа, шаги 1 и 2 из 5: земля и трава (просьба Айбека 2026-12-31). Ветка `codex/111-nature-ground` от `main` после PR 110. Затронуты `art/nature/ground_*.jpg`, `art/nature/landscape.gdshaderinc`, `art/forge/ground.py`, `art/forge/scans.py`, `GraphicsOverhaul/Terrain/overhaul_ground.gdshader`, `GraphicsOverhaul/Vegetation/overhaul_grass.gdshader`, `scripts/world_terrain_3d.gd`, `tests/nature_views.gd`. Протокол 86 и сохранения прежние. Дальше по списку: лес, берега и скалы, цвет.

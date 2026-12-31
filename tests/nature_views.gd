@@ -1,5 +1,5 @@
 extends "res://tests/checks.gd"
-## Pictures of the ground and the grass as a player sees them, to compare two versions.
+## Pictures of the ground, the plants, the shores and the rocks as a player sees them, to compare two versions.
 ## godot --path . --resolution 1920x1080 -s tests/nature_views.gd -- --out=/folder [--only=yard,wood] [--quality=high] [--rain]   (needs a window)
 
 const Sim = preload("res://scripts/simulation.gd")
@@ -19,6 +19,11 @@ const SHOTS := {
 	"wood_winter": [Vector2(-22, 6), 13.0, DAY * 7.0 + 60.0],
 	"deep_wood": [Vector2(-28, 3), 9.0, DAY * 2.0 + 60.0],
 	"winter": [Vector2(-7, 7), 13.0, DAY * 7.0 + 60.0],
+	"pond": [Vector2(5, -4), 9.0, DAY * 2.0 + 60.0],
+	"lake": [Vector2(12, 8), 13.0, DAY * 2.0 + 60.0],
+	"shore": [Vector2(9, 5), 6.0, DAY * 2.0 + 60.0],
+	"lake_winter": [Vector2(12, 8), 13.0, DAY * 7.0 + 60.0],
+	"hill": [Vector2(-12, -10), 13.0, DAY * 2.0 + 60.0],
 }
 
 func _run() -> void:

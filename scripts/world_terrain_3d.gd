@@ -34,9 +34,13 @@ const BENT_BLADES := 7
 const SHORT_BLADES := 9
 # Keep in step with ICE_SIDE in overhaul_water.gdshader.
 const ICE_SIDE := 64
-const UNDERGROWTH := ["fern", "bush", "shrub", "nettle", "sapling", "flowers", "tall_grass", "pebbles", "old_stump", "fallen_log", "old_log"]
+const UNDERGROWTH := ["fern", "bush", "shrub", "nettle", "sapling", "flowers", "tall_grass", "pebbles", "old_stump", "fallen_log", "old_log",
+	"cattails", "river_stones"]
 ## Undergrowth that is tall or heavy enough for its shadow to show.
-const SHADED := ["bush", "shrub", "sapling", "old_stump", "fallen_log", "old_log"]
+const SHADED := ["bush", "shrub", "sapling", "old_stump", "fallen_log", "old_log", "cattails"]
+## Heights over the water where washed stones lie and where cattail grows. It stands in the shallows and on the wet edge.
+const STONY_EDGE := Vector2(-0.07, 0.06)
+const REEDY_EDGE := Vector2(-0.13, 0.03)
 ## Half the length of a fallen trunk in cells, and how far the ground under it may bulge.
 const LOG_HALF := 0.85
 const LOG_BULGE := 0.06
@@ -838,7 +842,7 @@ func _shape_chunk(job: Dictionary, with_grass: bool) -> void:
 	job.scenery = _scenery(origin, bed)
 	if with_grass:
 		job.grass = _grass_buffer(origin, bed, fields, job.pads)
-		job.plants = _plant_buffers(origin, bed, fields, job.pads)
+		job.plants = _plant_buffers(origin, bed, fields, job.pads, job.world)
 
 ## The square of a chunk in larger steps. Its sides keep every point, so no gap opens beside a finer neighbor.
 static func _thinned(step: int) -> PackedInt32Array:
@@ -957,10 +961,11 @@ func _plant_grass(coordinate: Vector2i) -> void:
 	var origin := coordinate * CHUNK_SIZE
 	var fields := _fields(origin, _world, {})
 	_add_grass(chunk, _grass_buffer(origin, _beds[coordinate], fields, _pads))
-	_add_plants(chunk, _plant_buffers(origin, _beds[coordinate], fields, _pads))
+	_add_plants(chunk, _plant_buffers(origin, _beds[coordinate], fields, _pads, _world))
 
 # Ferns, bushes and tall grass gather in the woods and around trunks and rocks. They never block the way.
-func _plant_buffers(origin: Vector2i, bed: PackedFloat32Array, fields: Array[PackedColorArray], pads: Dictionary) -> Dictionary:
+func _plant_buffers(origin: Vector2i, bed: PackedFloat32Array, fields: Array[PackedColorArray], pads: Dictionary,
+		world: RefCounted) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([_noise.seed, origin / CHUNK_SIZE, "undergrowth"])
 	var buffers := {}
@@ -973,6 +978,9 @@ func _plant_buffers(origin: Vector2i, bed: PackedFloat32Array, fields: Array[Pac
 			var details := fields[1][i]
 			var tree := details.b > 0.0
 			var find := details.a > 0.0 and not tree
+			if layer.r > 0.03 and not find and not tree and maxf(details.r, details.g) == 0.0 and not pads.has(origin + Vector2i(x, z)) \
+					and _has_turf(origin + Vector2i(x, z)) and not _is_crossed(origin + Vector2i(x, z), world):
+				_plant_bank(buffers, bed, Vector2(x, z), Vector2(origin), rng)
 			if layer.r > 0.20 or maxf(details.r, details.g) > 0.0 or find or pads.has(origin + Vector2i(x, z)) \
 					or not _has_turf(origin + Vector2i(x, z)):
 				continue
@@ -1003,14 +1011,30 @@ func _plant_buffers(origin: Vector2i, bed: PackedFloat32Array, fields: Array[Pac
 			_plant(buffers.pebbles, bed, cell, rng, 1, 0.05, 0.45, 0.7, 1.4)
 	return buffers
 
+# Cattail grows in belts and washed stones lie between them, so a shore is never the same all the way round.
+func _plant_bank(buffers: Dictionary, bed: PackedFloat32Array, cell: Vector2, origin: Vector2, rng: RandomNumberGenerator) -> void:
+	var belt := _warp.get_noise_2dv((origin + cell) * 0.55 + Vector2(37.0, 11.0))
+	var reedy := smoothstep(0.02, 0.22, belt)
+	_plant(buffers.cattails, bed, cell, rng, 6, 0.85 * reedy, 0.49, 0.55, 1.05, 0.0, REEDY_EDGE)
+	_plant(buffers.river_stones, bed, cell, rng, 4, 0.75 - 0.60 * reedy, 0.49, 0.45, 1.25, 0.0, STONY_EDGE)
+
+## The water at bridges and fords stays clear.
+static func _is_crossed(cell: Vector2i, world: RefCounted) -> bool:
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			var near := cell + Vector2i(dx, dz)
+			if world.channels().has(near) or world.is_shallow(near):
+				return true
+	return false
+
 func _plant(buffer: PackedFloat32Array, bed: PackedFloat32Array, cell: Vector2, rng: RandomNumberGenerator, count: int,
-		chance: float, reach: float, least: float, most: float, inner := 0.0) -> void:
+		chance: float, reach: float, least: float, most: float, inner := 0.0, over_water := Vector2(0.09, INF)) -> void:
 	for attempt in count:
 		if rng.randf() > chance:
 			continue
 		var at := cell + Vector2.from_angle(rng.randf() * TAU) * lerpf(inner, reach, sqrt(rng.randf()))
 		var height := _sample(bed, at)
-		if height < WATER_LEVEL + 0.09:
+		if height < WATER_LEVEL + over_water.x or height > WATER_LEVEL + over_water.y:
 			continue
 		var size := rng.randf_range(least, most)
 		var turn := Vector2.from_angle(rng.randf() * TAU) * size
@@ -1278,7 +1302,7 @@ func _scatter(origin: Vector2i, bed: PackedFloat32Array, fields: Array[PackedCol
 				if h < WATER_LEVEL + 0.012:
 					continue
 				var point := Vector3(at.x, h - 0.009, at.y)
-				if (shore and rng.randf() < 0.61) or rng.randf() < (0.22 if track > 0.1 else 0.035):
+				if (shore and rng.randf() < 0.30) or rng.randf() < (0.22 if track > 0.1 else 0.035):
 					_shingle(surface, point, rng, shore)
 					made = true
 				elif track < 0.1 and (shore or rng.randf() < 0.45 + density):
