@@ -235,7 +235,7 @@ func _describe_item(entry: Dictionary) -> String:
 	var maximum := Items.weapon_max_uses(item)
 	if maximum > 0:
 		var remaining := int(entry.get("tool_durability", Pack.remaining_durability(entry)))
-		title += _t(" · прочность %d / %d", " · durability %d / %d") % [remaining, maximum]
+		title += " · " + Inventory.condition_text(item, remaining, _language).to_lower()
 	var quantity := int(entry.get("qty", 1))
 	return "%s × %d" % [title, quantity] if quantity > 1 else title
 
