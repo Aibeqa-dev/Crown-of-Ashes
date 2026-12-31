@@ -6,7 +6,7 @@ const PATH := "res://art/sounds/"
 const VOICES := "voice/"
 ## How far a take may stray from its pitch. The number is a factor, so 1.06 is about one semitone.
 const PITCH := {
-	"ui": 1.02, "page": 1.03, "bell": 1.0, "level-up": 1.0, "war-horn": 1.015, "rooster": 1.04,
+	"ui": 1.02, "page": 1.03, "bell": 1.0, "level-up": 1.0, "war-horn": 1.015, "rooster": 1.04, "owl": 1.03,
 	"thunder-near": 1.08, "thunder-far": 1.10, "wolf-howl": 1.05,
 }
 const USUAL_PITCH := 1.06

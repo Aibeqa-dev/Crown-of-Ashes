@@ -25,6 +25,7 @@
 | [135446](https://freesound.org/s/135446/) | jwb4 | ice1.wav | `ice-break`, `ice-crack` |
 | [148317](https://freesound.org/s/148317/) | timgormly | Medium Splash 1.aif | `ice-break`, `splash` |
 | [154465](https://freesound.org/s/154465/) | lucaslara | Hammering on Wood_1-2.aif | `construction-complete`, `construction-work`, `craft` |
+| [157870](https://freesound.org/s/157870/) | gfrog | Owl in Arkansas Backyard 01 | `owl` |
 | [164584](https://freesound.org/s/164584/) | Adam_N | Thump 2.wav | `catapult-shot`, `stone-break`, `tree-land` |
 | [164585](https://freesound.org/s/164585/) | Adam_N | Thump 1.wav | `tree-land` |
 | [164595](https://freesound.org/s/164595/) | Adam_N | Water splash 6.wav | `splash` |
@@ -109,11 +110,13 @@
 | [394178](https://freesound.org/s/394178/) | saturdaysoundguy | Longbow Release 1.wav | `arrow-shot` |
 | [394180](https://freesound.org/s/394180/) | saturdaysoundguy | Arrow Loose and Flyby | `arrow-shot` |
 | [394185](https://freesound.org/s/394185/) | saturdaysoundguy | Arrow  Loose.wav | `arrow-shot` |
+| [398734](https://freesound.org/s/398734/) | Anthousai | owl.wav | `owl` |
 | [398778](https://freesound.org/s/398778/) | Anthousai | footsteps - gravel 01.wav | `step-stone` |
 | [400504](https://freesound.org/s/400504/) | swordofkings128 | very noisey apple eating 1 | `eat` |
 | [405632](https://freesound.org/s/405632/) | Anthousai | footsteps - ice 03.wav | `step-ice` |
 | [405633](https://freesound.org/s/405633/) | Anthousai | footsteps - ice 02.wav | `step-ice` |
 | [405634](https://freesound.org/s/405634/) | Anthousai | footsteps - ice 01.wav | `step-ice` |
+| [415153](https://freesound.org/s/415153/) | howebzar | Owl Hooting.mp3 | `owl` |
 | [419928](https://freesound.org/s/419928/) | 14FPanskaSilovsky_Petr | Chopping wood.wav | `wood-chop` |
 | [419931](https://freesound.org/s/419931/) | 14FPanskaSilovsky_Petr | Walk on a gravel.wav | `step-stone` |
 | [420482](https://freesound.org/s/420482/) | isaacpauls | river_01.WAV | `stream-loop` |

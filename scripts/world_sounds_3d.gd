@@ -375,7 +375,7 @@ func _call_out(entity: Dictionary, delta: float) -> void:
 		return
 	play_at(entity.spec, entity.target, -5.0, NATURE)
 
-# Voices that nobody sees: wolves at night and a rooster in the morning. Wild birds are heard only from the passing flock.
+# Voices that nobody sees: owls and wolves at night, a rooster in the morning. By day wild birds are heard only from the passing flock.
 func _call_from_afar(delta: float) -> void:
 	if _frame.is_empty():
 		return
@@ -395,8 +395,7 @@ func _call_from_afar(delta: float) -> void:
 		return
 	var place := _focus + Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(12.0, 17.0)
 	var winter := Calendar.is_winter(float(_frame.get("calendar_time", 0.0)))
-	if _rng.randf() < (0.7 if winter else 0.35):
-		play_at("wolf-howl", place, -3.0, NATURE)
+	play_at("wolf-howl" if _rng.randf() < (0.7 if winter else 0.35) else "owl", place, -3.0, NATURE)
 
 func _is_night() -> bool:
 	return Calendar.is_night(float(_frame.get("calendar_time", 0.0)))
