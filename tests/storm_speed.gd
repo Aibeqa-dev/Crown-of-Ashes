@@ -1,5 +1,5 @@
 extends "res://tests/wind_view_smoke.gd"
-## Measures how long the graphics card and the processor work on a frame in calm air, a forest, a storm and a wildfire.
+## Measures how long the graphics card and the processor work on a frame in calm air, a forest, on a shore, in a storm and a wildfire.
 ## Every state runs in real time, so do not pass --fixed-fps.
 ## godot --path . --disable-vsync --resolution 1920x1080 -s tests/storm_speed.gd -- [--quality=high]
 
@@ -8,6 +8,8 @@ const TIMED_SECONDS := 4.0
 const SNAPSHOT_SECONDS := 0.1
 ## The thick of the nearest forest, in cells from the altar.
 const WOOD := Vector2(-28, 3)
+## A pond with cattail and stones all around.
+const SHORE := Vector2(9, 6)
 
 func _run() -> void:
 	for argument in OS.get_cmdline_user_args():
@@ -30,6 +32,9 @@ func _run() -> void:
 	var wood := sim.position(sim.data.settlements.values()[0]) + WOOD
 	sim.data.players[hero].merge({"x": wood.x, "y": wood.y}, true)
 	await _time("wood", _windiest(2, "clear", true), wood)
+	var shore := wood - WOOD + SHORE
+	sim.data.players[hero].merge({"x": shore.x, "y": shore.y}, true)
+	await _time("shore", _windiest(2, "clear", true), shore)
 	sim.data.players[hero].merge({"x": home.x, "y": home.y}, true)
 	await _time("storm", _windiest(2, "storm"))
 	var trees := _light_fires()

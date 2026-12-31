@@ -15,10 +15,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CELL, OVER = 512, 2
 S = CELL * OVER
 # Cell of every sprite in the 4 x 2 atlases of the undergrowth and of the trees.
-CELLS = {"bush": (0, 1), "fern": (1, 1), "blades": (2, 1), "flower": (3, 1), "shrub": (0, 0), "sapling": (1, 0), "nettle": (2, 0),
+CELLS = {"bush": (0, 1), "fern": (1, 1), "blades": (2, 1), "flower": (3, 1), "shrub": (0, 0), "sapling": (1, 0), "nettle": (2, 0), "reeds": (3, 0),
          "oak": (0, 0), "birch": (1, 0), "spruce": (2, 0), "pine": (3, 0), "linden": (0, 1), "elm": (1, 1), "spruce_old": (2, 1),
          "pine_star": (3, 1)}
-UNDERGROWTH = ("bush", "fern", "blades", "flower", "shrub", "sapling", "nettle")
+UNDERGROWTH = ("bush", "fern", "blades", "flower", "shrub", "sapling", "nettle", "reeds")
 TREES = ("oak", "birch", "spruce", "pine", "linden", "elm", "spruce_old", "pine_star")
 UP = -math.pi / 2
 
@@ -260,6 +260,37 @@ def blades(seed, count=70):
     return s.finish()
 
 
+def reeds(seed, count=22, heads=4):
+    """Upright leaves of cattail with their brown heads. The heads use the mark of the flowers."""
+    s = Sprite(seed)
+    r = s.rng
+    order = ["leaf"] * count
+    for k in range(heads):
+        order.insert(int((k + 0.7) * len(order) / heads), "head")
+    for k, kind in enumerate(order):
+        x = 0.5 + r.uniform(-0.17, 0.17)
+        lean = (x - 0.5) * 0.9 + r.normal(0.0, 0.05)
+        light = 0.24 + 0.34 * k / len(order) + r.normal(0, 0.05)
+        if kind == "head":
+            top = np.array([x + lean * 0.55, r.uniform(0.05, 0.20)])
+            s.stroke([(x, 0.99), top], 0.010, light, 0.7)
+            low, high = top + [0.0, 0.055], top + [0.0, 0.205]
+            s.shape([low - [0.019, 0], low + [0.019, 0], high + [0.021, 0], high - [0.021, 0]], 0.50 + r.normal(0, 0.06), 0.5, 1.0)
+            continue
+        height, width = r.uniform(0.62, 0.95), r.uniform(0.010, 0.016)
+        # Some leaves are broken and hang.
+        fold = r.uniform(0.55, 0.75) if r.random() < 0.25 else 1.0
+        pts = []
+        for t in np.linspace(0, 1, 10):
+            over = max(0.0, t - fold)
+            pts.append(np.array([x + lean * t * t + math.copysign(0.85, lean) * over * height, 0.99 - height * (t - 1.75 * over)]))
+        for i in range(9):
+            wa, wb = (width * min(1.0, 2.6 * (1 - i / 9)), width * min(1.0, 2.6 * (1 - (i + 1) / 9)))
+            a, b = pts[i], pts[i + 1]
+            s.shape([a - [wa, 0], a + [wa, 0], b + [wb, 0], b - [wb, 0]], light + 0.30 * i / 9, 0.35 + 0.45 * i / 9 + r.normal(0, 0.05))
+    return s.finish()
+
+
 def flower(pieces, seed):
     s = Sprite(seed)
     r = s.rng
@@ -278,7 +309,7 @@ def main(source):
     scans = Scans(source).pieces
     slender = [scans["pine"][0]]
     art = {
-        "bush": twig(scans["shrub"], 11, 62, 0.170, 0.0, 1.1), "fern": frond(scans["fern"]), "blades": blades(15), "flower": flower(scans["shrub"], 17),
+        "bush": twig(scans["shrub"], 11, 62, 0.170, 0.0, 1.1), "fern": frond(scans["fern"]), "blades": blades(15), "reeds": reeds(18), "flower": flower(scans["shrub"], 17),
         "shrub": twig(scans["plain"], 12, 54, 0.170, 0.10, 1.0), "sapling": young(scans["fir"], 14), "nettle": weeds(scans["heart"], 16),
         "oak": twig(scans["lobed"], 21, 56, 0.185, 0.0, 1.0), "birch": twig(scans["heart"], 22, 74, 0.120, 0.30, 0.9),
         "linden": twig(scans["heart"], 23, 54, 0.155, 0.10, 1.0), "elm": twig(scans["plain"], 24, 64, 0.160, 0.05, 1.15),

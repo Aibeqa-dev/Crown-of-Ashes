@@ -29,7 +29,7 @@ const PINES := ["pine", "pine_b", "pine_c"]
 const NEEDLES := SPRUCES + PINES
 const LEAVES := ["tree", "tree_b", "tree_c", "tree_d", "birch", "birch_b", "birch_d"]
 const TREES := NEEDLES + LEAVES
-const BOULDERS := ["rock", "rock_b", "rock_c"]
+const BOULDERS := ["rock_b", "rock_d", "rock_e", "rock_f", "rock_g", "rock_h"]
 
 var _bounds := Rect2i()
 var _low := Vector2.ZERO

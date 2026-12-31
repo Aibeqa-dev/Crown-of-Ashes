@@ -81,11 +81,12 @@ python3 ground.py /папка/со/сканами
 python3 scans.py /папка/со/сканами
 python3 scans.py /папка/со/сканами courses   # только кладка и солома построек
 python3 scans.py /папка/со/сканами windfall  # только старый пень и упавшие стволы
+python3 scans.py /папка/со/сканами crags     # только крупные валуны и речные камни
 ```
 
 Для `ground.py` нужны текстуры forrest_ground_01, forest_leaves_03, brown_mud_03, ganges_river_pebbles, rock_boulder_dry, stony_dirt_path, forest_ground_04 и withered_grass в разрешении 2k: в папке с именем скана файлы `Diffuse.jpg`, `nor_gl.jpg` и `Displacement.jpg`. Порядок слоёв тот же, что в `overhaul_ground.gdshader`; если их число меняется, исправьте `slices/vertical` в обоих `.import`.
 
-Для `scans.py` нужны текстуры rock_boulder_dry, bark_brown_02, rough_wood, rough_plaster_broken, castle_wall_slates, thatch_roof_angled и модели rock_moss_set_01, tree_stump_01, tree_stump_02, dead_tree_trunk, dead_tree_trunk_02, dry_branches_medium_01. Модель лежит так, как её отдаёт Poly Haven: `имя/имя.gltf` и карты в `имя/textures`.
+Для `scans.py` нужны текстуры rock_boulder_dry, bark_brown_02, rough_wood, rough_plaster_broken, castle_wall_slates, thatch_roof_angled и модели rock_moss_set_01, rock_moss_set_02, boulder_01, namaqualand_boulder_03, namaqualand_boulder_04, tree_stump_01, tree_stump_02, dead_tree_trunk, dead_tree_trunk_02, dry_branches_medium_01. Модель лежит так, как её отдаёт Poly Haven: `имя/имя.gltf` и карты в `имя/textures`.
 
 Для `leaves.py` нужны карты `diff` и `alpha` в разрешении 2k из моделей fir_tree_01, pine_tree_01, shrub_03, shrub_04, island_tree_02 и fern_02. Лист дуба вырезан по контуру из листа shrub_03.
 
@@ -95,6 +96,6 @@ python3 scans.py /папка/со/сканами windfall  # только ста
 
 Ходьба, бег и стойка сделаны по записям живых людей из [CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu) (записи 035_01, 009_01 и 015_04). Создатели базы пишут: «The motion capture data may be copied, modified, or redistributed without permission». Файл с пересчитанными записями взят из [dm_control](https://github.com/google-deepmind/dm_control). База создана при поддержке NSF EIA-0196217. Удары, работа, защита, стрельба и падение поставлены вручную в `moves.py`.
 
-Сканы земли, коры, камня, дерева и штукатурки взяты с [Poly Haven](https://polyhaven.com), лицензия CC0 1.0. В репозитории лежат только готовые карты и модели игры. Листья и хвоя вырезаны из фотографий тех же авторов, травинки и цветы нарисованы скриптами.
+Сканы земли, коры, камня, дерева и штукатурки взяты с [Poly Haven](https://polyhaven.com), лицензия CC0 1.0. В репозитории лежат только готовые карты и модели игры. Листья и хвоя вырезаны из фотографий тех же авторов, травинки, рогоз и цветы нарисованы скриптами.
 
 Снаряжение: `python3 gear.py` (данные MPFB нужны), затем импорт и `relief.gd -- iron_helmet … --light=1.6`. Каждая вещь подгоняется поверх того, что записано для неё в `ARMOUR`. После правки `rig.py`, `wear.py` или `figure.py` запустите `gear.py` вместе с `people.py`, чтобы броня осталась по фигуре.

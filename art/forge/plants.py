@@ -163,6 +163,11 @@ def main():
         a = k * 2.1
         spray(tall, "blades", 3, 0.30, 0.42, rng, (0.10 * math.cos(a), 0, 0.10 * math.sin(a)), a)
     save("tall_grass", None, tall, None, None)
+    cattail = Mesh()
+    for k in range(4):
+        a = k * 1.9 + 0.4
+        spray(cattail, "reeds", 2, 0.86 - 0.07 * k, 0.16, rng, (0.17 * math.cos(a), 0, 0.17 * math.sin(a)), a, light=(0.22, 0.86))
+    save("cattails", None, cattail, None, None)
 
 
 if __name__ == "__main__":

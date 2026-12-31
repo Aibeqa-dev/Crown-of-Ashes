@@ -4,7 +4,10 @@ const World = preload("res://scripts/world_system.gd")
 const ViewScene = preload("res://World3D.tscn")
 const Land = preload("res://scripts/world_terrain_3d.gd")
 const Detail = preload("res://scripts/graphics_detail.gd")
+const Models = preload("res://scripts/world_models_3d.gd")
 const SURFACE_MASK := 1 << 5
+## What grows and lies at the water, with its heights over it.
+const EDGES := {"Plants_cattails": Land.REEDY_EDGE, "Plants_river_stones": Land.STONY_EDGE}
 
 class RidgeWorld extends World:
 	func _generate_chunk(chunk: Vector2i) -> Dictionary:
@@ -204,6 +207,8 @@ func _verify_grass(world: RefCounted, view: Node3D, terrain: Land) -> void:
 					return
 	_check(tufts > 500, "Meadows have grass")
 	_verify_undergrowth(world, terrain)
+	_verify_crossing(terrain)
+	_verify_boulders(terrain._models)
 	for quality: String in ["medium", "low"]:
 		view.set_display_preferences(quality, false, "E")
 		var share: float = Land.GRASS_SHARE[Detail.LEVELS[quality].grass]
@@ -232,6 +237,13 @@ func _verify_undergrowth(world: RefCounted, terrain: Land) -> void:
 			for index in range(0, buffer.size(), 12):
 				var point := Vector2(buffer[index + 3], buffer[index + 11]) + Vector2(key * Land.CHUNK_SIZE)
 				var cell := Vector2i(point.round())
+				if EDGES.has(str(field.name)):
+					var over := buffer[index + 7] + 0.012 - Land.WATER_LEVEL
+					var edge: Vector2 = EDGES[str(field.name)]
+					if over < edge.x - 0.001 or over > edge.y + 0.001 or _is_track(world, cell) or not world.resource_at(cell).is_empty():
+						_check(false, "%s grows off the edge of the water at %s" % [field.name, point])
+						return
+					continue
 				if world.is_swimmable(cell) or _is_track(world, cell) \
 						or world.resource_at(cell) not in ["", "wood"] or absf(terrain.height_at(point) - buffer[index + 7]) > 0.02:
 					_check(false, "Misplaced undergrowth at %s" % point)
@@ -247,6 +259,37 @@ func _verify_undergrowth(world: RefCounted, terrain: Land) -> void:
 						_check(false, "A fallen trunk lies badly at %s" % end)
 						return
 	_check(kinds.size() == Land.UNDERGROWTH.size(), "Every kind of undergrowth grows somewhere")
+
+func _verify_boulders(models: RefCounted) -> void:
+	var shapes := {}
+	for id: String in Models.VARIANTS.rock:
+		var size: Vector3 = models.scenery_mesh(id).get_aabb().size
+		shapes[size.snappedf(0.01)] = true
+		_check(maxf(size.x, size.z) <= 1.3 and size.y >= 0.4 and size.y <= 1.05, "%s fills its cell and no more: %s" % [id, size])
+	_check(shapes.size() == Models.VARIANTS.rock.size(), "Every boulder has a shape of its own")
+
+## A new ford or bridge clears the plants out of its water.
+func _verify_crossing(terrain: Land) -> void:
+	var world := World.new(1848)
+	var origin := Vector2i.ZERO
+	var fields := terrain._fields(origin, world, {})
+	var bed: PackedFloat32Array = terrain._beds[Vector2i.ZERO]
+	var shallows: Dictionary[Vector2i, bool] = {}
+	var found := false
+	for open: bool in [true, false]:
+		var buffers := terrain._plant_buffers(origin, bed, fields, {}, world)
+		for id: String in ["cattails", "river_stones"]:
+			for index in range(0, buffers[id].size(), 12):
+				var cell := Vector2i(Vector2(buffers[id][index + 3], buffers[id][index + 11]).round())
+				if open:
+					found = true
+					shallows[cell] = true
+				elif shallows.has(cell):
+					_check(false, "Plants stand in a ford at %s" % cell)
+					return
+		if open:
+			world.set_river(world.channels(), shallows)
+	_check(found, "The first chunk has a shore")
 
 func _verify_foundation(terrain: Land) -> void:
 	var footprint := {Vector2i(15, 2): "test", Vector2i(16, 2): "test"}

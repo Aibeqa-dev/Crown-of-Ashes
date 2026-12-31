@@ -19,6 +19,8 @@ uniform float bare = 0.0;
 uniform vec3 petal = vec3(0.62, 0.56, 0.40);
 // Undergrowth is part of the ground and hides in the fog of war with it.
 uniform bool ground_plant = false;
+// Share of the snow that stays on the leaves. Upright ones hold little.
+uniform float snow_hold = 0.90;
 // How far a fire has eaten this tree, from 0 to 1.
 instance uniform float charred : instance_index(0), hint_range(0.0, 1.0) = 0.0;
 // The part of a broken trunk that this piece keeps, as heights in the model, and the share of leaves the blow tore off.
@@ -123,7 +125,7 @@ void fragment() {
 	tone *= 1.0 - 0.22 * rain;
 	// Snow lies on the outer, upper leaves and leaves the shade under them dark.
 	float frost = snow * smoothstep(0.62, 1.02, upness * 0.42 + COLOR.r * 0.46 + leaf.r * 0.42);
-	tone = mix(tone, vec3(0.62, 0.69, 0.76), frost * 0.90);
+	tone = mix(tone, vec3(0.62, 0.69, 0.76), frost * snow_hold);
 	tone = mix(tone, vec3(0.014, 0.011, 0.009), smoothstep(0.0, 0.45, charred));
 	ALBEDO = pigment(tone) * tint.z;
 	ALBEDO = mix(ALBEDO, mix(EDGE_MIST, EDGE_MIST_SNOW, snow), mist);
