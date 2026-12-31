@@ -495,6 +495,9 @@ func construct(kind: String, given := NONE) -> bool:
 	return await finish(id)
 
 func work_gui(id: String) -> bool:
+	# The view may still be settling after the hero has walked up, so the pointer has to take hold of the site again.
+	var site: Dictionary = sim.data.buildings[id]
+	await pointer(middle(site.type, Vector2i(int(site.x), int(site.y))))
 	last_feedback = ""
 	key(KEY_E)
 	return await wait_for(func() -> bool: return float(sim.data.buildings[id].progress) > 0,
