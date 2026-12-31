@@ -17,13 +17,20 @@ const TOOLS := [
 	"iron_shovel", "iron_sword", "iron_knife", "iron_shield", "bow",
 	# Found in the lost mine only, see rare_places.gd.
 	"dawn_blade",
+	"hand_torch",
 ]
+## It burns while a hero holds it. Its uses are seconds of light, so nothing else wears it out.
+const TORCH := "hand_torch"
+const TORCH_SECONDS := 180
+## In its last seconds the flame gets small.
+const TORCH_LOW := 20
 const BOW_DAMAGE := 16.0
 const BOW_REACH := 12.0
 const WEAPON_DAMAGE := {"axe": 18.0, "stone_knife": 14.0, "stone_sword": 26.0, "iron_knife": 18.0, "iron_sword": 32.0, "dawn_blade": 52.0}
 const WEAPON_USES := {
 	"axe": 72, "stone_knife": 60, "stone_sword": 80, "iron_knife": 110, "iron_sword": 140, "dawn_blade": 600, "bow": 75,
 	"pickaxe": 40, "iron_pickaxe": 80, "shovel": 40, "iron_shovel": 80, "iron_shield": 100,
+	TORCH: TORCH_SECONDS,
 }
 const WEAPON_VARIANTS := ["axe_2", "axe_3", "stone_knife_2", "stone_knife_3", "stone_sword_2", "stone_sword_3"]
 const WEAPON_UPGRADE_STONE := [4, 8]
