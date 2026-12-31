@@ -52,7 +52,6 @@ var confirming := false
 var confirmation_keep := false
 var status := ""
 var status_warning := false
-var display_font := Royal.FACE
 var root_frame: Control
 var form: VBoxContainer
 var scroll: ScrollContainer
@@ -139,15 +138,15 @@ func _build() -> void:
 	shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	root_frame.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var shell := _plate(Vector4(25, 22, 25, 18), 7)
+	var shell := Royal.plate(Royal.card(Vector4(25, 22, 25, 18)))
 	root_frame.add_child(shell)
 	_center(shell, Vector2(1056, 662))
-	var content := _column(15)
+	var content := Royal.column(15)
 	shell.add_child(content)
-	var header := _row(13)
+	var header := Royal.row(13)
 	content.add_child(header)
 	header.add_child(Royal.image("standard", Vector2(33, 43)))
-	var title := _label(_t("Настройки", "Settings"), 35, BONE, true)
+	var title := Royal.label(_t("Настройки", "Settings"), 35, BONE, true)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 	var close := _button("", false)
@@ -157,10 +156,10 @@ func _build() -> void:
 	header.add_child(close)
 	content.add_child(_line())
 
-	var body := _row(18)
+	var body := Royal.row(18)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(body)
-	var navigation := _column(7)
+	var navigation := Royal.column(7)
 	navigation.custom_minimum_size.x = 195
 	body.add_child(navigation)
 	tab_buttons.clear()
@@ -181,17 +180,17 @@ func _build() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.add_theme_stylebox_override("panel", Royal.flat(Color.TRANSPARENT, Color.TRANSPARENT, 0, Vector4(0, 0, 9, 0)))
 	body.add_child(scroll)
-	form = _column(10)
+	form = Royal.column(10)
 	form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(form)
 
 	content.add_child(_line())
-	var footer := _row(9)
+	var footer := Royal.row(9)
 	content.add_child(footer)
 	var restore := _button(_t("По умолчанию", "Restore defaults"), false)
 	restore.pressed.connect(_restore_defaults)
 	footer.add_child(restore)
-	status_label = _label("", 14, DIM)
+	status_label = Royal.label("", 14, DIM)
 	status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	footer.add_child(status_label)
@@ -216,7 +215,7 @@ func _fill_tab() -> void:
 		var selected: bool = id == tab
 		var button: Button = tab_buttons[id]
 		Royal.faces(button, "ember" if selected else "quiet", Vector4(15, 5, 13, 5), 14.0)
-	form.add_child(_label(_pair(TABS[tab]), 27, GOLD, true))
+	form.add_child(Royal.label(_pair(TABS[tab]), 27, GOLD, true))
 	match tab:
 		"screen": _build_display()
 		"graphics": _build_graphics()
@@ -263,7 +262,7 @@ func _build_graphics() -> void:
 	_toggle("reduce_motion", _t("Уменьшить движение", "Reduce motion"), _t("Уменьшает движение декоративных элементов.", "Reduces movement of decorative elements."))
 	_show_custom_level()
 	_build_frame_limit()
-	form.add_child(_label(_t("Подробно", "Details"), 20, BONE, true))
+	form.add_child(Royal.label(_t("Подробно", "Details"), 20, BONE, true))
 	form.add_child(_note_line(_t("Выключите то, без чего можно обойтись, чтобы игра шла быстрее. Кадры в секунду показывает «Показывать FPS» в разделе «Экран».", "Turn off what you can do without to make the game faster. Show FPS in the Display section tells the frame rate.")))
 	var steps := [["high", _t("Высокие", "High")], ["medium", _t("Средние", "Medium")], ["off", _t("Выкл.", "Off")]]
 	var scales := []
@@ -295,7 +294,7 @@ func _build_frame_limit() -> void:
 	slider.max_value = SETTINGS.FPS_RANGE.y
 	slider.step = 1
 	row.add_child(slider)
-	var amount := _label("", 15, GOLD)
+	var amount := Royal.label("", 15, GOLD)
 	amount.custom_minimum_size.x = 64
 	amount.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -358,11 +357,11 @@ func _build_game() -> void:
 	_slider("camera_speed", _t("Скорость камеры", "Camera speed"), 50, 150)
 
 func _build_controls() -> void:
-	var blocks := _row(11)
+	var blocks := Royal.row(11)
 	form.add_child(blocks)
 	_key_group(blocks, _t("Персонаж", "Character"), ["move_up", "move_down", "move_left", "move_right", "sprint", "crouch", "interact", "skill_dash", "skill_whirl", "skill_rally"])
 	_key_group(blocks, _t("Интерфейс", "Interface"), ["inventory", "hero", "build", "rotate_build", "demolish", "settlement", "map", "mode", "reset_camera"])
-	form.add_child(_label(_t("Панель быстрого доступа", "Hotbar"), 18, BONE, true))
+	form.add_child(Royal.label(_t("Панель быстрого доступа", "Hotbar"), 18, BONE, true))
 	var quick := GridContainer.new()
 	quick.columns = 4
 	quick.add_theme_constant_override("h_separation", 8)
@@ -370,8 +369,8 @@ func _build_controls() -> void:
 	form.add_child(quick)
 	for index in range(1, 9):
 		_key_row(quick, "hotbar_%d" % index, str(index))
-	form.add_child(_label(_t("Мышь", "Mouse"), 18, BONE, true))
-	var pointer := _label(
+	form.add_child(Royal.label(_t("Мышь", "Mouse"), 18, BONE, true))
+	var pointer := Royal.label(
 		_t("ЛКМ · атака, выбор, постройка\nПКМ · блок, приказ, отмена\nКолесо · масштаб\nЗажатое колесо · поворот камеры",
 			"Left click · attack, select, build\nRight click · block, order, cancel\nWheel · zoom\nHold the wheel · turn the camera"),
 		14, DIM
@@ -379,20 +378,20 @@ func _build_controls() -> void:
 	form.add_child(pointer)
 
 func _key_group(parent: Control, caption: String, actions: Array) -> void:
-	var group := _column(4)
+	var group := Royal.column(4)
 	group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(group)
-	group.add_child(_label(caption, 18, BONE, true))
+	group.add_child(Royal.label(caption, 18, BONE, true))
 	for action in actions:
 		_key_row(group, action, _action_name(action))
 
 func _key_row(parent: Control, action: String, label: String) -> void:
-	var plate := _plate(Vector4(13, 3, 4, 3))
+	var plate := Royal.plate(Royal.inset(Vector4(13, 3, 4, 3)))
 	plate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(plate)
-	var row := _row(7)
+	var row := Royal.row(7)
 	plate.add_child(row)
-	var name := _label(label, 14, BONE)
+	var name := Royal.label(label, 14, BONE)
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(name)
 	var button := _button("", false)
@@ -494,7 +493,7 @@ func _set_switch_text(button: Button) -> void:
 
 func _slider(key: String, caption: String, low: int, high: int) -> void:
 	var row := _field(caption)
-	var controls := _row(10)
+	var controls := Royal.row(10)
 	row.add_child(controls)
 	var slider := HSlider.new()
 	slider.custom_minimum_size = Vector2(192, 27)
@@ -504,7 +503,7 @@ func _slider(key: String, caption: String, low: int, high: int) -> void:
 	slider.step = 1
 	slider.value = int(draft.get(key, high))
 	controls.add_child(slider)
-	var amount := _label("%d%%" % int(slider.value), 15, GOLD)
+	var amount := Royal.label("%d%%" % int(slider.value), 15, GOLD)
 	amount.custom_minimum_size.x = 49
 	amount.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -514,21 +513,21 @@ func _slider(key: String, caption: String, low: int, high: int) -> void:
 		_edit(key, int(value)))
 
 func _field(caption: String, hint := "") -> HBoxContainer:
-	var plate := _plate(Vector4(16, 10, 13, 10))
+	var plate := Royal.plate(Royal.inset(Vector4(16, 10, 13, 10)))
 	form.add_child(plate)
-	var row := _row(12)
+	var row := Royal.row(12)
 	plate.add_child(row)
-	var words := _column(3)
+	var words := Royal.column(3)
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(words)
-	words.add_child(_label(caption, 16, BONE))
+	words.add_child(Royal.label(caption, 16, BONE))
 	if not hint.is_empty():
 		words.add_child(_note_line(hint))
 	return row
 
 func _note_line(words: String) -> Label:
-	var note := _label(words, 13, DIM)
+	var note := Royal.label(words, 13, DIM)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return note
 
@@ -581,15 +580,15 @@ func _build_review() -> void:
 	shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	timeout_layer.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var card := _plate(Vector4(20, 19, 20, 18), 6)
+	var card := Royal.plate(Royal.card(Vector4(20, 19, 20, 18)))
 	timeout_layer.add_child(card)
 	_center(card, Vector2(494, 172))
-	var rows := _column(13)
+	var rows := Royal.column(13)
 	card.add_child(rows)
-	rows.add_child(_label(_t("Сохранить режим экрана?", "Keep this display mode?"), 25, BONE, true))
-	countdown_label = _label("", 16, GOLD)
+	rows.add_child(Royal.label(_t("Сохранить режим экрана?", "Keep this display mode?"), 25, BONE, true))
+	countdown_label = Royal.label("", 16, GOLD)
 	rows.add_child(countdown_label)
-	var buttons := _row(8)
+	var buttons := Royal.row(8)
 	buttons.alignment = BoxContainer.ALIGNMENT_END
 	rows.add_child(buttons)
 	var revert := _button(_t("Вернуть прежний", "Revert"), false)
@@ -659,12 +658,6 @@ func _line() -> HSeparator:
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return line
 
-func _plate(margins: Vector4, shadow_size := 0) -> PanelContainer:
-	var plate := PanelContainer.new()
-	var box: StyleBox = Royal.card(margins) if shadow_size > 0 else Royal.inset(margins)
-	plate.add_theme_stylebox_override("panel", box)
-	return plate
-
 func _button(label: String, accented: bool) -> Button:
 	var button := Button.new()
 	button.text = label
@@ -675,28 +668,6 @@ func _button(label: String, accented: bool) -> Button:
 func _skin_button(button: Button, accented: bool) -> void:
 	Royal.button(button, accented)
 	button.add_theme_font_size_override("font_size", 15)
-
-func _row(gap: int) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override("separation", gap)
-	return row
-
-func _column(gap: int) -> VBoxContainer:
-	var column := VBoxContainer.new()
-	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.add_theme_constant_override("separation", gap)
-	return column
-
-func _label(text: String, font_size: int, tint: Color, heading := false) -> Label:
-	var label := Label.new()
-	label.text = text
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_color_override("font_color", tint)
-	label.add_theme_font_size_override("font_size", font_size)
-	if heading:
-		label.add_theme_font_override("font", display_font)
-	return label
 
 func _pair(words: Array) -> String:
 	return words[0 if language == "ru" else 1]

@@ -234,7 +234,6 @@ class GearSlot extends ItemSlot:
 
 
 var language := "ru"
-var display_font := Royal.FACE
 var scrim: TextureRect
 var pane: PanelContainer
 var inventory_page: VBoxContainer
@@ -630,11 +629,11 @@ func _weapon_durability(entry: Dictionary) -> String:
 	return _t("Прочность %d / %d", "Durability %d / %d") % [PACK.remaining_durability(entry), maximum]
 
 func _build_hotbar() -> void:
-	world_hotbar = _plate(INK, Vector4(14, 10, 14, 7))
-	_pin(world_hotbar, Vector2(0.5, 1), Rect2(-262, -112, 524, 88))
-	var stack := _column(2)
+	world_hotbar = Royal.plate(Royal.card(Vector4(14, 10, 14, 7)))
+	Royal.pin(self, world_hotbar, Vector2(0.5, 1), Rect2(-262, -112, 524, 88))
+	var stack := Royal.column(2)
 	world_hotbar.add_child(stack)
-	var row := _row(6)
+	var row := Royal.row(6)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	stack.add_child(row)
 	for index in range(QUICK_COUNT):
@@ -642,16 +641,16 @@ func _build_hotbar() -> void:
 		slot.chosen.connect(func(chosen: int) -> void: action_requested.emit("equip", [chosen]))
 		row.add_child(slot)
 		quick_slots.append(slot)
-	quick_hint = _label("", 13, DIM)
+	quick_hint = Royal.label("", 13, DIM)
 	quick_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	stack.add_child(quick_hint)
 
 func _build_inventory_hotbar(parent: VBoxContainer) -> void:
 	parent.add_child(HSeparator.new())
-	var row := _row(6)
+	var row := Royal.row(6)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	parent.add_child(row)
-	var caption := _label(_t("Быстрый доступ", "Hotbar"), 17, GOLD, true)
+	var caption := Royal.label(_t("Быстрый доступ", "Hotbar"), 17, GOLD, true)
 	caption.name = "InventoryQuickLabel"
 	row.add_child(caption)
 	for index in range(QUICK_COUNT):
@@ -664,10 +663,10 @@ func _build_inventory_hotbar(parent: VBoxContainer) -> void:
 		inventory_quick_slots.append(slot)
 
 func _build_inventory() -> void:
-	pane = _plate(INK, Vector4(23, 18, 23, 19))
+	pane = Royal.plate(Royal.card(Vector4(23, 18, 23, 19)))
 	pane.mouse_filter = Control.MOUSE_FILTER_STOP
-	_pin(pane, Vector2(0.5, 0.5), Rect2(-484, -364, 968, 664))
-	var stack := _column(12)
+	Royal.pin(self, pane, Vector2(0.5, 0.5), Rect2(-484, -364, 968, 664))
+	var stack := Royal.column(12)
 	inventory_page = stack
 	pane.add_child(stack)
 	guide = Guide.new()
@@ -675,9 +674,9 @@ func _build_inventory() -> void:
 	guide.setup(language, _item_name)
 	guide.closed.connect(close_guide)
 	guide.hide()
-	var heading := _row(18)
+	var heading := Royal.row(18)
 	stack.add_child(heading)
-	var title := _label(_t("Инвентарь", "Inventory"), 33, BONE, true)
+	var title := Royal.label(_t("Инвентарь", "Inventory"), 33, BONE, true)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.add_child(Royal.image("inventory", Vector2(25, 25)))
 	heading.add_child(title)
@@ -685,26 +684,26 @@ func _build_inventory() -> void:
 	guide_button.tooltip_text = _t("Где добывать и как изготавливать предметы", "Where to find items and how to make them")
 	guide_button.pressed.connect(open_guide)
 	heading.add_child(guide_button)
-	heading.add_child(_label(_t("До %d в стопке", "Up to %d per stack") % PACK.STACK_LIMIT, 15, GOLD))
+	heading.add_child(Royal.label(_t("До %d в стопке", "Up to %d per stack") % PACK.STACK_LIMIT, 15, GOLD))
 	close_button = _button("", false)
 	Royal.close(close_button)
 	close_button.tooltip_text = _t("Закрыть инвентарь (I)", "Close inventory (I)")
 	close_button.pressed.connect(func() -> void: inventory_closed.emit())
 	heading.add_child(close_button)
 	stack.add_child(HSeparator.new())
-	var columns := _row(22)
+	var columns := Royal.row(22)
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stack.add_child(columns)
-	var left := _column(9)
+	var left := Royal.column(9)
 	columns.add_child(left)
-	var pack_row := _row(9)
+	var pack_row := Royal.row(9)
 	left.add_child(pack_row)
-	var pack_title := _label(_t("Сумка", "Backpack"), 22, GOLD, true)
+	var pack_title := Royal.label(_t("Сумка", "Backpack"), 22, GOLD, true)
 	pack_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pack_row.add_child(pack_title)
-	capacity_label = _label("", 14, DIM)
+	capacity_label = Royal.label("", 14, DIM)
 	pack_row.add_child(capacity_label)
-	left.add_child(_label(_t("Перетащите предмет в ячейку или на нижнюю панель.", "Drag items between slots or onto the hotbar."), 14, DIM))
+	left.add_child(Royal.label(_t("Перетащите предмет в ячейку или на нижнюю панель.", "Drag items between slots or onto the hotbar."), 14, DIM))
 	var bag_scroll := ScrollContainer.new()
 	bag_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	bag_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -726,11 +725,11 @@ func _build_inventory() -> void:
 		grid.add_child(slot)
 		bag_slots.append(slot)
 	left.add_child(HSeparator.new())
-	selected_title = _label("", 18, BONE, true)
+	selected_title = Royal.label("", 18, BONE, true)
 	left.add_child(selected_title)
-	var actions := _row(7)
+	var actions := Royal.row(7)
 	left.add_child(actions)
-	actions.add_child(_label(_t("Кол-во", "Qty"), 13, DIM))
+	actions.add_child(Royal.label(_t("Кол-во", "Qty"), 13, DIM))
 	amount_box = SpinBox.new()
 	amount_box.custom_minimum_size = Vector2(67, 36)
 	amount_box.min_value = 1
@@ -751,24 +750,24 @@ func _build_inventory() -> void:
 	drop_button = _button(_t("Выбросить", "Drop"), true)
 	drop_button.pressed.connect(func() -> void: _emit_amount_action("slot_drop"))
 	actions.add_child(drop_button)
-	selected_note = _label("", 13, DIM)
+	selected_note = Royal.label("", 13, DIM)
 	selected_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	left.add_child(selected_note)
 	use_consumable = _button(_t("Использовать снадобье", "Use remedy"), true)
 	use_consumable.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	use_consumable.pressed.connect(func() -> void: action_requested.emit("use_item", [str(_entry(selected).get("item", ""))]))
-	var personal_actions := _row(7)
+	var personal_actions := Royal.row(7)
 	left.add_child(personal_actions)
 	personal_actions.add_child(use_consumable)
 	upgrade_button = _button(_t("Улучшить оружие", "Upgrade weapon"), true)
 	upgrade_button.pressed.connect(func() -> void: action_requested.emit("upgrade_weapon", [selected, str(_entry(selected).get("item", ""))]))
 	personal_actions.add_child(upgrade_button)
 	columns.add_child(VSeparator.new())
-	var right := _column(8)
+	var right := Royal.column(8)
 	right.custom_minimum_size.x = 560
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	columns.add_child(right)
-	mode_tabs = _row(8)
+	mode_tabs = Royal.row(8)
 	right.add_child(mode_tabs)
 	var pages := ButtonGroup.new()
 	equipment_tab = _button(_t("Персонаж", "Character"), false)
@@ -782,10 +781,10 @@ func _build_inventory() -> void:
 	equipment_tab.pressed.connect(_show_recipes.bind(false))
 	crafting_tab.pressed.connect(_show_recipes.bind(true))
 	_build_equipment(right)
-	recipe_page = _column(8)
+	recipe_page = Royal.column(8)
 	recipe_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(recipe_page)
-	recipe_title = _label("", 23, GOLD, true)
+	recipe_title = Royal.label("", 23, GOLD, true)
 	recipe_page.add_child(recipe_title)
 	var scroll := ScrollContainer.new()
 	recipe_scroll = scroll
@@ -793,26 +792,26 @@ func _build_inventory() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.follow_focus = true
 	recipe_page.add_child(scroll)
-	var recipes := _column(8)
+	var recipes := Royal.column(8)
 	recipes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(recipes)
 	_build_garden(recipes)
 	for item in PACK.RECIPES:
 		_build_recipe(recipes, item, PACK.RECIPES[item])
-	use_hint = _label("", 14, DIM)
+	use_hint = Royal.label("", 14, DIM)
 	use_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	recipe_page.add_child(use_hint)
 	_update_use_hint()
 	_build_inventory_hotbar(stack)
 
 func _build_equipment(parent: VBoxContainer) -> void:
-	equipment_page = _column(8)
+	equipment_page = Royal.column(8)
 	equipment_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	parent.add_child(equipment_page)
-	var stage := _row(10)
+	var stage := Royal.row(10)
 	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	equipment_page.add_child(stage)
-	var left := _column(5)
+	var left := Royal.column(5)
 	left.alignment = BoxContainer.ALIGNMENT_CENTER
 	stage.add_child(left)
 	for id: String in LEFT_SLOTS:
@@ -822,7 +821,7 @@ func _build_equipment(parent: VBoxContainer) -> void:
 	avatar_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stage.add_child(avatar_preview)
 	avatar_preview.come_closer()
-	var right := _column(5)
+	var right := Royal.column(5)
 	right.alignment = BoxContainer.ALIGNMENT_CENTER
 	stage.add_child(right)
 	garment_slot = GarmentSlot.new()
@@ -856,26 +855,26 @@ func _gear_slot(id: String) -> GearSlot:
 	return slot
 
 func _build_stats(parent: Control) -> void:
-	var plate := _plate(CELL, Vector4(13, 10, 13, 11))
+	var plate := Royal.plate(Royal.inset(Vector4(13, 10, 13, 11)))
 	plate.custom_minimum_size.x = 218
 	parent.add_child(plate)
-	var column := _column(5)
+	var column := Royal.column(5)
 	plate.add_child(column)
-	character_name = _label("", 20, BONE, true)
+	character_name = Royal.label("", 20, BONE, true)
 	character_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	column.add_child(character_name)
 	column.add_child(HSeparator.new())
 	for id: String in STAT_ROWS:
-		var row := _row(6)
+		var row := Royal.row(6)
 		column.add_child(row)
-		var title := _label(_t(STAT_ROWS[id][0], STAT_ROWS[id][1]), 14, DIM)
+		var title := Royal.label(_t(STAT_ROWS[id][0], STAT_ROWS[id][1]), 14, DIM)
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(title)
-		stat_values[id] = _label("", 15, BONE)
+		stat_values[id] = Royal.label("", 15, BONE)
 		row.add_child(stat_values[id])
-		stat_changes[id] = _label("", 14, BETTER)
+		stat_changes[id] = Royal.label("", 14, BETTER)
 		row.add_child(stat_changes[id])
-	stats_hint = _label("", 12, DIM)
+	stats_hint = Royal.label("", 12, DIM)
 	stats_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	stats_hint.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
 	column.add_child(stats_hint)
@@ -977,11 +976,11 @@ func _show_recipes(show: bool) -> void:
 	_refresh_preview()
 
 func _build_garden(parent: Control) -> void:
-	garden_panel = _plate(CELL, Vector4(12, 9, 12, 9))
+	garden_panel = Royal.plate(Royal.inset(Vector4(12, 9, 12, 9)))
 	parent.add_child(garden_panel)
-	var contents := _column(6)
+	var contents := Royal.column(6)
 	garden_panel.add_child(contents)
-	garden_status = _label("", 15, GOLD)
+	garden_status = Royal.label("", 15, GOLD)
 	contents.add_child(garden_status)
 	plant_herbs = _button(_t("Посеять травы · 1 семя", "Sow herbs · 1 seed"), true)
 	plant_herbs.pressed.connect(func() -> void: action_requested.emit("plant", ["herbs", station_id]))
@@ -995,40 +994,40 @@ func _build_garden(parent: Control) -> void:
 	garden_panel.hide()
 
 func _build_recipe(parent: Control, item: String, cost: Dictionary) -> void:
-	var card := _plate(CELL, Vector4(12, 9, 12, 9))
+	var card := Royal.plate(Royal.inset(Vector4(12, 9, 12, 9)))
 	recipe_cards[item] = card
 	parent.add_child(card)
-	var column := _column(6)
+	var column := Royal.column(6)
 	card.add_child(column)
-	var body := _row(9)
+	var body := Royal.row(9)
 	column.add_child(body)
 	var icon := _item_texture(item, Vector2(43, 43))
 	body.add_child(icon)
-	var details := _column(2)
+	var details := Royal.column(2)
 	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(details)
 	var result := _item_name(item)
 	var output_amount := PACK.output_amount(item)
 	if output_amount > 1:
 		result += " ×%d" % output_amount
-	details.add_child(_label(result, 17, BONE, true))
-	var use := _label(_item_use(item), 13, DIM)
+	details.add_child(Royal.label(result, 17, BONE, true))
+	var use := Royal.label(_item_use(item), 13, DIM)
 	use.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	details.add_child(use)
-	var bar := _row(6)
+	var bar := Royal.row(6)
 	column.add_child(bar)
-	var cost_bar := _row(10)
+	var cost_bar := Royal.row(10)
 	cost_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.add_child(cost_bar)
 	for ingredient in cost:
-		var amount := _row(3)
+		var amount := Royal.row(3)
 		amount.mouse_filter = Control.MOUSE_FILTER_PASS
 		amount.tooltip_text = _item_name(ingredient)
 		amount.add_child(_item_texture(ingredient, Vector2(19, 20)))
 		var quantity := str(cost[ingredient])
 		if ingredient == "log":
 			quantity = "%s × %s" % [quantity, _item_name(ingredient)]
-		amount.add_child(_label(quantity, 15, BONE))
+		amount.add_child(Royal.label(quantity, 15, BONE))
 		cost_bar.add_child(amount)
 	var button_text := _t("Создать", "Craft")
 	match item:
@@ -1154,25 +1153,6 @@ func _item_texture(item: String, minimum: Vector2) -> TextureRect:
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return icon
 
-func _pin(control: Control, anchor: Vector2, box: Rect2) -> void:
-	add_child(control)
-	control.anchor_left = anchor.x
-	control.anchor_right = anchor.x
-	control.anchor_top = anchor.y
-	control.anchor_bottom = anchor.y
-	control.offset_left = box.position.x
-	control.offset_top = box.position.y
-	control.offset_right = box.end.x
-	control.offset_bottom = box.end.y
-	if control is PanelContainer:
-		Royal.keep_fit(control)
-
-func _plate(fill: Color, padding: Vector4) -> PanelContainer:
-	var plate := PanelContainer.new()
-	var style: StyleBox = Royal.card(padding) if fill == INK else Royal.inset(padding)
-	plate.add_theme_stylebox_override("panel", style)
-	return plate
-
 func _button(title: String, accented: bool) -> Button:
 	var button := Button.new()
 	button.text = title
@@ -1181,28 +1161,6 @@ func _button(title: String, accented: bool) -> Button:
 	button.add_theme_font_size_override("font_size", 14)
 	Royal.button(button, accented)
 	return button
-
-func _label(value: String, font_size: int, tint: Color, display := false) -> Label:
-	var label := Label.new()
-	label.text = value
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", tint)
-	if display:
-		label.add_theme_font_override("font", display_font)
-	return label
-
-func _row(gap: int) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override("separation", gap)
-	return row
-
-func _column(gap: int) -> VBoxContainer:
-	var column := VBoxContainer.new()
-	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.add_theme_constant_override("separation", gap)
-	return column
 
 func _t(ru: String, en: String) -> String:
 	return ru if language == "ru" else en

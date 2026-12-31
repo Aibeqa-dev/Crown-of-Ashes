@@ -2,7 +2,6 @@ extends SceneTree
 
 const Network = preload("res://scripts/network_system.gd")
 const ClientScene = preload("res://Client.tscn")
-const Sim = preload("res://scripts/simulation.gd")
 const World = preload("res://scripts/world_system.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
 const Items = preload("res://scripts/inventory_system.gd")

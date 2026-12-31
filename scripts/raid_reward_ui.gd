@@ -39,11 +39,9 @@ func setup(language: String) -> void:
 	_toggle = Button.new()
 	_toggle.pressed.connect(_open_details)
 	_box.add_child(_toggle)
-	_body = PanelContainer.new()
-	_body.add_theme_stylebox_override("panel", Royal.card(Vector4(18, 14, 18, 14)))
+	_body = Royal.plate(Royal.card(Vector4(18, 14, 18, 14)))
 	_box.add_child(_body)
-	_cards = VBoxContainer.new()
-	_cards.add_theme_constant_override("separation", 6)
+	_cards = Royal.column(6, Control.MOUSE_FILTER_PASS)
 	_body.add_child(_cards)
 	hide()
 

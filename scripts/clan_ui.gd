@@ -21,21 +21,10 @@ var join_buttons: Dictionary[String, Button] = {}
 func setup(selected_language: String) -> void:
 	name = "ClanPanel"
 	language = selected_language
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_STOP
 	z_index = 11
 	theme = Royal.theme()
-	var shade := ColorRect.new()
-	shade.color = Color("12130fc8")
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(shade)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var center := CenterContainer.new()
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	frame_box = PanelContainer.new()
-	frame_box.add_theme_stylebox_override("panel", Royal.card(Vector4(24, 18, 24, 20)))
+	var center := Royal.cover(self, Color("12130fc8"))
+	frame_box = Royal.plate(Royal.card(Vector4(24, 18, 24, 20)))
 	center.add_child(frame_box)
 	_rebuild()
 	hide()
@@ -85,11 +74,11 @@ func _rebuild() -> void:
 		frame_box.remove_child(node)
 		node.queue_free()
 	join_buttons.clear()
-	contents = _column(12)
+	contents = Royal.column(12, Control.MOUSE_FILTER_PASS)
 	frame_box.add_child(contents)
 	var header := HBoxContainer.new()
 	contents.add_child(header)
-	var heading := _label(_t("Выберите клан", "Choose a clan") if clan.is_empty() else Clans.title(clan, language), 29, Royal.BONE)
+	var heading := Royal.label(_t("Выберите клан", "Choose a clan") if clan.is_empty() else Clans.title(clan, language), 29, Royal.BONE)
 	heading.add_theme_font_override("font", Royal.FACE)
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(heading)
@@ -104,29 +93,27 @@ func _rebuild() -> void:
 		Royal.close(close)
 	header.add_child(close)
 	if clan.is_empty():
-		contents.add_child(_label(_t("Клан один на всё поселение, сменить его потом нельзя. Враг у всех кланов общий: Серые Плащи.",
+		contents.add_child(Royal.label(_t("Клан один на всё поселение, сменить его потом нельзя. Враг у всех кланов общий: Серые Плащи.",
 			"The whole settlement shares one clan and cannot change it later. Every clan faces the same enemy: the Greycloaks."), 15, Royal.DIM))
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
+		var row := Royal.row(12, Control.MOUSE_FILTER_PASS)
 		contents.add_child(row)
 		for id: String in Clans.CLANS:
 			row.add_child(_clan_card(id, true))
 		return
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 18)
+	var row := Royal.row(18, Control.MOUSE_FILTER_PASS)
 	contents.add_child(row)
 	row.add_child(_clan_card(clan, false))
-	var side := _column(12)
+	var side := Royal.column(12, Control.MOUSE_FILTER_PASS)
 	side.custom_minimum_size.x = 330
 	row.add_child(side)
-	raid_line = _wrapped("", 16, Color("ffd0b5"))
+	raid_line = Royal.wrapped("", 16, Color("ffd0b5"))
 	side.add_child(raid_line)
 	side.add_child(HSeparator.new())
-	fighters_line = _wrapped("", 16, Royal.BONE)
+	fighters_line = Royal.wrapped("", 16, Royal.BONE)
 	side.add_child(fighters_line)
-	status = _wrapped("", 15, Royal.GOLD)
+	status = Royal.wrapped("", 15, Royal.GOLD)
 	side.add_child(status)
-	side.add_child(_wrapped(_t("Боец сам защищает поселение. В режиме стратегии его можно отправить на место правой кнопкой мыши.",
+	side.add_child(Royal.wrapped(_t("Боец сам защищает поселение. В режиме стратегии его можно отправить на место правой кнопкой мыши.",
 		"Fighters defend the settlement on their own. In strategy mode, right-click to send one to a place."), 14, Royal.DIM))
 
 func _clan_card(id: String, joinable: bool) -> Control:
@@ -135,23 +122,23 @@ func _clan_card(id: String, joinable: bool) -> Control:
 	var plate := PanelContainer.new()
 	plate.custom_minimum_size = Vector2(276, 0)
 	plate.add_theme_stylebox_override("panel", Royal.inset(Vector4(17, 16, 17, 16), Color(record.color.lightened(0.2), 0.8), 16.0))
-	var stack := _column(8)
+	var stack := Royal.column(8, Control.MOUSE_FILTER_PASS)
 	plate.add_child(stack)
 	stack.add_child(Royal.image("clan_" + str(record.crest), Vector2(84, 112)))
 	if joinable:
-		var title := _label(Clans.title(id, language), 22, record.color.lightened(0.45))
+		var title := Royal.label(Clans.title(id, language), 22, record.color.lightened(0.45))
 		title.add_theme_font_override("font", Royal.FACE)
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		stack.add_child(title)
-	var motto := _wrapped(str(Clans.text(record, "motto", language)), 14, Royal.DIM)
+	var motto := Royal.wrapped(str(Clans.text(record, "motto", language)), 14, Royal.DIM)
 	motto.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	stack.add_child(motto)
 	stack.add_child(HSeparator.new())
 	for perk: String in Clans.text(record, "perks", language):
-		stack.add_child(_wrapped("• " + perk, 15, Royal.BONE))
+		stack.add_child(Royal.wrapped("• " + perk, 15, Royal.BONE))
 	stack.add_child(HSeparator.new())
-	stack.add_child(_wrapped(_t("Боец: ", "Fighter: ") + Clans.fighter_title(id, language), 15, Royal.GOLD))
-	stack.add_child(_wrapped(str(Clans.text(fighter, "about", language)), 14, Royal.DIM))
+	stack.add_child(Royal.wrapped(_t("Боец: ", "Fighter: ") + Clans.fighter_title(id, language), 15, Royal.GOLD))
+	stack.add_child(Royal.wrapped(str(Clans.text(fighter, "about", language)), 14, Royal.DIM))
 	if joinable:
 		var gap := Control.new()
 		gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -165,24 +152,6 @@ func _clan_card(id: String, joinable: bool) -> Control:
 		stack.add_child(join)
 		join_buttons[id] = join
 	return plate
-
-func _wrapped(value: String, font_size: int, tint: Color) -> Label:
-	var label := _label(value, font_size, tint)
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	return label
-
-func _label(value: String, font_size: int, tint: Color) -> Label:
-	var label := Label.new()
-	label.text = value
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", tint)
-	return label
-
-func _column(gap: int) -> VBoxContainer:
-	var stack := VBoxContainer.new()
-	stack.add_theme_constant_override("separation", gap)
-	return stack
 
 func _t(ru: String, en: String) -> String:
 	return ru if language == "ru" else en

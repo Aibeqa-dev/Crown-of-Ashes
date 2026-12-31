@@ -104,12 +104,11 @@ func setup(initial_language: String, defaults: Dictionary = {}) -> void:
 	for id: String in CHOICES:
 		_picked[id] = int(initial[id])
 	add_theme_stylebox_override("panel", Royal.card(Vector4(28, 20, 28, 22)))
-	var stack := VBoxContainer.new()
-	stack.add_theme_constant_override("separation", 12)
+	var stack := Royal.column(12, Control.MOUSE_FILTER_PASS)
 	add_child(stack)
 	var top := HBoxContainer.new()
 	stack.add_child(top)
-	var heading := _label(31, IVORY)
+	var heading := Royal.label("", 31, IVORY)
 	heading.add_theme_font_override("font", Royal.FACE)
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_labels.editor = heading
@@ -123,8 +122,7 @@ func setup(initial_language: String, defaults: Dictionary = {}) -> void:
 	top.add_child(random_button)
 	stack.add_child(HSeparator.new())
 
-	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 24)
+	var columns := Royal.row(24, Control.MOUSE_FILTER_PASS)
 	stack.add_child(columns)
 	columns.add_child(_stage())
 	var form := VBoxContainer.new()
@@ -162,16 +160,15 @@ func setup(initial_language: String, defaults: Dictionary = {}) -> void:
 	Royal.symbol(listen_button, "sound")
 	listen_button.pressed.connect(speak)
 	speech.add_child(listen_button)
-	_voice_hint = _label(14, DIM)
+	_voice_hint = Royal.label("", 14, DIM)
 	_voice_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	speech.add_child(_voice_hint)
 
-	error_label = _label(14, Color("#f0ae8b"))
+	error_label = Royal.label("", 14, Color("#f0ae8b"))
 	error_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	error_label.custom_minimum_size.y = 19
 	stack.add_child(error_label)
-	var buttons := HBoxContainer.new()
-	buttons.add_theme_constant_override("separation", 9)
+	var buttons := Royal.row(9, Control.MOUSE_FILTER_PASS)
 	stack.add_child(buttons)
 	back_button = Button.new()
 	back_button.custom_minimum_size = Vector2(150, 44)
@@ -332,8 +329,7 @@ func _refresh_texts() -> void:
 		_labels[id].text = title
 
 func _stage() -> Control:
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 8)
+	var column := Royal.column(8, Control.MOUSE_FILTER_PASS)
 	var frame := PanelContainer.new()
 	frame.custom_minimum_size = Vector2(430, 540)
 	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -358,8 +354,7 @@ func _stage() -> Control:
 		preview.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		frame.add_child(preview)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
+	var row := Royal.row(8, Control.MOUSE_FILTER_PASS)
 	column.add_child(row)
 	for close in 2:
 		var button := _chip()
@@ -367,7 +362,7 @@ func _stage() -> Control:
 		button.pressed.connect(_look.bind(float(close)))
 		row.add_child(button)
 		_views.append(button)
-	_hint = _label(13, DIM)
+	_hint = Royal.label("", 13, DIM)
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(_hint)
 	return column
@@ -390,8 +385,7 @@ func _evening() -> Texture2D:
 	return light
 
 func _build_tabs(parent: Control) -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
+	var row := Royal.row(8, Control.MOUSE_FILTER_PASS)
 	parent.add_child(row)
 	for id: String in TABS:
 		var button := _chip()
@@ -402,8 +396,7 @@ func _build_tabs(parent: Control) -> void:
 		_tabs[id] = button
 
 func _page(parent: Control, id: String) -> VBoxContainer:
-	var page := VBoxContainer.new()
-	page.add_theme_constant_override("separation", 8)
+	var page := Royal.column(8, Control.MOUSE_FILTER_PASS)
 	# The window keeps its size when the player goes from one tab to another.
 	page.custom_minimum_size.y = 452
 	parent.add_child(page)
@@ -411,14 +404,13 @@ func _page(parent: Control, id: String) -> VBoxContainer:
 	return page
 
 func _caption(parent: Control, id: String) -> void:
-	var caption := _label(14, DIM)
+	var caption := Royal.label("", 14, DIM)
 	parent.add_child(caption)
 	_labels[id] = caption
 
 ## A row of swatches, or words in the given number of columns.
 func _choice(parent: Control, id: String, columns := 0) -> Control:
-	var block := VBoxContainer.new()
-	block.add_theme_constant_override("separation", 5)
+	var block := Royal.column(5, Control.MOUSE_FILTER_PASS)
 	parent.add_child(block)
 	_caption(block, id)
 	var grid: Container
@@ -428,8 +420,7 @@ func _choice(parent: Control, id: String, columns := 0) -> Control:
 		grid.add_theme_constant_override("h_separation", 7)
 		grid.add_theme_constant_override("v_separation", 7)
 	else:
-		grid = HBoxContainer.new()
-		grid.add_theme_constant_override("separation", 10)
+		grid = Royal.row(10, Control.MOUSE_FILTER_PASS)
 	block.add_child(grid)
 	var buttons: Array[Button] = []
 	for index in CHOICES[id].size():
@@ -444,8 +435,7 @@ func _choice(parent: Control, id: String, columns := 0) -> Control:
 	return block
 
 func _slider(parent: Control, id: String, value: int) -> HSlider:
-	var block := VBoxContainer.new()
-	block.add_theme_constant_override("separation", 0)
+	var block := Royal.column(0, Control.MOUSE_FILTER_PASS)
 	parent.add_child(block)
 	_caption(block, id)
 	var slider := HSlider.new()
@@ -458,7 +448,7 @@ func _slider(parent: Control, id: String, value: int) -> HSlider:
 	block.add_child(slider)
 	var row := HBoxContainer.new()
 	block.add_child(row)
-	var ends: Array[Label] = [_label(12, DIM), _label(12, DIM)]
+	var ends: Array[Label] = [Royal.label("", 12, DIM), Royal.label("", 12, DIM)]
 	ends[0].size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(ends[0])
 	row.add_child(ends[1])
@@ -490,10 +480,3 @@ static func _swatch(color: Color) -> Button:
 
 func _t(ru: String, en: String) -> String:
 	return ru if language == "ru" else en
-
-static func _label(size: int, color: Color) -> Label:
-	var result := Label.new()
-	result.add_theme_font_size_override("font_size", size)
-	result.add_theme_color_override("font_color", color)
-	result.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return result

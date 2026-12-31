@@ -11,7 +11,6 @@ const KeyCap = preload("res://scripts/key_cap.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
 const Items = preload("res://scripts/inventory_system.gd")
 const Inventory = preload("res://scripts/inventory_ui.gd")
-const Economy = preload("res://scripts/economy_catalog.gd")
 const Prologue = preload("res://scripts/prologue.gd")
 const PROGRESS := "user://tutorial.cfg"
 const SECTION := "heroes"
@@ -64,20 +63,18 @@ func setup(game: Node, language: String) -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	theme = Royal.theme()
-	_card = PanelContainer.new()
-	_card.add_theme_stylebox_override("panel", Royal.card(Vector4(18, 13, 18, 15), 15.0))
+	_card = Royal.plate(Royal.card(Vector4(18, 13, 18, 15), 15.0))
 	add_child(_card)
-	var stack := VBoxContainer.new()
-	stack.add_theme_constant_override("separation", 7)
+	var stack := Royal.column(7, Control.MOUSE_FILTER_PASS)
 	_card.add_child(stack)
 	var top := HBoxContainer.new()
 	stack.add_child(top)
-	_heading = Frame.label("", 19, Royal.GOLD)
+	_heading = Royal.label("", 19, Royal.GOLD)
 	_heading.add_theme_font_override("font", Royal.FACE)
 	_heading.size_flags_horizontal = SIZE_EXPAND_FILL
 	_heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	top.add_child(_heading)
-	_counter = Frame.label("", 14, Royal.DIM)
+	_counter = Royal.label("", 14, Royal.DIM)
 	_counter.size_flags_vertical = SIZE_SHRINK_CENTER
 	top.add_child(_counter)
 	_bar = ProgressBar.new()
@@ -90,10 +87,9 @@ func setup(game: Node, language: String) -> void:
 	_lines.add_theme_constant_override("v_separation", 1)
 	_lines.mouse_filter = MOUSE_FILTER_IGNORE
 	stack.add_child(_lines)
-	_amount = Frame.label("", 16, DONE)
+	_amount = Royal.label("", 16, DONE)
 	stack.add_child(_amount)
-	_buttons = HBoxContainer.new()
-	_buttons.add_theme_constant_override("separation", 8)
+	_buttons = Royal.row(8, Control.MOUSE_FILTER_PASS)
 	stack.add_child(_buttons)
 	_next = Frame.primary_button(32)
 	_skip = Frame.button("", 32)
@@ -478,7 +474,7 @@ func _write(text: String) -> void:
 			_lines.add_child(cap)
 			word = tail
 		if not word.is_empty():
-			var label := Frame.label(word, 16, Royal.BONE)
+			var label := Royal.label(word, 16, Royal.BONE)
 			label.size_flags_vertical = SIZE_SHRINK_CENTER
 			_lines.add_child(label)
 

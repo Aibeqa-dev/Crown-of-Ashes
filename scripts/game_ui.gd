@@ -643,7 +643,6 @@ class TerrainMap extends Control:
 		fog_material.set_shader_parameter("fog_size", Vector2(fog.bounds.size))
 
 var language := "ru"
-var display_font := Royal.FACE
 var resource_plate: PanelContainer
 var vitals: VBoxContainer
 var need_values: Dictionary[String, Label] = {}
@@ -738,23 +737,23 @@ func setup(selected_language: String) -> void:
 	_build_panels()
 	_build_preview_info()
 	starter_tip = _plate(INK, EDGE, Vector4(16, 11, 16, 12))
-	_pin(starter_tip, 0, 0, Rect2(20, 86, 360, STARTER_TIP_HEIGHT))
-	var quest := _row(13)
+	Royal.pin(self, starter_tip, Vector2(0, 0), Rect2(20, 86, 360, STARTER_TIP_HEIGHT))
+	var quest := Royal.row(13)
 	starter_tip.add_child(quest)
 	quest.add_child(Royal.image("standard",Vector2(42,57)))
-	var task := _column(2)
+	var task := Royal.column(2)
 	task.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	quest.add_child(task)
-	tip_heading = _label("",15,GOLD,true)
+	tip_heading = Royal.label("",15,GOLD,true)
 	task.add_child(tip_heading)
-	starter_label = _label("", 15, BONE)
+	starter_label = Royal.label("", 15, BONE)
 	starter_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	task.add_child(starter_label)
 	starter_tip.hide()
 	toast = _plate(INK, EDGE, Vector4(18, 9, 18, 9))
 	toast.z_index = 10
-	_pin(toast, 0.5, 1.0, Rect2(-254, -184, 508, 49))
-	toast_label = _label("", 15, BONE)
+	Royal.pin(self, toast, Vector2(0.5, 1.0), Rect2(-254, -184, 508, 49))
+	toast_label = Royal.label("", 15, BONE)
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	toast.add_child(toast_label)
@@ -1062,7 +1061,7 @@ func _set_shortcut(button: Button, caption: String, action: String, fallback: St
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	var badge := button.get_node_or_null("Shortcut") as Label
 	if badge == null:
-		badge = _label("",12,GOLD)
+		badge = Royal.label("",12,GOLD)
 		badge.name = "Shortcut"
 		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -1126,50 +1125,46 @@ func _layout_panels() -> void:
 
 func _build_header() -> void:
 	resource_plate = _plate(INK, EDGE, Vector4(22, 7, 22, 7))
-	_pin(resource_plate, 0.5, 0, Rect2(-234, 20, 468, 54))
-	var resources := _row(10)
+	Royal.pin(self, resource_plate, Vector2(0.5, 0), Rect2(-234, 20, 468, 54))
+	var resources := Royal.row(10)
 	resource_plate.add_child(resources)
 	resources.add_child(Royal.image("wood", Vector2(34, 34)))
-	timber = _label("", 15, BONE,true)
+	timber = Royal.label("", 15, BONE,true)
 	timber.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	resources.add_child(timber)
 	var line := VSeparator.new()
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	resources.add_child(line)
 	resources.add_child(Royal.image("stone", Vector2(34, 34)))
-	stone = _label("", 15, BONE,true)
+	stone = Royal.label("", 15, BONE,true)
 	stone.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	resources.add_child(stone)
 	raid_badge = _plate(Color("4a2119f0"), Color("d4795c99"), Vector4(14, 5, 14, 5))
-	_pin(raid_badge, 0.5, 0, Rect2(-174, 82, 348, 32))
+	Royal.pin(self, raid_badge, Vector2(0.5, 0), Rect2(-174, 82, 348, 32))
 	# Engines make the line longer, so it grows to both sides.
 	raid_badge.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	raid_count = _label("", 16, Color("ffd0b5"))
+	raid_count = Royal.label("", 16, Color("ffd0b5"))
 	raid_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	raid_badge.add_child(raid_count)
 	raid_badge.hide()
 	raid_alarm = _plate(Color("5a1a14f2"), Color("f0805c"), Vector4(26, 6, 26, 9))
-	_pin(raid_alarm, 0.5, 0, Rect2(-200, 82, 400, 70))
+	Royal.pin(self, raid_alarm, Vector2(0.5, 0), Rect2(-200, 82, 400, 70))
 	raid_alarm.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	var alarm_lines := VBoxContainer.new()
-	alarm_lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	alarm_lines.add_theme_constant_override("separation", 0)
+	var alarm_lines := Royal.column(0)
 	raid_alarm.add_child(alarm_lines)
-	var alarm_title := _label(_t("СЕРЫЕ ПЛАЩИ БЛИЗКО", "GREYCLOAKS APPROACH"), 25, Color("ffd7a8"), true)
+	var alarm_title := Royal.label(_t("СЕРЫЕ ПЛАЩИ БЛИЗКО", "GREYCLOAKS APPROACH"), 25, Color("ffd7a8"), true)
 	alarm_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	alarm_lines.add_child(alarm_title)
-	raid_alarm_time = _label("", 16, Color("ffd0b5"))
+	raid_alarm_time = Royal.label("", 16, Color("ffd0b5"))
 	raid_alarm_time.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	alarm_lines.add_child(raid_alarm_time)
 	raid_alarm.hide()
 	for index in 2:
 		var holder := _plate(Color("2a1613eb"), Color("d4925499"), Vector4(18, 6, 18, 11))
-		_pin(holder, 0.5, 0, Rect2(-230, 120 + index * 62, 460, 56))
-		var lines := VBoxContainer.new()
-		lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		lines.add_theme_constant_override("separation", 5)
+		Royal.pin(self, holder, Vector2(0.5, 0), Rect2(-230, 120 + index * 62, 460, 56))
+		var lines := Royal.column(5)
 		holder.add_child(lines)
-		var title := _label("", 18, Color("ffc56b"), true)
+		var title := Royal.label("", 18, Color("ffc56b"), true)
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lines.add_child(title)
 		var health := _bar(Color("c23a24"))
@@ -1179,41 +1174,41 @@ func _build_header() -> void:
 		boss_plates.append({"plate": holder, "title": title, "health": health})
 
 	var clock := _plate(INK, EDGE, Vector4(13, 7, 13, 7))
-	_pin(clock, 1, 0, Rect2(-299, 20, 160, 54))
-	world_time = _label("", 15, BONE)
+	Royal.pin(self, clock, Vector2(1, 0), Rect2(-299, 20, 160, 54))
+	world_time = Royal.label("", 15, BONE)
 	world_time.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var time_row := _row(7)
+	var time_row := Royal.row(7)
 	time_row.add_child(Royal.image("clock", Vector2(18, 18)))
 	time_row.add_child(world_time)
 	clock.add_child(time_row)
 	season_plate = SeasonUI.new()
 	season_plate.setup(language)
-	_pin(season_plate, 1, 0, Rect2(-299, 82, 279, 42))
+	Royal.pin(self, season_plate, Vector2(1, 0), Rect2(-299, 82, 279, 42))
 	var pause := _button(_t("Меню", "Menu"), "pause_menu", "")
 	pause.name = "Menu"
 	Royal.faces(pause, "plain", Vector4(13, 4, 13, 4), 16.0)
 	_set_shortcut(pause, pause.text, "pause", "Esc")
-	_pin(pause, 1, 0, Rect2(-127, 20, 107, 54))
+	Royal.pin(self, pause, Vector2(1, 0), Rect2(-127, 20, 107, 54))
 
 ## Warmth of the hero, the sky above and the wind, in the upper left corner.
 func _build_weather() -> void:
 	weather_plate = _plate(INK, EDGE, Vector4(16, 8, 16, 8))
 	weather_plate.custom_minimum_size.x = 236
 	# The wind moves aside when a long name of the weather makes its neighbour wider.
-	var sky := _row(8)
-	_pin(sky, 0, 0, Rect2(20, 20, 0, 54))
+	var sky := Royal.row(8)
+	Royal.pin(self, sky, Vector2(0, 0), Rect2(20, 20, 0, 54))
 	sky.add_child(weather_plate)
-	var row := _row(7)
+	var row := Royal.row(7)
 	weather_plate.add_child(row)
 	row.add_child(Royal.image("warmth", Vector2(22, 22)))
-	warmth_value = _label("", 16, BONE)
+	warmth_value = Royal.label("", 16, BONE)
 	row.add_child(warmth_value)
 	var gap := Control.new()
 	gap.custom_minimum_size.x = 8
 	row.add_child(gap)
 	weather_icon = Royal.image("weather_clear", Vector2(24, 24))
 	row.add_child(weather_icon)
-	weather_value = _label("", 16, BONE)
+	weather_value = Royal.label("", 16, BONE)
 	row.add_child(weather_value)
 	wind_plate = WindUI.new()
 	wind_plate.setup(language)
@@ -1238,11 +1233,11 @@ func _show_need(label: Label, amount: int, limit: float) -> void:
 ## Only bars: health, stamina and, for a moment after a gain, experience above them.
 ## The needs of the hero stand below as icons with numbers.
 func _build_vitals() -> void:
-	vitals = _column(7)
-	_pin(vitals, 0, 1, Rect2(20, -103, 270, 79))
+	vitals = Royal.column(7)
+	Royal.pin(self, vitals, Vector2(0, 1), Rect2(20, -103, 270, 79))
 	skill_bar = SkillBar.new()
 	skill_bar.setup()
-	_pin(skill_bar, 0, 1, Rect2(20, -177, 184, 56))
+	Royal.pin(self, skill_bar, Vector2(0, 1), Rect2(20, -177, 184, 56))
 	xp_bar = _bar(Color("cf9d43"))
 	xp_bar.custom_minimum_size.y = 6
 	xp_bar.modulate.a = 0.0
@@ -1252,11 +1247,11 @@ func _build_vitals() -> void:
 		vitals.add_child(bar)
 	for bar: ProgressBar in [health_bar, stamina_bar]:
 		bar.custom_minimum_size.y = 14
-	var row := _row(6)
+	var row := Royal.row(6)
 	vitals.add_child(row)
 	for id: String in ["hygiene", "food", "morale"]:
 		row.add_child(Royal.image(id, Vector2(20, 20)))
-		var amount := _label("", 15, BONE)
+		var amount := Royal.label("", 15, BONE)
 		amount.custom_minimum_size.x = 44
 		amount.add_theme_color_override("font_outline_color", Color("120f0ee0"))
 		amount.add_theme_constant_override("outline_size", 5)
@@ -1273,8 +1268,8 @@ func _build_minimap() -> void:
 	minimap_frame = PanelContainer.new()
 	minimap_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	minimap_frame.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	_pin(minimap_frame, 1, 1, Rect2(-228, -260, 208, 236))
-	var stack := _column(6)
+	Royal.pin(self, minimap_frame, Vector2(1, 1), Rect2(-228, -260, 208, 236))
+	var stack := Royal.column(6)
 	minimap_frame.add_child(stack)
 	mini_map = TerrainMap.new()
 	mini_map.language = language
@@ -1292,21 +1287,21 @@ func _build_minimap() -> void:
 			if event.pressed:
 				ui_action.emit("panel", "map"))
 	stack.add_child(lens)
-	coords = _label("", 13, BONE)
+	coords = Royal.label("", 13, BONE)
 	coords.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	coords.add_theme_stylebox_override("normal", Royal.flat(Color("1b1715e6"), Color("c39f6966"), 1, Vector4(11, 1, 11, 1), 11))
 	stack.add_child(coords)
 
 func _build_needs_alerts() -> void:
-	needs_alerts_dock = _column(0)
+	needs_alerts_dock = Royal.column(0)
 	needs_alerts_dock.alignment = BoxContainer.ALIGNMENT_END
-	_pin(needs_alerts_dock, 1, 1, Rect2(-242, -486, 222, 220))
+	Royal.pin(self, needs_alerts_dock, Vector2(1, 1), Rect2(-242, -486, 222, 220))
 	needs_alerts_plate = _plate(INK, EDGE, Vector4(12, 8, 12, 8))
 	needs_alerts_dock.add_child(needs_alerts_plate)
-	needs_alerts = _column(3)
+	needs_alerts = Royal.column(3)
 	needs_alerts_plate.add_child(needs_alerts)
 	for _alert in NEED_ALERTS:
-		var row := _label("", 14, GOLD)
+		var row := Royal.label("", 14, GOLD)
 		row.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		needs_alerts.add_child(row)
 		row.hide()
@@ -1314,14 +1309,14 @@ func _build_needs_alerts() -> void:
 
 func _build_panels() -> void:
 	var building := _menu("build", _t("Строительство", "Construction"), Rect2(20, 40, 413, 0))
-	placement_hint = _label("", 14, DIM)
+	placement_hint = Royal.label("", 14, DIM)
 	placement_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	building.add_child(placement_hint)
 	demolish_option = _button("", "demolish", "")
 	demolish_option.tooltip_text = _t("Наведите мышь на постройку и щёлкните левой кнопкой. Недострой возвращает все материалы, готовая постройка половину.",
 		"Point at a building and click. An unfinished site returns all materials, a finished building returns half.")
 	building.add_child(demolish_option)
-	var tabs := _row(5)
+	var tabs := Royal.row(5)
 	tabs.mouse_filter = Control.MOUSE_FILTER_STOP
 	tabs.gui_input.connect(_turn_build_tab)
 	building.add_child(tabs)
@@ -1331,7 +1326,7 @@ func _build_panels() -> void:
 	scroll.follow_focus = true
 	building.add_child(scroll)
 	build_scroll = scroll
-	var list := _column(7)
+	var list := Royal.column(7)
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(list)
 	list.minimum_size_changed.connect(_fit_build_list)
@@ -1354,15 +1349,15 @@ func _build_panels() -> void:
 		tab.pressed.connect(open_build_tab.bind(category))
 		tabs.add_child(tab)
 		build_tabs[category] = tab
-		var section := _column(7)
+		var section := Royal.column(7)
 		list.add_child(section)
 		build_category_sections[category] = section
-		section.add_child(_label(_t(names[0], names[1]), 17, GOLD, true))
+		section.add_child(Royal.label(_t(names[0], names[1]), 17, GOLD, true))
 		for kind: String in ordered:
 			var definition: Resource = Economy.BUILDINGS[kind]
 			if definition.category != category or definition.function_id == "fence_upgrade":
 				continue
-			var block := _column(2)
+			var block := Royal.column(2)
 			section.add_child(block)
 			build_rows[kind] = block
 			var option := _button(_building_name(kind), "select_build", kind)
@@ -1380,7 +1375,7 @@ func _build_panels() -> void:
 			block.add_child(price)
 			build_costs[kind] = {}
 			for item: String in definition.cost():
-				var pair := _row(6)
+				var pair := Royal.row(6)
 				pair.mouse_filter = Control.MOUSE_FILTER_STOP
 				pair.tooltip_text = InventoryUI.item_name(item,language)
 				var icon := TextureRect.new()
@@ -1391,28 +1386,28 @@ func _build_panels() -> void:
 				icon.custom_minimum_size = Vector2(25,26)
 				icon.modulate = Color(1.32,1.32,1.32)
 				pair.add_child(icon)
-				var cost := _label("",14,DIM)
+				var cost := Royal.label("",14,DIM)
 				pair.add_child(cost)
 				price.add_child(pair)
 				build_costs[kind][item] = cost
 	var village := _menu("settlement", _t("Поселение", "Settlement"), Rect2(20, 40, 413, 0))
-	settled_name = _label(_t("Поселение не основано", "No settlement founded"), 20, GOLD, true)
+	settled_name = Royal.label(_t("Поселение не основано", "No settlement founded"), 20, GOLD, true)
 	settled_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	village.add_child(settled_name)
 	clan_option = _button("", "panel", "clan")
 	clan_option.add_theme_constant_override("icon_max_width", 20)
 	village.add_child(clan_option)
-	founding_hint = _label("", 14, DIM)
+	founding_hint = Royal.label("", 14, DIM)
 	founding_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	village.add_child(founding_hint)
-	founding_cost = _label("", 15, BONE)
+	founding_cost = Royal.label("", 15, BONE)
 	village.add_child(founding_cost)
 	found_option = _button(_t("Разместить вечевой двор", "Place the council yard"), "select_build", "settlement_center")
 	Royal.button(found_option, true)
 	village.add_child(found_option)
-	settlement_controls = _column(10)
+	settlement_controls = Royal.column(10)
 	village.add_child(settlement_controls)
-	settlement_status = _label("", 15, DIM)
+	settlement_status = Royal.label("", 15, DIM)
 	settlement_controls.add_child(settlement_status)
 	rescue_option = _button(_t("Найти пленных на карте", "Find captives on the map"), "panel", "map")
 	rescue_option.tooltip_text = _t("Освободите человека в лагере Серых Плащей. Новый пленный появляется раз в 4 дня и знает ремесло. Ему нужна свободная изба.", "Free the person in a Greycloak camp. A new captive with a craft appears every 4 days and needs a spare cottage.")
@@ -1421,28 +1416,28 @@ func _build_panels() -> void:
 	ledger_option.tooltip_text = _t("Книга находится у алтаря на вечевом дворе.", "The ledger is at the village altar.")
 	settlement_controls.add_child(ledger_option)
 	settlement_controls.add_child(HSeparator.new())
-	settlement_stock = _label("", 15, BONE)
+	settlement_stock = Royal.label("", 15, BONE)
 	settlement_controls.add_child(settlement_stock)
-	settlement_winter = _label("", 15, BONE)
+	settlement_winter = Royal.label("", 15, BONE)
 	settlement_winter.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	settlement_controls.add_child(settlement_winter)
 	open_storage_button = _button(_t("Открыть хранилище", "Open storage"), "open_storage", "")
 	settlement_controls.add_child(open_storage_button)
-	settlement_controls.add_child(_label(_t("Подойдите ко входу в амбар или своего дома.", "Approach the entrance of a storehouse or your house."), 14, DIM))
+	settlement_controls.add_child(Royal.label(_t("Подойдите ко входу в амбар или своего дома.", "Approach the entrance of a storehouse or your house."), 14, DIM))
 
 	interaction_panel = _menu("building_use", _t("Постройка", "Building"), Rect2(20, 40, 413, 0))
-	interaction_title = _label("", 21, GOLD, true)
+	interaction_title = Royal.label("", 21, GOLD, true)
 	interaction_panel.add_child(interaction_title)
-	interaction_status = _label("", 14, BONE)
+	interaction_status = Royal.label("", 14, BONE)
 	interaction_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	interaction_panel.add_child(interaction_status)
-	interaction_actions = _column(7)
+	interaction_actions = Royal.column(7)
 	interaction_panel.add_child(interaction_actions)
 
 	var chart := _menu("map", _t("Карта региона", "Regional map"), Rect2(-450, 82, 900, 778), true)
-	var summary_row := _row(6)
+	var summary_row := Royal.row(6)
 	chart.add_child(summary_row)
-	map_summary = _label("", 15, DIM)
+	map_summary = Royal.label("", 15, DIM)
 	map_summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	summary_row.add_child(map_summary)
 	for step: Array in [["−", 1.0 / TerrainMap.CLICK_ZOOM, _t("Отдалить", "Zoom out")], ["+", TerrainMap.CLICK_ZOOM, _t("Приблизить", "Zoom in")]]:
@@ -1463,7 +1458,7 @@ func _build_panels() -> void:
 	lens.custom_minimum_size = Vector2(450, 100)
 	lens.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lens.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var sheet := _row(14)
+	var sheet := Royal.row(14)
 	sheet.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	chart.add_child(sheet)
 	sheet.add_child(lens)
@@ -1473,35 +1468,35 @@ func _build_panels() -> void:
 	legend_scroll.custom_minimum_size.x = 370
 	legend_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	sheet.add_child(legend_scroll)
-	var legend := _row(10)
+	var legend := Royal.row(10)
 	legend.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	legend_scroll.add_child(legend)
 	for part: Array in Marks.legend(language, get_theme_default_font()):
-		var column := _column(4)
+		var column := Royal.column(4)
 		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		legend.add_child(column)
 		for entry: Array in part:
-			var line := _row(6)
+			var line := Royal.row(6)
 			column.add_child(line)
 			for painter: Callable in entry[0]:
 				line.add_child(Marks.Sample.new(painter))
-			var name_label := _label(entry[1], 14, BONE)
+			var name_label := Royal.label(entry[1], 14, BONE)
 			name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			line.add_child(name_label)
-	chart.add_child(_label(_t("Щелчок или колесо — ближе · Правая кнопка — дальше · Зажмите и ведите — сдвинуть",
+	chart.add_child(Royal.label(_t("Щелчок или колесо — ближе · Правая кнопка — дальше · Зажмите и ведите — сдвинуть",
 		"Click or wheel — closer · Right click — farther · Hold and drag — move"), 14, DIM))
 
 func _build_preview_info() -> void:
 	preview_info = _plate(INK, EDGE, Vector4(14, 10, 14, 10))
 	preview_info.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_pin(preview_info, 0.5, 1.0, Rect2(-278, -245, 556, 110))
-	var stack := _column(4)
+	Royal.pin(self, preview_info, Vector2(0.5, 1.0), Rect2(-278, -245, 556, 110))
+	var stack := Royal.column(4)
 	preview_info.add_child(stack)
-	preview_title = _label("", 20, GOLD, true)
-	preview_cost = _label("", 15, BONE)
-	preview_status = _label("", 15, BONE)
+	preview_title = Royal.label("", 20, GOLD, true)
+	preview_cost = Royal.label("", 15, BONE)
+	preview_status = Royal.label("", 15, BONE)
 	for line in [preview_title, preview_cost, preview_status]:
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		stack.add_child(line)
@@ -1568,13 +1563,13 @@ func update_interaction(kind: String, detail: String, actions: Array, title := "
 func _menu(key: String, title: String, box: Rect2, centered := false) -> VBoxContainer:
 	var pane := _plate(INK, EDGE, Vector4(20, 16, 20, 18))
 	pane.mouse_filter = Control.MOUSE_FILTER_STOP
-	_pin(pane, 0.5 if centered else 0.0, 0.0, box)
-	var contents := _column(10)
+	Royal.pin(self, pane, Vector2(0.5 if centered else 0.0, 0.0), box)
+	var contents := Royal.column(10)
 	pane.add_child(contents)
-	var heading := _row(13)
+	var heading := Royal.row(13)
 	contents.add_child(heading)
 	heading.add_child(Royal.image("build" if key=="building_use" else key,Vector2(25,25)))
-	var caption := _label(title, 24, BONE, true)
+	var caption := Royal.label(title, 24, BONE, true)
 	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.add_child(caption)
 	var close := _button("", "panel", "")
@@ -1586,41 +1581,6 @@ func _menu(key: String, title: String, box: Rect2, centered := false) -> VBoxCon
 	panel_views[key] = pane
 	pane.hide()
 	return contents
-
-func _pin(control: Control, horizontal: float, vertical: float, box: Rect2) -> void:
-	add_child(control)
-	control.anchor_left = horizontal
-	control.anchor_right = horizontal
-	control.anchor_top = vertical
-	control.anchor_bottom = vertical
-	control.offset_left = box.position.x
-	control.offset_top = box.position.y
-	control.offset_right = box.end.x
-	control.offset_bottom = box.end.y
-	if control is PanelContainer:
-		Royal.keep_fit(control)
-
-func _row(gap: int) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override("separation", gap)
-	return row
-
-func _column(gap: int) -> VBoxContainer:
-	var stack := VBoxContainer.new()
-	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	stack.add_theme_constant_override("separation", gap)
-	return stack
-
-func _label(value: String, font_size: int, tint: Color, display := false) -> Label:
-	var label := Label.new()
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.text = value
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", tint)
-	if display:
-		label.add_theme_font_override("font", display_font)
-	return label
 
 ## How many barbarians are left and how whole their engines are.
 func _refresh_raid(raid: Dictionary) -> void:

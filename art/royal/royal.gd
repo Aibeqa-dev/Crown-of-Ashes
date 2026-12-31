@@ -268,3 +268,65 @@ static func theme() -> Theme:
 	t.set_stylebox("embedded_unfocused_border","Window",border)
 	t.set_color("title_color","Window",BONE)
 	return t
+
+## The parts that every window is built from.
+static func label(text: String, size: int, tint: Color, display := false) -> Label:
+	var made := Label.new()
+	made.text = text
+	made.add_theme_font_size_override("font_size", size)
+	made.add_theme_color_override("font_color", tint)
+	if display:
+		made.add_theme_font_override("font", FACE)
+	return made
+
+static func wrapped(text: String, size: int, tint: Color) -> Label:
+	var made := label(text, size, tint)
+	made.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return made
+
+## Over the world a row and a column let the mouse through to it. Inside a window they may pass it on instead.
+static func row(gap: int, filter := Control.MOUSE_FILTER_IGNORE) -> HBoxContainer:
+	var made := HBoxContainer.new()
+	made.mouse_filter = filter
+	made.add_theme_constant_override("separation", gap)
+	return made
+
+static func column(gap: int, filter := Control.MOUSE_FILTER_IGNORE) -> VBoxContainer:
+	var made := VBoxContainer.new()
+	made.mouse_filter = filter
+	made.add_theme_constant_override("separation", gap)
+	return made
+
+static func plate(style: StyleBox) -> PanelContainer:
+	var made := PanelContainer.new()
+	made.add_theme_stylebox_override("panel", style)
+	return made
+
+## Fills the screen with a window that darkens the game and takes the mouse. What goes into the result stands in the middle.
+static func cover(window: Control, tint: Color) -> CenterContainer:
+	window.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	window.mouse_filter = Control.MOUSE_FILTER_STOP
+	var shade := ColorRect.new()
+	shade.color = tint
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	window.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	window.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return center
+
+## Holds a control at a point of the window's edge or middle, and `box` is counted from there.
+static func pin(window: Control, control: Control, anchor: Vector2, box: Rect2) -> void:
+	window.add_child(control)
+	control.anchor_left = anchor.x
+	control.anchor_right = anchor.x
+	control.anchor_top = anchor.y
+	control.anchor_bottom = anchor.y
+	control.offset_left = box.position.x
+	control.offset_top = box.position.y
+	control.offset_right = box.end.x
+	control.offset_bottom = box.end.y
+	if control is PanelContainer:
+		keep_fit(control)

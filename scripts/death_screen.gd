@@ -11,20 +11,8 @@ var transition: Tween
 func _ready() -> void:
 	name = "DeathScreen"
 	z_index = 30
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_STOP
-	var shade := ColorRect.new()
-	shade.color = Color("201a18eb")
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(shade)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var center := CenterContainer.new()
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	contents = VBoxContainer.new()
-	contents.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	contents.add_theme_constant_override("separation", 12)
+	var center := Royal.cover(self, Color("201a18eb"))
+	contents = Royal.column(12)
 	center.add_child(contents)
 	var rule := ColorRect.new()
 	rule.color = Royal.EDGE
@@ -68,12 +56,9 @@ func dismiss() -> void:
 	hide()
 
 func make_label(node_name: String, color: Color, font_size: int) -> Label:
-	var label := Label.new()
+	var label := Royal.label("", font_size, color)
 	label.name = node_name
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.add_theme_color_override("font_color", color)
-	label.add_theme_font_size_override("font_size", font_size)
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	contents.add_child(label)
 	return label
 

@@ -69,19 +69,17 @@ func setup(selected_language: String) -> void:
 	card.custom_minimum_size.x = 580.0
 	card.add_theme_stylebox_override("panel", Royal.card(Vector4(40, 28, 40, 34)))
 	question.add_child(card)
-	var content := VBoxContainer.new()
-	content.add_theme_constant_override("separation", 14)
+	var content := Royal.column(14, Control.MOUSE_FILTER_PASS)
 	card.add_child(content)
 	content.add_child(Royal.image("insignia", Vector2(320, 56)))
-	_title = Frame.label("", 27, Royal.BONE)
+	_title = Royal.label("", 27, Royal.BONE)
 	_title.add_theme_font_override("font", Royal.FACE)
-	_note = Frame.label("", 16, Royal.DIM)
+	_note = Royal.label("", 16, Royal.DIM)
 	for line: Label in [_title, _note]:
 		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		content.add_child(line)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 14)
+	var row := Royal.row(14, Control.MOUSE_FILTER_PASS)
 	content.add_child(row)
 	accept_button = Frame.primary_button(54)
 	decline_button = Frame.button("", 54)
