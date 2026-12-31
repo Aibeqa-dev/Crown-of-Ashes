@@ -21,6 +21,9 @@ const FIRE_SHADOWS := Vector2(0.6, 0.8)
 const NIGHT_REACH := 1.85
 ## How much a fire dims beside another one.
 const CROWDING := 0.9
+## FSR 2 sharpens what it smoothed, less for a higher number. A picture that is not enlarged needs less of it.
+const SHARPEN_ENLARGED := 0.2
+const SHARPEN_FULL := 1.0
 
 var _environment: Environment
 var _light: DirectionalLight3D
@@ -78,15 +81,18 @@ func apply(viewport: Viewport, quality: String, calm: bool, detail: Dictionary, 
 	_shadows = detail.shadows
 	_calm = calm
 	var high := quality == "high"
-	var rich := quality != "low"
 	var scale: float = maxf(0.25, detail.render_scale / 100.0 * share)
 	var full := scale >= 1.0
 	var fine_shadows: bool = detail.shadows == "high"
-	# The water reads scene depth, which multisampling does not deliver reliably. SMAA and FSR smooth the edges.
+	# The water reads scene depth, which multisampling does not deliver reliably. SMAA and FSR 2 smooth the edges.
+	# FSR 2 gathers samples over several frames, also at full resolution. Only that takes the crawling dots off tiled
+	# roofs and grass: SMAA sees single frames and smooths nothing but the outlines.
+	var gathers: bool = detail.smooth_edges == "high"
 	viewport.msaa_3d = Viewport.MSAA_DISABLED
-	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if detail.smooth_edges else Viewport.SCREEN_SPACE_AA_DISABLED
-	viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR if full \
-		else (Viewport.SCALING_3D_MODE_FSR2 if rich else Viewport.SCALING_3D_MODE_FSR)
+	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if detail.smooth_edges == "medium" else Viewport.SCREEN_SPACE_AA_DISABLED
+	viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2 if gathers \
+		else (Viewport.SCALING_3D_MODE_BILINEAR if full else Viewport.SCALING_3D_MODE_FSR)
+	viewport.fsr_sharpness = SHARPEN_FULL if gathers and full else SHARPEN_ENLARGED
 	viewport.scaling_3d_scale = scale
 	_environment.ssao_enabled = detail.corner_shading != "off"
 	_environment.ssil_enabled = detail.corner_shading == "high"
