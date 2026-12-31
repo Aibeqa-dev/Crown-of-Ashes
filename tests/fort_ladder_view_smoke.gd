@@ -46,8 +46,8 @@ func _run() -> void:
 		return
 	_sim.data.settlements[owner] = {"x": _site.x, "y": _site.y}
 	for x in range(-1, 2):
-		var id := _sim.place_building(owner, "stone_fence", _site + Vector2i(x, 0), {})
-		_sim.data.buildings[id].merge({"progress": 100.0, "fort_level": 4}, true)
+		var id := _sim.place_building(owner, "wood_fence", _site + Vector2i(x, 0), {})
+		_sim.data.buildings[id].progress = 100.0
 		if x == 0:
 			_wall_id = id
 	var foot := _site + Vector2i.DOWN
@@ -58,13 +58,17 @@ func _run() -> void:
 	Pack.add(_hero.bag, "rope", 1)
 	var wall_ready := func() -> bool:
 		return _client.view._entities.has("buildings:" + _wall_id) and _client.player_position().is_equal_approx(Vector2(foot))
-	if not await _wait_for(wall_ready, "render the fortified wall"):
+	if not await _wait_for(wall_ready, "render the first-level fence"):
 		return
 	var wall: Node3D = _client.view._entities["buildings:" + _wall_id].node
 	_client.view.snap_focus(Vector2(_site))
 	_client.view.zoom_by(3.0)
 	_client.pointer_position = _client.view.camera.unproject_position(wall.position + Vector3.UP * 1.1)
 	_client.primary()
+	var verbs: Array = _client.hud.interaction_keys.map(func(action: Array) -> String: return action[1])
+	if not _check(verbs.slice(0, 2) == ["convert_gate", "install_fort_ladder"] and "post_wall_guard" not in verbs,
+			"offer the stairs right below the gate, without archers: %s" % [verbs]):
+		return
 	if not _check(_client.active_building == _wall_id and _press("install_fort_ladder"), "click the wall and install through its menu"):
 		return
 	var ladder_ready := func() -> bool:
