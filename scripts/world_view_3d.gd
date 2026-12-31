@@ -1137,15 +1137,7 @@ func set_demolition(id: String, allowed: bool) -> void:
 	paint.albedo_color.a = 0.45
 	paint.grow = true
 	paint.grow_amount = 0.015
-	for mesh in _meshes(entity.visual):
-		if not mesh.is_visible_in_tree():
-			continue
-		var shell := MeshInstance3D.new()
-		shell.mesh = mesh.mesh
-		shell.material_override = paint
-		shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_preview.add_child(shell)
-		shell.global_transform = mesh.global_transform
+	_wrap(_meshes(entity.visual), paint, _preview)
 
 ## The building that is drawn under the pointer, or the one that covers the cell on the ground.
 func building_under_cursor(screen_point: Vector2) -> String:
@@ -1316,14 +1308,18 @@ func _update_target_mark() -> void:
 	if entity.spec == "gate":
 		# The paint on a lowered bridge would hide whoever swims below it.
 		parts = entity.visual.fading_parts(parts)
+	_wrap(parts, _target_paint, _target_mark)
+
+## Paints over every shown part of a model with a thin shell.
+func _wrap(parts: Array[MeshInstance3D], paint: Material, holder: Node3D) -> void:
 	for mesh in parts:
 		if not mesh.is_visible_in_tree():
 			continue
 		var shell := MeshInstance3D.new()
 		shell.mesh = mesh.mesh
-		shell.material_override = _target_paint
+		shell.material_override = paint
 		shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_target_mark.add_child(shell)
+		holder.add_child(shell)
 		shell.global_transform = mesh.global_transform
 
 func _clear_target_mark() -> void:
