@@ -19,13 +19,12 @@ const CART := 0.7
 const STEP := 0.25
 const NEAR := 4.0
 
-## A fence and a gate stop heroes as soon as they start to rise. Other buildings stop them when they are finished.
+## Walls stop heroes as soon as they start to rise, so that nobody stands in them when they are finished.
 static func is_wall(building: Dictionary) -> bool:
 	var design: Resource = Economy.BUILDINGS.get(building.type)
 	if design == null or not design.blocking or Placement.gate_open(building):
 		return false
-	var progress := float(building.progress)
-	return progress >= 100.0 or (progress > 0.0 and Placement.is_fence(building.type))
+	return float(building.progress) > 0.0
 
 ## An open pit and burning tar are walked around. A covered trap is not in the way.
 const OPEN_PIT := 0.5

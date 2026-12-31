@@ -148,6 +148,7 @@ func _refresh_building_use() -> void:
 			detail += "\n" + _client.hud.cost_text(forts.upgrade_price(building), _client.frame.get("available_materials", {}))
 			actions.append([_client.loc("Укрепить", "Fortify"), "fortify"])
 		var archers := 0
+		var stairs := []
 		if forts.deck_height(building) > 0.0:
 			var hero: Dictionary = _client.player_record()
 			var aboard: bool = hero.get("fort_stand") == _client.active_building
@@ -157,16 +158,16 @@ func _refresh_building_use() -> void:
 			elif building.has("fort_ladder"):
 				var at_foot: bool = _client.player_position().distance_to(_client.point(building) + Vector2(forts.WallLadder.direction(building))) <= forts.WallLadder.FOOT_REACH
 				var label: String = _client.loc("Спуститься по лестнице", "Walk down the stairs") if aboard else _client.loc("Подняться по лестнице", "Walk up the stairs")
-				actions.append([label, climb_action, _client.strategy or (not aboard and (not at_foot or hero.has("fort_stand")))])
+				stairs.append([label, climb_action, _client.strategy or (not aboard and (not at_foot or hero.has("fort_stand")))])
 				if near and at_foot and not hero.has("fort_stand") and not _client.strategy:
-					actions.append([_client.loc("Снять лестницу", "Remove stairs"), "remove_fort_ladder"])
+					stairs.append([_client.loc("Снять лестницу", "Remove stairs"), "remove_fort_ladder"])
 				elif not aboard and not _client.strategy:
 					detail += "\n" + _client.loc("Подойдите к основанию лестницы.", "Stand at the foot of the stairs.")
 			else:
 				detail += "\n" + _client.loc("Лестница с разворотом · %s", "Switchback stairs · %s") % _client.hud.cost_text(forts.LADDER_COST, _client.frame.get("available_materials", {}))
 				detail += "\n" + _client.loc("Подойдите к стене с той стороны, где нужна лестница.", "Approach the wall from the side where you want the stairs.")
-				actions.append([_client.loc("Поставить лестницу", "Build stairs"), "install_fort_ladder", _client.strategy or not near or hero.has("fort_stand")])
-			if forts.is_wall_deck(building):
+				stairs.append([_client.loc("Поставить лестницу", "Build stairs"), "install_fort_ladder", _client.strategy or not near or hero.has("fort_stand")])
+			if forts.takes_guards(building):
 				# Residents include archers still travelling outside the player's view.
 				var orders := Fortifications.guards_at(_client.frame.get("residents", _client.frame.get("npcs", {})), building.owner, _client.active_building)
 				archers = orders.size()
@@ -184,11 +185,13 @@ func _refresh_building_use() -> void:
 					actions.append([_client.loc("Добавить лучника", "Post archer"), "post_wall_guard", archers >= capacity])
 				if archers > 0:
 					actions.append([_client.loc("Отозвать лучника", "Recall archer"), "recall_wall_guard"])
-			else:
+			elif not forts.is_wall_deck(building):
 				actions.append([_client.loc("Назначить или отозвать лучника", "Post or recall archer"), "post_wall_guard"])
 		if forts.can_mount(building) and upgrade_to.is_empty():
 			detail += "\n" + _client.loc("Крепление для баллисты · %s", "Ballista mount · %s") % _client.hud.cost_text(forts.MOUNT_COST, _client.frame.get("available_materials", {}))
 			actions.append([_client.loc("Установить баллисту", "Mount ballista"), "mount_ballista", archers > 0])
+		# The gate button goes in front of these below, so the two stay side by side.
+		actions = stairs + actions
 	if fence:
 		var ladder: Dictionary = _client.frame.get("raid", {}).get("ladders", {}).get(_client.active_building, {})
 		if not ladder.is_empty():

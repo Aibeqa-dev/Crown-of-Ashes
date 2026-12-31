@@ -129,7 +129,7 @@ func _wall(tile: Vector2i, from: Vector2i) -> String:
 	var id := sim.place_building(owner, "stone_fence", tile, {}, 0, hero)
 	var wall: Dictionary = sim.data.buildings[id]
 	wall.progress = 100.0
-	wall.fort_level = Forts.WALK_LEVEL
+	wall.fort_level = Forts.GUARD_LEVEL
 	sim.building_finished(wall)
 	return id
 
