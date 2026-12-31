@@ -28,6 +28,10 @@ environment/defaults/default_clear_color=Color(0.075, 0.083, 0.071, 1)
 
 
 [shader_globals]
+greenery={
+"type": "float",
+"value": 1.0
+}
 wind_flow={
 "type": "vec4",
 "value": Vector4(0.17, 0.1, 0, 0)
