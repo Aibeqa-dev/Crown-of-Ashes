@@ -1,6 +1,7 @@
 extends Node3D
 ## The bridges, the fords and the old dams on the screen, and the water that a dam lets loose.
 
+const Beams = preload("res://scripts/beams_3d.gd")
 const Sites = preload("res://scripts/river_sites.gd")
 const Works = preload("res://scripts/river_works.gd")
 const World = preload("res://scripts/world_system.gd")
@@ -480,11 +481,7 @@ func _begin() -> SurfaceTool:
 	return tool
 
 func _finish(holder: Node3D, tool: SurfaceTool) -> void:
-	tool.generate_tangents()
-	var part := MeshInstance3D.new()
-	part.mesh = tool.commit()
-	part.mesh.surface_set_material(0, _wood())
-	holder.add_child(part)
+	Beams.finish(tool, _wood(), holder)
 
 ## The same timber as in the gates.
 func _wood() -> Material:
@@ -513,28 +510,6 @@ func _beam(tool: SurfaceTool, from: Vector3, to: Vector3, thick: float, color: C
 	var basis := Basis.looking_at(way, up)
 	_slab(tool, Transform3D(basis, (from + to) * 0.5), Vector3(thick, thick, way.length()), color, rng)
 
-## A box with the grain of the texture along its longest side.
 func _slab(tool: SurfaceTool, place: Transform3D, size: Vector3, color: Color, rng: RandomNumberGenerator) -> void:
-	var long := size.max_axis_index()
-	var shift := rng.randf()
 	color.a = 1.0
-	for axis in 3:
-		for sign: float in [-1.0, 1.0]:
-			var normal := Vector3.ZERO
-			normal[axis] = sign
-			var u := long if long != axis else (axis + 1) % 3
-			var v := 3 - axis - u
-			var right := Vector3.ZERO
-			var up := Vector3.ZERO
-			right[u] = size[u] * 0.5
-			up[v] = size[v] * 0.5
-			if right.cross(up).dot(normal) < 0.0:
-				up = -up
-			var face := normal * size * 0.5
-			var corners := [face - right - up, face - right + up, face + right + up, face + right - up]
-			var marks := [Vector2(-1, -1), Vector2(-1, 1), Vector2(1, 1), Vector2(1, -1)]
-			for index: int in [0, 1, 2, 0, 2, 3]:
-				tool.set_normal(place.basis * normal)
-				tool.set_color(color)
-				tool.set_uv(Vector2(marks[index].y * size[v] * 0.5 + shift, marks[index].x * size[u] * 0.5 + shift))
-				tool.add_vertex(place * corners[index])
+	Beams.slab(tool, place, size, color, rng.randf())
