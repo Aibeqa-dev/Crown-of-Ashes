@@ -51,7 +51,7 @@ func _visit(kind: String) -> void:
 	_place(guest, center + Vector2(0.0, 1.0))
 	await _until(func() -> bool: return guest.client._interaction_target().get("action", "") == "open_chest", "the chest can be opened")
 	guest.client.gather()
-	await _until(func() -> bool: return host.client.known_boons.has(Places.KINDS[kind].boon), "both hear of the treasure")
+	await _until(func() -> bool: return host.client.news.known_boons.has(Places.KINDS[kind].boon), "both hear of the treasure")
 	await _pass(12)
 	await _shoot(kind + "-treasure")
 
@@ -84,7 +84,7 @@ func _cleanse() -> void:
 	var rite: Dictionary = sim.rescue.spirits.rite(id, camp)
 	for index in rite.lit.size():
 		rite.lit[index] = true
-	await _until(func() -> bool: return guest.client.known_boons.has("walls") and guest.client.view._shrines.count() == 0, "the shrine is clean")
+	await _until(func() -> bool: return guest.client.news.known_boons.has("walls") and guest.client.view._shrines.count() == 0, "the shrine is clean")
 	_place(guest, center + Vector2(0.0, 1.0))
 	await _pass(40)
 	await _shoot("shrine-clean")

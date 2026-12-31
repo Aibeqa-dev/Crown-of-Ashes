@@ -37,7 +37,7 @@ func _run() -> void:
 	var id: String = guest.client.own_id
 	guest.client._open_building_use(gate)
 	await _pass(6)
-	guest.client._building_action("gate_toggle")
+	guest.client.building_actions._building_action("gate_toggle")
 	await _until(func() -> bool: return guest.client.world.is_bridged(wet) and host.client.world.is_bridged(wet), "the guest lowers it for both")
 	await _pass(18)
 	await _shoot("1-half")
@@ -73,7 +73,7 @@ func _run() -> void:
 	guest.client._open_building_use(gate)
 	await _pass(6)
 	await _shoot("4-far-bank")
-	guest.client._building_action("gate_toggle")
+	guest.client.building_actions._building_action("gate_toggle")
 	await _until(func() -> bool: return not guest.client.world.is_bridged(wet) and not host.client.world.is_bridged(wet), "and raises it from the far bank")
 	await _pass(60)
 	await _shoot("5-up-again")

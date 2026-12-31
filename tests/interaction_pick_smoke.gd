@@ -40,7 +40,7 @@ func _run() -> void:
 	client.primary()
 	if not _check(client.panel == "building_use" and client.active_building == camp, "a click opens the campfire"):
 		return
-	client._building_action("recipes")
+	client.building_actions._building_action("recipes")
 	if not _check(client.panel == "inventory", "and its recipes"):
 		return
 	client.toggle_panel("")

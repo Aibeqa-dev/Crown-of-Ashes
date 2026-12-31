@@ -211,7 +211,7 @@ func _verify_input() -> bool:
 	sim.damage_player(client.own_id, 1000.0)
 	# The host plays too, so the hero falls first and only then dies.
 	if not await _wait_for(func() -> bool:
-			return client._is_down() and client.fallen_view.is_down() and not client.bow_reticle.visible,
+			return client.news._is_down() and client.fallen_view.is_down() and not client.bow_reticle.visible,
 			"falling cancels the draw"):
 		return false
 	client.fallen_view.gave_up.emit()

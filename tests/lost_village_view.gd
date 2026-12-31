@@ -27,7 +27,7 @@ func _run() -> void:
 	await _shoot("village-held")
 	for guard: String in guards.duplicate():
 		sim.rescue.hit(guard, 1000.0, square, true)
-	await _until(func() -> bool: return guest.client.known_village.get("held", false) and host.client.known_village.get("held", false), "both hear of the victory")
+	await _until(func() -> bool: return guest.client.news.known_village.get("held", false) and host.client.news.known_village.get("held", false), "both hear of the victory")
 	await _pass(30)
 	_check(not guest.client.view._entities.has("camps:" + Lost.ID), "the camp fire is out")
 	await _shoot("village-free")

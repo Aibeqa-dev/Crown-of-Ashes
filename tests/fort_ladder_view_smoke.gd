@@ -30,9 +30,9 @@ func _run() -> void:
 		await process_frame
 	_client = main.get_node("Client")
 	if _client.session.lobby_state.is_empty():
-		_client.session.lobby_updated.connect(func(_lobby: Dictionary) -> void: _client._enter_lobby_world(), CONNECT_ONE_SHOT)
+		_client.session.lobby_updated.connect(func(_lobby: Dictionary) -> void: _client.links._enter_lobby_world(), CONNECT_ONE_SHOT)
 	else:
-		_client._enter_lobby_world()
+		_client.links._enter_lobby_world()
 	if not await _wait_for(func() -> bool: return not _client.frame.is_empty(), "start the local game"):
 		return
 	_sim = _client.session.simulation

@@ -17,7 +17,7 @@ func _run() -> void:
 	var main := Main.instantiate()
 	root.add_child(main)
 	client = main.get_node("Client")
-	client.session.lobby_updated.connect(func(_state: Dictionary) -> void: client._enter_lobby_world(), CONNECT_ONE_SHOT)
+	client.session.lobby_updated.connect(func(_state: Dictionary) -> void: client.links._enter_lobby_world(), CONNECT_ONE_SHOT)
 	if not await wait_for(func() -> bool: return not client.frame.is_empty(), "start the world"):
 		return
 	sim = client.session.simulation

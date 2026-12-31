@@ -30,7 +30,7 @@ func _open_client() -> bool:
 	if not intro.is_empty():
 		intro[0].emit_signal(&"completed")
 	client = main.get_node("Client")
-	client.session.lobby_updated.connect(func(_state: Dictionary) -> void: client._enter_lobby_world(), CONNECT_ONE_SHOT)
+	client.session.lobby_updated.connect(func(_state: Dictionary) -> void: client.links._enter_lobby_world(), CONNECT_ONE_SHOT)
 	var deadline := Time.get_ticks_msec() + 60000
 	while client.frame.is_empty() and Time.get_ticks_msec() < deadline:
 		await process_frame

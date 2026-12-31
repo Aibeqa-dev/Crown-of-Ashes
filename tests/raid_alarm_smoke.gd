@@ -46,7 +46,7 @@ func _run() -> void:
 	for id: String in sim.data.npcs.keys():
 		sim.data.npcs.erase(id)
 	raid = sim.data.first_raid
-	_before_raid(sim, Client.RAID_WARNING + 30.0)
+	_before_raid(sim, Client.WorldNews.RAID_WARNING + 30.0)
 	await _pause(0.5)
 	_check(both.call(calm) and _plays(games, Track.WORLD), "the village lives in peace")
 	_before_raid(sim, 84.0)

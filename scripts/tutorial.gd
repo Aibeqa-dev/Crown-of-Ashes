@@ -390,7 +390,7 @@ func _process(delta: float) -> void:
 		return
 	_time += delta
 	_slide = minf(1.0, _slide + delta / 0.35)
-	visible = not client.prologue_view.active and not client._modal_open() and not client._is_down() \
+	visible = not client.prologue_view.active and not client._modal_open() and not client.news._is_down() \
 		and client.panel not in QUIET_PANELS and not client.strategy
 	if client.prologue_view.active:
 		return

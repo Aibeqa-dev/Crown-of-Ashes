@@ -258,7 +258,7 @@ func _client_hero() -> bool:
 	client._join_from_creator("127.0.0.1", relay.open(int(host.session.hosted_server.port)))
 	if not await _wait_for(func() -> bool: return is_instance_valid(client.menu) and client.menu.page == "lobby", "reach the lobby"):
 		return false
-	client._enter_lobby_world()
+	client.links._enter_lobby_world()
 	if not await _wait_for(func() -> bool: return not client.frame.is_empty(), "the client enters"):
 		return false
 	await create_timer(1.0).timeout
