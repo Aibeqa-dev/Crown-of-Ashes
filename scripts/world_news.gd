@@ -156,6 +156,9 @@ func _observe_fallen(before: Dictionary, players: Dictionary, initial: bool) -> 
 			_client.audio.play_cue("hit")
 			_client.hud.notify(_client.loc("Нужна помощь: %s. Подойдите и поднимите (%s).", "%s needs help. Come close and help them up (%s).") % [now[id].name, _client.fallen_view.give_up_key])
 	for id: String in before:
+		if not now.has(id) and before[id].has("wait") and not _client.frame.get("residents", {}).has(id):
+			_client.audio.play_cue("bell")
+			_client.hud.notify(_client.loc("Боец не дождался помощи: %s. Могила будет за деревней.", "%s died of the wounds. The grave is behind the village.") % before[id].name)
 		if now.has(id) or not players.has(id) or not _client.frame.players.has(id):
 			continue
 		if int(_client.frame.players[id].get("respawns", 0)) > int(players[id].get("respawns", 0)):

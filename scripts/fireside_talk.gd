@@ -13,6 +13,10 @@ const PAUSE := Vector2(3.5, 8.0)
 const ANSWER := 0.6
 const SHOWN_SECONDS := 3.4
 const LIFT := 0.3
+## Now and then somebody hums a tune, and the others laugh at a word. After a hard raid they sit in silence.
+const TUNE_PAUSE := Vector2(28.0, 55.0)
+const TUNE_SECONDS := 19.0
+const LAUGH_CHANCE := 0.4
 ## People of one fire hear each other.
 const COMPANY := 7.0
 ## A remark and the answer: Russian, then English. Everybody can say them, man or woman.
@@ -35,6 +39,9 @@ var _entities: Dictionary
 var _voices: RefCounted
 var _column := 0
 var _winter := false
+var _mourning := false
+var _tune_in := 9.0
+var _tune_left := 0.0
 var _clock := 0.0
 var _next := FIRST_WORD
 var _speaker := ""
@@ -50,7 +57,9 @@ func setup(entities: Dictionary, voices: RefCounted) -> void:
 	_voices = voices
 	_rng.randomize()
 
-static func clip_of(id: String, time: float) -> StringName:
+static func clip_of(id: String, time: float, mourning := false) -> StringName:
+	if mourning:
+		return Motion.SIT
 	var turn := floori(time / TURN_SECONDS + float(posmod(id.hash(), 100)) / 100.0)
 	match posmod(hash([id, turn]), 5):
 		0, 1:
@@ -62,6 +71,7 @@ static func clip_of(id: String, time: float) -> StringName:
 func observe(frame: Dictionary, language: String) -> void:
 	_column = 0 if language == "ru" else 1
 	_winter = Calendar.is_winter(float(frame.get("calendar_time", 0.0)))
+	_mourning = frame.get("mourning", false)
 
 ## The words over somebody's head right now, or nothing.
 func spoken() -> String:
@@ -69,6 +79,8 @@ func spoken() -> String:
 
 func advance(delta: float, zoom: float) -> void:
 	_clock += delta
+	_tune_in -= delta
+	_tune_left -= delta
 	if _left > 0.0:
 		_left -= delta
 		_show(zoom)
@@ -80,9 +92,14 @@ func advance(delta: float, zoom: float) -> void:
 	for key: String in _entities:
 		if key.begins_with("npcs:") and _entities[key].labor in Motion.SEATED:
 			_seated[key] = true
+	if _mourning:
+		_answer = {}
+		return
 	if not _answer.is_empty():
 		if _seated.has(_answer.by):
 			_say(_answer.by, _answer.text)
+			if _rng.randf() < LAUGH_CHANCE and _tune_left <= 0.0:
+				_voices.laugh(_entities[_answer.by].target, SHOWN_SECONDS * 0.7)
 		_answer = {}
 		_next = _clock + SHOWN_SECONDS + _rng.randf_range(PAUSE.x, PAUSE.y)
 		return
@@ -95,6 +112,10 @@ func advance(delta: float, zoom: float) -> void:
 				_next = _clock + FIRST_WORD
 				return
 	var people := _seated.keys()
+	if _tune_in <= 0.0:
+		_tune_in = TUNE_SECONDS + _rng.randf_range(TUNE_PAUSE.x, TUNE_PAUSE.y)
+		_tune_left = TUNE_SECONDS
+		_voices.hum(_entities[people[_rng.randi() % people.size()]])
 	var first: String = people[_rng.randi() % people.size()]
 	var others := people.filter(func(key: String) -> bool:
 		return key != first and _entities[key].target.distance_to(_entities[first].target) <= COMPANY)

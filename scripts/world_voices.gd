@@ -24,6 +24,8 @@ const SPEECH_GAP := 1.6
 const RAID_CALLS := Vector2(3.5, 8.0)
 const CALL_REACH := 15.0
 ## The heroes answer the alarm one after another.
+const HUM_DB := -4.0
+const LAUGH_DB := -6.0
 const CHEER_DELAY := 3.4
 const CHEER_GAP := 1.3
 const FIGHT_REACH := 4.0
@@ -89,6 +91,15 @@ func hail(entity: Dictionary) -> void:
 		return
 	entity.greeted_at = _clock
 	_say(entity, "greet")
+
+## A wordless tune at the fire. It is quiet and does not keep the others from talking.
+func hum(entity: Dictionary) -> void:
+	if not _raid:
+		_sounds.play_at(_line(_voice(entity), "hum"), entity.target, HUM_DB, _sounds.VOICE)
+
+func laugh(place: Vector2, delay: float) -> void:
+	if not _raid:
+		_sounds.play_at("fireside-laugh", place, LAUGH_DB, _sounds.VOICE, delay)
 
 ## The same as in the world, for those who write the words over the head.
 func voice_for(entity: Dictionary) -> String:

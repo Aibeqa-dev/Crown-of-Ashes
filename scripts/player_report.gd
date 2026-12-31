@@ -13,6 +13,8 @@ const Homes = preload("res://scripts/homes.gd")
 const Prologue = preload("res://scripts/prologue.gd")
 const Places = preload("res://scripts/rare_places.gd")
 const Village = preload("res://scripts/lost_village.gd")
+const Traces = preload("res://scripts/battle_traces.gd")
+const Wounded = preload("res://scripts/wounded_guards.gd")
 const RaidRewards = preload("res://scripts/raid_rewards.gd")
 
 # The entrance of a building lies at its walls, so a hero in reach of it stands no farther than this from the corner.
@@ -25,26 +27,49 @@ var _simulation: WeakRef
 func _init(simulation: RefCounted) -> void:
 	_simulation = weakref(simulation)
 
-func _survey_snapshot(id: String, player: Dictionary, owner: String) -> Dictionary:
+## What is the same for everybody in the settlement and hardly changes during one turn of snapshots.
+func _village_affairs(owner: String, shared: Dictionary) -> Dictionary:
+	if not shared.has(owner):
+		var sim: RefCounted = _simulation.get_ref()
+		shared[owner] = {"clan": _clan_summary(owner), "winter": Winter.summary(sim, owner), "status": sim.building_counts(owner)}
+	return shared[owner]
+
+## The residents, what they see and the raid. Whoever refreshes the moving things has to drop it from `shared`.
+func _village_view(owner: String, shared: Dictionary) -> Dictionary:
+	if shared.has(owner):
+		return shared[owner]
+	var sim: RefCounted = _simulation.get_ref()
+	var residents := {}
+	var sight: Array[Vector3i] = []
+	for nid: String in sim.data.npcs:
+		var resident: Dictionary = sim.data.npcs[nid]
+		if resident.owner != owner or not resident.get("arrived", true):
+			continue
+		residents[nid] = sim.spatial_npc(resident)
+		if not Workers.Routine.is_indoors(resident) and float(resident.get("health", 100.0)) > 0.0:
+			var tile := Vector2i(sim.position(resident).round())
+			sight.append(Vector3i(tile.x, tile.y, Fog.RESIDENT_RADIUS))
+	shared[owner] = {"residents": residents, "sight": sight, "seen": {}, "raid": sim.raid.summary()}
+	return shared[owner]
+
+func _survey_snapshot(id: String, player: Dictionary, residents_sight: Array[Vector3i]) -> Dictionary:
 	var sim: RefCounted = _simulation.get_ref()
 	var center := Vector2i(sim.position(player).round())
 	var sight: Array[Vector3i] = []
 	if float(player.get("health", 0.0)) > 0.0 or sim.fallen.has(id):
 		sight.append(Vector3i(center.x, center.y, Fog.PLAYER_RADIUS))
-	for resident: Dictionary in sim.data.npcs.values():
-		if resident.owner != owner or not resident.get("arrived", true) or Workers.Routine.is_indoors(resident) \
-				or float(resident.get("health", 100.0)) <= 0.0:
-			continue
-		var tile := Vector2i(sim.position(resident).round())
-		sight.append(Vector3i(tile.x, tile.y, Fog.RESIDENT_RADIUS))
+	sight.append_array(residents_sight)
 	var history: Dictionary = sim.data.exploration.get_or_add(id, {})
-	var previous: Array = sim._last_sight.get(id, [])
-	if previous != sight:
-		var moved: Array = sight.filter(func(disc: Vector3i) -> bool: return disc not in previous)
-		Fog.survey(history, moved, Fog.world_limits(sim.world))
-		sim._last_sight[id] = sight
+	var last: Dictionary = sim._last_fog.get(id, {})
+	var previous: Array = last.get("sight", [])
+	var moved: Array = sight.filter(func(disc: Vector3i) -> bool: return disc not in previous)
+	var learned := Fog.survey(history, moved, Fog.world_limits(sim.world))
 	var bounds := Fog.snapshot_bounds(sim.world, center)
-	return {"bounds": bounds, "sight": sight, "explored": Fog.chunks_in(history, bounds)}
+	# People mostly walk over known ground, and then there is no need to unpack the whole map again.
+	var is_same: bool = not learned and last.get("bounds") == bounds
+	var fog := {"bounds": bounds, "sight": sight, "explored": last.explored if is_same else Fog.chunks_in(history, bounds)}
+	sim._last_fog[id] = fog
+	return fog
 
 func _clan_summary(owner: String) -> Dictionary:
 	var sim: RefCounted = _simulation.get_ref()
@@ -72,15 +97,18 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 	var point: Vector2 = sim.position(player)
 	var start: Vector2i = sim.world.chunk_coord(Vector2i(point) - Vector2i.ONE * sim.SNAPSHOT_RANGE)
 	var end: Vector2i = sim.world.chunk_coord(Vector2i(point) + Vector2i.ONE * sim.SNAPSHOT_RANGE)
-	var fog := _survey_snapshot(id, player, owner)
+	var affairs := _village_affairs(owner, shared.get_or_add("villages", {}))
+	var village := _village_view(owner, shared.get_or_add("moving", {}))
+	var fog := _survey_snapshot(id, player, village.sight)
 	var sight: Array = fog.sight
+	var own_sight: Array = sight.slice(0, sight.size() - village.sight.size())
 	var explored: Dictionary = fog.explored
 	var settlements := {}
 	for sid: String in data.settlements:
 		var settlement: Dictionary = data.settlements[sid]
 		if sid == owner or Fog.has_explored(Vector2i(sim.position(settlement).round()), explored):
 			settlements[sid] = settlement
-	var status: Dictionary = sim.building_counts(owner)
+	var status: Dictionary = affairs.status
 	var center: String = sim.altar_id(owner, point)
 	var book := {"available": false, "clock": sim.clock, "residents": {}, "sites": {}}
 	if not center.is_empty():
@@ -90,7 +118,7 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 		book.post = not Village.hall(sim).is_empty()
 	var result := {
 		"game_over": GameOver.record(sim), "game_time": sim.clock, "calendar_time": sim.calendar_time(), "players": {}, "npcs": {}, "buildings": {}, "deposits": {}, "drops": {}, "animals": {},
-		"bandits": {}, "raid": sim.raid.summary(), "clans": data.clans, "clan": _clan_summary(owner), "winter": Winter.summary(sim, owner),
+		"bandits": {}, "raid": village.raid, "clans": data.clans, "clan": affairs.clan, "winter": affairs.winter,
 		"raid_reward": RaidRewards.offer(sim, owner), "raid_report": data.get("td_reports", {}).get(owner, {}),
 		"construction_discount": RaidRewards.rank(sim.data, owner, "build_price") / 100.0,
 		"captives": {}, "camps": sim.rescue.overview(point), "fog": fog,
@@ -122,7 +150,12 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 	_tell(result, "strikes", sim.storms.visible_strikes(point))
 	_tell(result, "friends", _friends_of(id))
 	_tell(result, "slain", sim.nearby_slain(point))
-	_tell(result, "fallen", sim.fallen.overview(sim))
+	_tell(result, "fallen", sim.fallen.overview(sim).merged(Wounded.overview(sim)))
+	var knows := func(cell: Vector2i) -> bool: return Fog.has_explored(cell, explored)
+	_tell(result, "traces", Traces.seen(sim, point, knows))
+	_tell(result, "graves", Wounded.graves(sim, point, knows))
+	if Traces.mourns(sim):
+		result.mourning = true
 	_tell(result, "needs", sim._player_needs(player, Calendar.is_night(result.calendar_time) or Winter.is_harsh(sim), true))
 	_tell(result, "sites", Sites.known(sim, explored, sight))
 	result.places = Places.known(sim, func(cell: Vector2i) -> bool: return Fog.is_in_sight(cell, sight))
@@ -157,16 +190,19 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 					if not deposit.is_empty() and (int(deposit.left) != 0 or not sim.resource_ready(place, deposit)):
 						result.deposits[source[0]] = deposit
 			for entry: Array in still.get(chunk, []) + spatial.get(chunk, []):
+				var location: Vector2 = entry[3]
+				if location.distance_squared_to(point) > farthest:
+					continue
 				var kind: String = entry[0]
 				if kind == "buildings" and not data.buildings.has(entry[1]):
 					continue
 				var record: Dictionary = entry[2]
-				var location: Vector2 = sim.position(record)
-				if location.distance_squared_to(point) > farthest:
-					continue
 				var cell := Vector2i(location.round())
 				if kind in Fog.MOVING_GROUPS:
-					if (kind != "players" or entry[1] != id) and not Fog.is_in_sight(cell, sight):
+					# What the residents see is the same for every player.
+					if not village.seen.has(cell):
+						village.seen[cell] = Fog.is_in_sight(cell, village.sight)
+					if not village.seen[cell] and not Fog.is_in_sight(cell, own_sight) and (kind != "players" or entry[1] != id):
 						continue
 				elif (kind != "buildings" or record.owner != owner) and not Fog.has_explored(cell, explored):
 					continue
@@ -229,30 +265,35 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 		var station: String = sim.station_near(owner, player, kind)
 		if not station.is_empty():
 			result.stations[kind] = {"id": station, "crop": data.buildings[station].get("crop", {})}
-	for nid in data.npcs:
+	for nid: String in data.npcs:
 		var npc: Dictionary = data.npcs[nid]
-		if npc.owner == owner and npc.get("arrived", true):
-			result.residents[nid] = sim.spatial_npc(npc)
+		if village.residents.has(nid):
+			result.residents[nid] = village.residents[nid]
 			if sim.accessible_resident(owner, npc) and sim.resident_in_reach(player, npc):
 				result.resident_inventories[nid] = resident_inventory(npc)
 			if npc.has("fighter"):
 				continue
 			if book.available:
-				var record: Dictionary = npc.duplicate(false)
-				# The ledger displays material totals. Real slots are published only within reach.
-				record.erase("cargo_durabilities")
-				record.erase("bag_cargo")
-				record.erase("cargo_delivery")
-				var supplies := []
-				var totals := Pack.summary(npc.get("bag", []))
-				for item: String in totals:
-					if int(totals[item]) > 0:
-						supplies.append({"item": item, "qty": totals[item]})
-				record.bag = supplies
-				book.residents[nid] = record
+				if not ledger.has(nid):
+					ledger[nid] = _ledger_page(npc)
+				book.residents[nid] = ledger[nid]
 			result.population += 1
 			result.delivered += int(npc.delivered)
 	return result
+
+func _ledger_page(npc: Dictionary) -> Dictionary:
+	var page: Dictionary = npc.duplicate(false)
+	# The ledger displays material totals. Real slots are published only within reach.
+	page.erase("cargo_durabilities")
+	page.erase("bag_cargo")
+	page.erase("cargo_delivery")
+	var supplies := []
+	var totals := Pack.summary(npc.get("bag", []))
+	for item: String in totals:
+		if int(totals[item]) > 0:
+			supplies.append({"item": item, "qty": totals[item]})
+	page.bag = supplies
+	return page
 
 ## Whether a player needs to know about buildings of this kind wherever the player is.
 func _is_told(kind: String) -> bool:

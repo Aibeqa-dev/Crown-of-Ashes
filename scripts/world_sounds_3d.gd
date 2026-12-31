@@ -199,7 +199,7 @@ func _observe_actor(entity: Dictionary, data: Dictionary, initial: bool) -> void
 		play_at("body-fall", place, 0.0, FIGHT, 0.5)
 		return
 	if entity.group == "npcs" and health <= 0.0 and float(before.health) > 0.0:
-		voices.cry(entity, "death")
+		voices.cry(entity, "hurt" if data.has("fallen") else "death")
 		play_at("body-fall", place, 0.0, FIGHT, 0.5)
 		return
 	if swing and not before.swing:

@@ -1,6 +1,6 @@
 extends Control
 ## What a player sees when heroes fall: the own countdown, and a mark over every fallen friend,
-## which stays at the edge of the screen while the friend is out of view.
+## or wounded defender, which stays at the edge of the screen while the friend is out of view.
 
 const Royal = preload("res://art/royal/royal.gd")
 const Fallen = preload("res://scripts/fallen_heroes.gd")
@@ -129,7 +129,7 @@ func _draw_friend(id: String, record: Dictionary) -> void:
 
 func _draw_ring(at: Vector2, record: Dictionary) -> void:
 	var tint := HELP if record.helped else DANGER
-	var share := float(record.lifted) if record.helped else float(record.left) / Fallen.BLEED_SECONDS
+	var share := float(record.lifted) if record.helped else float(record.left) / float(record.get("wait", Fallen.BLEED_SECONDS))
 	draw_circle(at, RING + 4.0, Color("1b1715e6"))
 	draw_arc(at, RING, 0.0, TAU, 48, Color("ffffff2a"), 5.0, true)
 	if share > 0.0:

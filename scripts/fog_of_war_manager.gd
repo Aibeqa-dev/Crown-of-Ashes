@@ -134,7 +134,9 @@ static func has_explored(tile: Vector2i, explored: Dictionary) -> bool:
 	var bitmap: PackedByteArray = explored.get(chunk, PackedByteArray())
 	return bitmap.size() == CHUNK_BYTES and is_marked(bitmap, tile - chunk * SIDE)
 
-static func survey(history: Dictionary, sight: Array, limits: Rect2i) -> void:
+## Marks everything in sight as known and tells whether any of it is new.
+static func survey(history: Dictionary, sight: Array, limits: Rect2i) -> bool:
+	var learned := false
 	for disc: Vector3i in sight:
 		var center := Vector2i(disc.x, disc.y)
 		var disc_bounds := _disc_bounds(center, disc.z).intersection(limits)
@@ -166,6 +168,8 @@ static func survey(history: Dictionary, sight: Array, limits: Rect2i) -> void:
 						dirty = true
 				if dirty:
 					history[key] = Marshalls.raw_to_base64(bitmap)
+					learned = true
+	return learned
 
 static func chunks_in(history: Dictionary, area: Rect2i) -> Dictionary:
 	var result := {}

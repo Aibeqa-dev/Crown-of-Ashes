@@ -53,6 +53,7 @@ const STATUS := {
 	"to_fire": ["Идёт к костру", "Heading to the fire"], "at_fire": ["Ужинает у костра", "Having supper at the fire"],
 	"to_bed": ["Идёт спать", "Going to bed"], "sleeping": ["Спит", "Asleep"],
 	"wandering": ["Гуляет по поселению", "Walking around the settlement"],
+	"clearing": ["Убирает следы боя", "Clearing the battlefield"],
 	"deliver": ["Доставляет припасы", "Delivering"], "waiting": ["Ждёт работы", "Waiting for work"],
 	"ordered": ["Идёт к указанному месту", "Moving to the ordered location"],
 	"no_path": ["Нет прохода к цели", "No path to the target"],

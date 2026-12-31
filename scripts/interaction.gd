@@ -273,6 +273,8 @@ func _refresh_interaction_hint() -> void:
 		match target.action:
 			"lift":
 				var verb: String = _client.loc("Отпустить", "Let go") if _client.player_record().has("lifting") else _client.loc("Поднять друга", "Help up")
+				if _client.frame.get("residents", {}).has(target.id):
+					verb = _client.loc("Поднять раненого", "Help the wounded up")
 				hint = "%s · %s · %s" % [key, verb, _client.frame.fallen.get(target.id, {}).get("name", "")]
 			"work":
 				var site: Dictionary = _client.frame.buildings[target.id]

@@ -43,6 +43,8 @@ const RiverWorks = preload("res://scripts/river_works.gd")
 const Prologue = preload("res://scripts/prologue.gd")
 const Places = preload("res://scripts/rare_places.gd")
 const Village = preload("res://scripts/lost_village.gd")
+const Traces = preload("res://scripts/battle_traces.gd")
+const Wounded = preload("res://scripts/wounded_guards.gd")
 const Ballistas = preload("res://scripts/ballista_system.gd")
 const Fortifications = preload("res://scripts/fortifications.gd")
 const GateDefenses = preload("res://scripts/gate_defenses.gd")
@@ -167,7 +169,8 @@ var _still := {}
 ## Key and cell of the deposits by chunk. A deposit never leaves the list, so only new ones have to be added.
 var _deposit_keys := {}
 var _deposits_known := 0
-var _last_sight: Dictionary = {}
+## The fog that each player was last told about.
+var _last_fog: Dictionary = {}
 var world_sounds: Array[Dictionary] = []
 var world_sound_serial := 0
 # Raiders and animals killed a moment ago: id, place and time. Loot alone does not tell a death from a departure.
@@ -228,7 +231,7 @@ func open(seed: int, path: String) -> String:
 	if not data.get("exploration") is Dictionary:
 		data.exploration = {}
 	Sites.restore(data)
-	_last_sight.clear()
+	_last_fog.clear()
 	_deposits_known = 0
 	_deposit_keys.clear()
 	var old_characters := save_version < Saves.CHARACTER_VERSION
@@ -951,6 +954,7 @@ func advance(delta: float) -> void:
 	if services_elapsed >= 0.5:
 		Services.advance(self, services_elapsed)
 		Winter.advance(self, services_elapsed)
+		Traces.advance(self)
 		_advance_player_needs(services_elapsed)
 		services_elapsed = 0.0
 	var days := floori(calendar_time() / GAME_DAY_SECONDS) - last_day
@@ -1186,7 +1190,9 @@ func command(peer: int, action: String, args: Array) -> String:
 				return use_skill(id, player, intent, args[0], args[1])
 		"lift":
 			if args.size() == 1 and args[0] is String and args[0].length() <= 24:
-				return "in_snow" if is_prone(id) else fallen.lift(self, id, args[0])
+				if is_prone(id):
+					return "in_snow"
+				return Wounded.lift(self, id, args[0]) if data.npcs.has(args[0]) else fallen.lift(self, id, args[0])
 		"give_up":
 			if args.is_empty() and fallen.has(id):
 				respawn(id, player)
@@ -3217,13 +3223,14 @@ func refresh_moving() -> void:
 		index_snapshot(spatial, "bandits", id, public_bandit)
 
 func index_snapshot(index: Dictionary, kind: String, id: String, record: Dictionary) -> void:
-	var chunk: Vector2i = world.chunk_coord(Vector2i(position(record)))
+	var location := position(record)
+	var chunk: Vector2i = world.chunk_coord(Vector2i(location))
 	if not index.has(chunk):
 		index[chunk] = []
 	if combat_until.has(id):
 		record = record.duplicate(false)
 		record.combat_until = combat_until[id]
-	index[chunk].append([kind, id, record])
+	index[chunk].append([kind, id, record, location])
 
 ## People of a settlement without its fighters, also those who are still on the way.
 func population(owner: String) -> int:
@@ -3259,6 +3266,8 @@ func spatial_npc(npc: Dictionary) -> Dictionary:
 	if state in ["build", "repair"] or (assisting and npc.get("working", false)):
 		public.building_work = true
 	Workers.Routine.show(npc, public)
+	Wounded.show(npc, clock, public)
+	raid.show_worry(npc, public)
 	return public
 
 static func position(record: Dictionary) -> Vector2:

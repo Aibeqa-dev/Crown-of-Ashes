@@ -1,5 +1,11 @@
 # Crown of Ashes — задачи и статус
 
+## MOOD-119 · Атмосфера вокруг набегов
+
+- На проверке. Ветка claude/atmosphere от main (4cae6eb), просьба Айбека 2026-12-31 «делай всё потом оптимизируй». Новые scripts/battle_traces.gd, wounded_guards.gd, raid_omens_3d.gd, battlefield_3d.gd, damp_ground.gd, проверка tests/atmosphere_smoke.gd и снимки tests/atmosphere_views.gd, звуки лая, смеха и напева. Затронуты raid_system, resident_priorities, worker_system, siege_engines, ruins, simulation, player_report, fog_of_war_manager, fireside_talk, world_voices, world_view_3d, forward_look_3d, mist.gdshader и документы.
+- Критерии: рог, факелы и лай до набега, жители без оружия прячутся; следы боя убирают через день; раненого можно поднять за минуту, погибший лежит в могиле с именем; туман только утром, пепел только у пожара. Протокол 87 и JSON v16 прежние, новые поля сохранения необязательны.
+- EVIDENCE
+
 ## SOUND-118 · Птицы слышны только в пролёте стаи
 
 - На проверке. Ветка claude/no-birdsong от main (7ce2967), просьба Айбека 2026-12-31. Затронуты scripts/world_weather.gd, scripts/world_sounds_3d.gd, scripts/world_view_3d.gd, новые scripts/bird_flock_3d.gd и art/nature/birds.gdshader, art/sounds (удалена запись birds-loop), новая проверка tests/bird_flock_smoke.gd, tests/world_sounds_view_smoke.gd и документы.

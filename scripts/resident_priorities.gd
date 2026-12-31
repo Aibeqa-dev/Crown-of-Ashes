@@ -33,10 +33,11 @@ func tick(sim: RefCounted, id: String, npc: Dictionary, interval: float) -> bool
 		npc.needs_care = true
 	var raid: Dictionary = sim.data.first_raid
 	var guard: bool = npc.get("role") == "guard" or npc.get("task", {}).get("kind") == "guard"
-	if raid.state == "active" and raid.owner == npc.owner and (guard or Village.concerns(raid, npc)):
-		if guard:
-			clear(id, npc)
-			return false
+	var attacked: bool = raid.state == "active" and raid.owner == npc.owner and (guard or Village.concerns(raid, npc))
+	if attacked and guard:
+		clear(id, npc)
+		return false
+	if attacked or (not guard and sim.raid.is_dreaded_by(npc)):
 		enter(id, npc, "shelter")
 		seek_shelter(sim, id, npc, interval)
 		return true

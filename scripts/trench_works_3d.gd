@@ -140,7 +140,10 @@ static func _soil() -> StandardMaterial3D:
 	if _earth == null:
 		_earth = StandardMaterial3D.new()
 		_earth.albedo_color = SOIL
-		_earth.albedo_texture = ImageTexture.create_from_image(GROUND_LAYERS.get_layer_data(EARTH_LAYER))
+		# A game without a window keeps no pictures.
+		var photo := GROUND_LAYERS.get_layer_data(EARTH_LAYER)
+		if photo != null:
+			_earth.albedo_texture = ImageTexture.create_from_image(photo)
 		_earth.uv1_triplanar = true
 		_earth.uv1_world_triplanar = true
 		_earth.uv1_scale = Vector3.ONE * 1.3

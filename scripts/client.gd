@@ -254,6 +254,7 @@ const RESULTS := {
 	"fallen": ["Вы ранены. Дождитесь друга.", "You are down. Wait for a friend."],
 	"lifting": ["Вы поднимаете друга. Стойте рядом.", "You are helping a friend up. Stay close."],
 	"lift_stopped": ["Вы отпустили друга.", "You let go of your friend."],
+	"guard_lifted": ["Боец снова на ногах.", "The defender is back on their feet."],
 	"lift_far": ["Подойдите к другу ближе.", "Move closer to your friend."],
 	"lift_late": ["Друга уже не нужно поднимать.", "Your friend no longer needs help."],
 	"in_snow": ["Сначала выберитесь из сугроба.", "Get out of the snowdrift first."],

@@ -8,6 +8,7 @@ const GameOver = preload("res://scripts/game_over.gd")
 const Places = preload("res://scripts/rare_places.gd")
 const Fortifications = preload("res://scripts/fortifications.gd")
 const RaidStats = preload("res://scripts/raid_statistics.gd")
+const Traces = preload("res://scripts/battle_traces.gd")
 
 var _simulation: WeakRef
 
@@ -62,6 +63,8 @@ func _destroy_building(id: String, building: Dictionary, count_loss := true) -> 
 			sim.last_save = -INF
 		_update_settlement_after_destruction(owner, id, building)
 	forget_building(id, owner, building.get("fence_line", ""))
+	if count_loss:
+		Traces.building_fell(sim, building)
 	leave_goods(id, sim.position(building), building.stock)
 
 ## Losing one section can strand heroes on other intact sections. Keep them on decks

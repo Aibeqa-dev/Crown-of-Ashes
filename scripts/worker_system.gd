@@ -11,6 +11,7 @@ const ResidentPriorities = preload("res://scripts/resident_priorities.gd")
 const Village = preload("res://scripts/lost_village.gd")
 const TrenchHelpers = preload("res://scripts/trench_helpers.gd")
 const Routine = preload("res://scripts/resident_routine.gd")
+const Traces = preload("res://scripts/battle_traces.gd")
 const UPDATE_STEP := 0.25
 ## Whoever is on the way from one village to the other looks for a new way no more often than this.
 const TREK_RETRY := 4.0
@@ -178,7 +179,7 @@ func available_for_construction(sim: RefCounted, id: String, npc: Dictionary) ->
 	var task_available: bool = (npc.get("task", {}).is_empty()
 		or npc.get("job_status", "") in CONSTRUCTION_WAIT_STATES)
 	return (task_available and not npc.get("working", false)
-		and routine.get("task", "") in ["", "idle", "wandering"] and not jobs.routes.has(id)
+		and routine.get("task", "") in ["", "idle", "wandering", Traces.TASK] and not jobs.routes.has(id)
 		and not overrides.has(id) and not npc.has("priority") and not npc.has("raid_recover_at")
 		and not npc.get("needs_care", false) and float(npc.get("health", 100.0)) > ResidentPriorities.CRITICAL_HEALTH
 		and npc.get("arrived", true) and not is_guard(npc) and not settlement_under_attack(sim, npc.owner)
@@ -219,6 +220,9 @@ func tick_resident(sim: RefCounted, id: String, npc: Dictionary, interval: float
 		arrive(sim, id, npc, interval)
 		return
 	if sim.raid.tick_guard(id, npc, minf(interval, UPDATE_STEP)):
+		if not sim.data.npcs.has(id):
+			# The defender has just died of the wounds.
+			return
 		var swinging: bool = npc.get("swing", false)
 		var swing_until := float(npc.get("swing_until", 0.0))
 		priorities.clear(id, npc)
@@ -398,6 +402,8 @@ func tick_worker(sim: RefCounted, id: String, npc: Dictionary, interval: float) 
 			var delivered := Items.transfer(cargo, building.stock, item, int(npc.carried), sim.storage_capacity(building))
 			npc.carried -= delivered
 			npc.delivered += delivered
+		Traces.TASK:
+			Traces.clear(sim, routine.target)
 	routes.erase(id)
 
 func choose_work(sim: RefCounted, id: String, npc: Dictionary) -> void:
@@ -478,6 +484,8 @@ func choose_idle_activity(sim: RefCounted, id: String, npc: Dictionary, from: Ve
 		idle(id, npc, "idle")
 		return
 	var center := Vector2i(point(settlement).round())
+	if Traces.send_to_clear(sim, self, id, npc, from, center):
+		return
 	var radius: int = floori(sim.TERRITORY)
 	var radius_squared := radius * radius
 	var rng := RandomNumberGenerator.new()
@@ -498,7 +506,7 @@ func choose_idle_activity(sim: RefCounted, id: String, npc: Dictionary, from: Ve
 					if npc.get("job_status") not in ["completed", "cancelled"]:
 						npc.job_status = "wandering"
 					return
-	if npc.get("job_status") == "wandering":
+	if npc.get("job_status") in ["wandering", Traces.TASK]:
 		npc.job_status = "idle"
 	idle(id, npc, "idle")
 
@@ -511,6 +519,12 @@ func _place_to_visit(sim: RefCounted, npc: Dictionary, rng: RandomNumberGenerato
 		if float(building.progress) >= 100.0 and not Placement.is_open_sided(building.type) and not Placement.is_trap(building.type):
 			return sim.entrance_of(building)
 	return otherwise
+
+## A resident is no more. Nobody else waits for them or for what they had reserved.
+func forget(id: String) -> void:
+	jobs.reset(id)
+	for memory: Dictionary in [routes, resident_updates, overrides, trek_retry_at, priorities.routes, priorities.care_retry_at, routine.plans]:
+		memory.erase(id)
 
 static func is_guard(npc: Dictionary) -> bool:
 	return npc.get("role") == "guard" or npc.get("task", {}).get("kind") == "guard"
