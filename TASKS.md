@@ -1,5 +1,13 @@
 # Crown of Ashes — задачи и статус
 
+## HERO-128 · Ровный и более реалистичный герой
+
+- На проверке. Ветка claude/hero-straight от main (aa5e550). Изменены только файлы картинки: art/ash/people/hero_m0…m4.glb, текстуры hero_m_gear_* и hero_m_skin_*, новый hero_m_hair.png, клип Idle в art/motion_models/player.glb. Код, протокол 89 и JSON v16 прежние.
+- Критерии: в стойке плечи и таз на одном уровне; наплечники одинаковые и не пропадают под рукавом в ударе и переноске; нет проплешин; перекраска волос, кожи и одежды и надевание брони работают как раньше.
+- Проверено: наклон плеч и таза в Idle 0° (было 3,5° и 4°); кости, имена материалов и клипов и остальные 15 клипов совпадают с прежними; рост и привязка бороды по расчёту укладываются в условия ash_art_smoke; снимки в three.js лежат в art/forge/shots.
+- Не проверено: в Godot не запускалось, прогон тестов не делался, скорость на видеокарте не измерена. hero_m0 вырос с 44 до 66 тысяч треугольников.
+- player.glb общий, поэтому в стойке выпрямятся все люди. Прежний Idle остался в art/forge/clips.npz: people.py при пересборке вернёт старую стойку и перезапишет героя. Героиня hero_f не менялась.
+
 ## FRIENDS-126 · Веселье с друзьями
 
 - Готово к проверке. Ветка claude/friends-fun поверх claude/atmosphere (PR 122), просьба Айбека 2026-12-31 «доделай сперва что ты предложил». Новые scripts/teamwork.gd (правила на сервере), teamwork_3d.gd и teamwork_pose_3d.gd (движения), проверка tests/friends_fun_smoke.gd и две игры рядом tests/friends_fun_view.gd. Затронуты fallen_heroes, wounded_guards, fortifications, fort_ladder_path, simulation, interaction, client, world_news, fallen_ui, settings_system, settings_ui, world_view_3d, network_system и документы.
