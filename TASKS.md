@@ -1,5 +1,11 @@
 # Crown of Ashes — задачи и статус
 
+## EDGE-128 · Сглаживание краёв
+
+- На проверке. Ветка claude/edge-smoothing от main (4446b11), просьба Айбека 2026-12-31. Затронуты graphics_detail, forward_look_3d, settings_ui, world_view_3d (только MSAA запасного рендера), tests/graphics_detail_smoke и detail_speed. Протокол и сохранения не менялись.
+- Критерии: на «Высоких» нет лесенки и ряби на крышах на месте и на ходу; сглаживание выключается в настройках графики; старый client.cfg читается.
+- Полный прогон без окна 142 из 142; graphics_detail_smoke с отрисовкой проверяет все три значения и перенос старого файла настроек. Снимки одной улицы при движении камеры: чёрные точки на черепице есть без сглаживания и с SMAA, с FSR 2 их нет.
+
 ## PEOPLE-125 · Характеры жителей, Асылбек и Гульжан
 
 - На проверке. Ветка claude/resident-characters от claude/atmosphere (PR 122, уже в main), просьба Айбека 2026-12-31. Новые scripts/tempers.gd, married_couple.gd, couple_lines.gd, resident_rescuers.gd, resident_lines.gd, модели art/ash/people/asylbek и gulzhan. Затронуты worker_system, resident_priorities, resident_routine, raid_system, wounded_guards, newcomers, simulation, fireside_talk, battlefield_3d, world_view_3d, view_models, world_models_3d, world_avatar_3d, world_voices, world_news, resident_book_ui, проверки и документы.
