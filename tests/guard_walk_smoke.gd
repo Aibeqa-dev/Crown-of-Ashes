@@ -50,3 +50,15 @@ func _check_clip(animation: AnimationPlayer) -> void:
 			var wanted := source.rotation_track_interpolate(GuardMotion.arm_track(source, bone), 0.0 if source == block else at)
 			var got := clip.rotation_track_interpolate(GuardMotion.arm_track(clip, bone), at)
 			_check(absf(wanted.dot(got)) > 0.9999, bone + " moves as it should")
+	var chest := _chest(block, 0.0)
+	for share: float in [0.0, 0.3, 0.7]:
+		_check(chest.angle_to(_chest(clip, clip.length * share)) < 0.03, "the chest faces the enemy as in the block")
+	for bone: String in ["ArmL", "ArmR"]:
+		var turn := block.rotation_track_interpolate(GuardMotion.arm_track(block, bone), 0.0)
+		_check(turn.angle_to(Quaternion.IDENTITY) < deg_to_rad(120.0), bone + " is not twisted in the shoulder")
+
+func _chest(clip: Animation, at: float) -> Quaternion:
+	var turn := Quaternion.IDENTITY
+	for bone: String in ["Pelvis", "Spine", "Chest"]:
+		turn *= clip.rotation_track_interpolate(GuardMotion.arm_track(clip, bone), at)
+	return turn

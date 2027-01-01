@@ -59,18 +59,48 @@ def limb(G, P, up, low, end, target, pole):
     mid = d * x + pole * np.sqrt(max(0, U * U - x * x))
     # The hinge is the axis across the limb. It stays where the drafting pose has it.
     hinge = np.cross(d, pole) if up.startswith("Thigh") else np.cross(pole, d)
-    rest = np.array([1., 0, 0])
     if up.startswith("Thigh"):
+        rest = np.array([1., 0, 0])
         hinge = np.cross(pole, d) * -1
         hinge = hinge if hinge @ G["Pelvis"][:, 0] > 0 else -hinge
     else:
+        # The forearm folds forward, so both hinges run to the right. Against a hinge to the left
+        # the arm turns half around itself and the shoulder collapses.
         hinge = np.cross(pole, d)
-        hinge = np.cross(d, pole)
-        # An elbow points back, so its hinge runs to the left like a knee's.
-        hinge = -hinge
-        rest = np.array([1., 0, 0])
+        rest = np.cross(u, l)
     G[up] = frame(mid, hinge) @ frame(u, rest).T
     G[low] = frame(d * n - mid, hinge) @ frame(l, rest).T
+
+
+ROLLS = np.radians(np.arange(-120, 121, 3))
+
+
+def grip(hand):
+    """A wrist bends about 70 degrees; past that the grip gives way."""
+    q = R.from_matrix(hand).as_rotvec()
+    return R.from_rotvec(q * min(1, 1.5 / max(np.linalg.norm(q), 1e-6)))
+
+
+def plan(hands, axis, loop=False):
+    """Turns of the forearm around itself, so that the wrist reaches the grip in every frame.
+    The whole move is weighed at once: a turn costs little, a sudden one a lot, or the hand would flip over."""
+    n = len(hands)
+    hands = list(hands) * 3 if loop else hands
+    turns = np.array([R.from_rotvec(unit(axis) * a).as_matrix() for a in ROLLS])
+    bend = np.arccos(np.clip((np.einsum("aij,fij->fa", turns, np.array(hands)) - 1) / 2, -1, 1))
+    cost = 3 * np.maximum(0, bend - 1.5) + .05 * np.abs(ROLLS)
+    wrist = np.array([[grip(t.T @ h).as_quat() for t in turns] for h in hands])
+    best, back = cost[0], []
+    for c, a, b in zip(cost[1:], wrist, wrist[1:]):
+        flip = 2 * np.arccos(np.clip(np.abs(b @ a.T), 0, 1))
+        way = best[None] + 2 * (ROLLS[:, None] - ROLLS[None]) ** 2 + 3 * flip ** 2
+        back.append(way.argmin(1))
+        best = way.min(1) + c
+    k = [int(best.argmin())]
+    for b in back[::-1]:
+        k.append(int(b[k[-1]]))
+    k = k[::-1]
+    return ROLLS[k[n:2 * n] if loop else k]
 
 
 # -- recordings -----------------------------------------------------------
@@ -233,15 +263,20 @@ def act(keys, seconds, loop=False, fps=FPS, base=None):
             ch[c] = PchipInterpolator(tt[keep], vv[keep])(T)
         else:
             ch[c] = PchipInterpolator(ts, vs)(T)
+    frames = [{k: v[f] for k, v in ch.items()} for f in range(n)]
+    need = [{} for _ in frames]
+    for c, r in zip(frames, need):
+        solve(c, r)
+    rolls = {s: plan([r[s] for r in need], OFF["Palm" + s], loop) for s in "+-"}
     poses, pels = [], []
-    for f in range(n):
-        c = {k: v[f] for k, v in ch.items()}
+    for f, c in enumerate(frames):
         poses.append(None); pels.append(None)
-        poses[-1], pels[-1] = solve(c)
+        poses[-1], pels[-1] = solve(c, {s: rolls[s][f] for s in "+-"})
     return poses, np.array(pels), seconds
 
 
-def solve(c):
+def solve(c, rolls=None):
+    """rolls: turns of the forearms. An empty one is filled with what the hands need."""
     G = {"Root": np.eye(3)}
     G["Pelvis"] = euler(*c["pelE"])
     G["Spine"] = G["Pelvis"] @ euler(*c["spi"])
@@ -294,10 +329,14 @@ def solve(c):
         loose = float(c["loose"][0])
         wrist = pos - Gp @ np.array([0, -.055, 0.]) * 1.0
         limb(G, P, "Arm" + s, "Fore" + s, "Palm" + s, wrist, G["Chest"] @ np.asarray(c["p" + k], float))
-        # A wrist bends about 70 degrees; past that the grip gives way.
-        q = R.from_matrix(G["Fore" + s].T @ Gp).as_rotvec()
-        n = np.linalg.norm(q)
-        G["Palm" + s] = G["Fore" + s] @ R.from_rotvec(q * min(1, 1.5 / max(n, 1e-6))).as_matrix()
+        if rolls is None:
+            turn = plan([G["Fore" + s].T @ Gp], OFF["Palm" + s])[0]
+        elif s in rolls:
+            turn = rolls[s]
+        else:
+            rolls[s], turn = G["Fore" + s].T @ Gp, 0
+        G["Fore" + s] = G["Fore" + s] @ R.from_rotvec(unit(OFF["Palm" + s]) * turn).as_matrix()
+        G["Palm" + s] = G["Fore" + s] @ grip(G["Fore" + s].T @ Gp).as_matrix()
     return local(G), pel
 
 
@@ -389,9 +428,9 @@ def build():
         (.52, {"pel": (.03, -.10, .13), "pelE": (14, 36, -2), "hR": (.25, .82, .42), "aR": (.86, -.28, .42)}),
         (.86, {**guard}),
     ], .86, False, base=guard)
-    shield = {"pel": (0, -.10, .0), "pelE": (8, -26, 0), "spi": (8, -4, 0), "che": (9, -4, 0), "hea": (4, 4, 0), "hL": (.07, 1.16, .36), "aL": (-.55, .80, .10), "eL": (-.5, -.4, .75), "pL": (.95, -.3, .1),
-              "hR": (-.32, 1.02, .02), "aR": (.12, .72, .68), "eR": (.1, -.7, .7), "pR": (-.7, -.4, -.7), "fL": (.13, .20, 4, 0, 0), "fR": (-.15, -.17, -42, 0, 0)}
-    clips["Block"] = act([(0, shield), (.55, {"pel": (.008, -.108, .006), "hL": (.07, 1.172, .365), "che": (10, -5, 0)}), (1.1, {"pel": (-.004, -.10, -.004), "hL": (.074, 1.155, .355)})], 1.65, True, base=shield)
+    shield = {"pel": (0, -.10, .0), "pelE": (8, -26, 0), "spi": (8, -4, 0), "che": (9, -4, 0), "hea": (4, 4, 0), "hL": (.12, 1.15, .46), "aL": (-.55, .80, .10), "eL": (-.5, -.4, .75), "pL": (.55, -.8, -.1),
+              "hR": (-.31, 1.03, .12), "aR": (.12, .72, .68), "eR": (.1, -.7, .7), "pR": (-.5, -.6, -.6), "fL": (.13, .20, 4, 0, 0), "fR": (-.15, -.17, -42, 0, 0)}
+    clips["Block"] = act([(0, shield), (.55, {"pel": (.008, -.108, .006), "hL": (.12, 1.162, .465), "che": (10, -5, 0)}), (1.1, {"pel": (-.004, -.10, -.004), "hL": (.124, 1.145, .455)})], 1.65, True, base=shield)
     clips["Hit"] = act([
         (0, {}),
         (.10, {"pel": (0, -.05, -.07), "pelE": (-10, 8, 0), "spi": (16, 6, 3), "che": (17, 8, 4), "hea": (16, -8, 5), "hR": (-.27, 1.06, .26), "hL": (.20, 1.05, .28), "aR": (.4, .6, .6), "aL": (-.4, .6, .6), "fR": (-.13, -.03, -14, .03, 6)}),
@@ -409,7 +448,7 @@ def build():
         (1.08, {"pel": (.03, -.715, -.385), "pelE": (-87, 9, 5), "hea": (-80, 14, 0)}),
         (1.25, {"pel": (.03, -.73, -.39), "pelE": (-90, 9, 5), "hea": (-86, 24, 0), "fL": (.17, .345, 24, -.03, -36), "fR": (-.19, .31, -34, -.03, -34)}),
     ], 1.56)
-    aim = {"pelE": (0, -62, 0), "spi": (0, -8, 0), "che": (0, -8, 0), "fL": (.03, .19, -20, 0, 0), "fR": (-.03, -.18, -78, 0, 0), "eL": (0, .05, 1), "aL": (-.10, 1, 0), "aR": (0, .95, .1), "eR": (.1, 0, 1)}
+    aim = {"pelE": (0, -62, 0), "spi": (0, -8, 0), "che": (0, -8, 0), "fL": (.03, .19, -20, 0, 0), "fR": (-.03, -.18, -78, 0, 0), "eL": (0, .05, 1), "aL": (-.10, 1, 0), "aR": (0, .95, .1), "eR": (-.4, 0, .9)}
     clips["Shoot"] = act([
         (0, {**aim, "pel": (0, -.02, 0), "hea": (6, 0, 0), "hL": (.10, 1.10, .50), "hR": (-.05, 1.08, .36), "pL": (.8, -.6, 0), "pR": (-.8, -.1, -.5), "aL": (-.35, .93, .1)}),
         (.15, {"hL": (.04, 1.36, .60), "hR": (.02, 1.35, .46), "hea": (0, 0, 0), "aL": (-.12, 1, 0)}),
@@ -417,6 +456,7 @@ def build():
         (.52, {"hR": (-.045, 1.405, .015), "hL": (.03, 1.375, .615)}),
         (.60, {"che": (-1, -15, 0), "hR": (-.13, 1.40, -.10), "hL": (.035, 1.37, .635)}),
         (1.05, {"pel": (0, -.028, -.015), "hR": (-.14, 1.36, -.09), "hL": (.035, 1.36, .625)}),
+        (1.35, {"hR": (-.34, 1.16, .10), "pR": (-.9, -.2, -.5)}),          # past the shoulder, not through it
         (1.8, {"pel": (0, -.02, 0), "che": (0, -8, 0), "hea": (6, 0, 0), "hL": (.10, 1.10, .50), "hR": (-.05, 1.08, .36), "aL": (-.35, .93, .1), "pR": (-.8, -.1, -.5)}),
     ], 1.8, base=aim)
     for name, pitch in (("Walk", 4), ("Carry", 3), ("Run", 3), ("Idle", 3)):
