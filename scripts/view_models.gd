@@ -8,6 +8,7 @@ const SwimMotion = preload("res://scripts/swim_motion_3d.gd")
 const SnowMotion = preload("res://scripts/snow_motion_3d.gd")
 const FinishMotion = preload("res://scripts/finish_motion_3d.gd")
 const GuardMotion = preload("res://scripts/guard_motion_3d.gd")
+const UseMotion = preload("res://scripts/use_motion_3d.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const FENCE_SCENE = preload("res://FenceSegment.tscn")
 const GATE_SCENE = preload("res://GateSegment.tscn")
@@ -215,6 +216,7 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 		FinishMotion.install(visual, animation)
 		if group == "players":
 			GuardMotion.install(visual, animation)
+			UseMotion.install(visual, animation)
 	var fire: OmniLight3D
 	if group == "camps" or (group == "buildings" and spec in ["campfire", "bonfire", "torch"]):
 		fire = OmniLight3D.new()
@@ -271,7 +273,7 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 	if group == "buildings" and spec != "site" and (fence or _view.BUILDING_HEIGHTS.has(data.get("type"))):
 		fade = BuildingFade.new(_view._meshes(visual), not fence or spec == "gate")
 	var entity := {"node": holder, "visual": visual, "rest_y": rest_y, "spec": spec, "id": id, "group": group, "look": "", "gate_span": Placement.gate_span(data),
-		"target": target, "extent": extent, "animation": animation, "swing": false, "block": false, "crouch": false,
+		"target": target, "extent": extent, "animation": animation, "swing": false, "block": false, "crouch": false, "using": "",
 		"labor": &"", "carry": false, "health": float(data.get("health", data.get("hp", 100.0))), "fire": fire, "fade": fade,
 		"owner": str(data.get("owner", "")), "nameplate": nameplate, "site_label": site_label,
 		"motion_at": float(_view._frame.get("game_time", 0.0)), "running": false, "swimming": false, "move_hold": 0.0,

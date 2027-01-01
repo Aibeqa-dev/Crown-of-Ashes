@@ -170,6 +170,7 @@ func snapshot(id: String, shared := {}) -> Dictionary:
 	_tell(result, "refugees", sim.newcomers.overview())
 	if sim.newcomers.repair_share(owner) < 1.0:
 		result.repair_share = sim.newcomers.repair_share(owner)
+	_tell(result, "used", sim.intents[id].get("used", {}))
 	var draw: Dictionary = sim._active_bow_draw(player, sim.intents[id])
 	if not draw.is_empty():
 		result.bow_draw = {"id": draw.id, "ready_at": draw.ready_at}

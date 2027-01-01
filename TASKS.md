@@ -1,5 +1,12 @@
 # Crown of Ashes — задачи и статус
 
+## QUICK-USE-137 · Бинт и еда по цифре
+
+- На проверке. Ветка claude/quick-use поверх claude/walk-while-blocking. Новые scripts/quick_use.gd (правила на сервере) и use_motion_3d.gd (движения). Затронуты simulation, station_work, player_report, network_system, client, view_models, world_view_3d, held_item_3d, guard_motion_3d. Протокол 93, JSON v16 прежний.
+- Критерии: цифра 1–8 с бинтом, снадобьем или едой сразу применяет вещь; бинт занимает 2 с, остальное 1,6 с; вещь тратится и помогает только в конце; герой это время идёт медленно; удар, блок, вода, падение и смена ячейки прерывают, вещь остаётся; движение и вещь в руке видят все игроки.
+- Кнопка «Наложить бинт» в инвентаре действует сразу, как раньше.
+- Проверка: новая tests/quick_use_smoke.gd. В Godot не запускалась ни она, ни полный прогон. Позы сняты в three.js.
+
 ## GUARD-WALK-136 · Ходьба с поднятым блоком
 
 - На проверке. Ветка claude/walk-while-blocking от main (1fd0a02). Новый scripts/guard_motion_3d.gd собирает движение: ноги от Walk, руки от Block. Затронуты view_models, world_view_3d, world_motion_3d. Правила боя, протокол и JSON v16 прежние.

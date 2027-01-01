@@ -68,12 +68,17 @@ static func harvest_from(sim: RefCounted, actor: Dictionary, garden: Dictionary)
 	garden.erase("crop")
 	return "harvested_crop:%s:%d" % [item, amount]
 
+## Whether the hero is hurt, or for food also hungry or tired.
+static func helps(player: Dictionary, item: String) -> bool:
+	return float(player.health) < float(player.get("max_health", MAX_HEALTH)) or (FOOD_RECOVERY.has(item)
+		and (float(player.stamina) < 100.0 or float(player.get("satiety", MAX_SATIETY)) < MAX_SATIETY))
+
 static func use_item(player: Dictionary, item: String) -> String:
 	if FOOD_RECOVERY.has(item):
 		var recovery: Dictionary = FOOD_RECOVERY[item]
 		var satiety := float(player.get("satiety", MAX_SATIETY))
 		var strongest := float(player.get("max_health", MAX_HEALTH))
-		if float(player.health) >= strongest and float(player.stamina) >= 100.0 and satiety >= MAX_SATIETY:
+		if not helps(player, item):
 			return "healthy"
 		if not Pack.charge_materials(player.bag, {item: 1}):
 			return "cost"
