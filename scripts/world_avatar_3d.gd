@@ -14,6 +14,8 @@ const GEAR_CROWN := [1.589, 1.601]
 # The helmets are fitted to a face that reaches this far forward. Below the jaw the neck stays where it is.
 const GEAR_NOSE := 0.159
 const GEAR_NECK := Vector2(1.30, 1.42)
+# The neck is nowhere wider than this to each side.
+const NECK_SIDE := 0.12
 # These are worn over the clothes that the hero already has.
 const SMALL_GEAR := ["head", "amulet", "ring_left", "ring_right"]
 # With a helmet only the hair of the face is left: below the rim, in front and between the cheeks.
@@ -344,7 +346,7 @@ static func _armoured_body(skeleton: Skeleton3D, source: Array, look: Dictionary
 	var dressed := not bare and gear.keys().all(func(slot: String) -> bool: return slot in SMALL_GEAR)
 	var face := MeshInstance3D.new()
 	face.name = PART_PREFIX + "Body"
-	face.mesh = _face_of(source[0], look, gear.has("head"), dressed)
+	face.mesh = _face_of(source[0], look, gear.has("head"), dressed, bare)
 	face.skin = source[1]
 	face.skeleton = ^".."
 	skeleton.add_child(face)
@@ -383,8 +385,9 @@ static func _armoured_body(skeleton: Skeleton3D, source: Array, look: Dictionary
 
 ## The head of a hero at the height that the armour is made for, with the clothes or without them.
 ## A helmet leaves only brows and beard of the hair.
-static func _face_of(original: Mesh, look: Dictionary, helmet: bool, dressed := false) -> ArrayMesh:
-	var key := "%d:%s:%s" % [original.get_instance_id(), helmet, dressed]
+## Beside a bare body it ends at the neck: the arms under the sleeves are wider than bare arms and would stick out.
+static func _face_of(original: Mesh, look: Dictionary, helmet: bool, dressed := false, bare := false) -> ArrayMesh:
+	var key := "%d:%s:%s:%s" % [original.get_instance_id(), helmet, dressed, bare]
 	if _faces.has(key):
 		return _faces[key]
 	var fit := _head_fit(original, look)
@@ -399,6 +402,10 @@ static func _face_of(original: Mesh, look: Dictionary, helmet: bool, dressed := 
 		for index in vertices.size():
 			vertices[index] = _fit(vertices[index], fit, head)
 		arrays[Mesh.ARRAY_VERTEX] = vertices
+		if bare and kind == "skin":
+			var neck := func(index: int) -> bool:
+				return vertices[index].y > GEAR_NECK.x and absf(vertices[index].x) < NECK_SIDE
+			arrays[Mesh.ARRAY_INDEX] = _faces_where(arrays[Mesh.ARRAY_INDEX], neck)
 		if helmet and head and kind != "eye":
 			var shown := func(index: int) -> bool:
 				var place := vertices[index]

@@ -32,7 +32,7 @@ func _run() -> void:
 func _ready_with(item: String) -> void:
 	for slot in player.bag.size():
 		player.bag[slot] = {}
-	Pack.add(player.bag, item, 2)
+	player.bag[0] = {"item": item, "qty": 2}
 	player.health = 50.0
 	player.stamina = 100.0
 	sim.intents[hero].erase("using")
