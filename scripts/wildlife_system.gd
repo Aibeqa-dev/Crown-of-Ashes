@@ -26,6 +26,11 @@ const TURN_TIME := 0.55
 const ANGER_TIME := 10.0
 const ANGER_SIGHT := 13.0
 const COURAGE := 0.3
+# The wolves of the black winter smell a hero from anywhere near and follow for a long way, see black_winter.gd.
+const STORM_SIGHT := 24.0
+const STORM_LEASH := 48.0
+const PROWL_TIME := 1.6
+const PROWL_SPACE := 4.5
 const REGION_OFFSETS := [Vector2i.ZERO, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP,
 	Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]
 const NEVER := 1.0e15
@@ -309,7 +314,8 @@ func _drop_loot(sim: RefCounted, id: String, animal: Dictionary) -> bool:
 
 func _recover(sim: RefCounted, id: String, animal: Dictionary, region: Vector2i) -> void:
 	# Another bear comes to the den only when nobody is around.
-	if not _drop_loot(sim, id, animal) or sim.clock < float(animal.get("respawn_at", INF)) or id == DenBear.ID:
+	# In the black winter nothing but wolves walks the land.
+	if not _drop_loot(sim, id, animal) or sim.calendar_black() or sim.clock < float(animal.get("respawn_at", INF)) or id == DenBear.ID:
 		return
 	var species: String = animal.species
 	var rule: Dictionary = Catalog.SPECIES[species]
@@ -346,6 +352,8 @@ func _move(sim: RefCounted, id: String, animal: Dictionary, interval: float) -> 
 	var fleeing := float(sim.clock) < float(animal.get("flee_until", 0.0))
 	if rule.has("hunt") and id != DenBear.ID and not fleeing and _hunt(sim, id, animal, point, rule.hunt, interval):
 		return
+	if animal.has("storm") and not fleeing:
+		_prowl(sim, id, animal, point)
 	if _routes.has(id) and animal.state == "flee" and not fleeing:
 		_routes.erase(id)
 	if not _routes.has(id):
@@ -382,7 +390,8 @@ func _provoke(sim: RefCounted, id: String, animal: Dictionary) -> bool:
 	if not rule.has("hunt") or float(animal.hp) < float(animal.max_hp) * COURAGE:
 		_calm(id, animal)
 		return false
-	if _prey(sim, _position(animal), _home(animal), ANGER_SIGHT, float(rule.hunt.leash), true).is_empty():
+	var storm := animal.has("storm")
+	if _prey(sim, _position(animal), _home(animal), STORM_SIGHT if storm else ANGER_SIGHT, STORM_LEASH if storm else float(rule.hunt.leash), true, storm).is_empty():
 		_calm(id, animal)
 		return false
 	for mate in _region_members.get(_region(_home(animal)), []):
@@ -399,8 +408,8 @@ func _calm(id: String, animal: Dictionary) -> void:
 
 
 ## The nearest hero that a pack may attack: on foot, away from settlements and not too far from the den.
-## A pack on the alert sees a crouching hero as well as a walking one.
-func _prey(sim: RefCounted, point: Vector2, home: Vector2i, sight: float, leash: float, alert: bool) -> String:
+## A pack on the alert sees a crouching hero as well as a walking one. In the black winter only a fire keeps wolves away.
+func _prey(sim: RefCounted, point: Vector2, home: Vector2i, sight: float, leash: float, alert: bool, storm := false) -> String:
 	var nearest := sight * sight
 	var result := ""
 	for owner: String in sim.sessions.values():
@@ -411,8 +420,9 @@ func _prey(sim: RefCounted, point: Vector2, home: Vector2i, sight: float, leash:
 			continue
 		if not alert and not sim.notices(owner, sqrt(distance), sight):
 			continue
-		if sim.clock < float(sim.intents[owner].get("grace_until", 0.0)) or not sim.can_move(hero) \
-				or sim.data.settlements.values().any(func(site: Dictionary) -> bool: return hero.distance_to(_position(site)) < REFUGE):
+		if sim.clock < float(sim.intents[owner].get("grace_until", 0.0)) or not sim.can_move(hero):
+			continue
+		if sim.black_winter.is_sheltered(owner) if storm else sim.data.settlements.values().any(func(site: Dictionary) -> bool: return hero.distance_to(_position(site)) < REFUGE):
 			continue
 		nearest = distance
 		result = owner
@@ -427,7 +437,9 @@ func _hunt(sim: RefCounted, id: String, animal: Dictionary, point: Vector2, rule
 	# A pack that has seen somebody keeps after them a little longer.
 	var angry: bool = sim.clock < float(_angry.get(id, 0.0))
 	var sight := ANGER_SIGHT if angry else float(rule.sight) + (3.0 if hunt.has("prey") else 0.0)
-	var prey := _prey(sim, point, _home(animal), sight, float(rule.leash), angry or hunt.has("prey"))
+	var storm := animal.has("storm")
+	var prey := _prey(sim, point, _home(animal), STORM_SIGHT if storm else sight, STORM_LEASH if storm else float(rule.leash),
+		angry or storm or hunt.has("prey"), storm)
 	if prey.is_empty():
 		if hunt.has("prey"):
 			_give_up(sim, id, animal)
@@ -490,6 +502,31 @@ func _chase(sim: RefCounted, id: String, animal: Dictionary, point: Vector2, her
 	if _routes.has(id):
 		_follow_route(sim, id, animal, point, step, true)
 	return true
+
+
+## Wolves that do not dare to attack walk around the nearest hero, at the edge of what people see.
+func _prowl(sim: RefCounted, id: String, animal: Dictionary, point: Vector2) -> void:
+	if sim.clock < float(animal.get("prowl_at", 0.0)):
+		return
+	animal.prowl_at = sim.clock + PROWL_TIME
+	var hero := Vector2.INF
+	for owner: String in sim.sessions.values():
+		var place := _position(sim.data.players[owner])
+		if place.distance_to(point) < minf(STORM_SIGHT, hero.distance_to(point)):
+			hero = place
+	if hero == Vector2.INF:
+		return
+	animal.decision_at = sim.clock + PROWL_TIME * 2.0
+	var turn := 0.5 if id.hash() % 2 == 0 else -0.5
+	var goal := Vector2i((hero + (point - hero).normalized().rotated(turn) * sim.black_winter.RING).round())
+	if not _can_step(sim, goal) or sim.is_obstacle(goal):
+		return
+	var path: Array[Vector2i] = sim.find_way(Vector2i(point.round()), goal, sim.navigation_blockers(), 160)
+	var is_bold := path.any(func(cell: Vector2i) -> bool:
+		return hero.distance_to(Vector2(cell)) < minf(PROWL_SPACE, hero.distance_to(point) - 0.5))
+	if not path.is_empty() and not is_bold and sim.is_clear(path):
+		_routes[id] = path
+		animal.state = "wander"
 
 
 ## Predators in pursuit and deer in flight keep moving through waypoints.

@@ -26,6 +26,12 @@ const SEASON_TURN := 90.0
 const SETTLED_SNOW := 0.6
 const SWEPT_SNOW := 0.35
 const STORM := Vector2(129.0, 178.0)
+## The black winter: the whole second winter of a game is one blizzard. Seconds of the season in which it rises and in which it settles.
+const BLACK_YEAR := 1
+const BLACK_RISE := Vector2(15.0, 80.0)
+const BLACK_FALL := Vector2(SEASON_SECONDS - 110.0, SEASON_SECONDS - 40.0)
+## It is much colder then.
+const BLACK_FROST := 10.0
 
 static func minutes(elapsed: float) -> int:
 	return floori(elapsed * MINUTES_PER_DAY / DAY_SECONDS) + START_MINUTE
@@ -66,9 +72,29 @@ static func air_temperature(elapsed: float) -> float:
 		air = SEASON_AIR[SEASONS[posmod(index - 1, SEASONS.size())]].lerp(air, smoothstep(0.0, SEASON_TURN, fposmod(elapsed, SEASON_SECONDS)))
 	var minutes_since_nightfall := _minutes_since_nightfall(elapsed)
 	if minutes_since_nightfall < NIGHT_MINUTES:
-		return lerpf(air.x, air.y, minutes_since_nightfall / NIGHT_MINUTES)
+		return lerpf(air.x, air.y, minutes_since_nightfall / NIGHT_MINUTES) - BLACK_FROST * black(elapsed)
 	var warming := minf(1.0, (minutes_since_nightfall - NIGHT_MINUTES) / WARMING_MINUTES)
-	return lerpf(air.y, air.x, warming)
+	return lerpf(air.y, air.x, warming) - BLACK_FROST * black(elapsed)
+
+## Whether this is the winter with the long blizzard.
+static func is_black_winter(elapsed: float) -> bool:
+	return year(elapsed) == BLACK_YEAR and is_winter(elapsed)
+
+## Strength of the long blizzard, from 0 to 1.
+static func black(elapsed: float) -> float:
+	if not is_black_winter(elapsed):
+		return 0.0
+	var second := fposmod(elapsed, SEASON_SECONDS)
+	return smoothstep(BLACK_RISE.x, BLACK_RISE.y, second) * (1.0 - smoothstep(BLACK_FALL.x, BLACK_FALL.y, second))
+
+## Whether the long blizzard rages now. The rules go by this, the picture by its strength.
+static func is_black(elapsed: float) -> bool:
+	return black(elapsed) >= 0.5
+
+## Seconds of the long blizzard between two moments.
+static func black_seconds(from: float, to: float) -> float:
+	var winter := BLACK_YEAR * YEAR_SECONDS + YEAR_SECONDS - SEASON_SECONDS
+	return maxf(0.0, minf(to, winter + (BLACK_FALL.x + BLACK_FALL.y) * 0.5) - maxf(from, winter + (BLACK_RISE.x + BLACK_RISE.y) * 0.5))
 
 ## Every day the weather starts a little earlier or later.
 static func weather_shift(day: int, world_seed: int) -> float:
@@ -80,6 +106,8 @@ static func weather_phase(elapsed: float, world_seed: int) -> float:
 
 ## Outside winter, only daytime rain and storms bring precipitation.
 static func weather(elapsed: float, world_seed: int) -> String:
+	if is_black(elapsed):
+		return "blizzard"
 	var phase := weather_phase(elapsed, world_seed)
 	var now := season(elapsed)
 	var storm := phase >= STORM.x and phase < STORM.y
@@ -91,10 +119,11 @@ static func weather(elapsed: float, world_seed: int) -> String:
 
 ## Seconds of blizzard between two moments.
 static func blizzard_seconds(from: float, to: float, world_seed: int) -> float:
-	var total := 0.0
+	var total := black_seconds(from, to)
 	for day in range(floori(from / DAY_SECONDS), ceili(to / DAY_SECONDS)):
 		var morning := day * DAY_SECONDS
-		if is_winter(morning):
+		# The daily blizzards of the black winter are a part of the long one.
+		if is_winter(morning) and not is_black_winter(morning):
 			var start := morning + weather_shift(day, world_seed)
 			total += maxf(0.0, minf(to, start + STORM.y) - maxf(from, start + STORM.x))
 	return total
@@ -124,7 +153,7 @@ static func blizzard(elapsed: float, world_seed: int) -> float:
 	if not is_winter(elapsed):
 		return 0.0
 	var phase := weather_phase(elapsed, world_seed)
-	return smoothstep(STORM.x - 14.0, STORM.x + 10.0, phase) * (1.0 - smoothstep(STORM.y, STORM.y + 40.0, phase))
+	return maxf(black(elapsed), smoothstep(STORM.x - 14.0, STORM.x + 10.0, phase) * (1.0 - smoothstep(STORM.y, STORM.y + 40.0, phase)))
 
 ## How far the leaves have turned, from 0 to 1. The new ones come during the first spring day.
 static func autumn_tint(elapsed: float) -> float:

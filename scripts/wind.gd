@@ -13,6 +13,8 @@ const LEANS := 0.15
 ## What a full storm leaves of the pace of someone who walks straight into it, and what it adds with the wind behind.
 const AGAINST := 0.45
 const ALONG := 0.10
+## The long blizzard blows less hard than a short one, or it would fell a whole forest.
+const BLACK_GALE := 0.5
 const GUST_SECONDS := 5.0
 const SPELL_SECONDS := 70.0
 
@@ -49,8 +51,9 @@ static func _base(elapsed: float, world_seed: int) -> float:
 ## Strength of a thunderstorm or a blizzard, from 0 to 1. It builds up and dies down slowly.
 static func storm(elapsed: float, world_seed: int) -> float:
 	var phase := Calendar.weather_phase(elapsed, world_seed)
-	return smoothstep(Calendar.STORM.x - 14.0, Calendar.STORM.x + 6.0, phase) \
+	var daily := smoothstep(Calendar.STORM.x - 14.0, Calendar.STORM.x + 6.0, phase) \
 		* (1.0 - smoothstep(Calendar.STORM.y - 4.0, Calendar.STORM.y + 22.0, phase))
+	return maxf(daily, BLACK_GALE * Calendar.black(elapsed))
 
 ## Share of the usual pace for a step in this direction.
 static func pace(direction: Vector2, wind: Vector2) -> float:

@@ -906,6 +906,7 @@ func _process(delta: float) -> void:
 	weather.blow(_calendar, delta)
 	weather.update_weather(_calendar, _camera_center)
 	weather.rain.frame(camera, _ground(_camera_center))
+	weather.whiteout.advance(delta, weather.black, clampf((Calendar.daylight(_calendar) + 0.35) / 1.1, 0.0, 1.0), _camera_center, weather.wind, _entities)
 	_blow_leaves(delta)
 	_wildfire.advance(delta, _camera_center, weather.wind, motion.ground_fx)
 	_trap_fires.advance(delta, _camera_center, weather.wind, motion.ground_fx)
@@ -1089,6 +1090,7 @@ func _update_daylight(delta := 0.0) -> void:
 	_environment.ambient_light_color = Color("9bb2df").lerp(Color("c2dbeb"), sun).lerp(Color("a4b9cb"), cloud * 0.5)
 	# Snow already brightens the ground, so a snowy night needs less exposure to stay dark.
 	_environment.tonemap_exposure = lerpf(NIGHT_EXPOSURE, DAY_EXPOSURE, sun) * (1.0 - 0.32 * weather.snow * (1.0 - sun))
+	_light.light_energy *= 1.0 - Weather.Whiteout.GLOOM * weather.black
 	_hearths.update(sun, cloud, _entities, fog)
 	if not has_node("AirOverhaul"):
 		_update_raid_fog()

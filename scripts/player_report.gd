@@ -6,6 +6,7 @@ const Pack = preload("res://scripts/pack_inventory.gd")
 const Workers = preload("res://scripts/worker_system.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
+const BlackWinter = preload("res://scripts/black_winter.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
 const Winter = preload("res://scripts/winter.gd")
 const GameOver = preload("res://scripts/game_over.gd")
@@ -42,6 +43,7 @@ func _village_view(owner: String, shared: Dictionary) -> Dictionary:
 	var known: Dictionary = shared.get("people", {})
 	var residents := {}
 	var sight: Array[Vector3i] = []
+	var reach := BlackWinter.resident_sight(sim.calendar_time())
 	for nid: String in sim.data.npcs:
 		var resident: Dictionary = sim.data.npcs[nid]
 		if resident.owner != owner or not resident.get("arrived", true):
@@ -49,7 +51,7 @@ func _village_view(owner: String, shared: Dictionary) -> Dictionary:
 		residents[nid] = known[nid] if known.has(nid) else sim.spatial_npc(resident)
 		if not Workers.Routine.is_indoors(resident) and float(resident.get("health", 100.0)) > 0.0:
 			var tile := Vector2i(sim.position(resident).round())
-			sight.append(Vector3i(tile.x, tile.y, Fog.RESIDENT_RADIUS))
+			sight.append(Vector3i(tile.x, tile.y, reach))
 	shared[owner] = {"residents": residents, "sight": sight, "seen": {}, "raid": sim.raid.summary()}
 	return shared[owner]
 
@@ -58,7 +60,7 @@ func _survey_snapshot(id: String, player: Dictionary, residents_sight: Array[Vec
 	var center := Vector2i(sim.position(player).round())
 	var sight: Array[Vector3i] = []
 	if float(player.get("health", 0.0)) > 0.0 or sim.fallen.has(id):
-		sight.append(Vector3i(center.x, center.y, Fog.PLAYER_RADIUS))
+		sight.append(Vector3i(center.x, center.y, BlackWinter.hero_sight(sim.calendar_time())))
 	sight.append_array(residents_sight)
 	var history: Dictionary = sim.data.exploration.get_or_add(id, {})
 	var last: Dictionary = sim._last_fog.get(id, {})

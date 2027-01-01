@@ -68,6 +68,8 @@ var ice_warned_at := -INF
 var observed_winter := {}
 var winter_warned := -1
 var blizzard_seen := -1
+## What has been told about the black winter: it comes tomorrow, it is here, its wolves, it is over.
+var black_told := {}
 var storm_seen := -1
 var house_burning := false
 ## The slot of the torch in the hand and the seconds of light it had left.
@@ -112,6 +114,7 @@ func forget() -> void:
 	observed_winter = {}
 	winter_warned = -1
 	blizzard_seen = -1
+	black_told.clear()
 	storm_seen = -1
 	house_burning = false
 	torch_seen = Vector2i(-1, 0)
@@ -553,6 +556,9 @@ func _observe_season() -> void:
 	if feeds:
 		stores = _client.loc("\nДрова %d из %d, еда %d из %d.", "\nFirewood %d of %d, food %d of %d.") % [
 			int(winter.firewood), int(winter.firewood_need), int(winter.food), int(winter.food_need)]
+	if _observe_black_winter(elapsed, stores):
+		observed_season = season
+		return
 	if season != observed_season:
 		var opening: bool = observed_season.is_empty()
 		observed_season = season
@@ -575,7 +581,7 @@ func _observe_season() -> void:
 	if season == "autumn" and feeds and not mild and winter_warned != Calendar.year(elapsed) and Calendar.until_winter(elapsed) <= Calendar.DAY_SECONDS:
 		winter_warned = Calendar.year(elapsed)
 		_client.hud.notify(_client.loc("Завтра зима!", "Winter comes tomorrow!") + stores)
-	elif season == "winter" and blizzard_seen != day and _client.view.weather.kind == "blizzard":
+	elif season == "winter" and not Calendar.is_black_winter(elapsed) and blizzard_seen != day and _client.view.weather.kind == "blizzard":
 		blizzard_seen = day
 		_client.hud.notify(_client.loc("Метель! Идти труднее, холод сильнее, а дров уходит вдвое больше.", "A blizzard! Walking is harder, the cold bites and fires burn twice the wood."))
 	elif storm_seen != day and _client.view.weather.kind == "storm":
@@ -585,6 +591,36 @@ func _observe_season() -> void:
 		_client.hud.notify(_client.loc("Дрова кончились! Жители мёрзнут, слабеют и болеют.", "The firewood has run out! Residents are freezing, weakening and falling ill."))
 	elif winter.get("hungry", false) and not previous.get("hungry", false):
 		_client.hud.notify(_client.loc("Еда кончилась! Жители голодают, слабеют и болеют.", "The food has run out! Residents are starving, weakening and falling ill."))
+
+## The long blizzard is announced a day ahead, so that there is time to cut firewood and cook. True when something was told.
+func _observe_black_winter(elapsed: float, stores: String) -> bool:
+	var stage := ""
+	var text := ""
+	if Calendar.is_black(elapsed):
+		if not black_told.has("here"):
+			stage = "here"
+			text = _client.loc("Чёрная зима! Буран на два дня. Не видно дальше нескольких шагов, еды и дров уходит вдвое больше. Держитесь у огня и не теряйте друг друга.",
+				"The black winter! A blizzard for two days. You see only a few steps ahead, food and firewood go twice as fast. Stay by the fire and keep together.") + stores
+		elif not black_told.has("wolves") and _storm_wolf_near():
+			stage = "wolves"
+			text = _client.loc("Волки вышли из бурана! Они заходят и в деревню. К горящему костру они не подойдут.",
+				"Wolves come out of the blizzard! They enter the village too. They will not come near a burning fire.")
+	elif Calendar.is_black_winter(elapsed):
+		if black_told.has("here") and not black_told.has("over"):
+			stage = "over"
+			text = _client.loc("Буран стихает. Вы пережили чёрную зиму!", "The blizzard dies down. You have lived through the black winter!")
+	elif Calendar.is_black_winter(elapsed + Calendar.DAY_SECONDS) and not black_told.has("tomorrow"):
+		stage = "tomorrow"
+		text = _client.loc("Птицы улетели, небо почернело. Завтра придёт чёрная зима: буран на два дня. Запасите дрова и готовую еду, поставьте костры.",
+			"The birds are gone and the sky has turned black. The black winter comes tomorrow: a blizzard for two days. Store firewood and cooked food, build campfires.") + stores
+	if stage.is_empty():
+		return false
+	black_told[stage] = true
+	_client.hud.notify(text)
+	return true
+
+func _storm_wolf_near() -> bool:
+	return _client.frame.get("animals", {}).values().any(func(animal: Dictionary) -> bool: return animal.has("storm") and float(animal.hp) > 0.0)
 
 ## The work stops by itself when the materials run out, so the player has to hear why.
 func _observe_repair(worked_on: String) -> void:

@@ -10,6 +10,8 @@ const FIREWOOD := 4.0
 const FOOD := 1.0
 ## A blizzard burns this many times more firewood.
 const BLIZZARD_FIRE := 2.0
+## The black winter takes this many times more food.
+const BLACK_FOOD := 2.0
 ## Every winter asks for more than the one before, up to a limit.
 const YEARLY_GROWTH := 0.25
 const LARGEST_GROWTH := 1.0
@@ -81,7 +83,8 @@ static func advance(sim: RefCounted, delta: float) -> void:
 			var stocks := stores(sim, owner)
 			var blaze := BLIZZARD_FIRE if sim.gale else 1.0
 			village.cold = not _consume(village, "burning", demand * FIREWOOD * blaze, stocks, {"firewood": 1.0})
-			village.hungry = not _consume(village, "eaten", demand * FOOD, stocks, PORTIONS)
+			var appetite := BLACK_FOOD if Calendar.is_black(elapsed) else 1.0
+			village.hungry = not _consume(village, "eaten", demand * FOOD * appetite, stocks, PORTIONS)
 			if village.cold or village.hungry:
 				village.suffered = true
 		elif village.has("cold"):
@@ -179,4 +182,5 @@ static func plan(count: int, elapsed: float, world_seed: int) -> Vector2:
 	var to := from + Calendar.season_left(from)
 	var share := count * severity(from) / Calendar.DAY_SECONDS
 	var fires := (to - from) + (BLIZZARD_FIRE - 1.0) * Calendar.blizzard_seconds(from, to, world_seed)
-	return Vector2(fires * FIREWOOD, (to - from) * FOOD) * share
+	var meals := (to - from) + (BLACK_FOOD - 1.0) * Calendar.black_seconds(from, to)
+	return Vector2(fires * FIREWOOD, meals * FOOD) * share
