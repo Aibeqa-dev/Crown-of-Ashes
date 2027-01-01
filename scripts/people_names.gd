@@ -1,5 +1,6 @@
 extends RefCounted
-## Names of everybody the village can meet. They are Kazakh, written the way the game writes Асылбек and Гульжан.
+## Names of everybody who can live in the village. They are Kazakh, written the way the game writes Асылбек and Гульжан.
+## The leaders of the raids are strangers with northern names, see raid_bosses.gd.
 ## A name also tells a man from a woman: the clothes, the voice and the words of the farewell depend on it.
 
 ## Captives of the camps, one after another.

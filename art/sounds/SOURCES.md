@@ -155,10 +155,10 @@
 | Голос | Кто говорит | Голос в ElevenLabs |
 | --- | --- | --- |
 | `harry`, `callum`, `ivan` | Варвары | Harry, Callum, Ivan |
-| `ulf` | Борибай Серый Вой | Roman |
-| `ragna` | Жанбике Алый Стяг | Lola |
-| `gundar` | Балгабай Разломный Молот | Nester Surovy |
-| `morana` | Жанар Зелёный Огонь | Horpyna |
+| `ulf` | Торвен Серый Вой | Roman |
+| `ragna` | Ярса Алый Стяг | Lola |
+| `gundar` | Кряж Разломный Молот | Nester Surovy |
+| `morana` | Вельда Зелёный Огонь | Horpyna |
 | `artyom`, `elizaveta` | Жители | Artyom, Elizaveta |
 | `dmitry`, `eugene`, `gogi` | Герои, мужские голоса | Dmitry, Юджин Б, Gogi Kavkaz |
 | `ann`, `lumi`, `elen` | Герои, женские голоса | Ann Stille, Lumi, Elen Kuragina |

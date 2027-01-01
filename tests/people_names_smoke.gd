@@ -1,5 +1,5 @@
 extends "res://tests/checks.gd"
-## Everybody the village meets has a Kazakh name, and people of an older world get theirs when it opens.
+## Everybody who can live in the village has a Kazakh name, and people of an older world get theirs when it opens.
 ## godot --headless --path . -s tests/people_names_smoke.gd
 
 const Sim = preload("res://scripts/simulation.gd")
