@@ -81,9 +81,12 @@ func check_sources() -> void:
 	foe(sim, spot + Vector2(1.0, 0.0), "", 1.0)
 	hold(player, "iron_sword")
 	var result := act(sim, "attack", [Vector2.RIGHT, "foe"])
+	if result == "bandit_kneels":
+		result = act(sim, "attack", [Vector2.RIGHT, "foe"])
 	_check(result == "bandit_defeated", "beat a barbarian, got " + result)
 	_check(int(player.xp) == 15 and int(sim.data.players[friend].xp) == 8, "the slayer and a close friend gain experience")
 	foe(sim, spot + Vector2(1.0, 0.0), "boss_ulf", 1.0)
+	_check(act(sim, "attack", [Vector2.RIGHT, "foe"]) == "bandit_kneels", "a leader falls to his knees first")
 	act(sim, "attack", [Vector2.RIGHT, "foe"])
 	_check(int(player.xp) == 135, "a leader is worth more, xp %d" % int(player.xp))
 	# A guard's victory teaches the hero nothing.

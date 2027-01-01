@@ -62,6 +62,8 @@ var _far_wait := 20.0
 var _was_night := false
 ## Raiders and animals whose death has been heard.
 var _dead := {}
+## Raiders who die on their knees: how long after the snapshot the blade comes down.
+var late: Dictionary[String, float] = {}
 var _rng := RandomNumberGenerator.new()
 
 func setup(world: RefCounted, ground: Callable, motion: Node3D, entities: Dictionary, resources: Dictionary,
@@ -296,8 +298,10 @@ func _observe_deaths(previous: Dictionary, frame: Dictionary) -> void:
 					play_at(HURT_CALLS[spec], place, 1.0, NATURE)
 				play_at("body-fall", place, -5.0, FIGHT, 0.45)
 			else:
-				voices.last_words(source, str(data.get("variant", "")), place)
-				play_at("body-fall", place, 0.0, FIGHT, 0.55)
+				var wait: float = late.get(source, 0.0)
+				late.erase(source)
+				voices.last_words(source, str(data.get("variant", "")), place, wait)
+				play_at("body-fall", place, 0.0, FIGHT, wait + 0.55)
 
 # A defeated raider may leave several things behind.
 func _silenced(key: String) -> bool:

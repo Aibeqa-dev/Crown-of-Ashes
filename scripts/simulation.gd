@@ -56,6 +56,7 @@ const Gates = preload("res://scripts/gates.gd")
 const RiverPeople = preload("res://scripts/river_people.gd")
 const Ruins = preload("res://scripts/ruins.gd")
 const PlayerReport = preload("res://scripts/player_report.gd")
+const Finishers = preload("res://scripts/finishers.gd")
 const BUILDINGS := Economy.BUILDINGS
 const REACH := 2.25
 const TERRITORY := Placement.TERRITORY
@@ -1062,7 +1063,7 @@ func is_prone(id: String) -> bool:
 
 ## Falling, getting up and keeping above the water take all of a person's attention.
 func is_pinned(id: String) -> bool:
-	return sunk.has(id) or teamwork.is_thrown(id) or snow_stage(id) in [Drifts.FALL, Drifts.RISE, Drifts.SLEEP, Drifts.WAKE]
+	return sunk.has(id) or teamwork.is_thrown(id) or Finishers.is_helpless(data.bandits.get(id, {}), clock) or snow_stage(id) in [Drifts.FALL, Drifts.RISE, Drifts.SLEEP, Drifts.WAKE]
 
 func snow_stage(id: String) -> String:
 	var lying := fallen.stage(id, clock)
@@ -2851,7 +2852,7 @@ func attack(id: String, player: Dictionary, direction: Vector2, target_id := "")
 	if result == "miss" and rescue.spirits.passes_through(position(player), direction, Items.BOW_REACH if ranged else MELEE_REACH):
 		return "spirit_unharmed"
 	match result:
-		"bandit_hit", "bandit_blocked", "animal_hit", "engine_hit":
+		"bandit_hit", "bandit_blocked", "shield_split", "bandit_kneels", "animal_hit", "engine_hit":
 			if not ranged and Items.is_weapon(tool):
 				Pack.wear_weapon(player.bag, index)
 			_adjust_morale(player, HIT_MORALE)
@@ -3089,11 +3090,16 @@ func attack_bandit(actor: Dictionary, bandit_id: String, direction: Vector2, too
 func _hit_bandit(actor: Dictionary, bandit_id: String, damage: float, origin: Vector2, ranged := false, weapon := "") -> String:
 	var variant := str(data.bandits[bandit_id].get("variant", ""))
 	var camp: bool = data.bandits[bandit_id].has("camp_id")
-	var result: String = rescue.hit(bandit_id, damage, origin, ranged) if camp \
+	var hand_to_hand := not ranged and not weapon.is_empty() and intents.has(hero_id(actor))
+	var finishing := hand_to_hand and Finishers.kneels(data.bandits[bandit_id])
+	var grand: bool = Raids.Bosses.is_boss(variant) or Finishers._is_last(self, data.bandits[bandit_id])
+	var result: String = rescue.hit(bandit_id, damage, origin, ranged, hand_to_hand) if camp \
 		else raid.hit(bandit_id, damage, origin, ranged, weapon, "hero")
-	if result in ["bandit_hit", "bandit_blocked"]:
+	if result in ["bandit_hit", "bandit_blocked", "shield_split", "bandit_kneels"]:
 		combat_until[bandit_id] = clock + COMBAT_DISPLAY_TIME
 	elif result == "bandit_defeated":
+		if finishing:
+			Finishers.finish(intents[hero_id(actor)], bandit_id, grand, clock)
 		var kind := "leader" if Raids.Bosses.is_boss(variant) else ("brute" if variant in ["brute", "enforcer", "shieldman", "elshibek"] else "warrior")
 		var engine: bool = Raids.Engines.is_engine(variant)
 		if not engine and variant != rescue.Elshibek.VARIANT:
@@ -3239,6 +3245,7 @@ func refresh_moving() -> void:
 		if not friend.is_empty():
 			record.lifting = friend
 		teamwork.show(id, record, clock)
+		Finishers.show_hero(intents[id], record, clock)
 		var labor := river.labor(self, id)
 		if not labor.is_empty():
 			record.river_work = labor
@@ -3301,6 +3308,7 @@ func refresh_moving() -> void:
 			public_bandit.ablaze = true
 		if snowbound.has(id):
 			public_bandit.snow = snow_stage(id)
+		Finishers.show_raider(bandit, public_bandit, clock)
 		index_snapshot(spatial, "bandits", id, public_bandit)
 
 func index_snapshot(index: Dictionary, kind: String, id: String, record: Dictionary) -> void:

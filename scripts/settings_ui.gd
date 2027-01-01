@@ -264,6 +264,7 @@ func _build_graphics() -> void:
 		["high", _t("Сильное", "Strong")], ["medium", _t("Быстрое", "Fast")], ["off", _t("Выкл.", "Off")],
 	], _t("Сильное убирает лесенку на краях и рябь на крышах и траве. Быстрое легче для видеокарты, но рябь остаётся.", "Strong removes jagged edges and shimmer on roofs and grass. Fast is lighter for the graphics card, but the shimmer stays."))
 	_toggle("reduce_motion", _t("Уменьшить движение", "Reduce motion"), _t("Уменьшает движение декоративных элементов.", "Reduces movement of decorative elements."))
+	_toggle("finisher_camera", _t("Крупный план при добивании", "Close view of the last blow"), _t("Камера на секунду приближается, когда вы добиваете врага. Другие игроки этого не видят.", "The camera comes closer for a second when you finish off an enemy. Other players do not see it."))
 	_show_custom_level()
 	_build_frame_limit()
 	form.add_child(Royal.label(_t("Подробно", "Details"), 20, BONE, true))

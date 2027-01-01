@@ -304,6 +304,7 @@ func _morale_combat(sim: RefCounted) -> bool:
 			and float(attacker.morale) == 55.0, "a hit at normal morale rewards the attacker"):
 		return false
 	target.health = 1.0
+	target.knelt = true
 	if not _check(sim.attack(host_id, attacker, Vector2.RIGHT, raider) == "bandit_defeated" and float(attacker.morale) == 70.0,
 			"defeating a raider rewards more morale than a normal hit"):
 		return false
@@ -338,6 +339,7 @@ func _last_weapon_strike(sim: RefCounted) -> bool:
 	attacker.stamina = 100.0
 	attacker.bag[slot] = {"item": "stone_sword", "qty": 2, "durabilities": [1]}
 	var raider := Foes.post(sim, Sim.position(attacker) + Vector2(0.5, 0.0), 5.0)
+	sim.data.bandits[raider].knelt = true
 	if not _check(sim.attack(host_id, attacker, Vector2.LEFT, raider) == "miss"
 			and Pack.remaining_durability(attacker.bag[slot]) == 1, "a miss preserves the final use"):
 		return false

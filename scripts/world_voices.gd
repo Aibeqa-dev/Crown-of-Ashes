@@ -108,8 +108,8 @@ func voice_for(entity: Dictionary) -> String:
 static func is_woman(voice: String) -> bool:
 	return voice in HEROINES
 
-func last_words(id: String, variant: String, place: Vector2) -> void:
-	_sounds.play_at(_line(voice_of("bandits", id, variant), "death"), place, DB.death, _sounds.VOICE)
+func last_words(id: String, variant: String, place: Vector2, delay := 0.0) -> void:
+	_sounds.play_at(_line(voice_of("bandits", id, variant), "death"), place, DB.death, _sounds.VOICE, delay)
 
 func observe(previous: Dictionary, frame: Dictionary, own_id: String, language: String) -> void:
 	_own_id = own_id

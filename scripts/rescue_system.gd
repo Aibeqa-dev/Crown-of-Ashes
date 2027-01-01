@@ -11,6 +11,7 @@ const Places = preload("res://scripts/rare_places.gd")
 const Spirits = preload("res://scripts/shrine_spirits.gd")
 const Village = preload("res://scripts/lost_village.gd")
 const Elshibek = preload("res://scripts/elshibek.gd")
+const Finishers = preload("res://scripts/finishers.gd")
 ## The first captive waits from the first day, then one more may appear every so many days.
 const CAPTIVE_DAYS := 4
 ## Worlds without the field `captive_days` counted by ten.
@@ -352,7 +353,7 @@ func _clear_looted(sim: RefCounted) -> void:
 				and sim.clock - float(camp.chest.opened_at) >= Calendar.DAY_SECONDS and not _is_visited(sim, point(camp)):
 			sim.data.rescue_camps.erase(id)
 
-func hit(id: String, damage: float, attacker_position: Vector2, ranged := false) -> String:
+func hit(id: String, damage: float, attacker_position: Vector2, ranged := false, hand_to_hand := false) -> String:
 	var sim: RefCounted = _simulation.get_ref()
 	var bandit: Dictionary = sim.data.bandits.get(id, {})
 	if bandit.get("camp_id", "").is_empty() or not is_finite(damage) or damage <= 0.0 or not attacker_position.is_finite():
@@ -360,6 +361,9 @@ func hit(id: String, damage: float, attacker_position: Vector2, ranged := false)
 	var where := point(bandit)
 	if float(bandit.health) <= 0.0 or (not ranged and not sim.in_melee_range(attacker_position, where, where - attacker_position)):
 		return "miss"
+	if damage >= float(bandit.health) and hand_to_hand and Finishers.should_kneel(sim, id, bandit):
+		Finishers.kneel(sim, id, bandit)
+		return "bandit_kneels"
 	bandit.health = maxf(0.0, float(bandit.health) - damage)
 	if bandit.health > 0.0:
 		return "bandit_hit"
@@ -442,6 +446,7 @@ func advance(delta: float) -> void:
 			advance_enemy(sim, id, sim.data.bandits[id], center, nearby, Village.LEASH if camp.has("village") else CAMP_LEASH)
 
 func advance_enemy(sim: RefCounted, id: String, enemy: Dictionary, center: Vector2, players: Array, leash := CAMP_LEASH) -> void:
+	Finishers.tend(enemy, sim.clock)
 	if sim.is_pinned(id):
 		return
 	var origin := point(enemy)
