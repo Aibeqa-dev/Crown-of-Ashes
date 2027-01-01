@@ -8,12 +8,13 @@ const Placement = preload("res://scripts/building_placement.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const Engines = preload("res://scripts/siege_engines.gd")
 const Tactics = preload("res://scripts/raid_tactics.gd")
+const Finishers = preload("res://scripts/finishers.gd")
 const KNIFE := "stone_knife"
 const KINDS := {
 	"shieldman": {
 		"ru": "Железный заслон", "en": "Iron Bulwark",
 		"omen_ru": "Дозорные заметили большие щиты.", "omen_en": "The lookouts have spotted large shields.",
-		"tip_ru": "Спереди его закрывает щит, бейте в спину", "tip_en": "The shield covers his front, strike him from behind",
+		"tip_ru": "Бейте в спину или расколите щит, топором быстрее", "tip_en": "Strike him from behind or split the shield, an axe does it faster",
 		# The first raid that brings one, how many raids until the next joins, and the most of them.
 		"from": 2, "every": 3, "most": 3,
 		"weapon": "stone_sword", "health": 78.0, "damage": 11.0, "structure": 1.0, "pace": 0.85,
@@ -133,6 +134,8 @@ static func newcomers(wave: int) -> Array[String]:
 	return found
 
 static func pace(bandit: Dictionary) -> float:
+	if bandit.get("variant", "") == "shieldman" and not Finishers.has_shield(bandit):
+		return 1.0
 	return float(KINDS.get(bandit.get("variant", ""), {}).get("pace", 1.0))
 
 ## Runs what is special about the raider. Returns true while it replaces the ordinary fight for this step.
@@ -152,7 +155,7 @@ static func act(raids: RefCounted, sim: RefCounted, raid: Dictionary, anchor: Ve
 
 ## Keeps the turn of a shieldman slow, whatever the step has decided.
 static func turn(bandit: Dictionary, before: Vector2, seconds: float) -> void:
-	if bandit.get("variant", "") != "shieldman" or before.length_squared() < 0.01:
+	if not Finishers.has_shield(bandit) or before.length_squared() < 0.01:
 		return
 	var wanted := Vector2(bandit.facing_x, bandit.facing_y)
 	var angle := clampf(before.angle_to(wanted), -TURN_RATE * seconds, TURN_RATE * seconds)
@@ -161,7 +164,7 @@ static func turn(bandit: Dictionary, before: Vector2, seconds: float) -> void:
 	bandit.facing_y = heading.y
 
 static func _face_foe(raids: RefCounted, sim: RefCounted, bandit: Dictionary, targets: Array[Dictionary]) -> bool:
-	if targets.is_empty():
+	if targets.is_empty() or not Finishers.has_shield(bandit):
 		return false
 	var origin: Vector2 = raids.point(bandit)
 	var where: Vector2 = targets[0].position
@@ -175,7 +178,7 @@ static func _face_foe(raids: RefCounted, sim: RefCounted, bandit: Dictionary, ta
 
 ## True when the shield stops a blow that comes from this place.
 static func blocks(sim: RefCounted, id: String, bandit: Dictionary, from: Vector2) -> bool:
-	if bandit.get("variant", "") != "shieldman" or sim.is_prone(id):
+	if not Finishers.has_shield(bandit) or Finishers.kneels(bandit) or sim.is_prone(id):
 		return false
 	var offset := from - Vector2(float(bandit.x), float(bandit.y))
 	# Fire, water and traps come from his own place.

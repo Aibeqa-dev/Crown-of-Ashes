@@ -657,7 +657,7 @@ func _defeat_camp_guards(client: Client, camp_id: String) -> bool:
 			return false
 		var guard: Dictionary = client.frame.bandits[guard_id]
 		var heading := client.position().direction_to(_record_point(guard))
-		var expected := "bandit_defeated" if float(guard.health) <= 26.0 else "bandit_hit"
+		var expected := "bandit_kneels|bandit_defeated" if float(guard.health) <= 26.0 else "bandit_hit"
 		if not await _action(client, "attack", [heading if not heading.is_zero_approx() else Vector2.RIGHT, guard_id], expected):
 			return false
 		await create_timer(0.67).timeout
@@ -830,7 +830,7 @@ func _expect_feedback(client: Client, before: int, action: String, expected: Str
 		"%s feedback for %s" % [action, client.id]
 	):
 		return false
-	return _check(client.feedback[before] == expected,
+	return _check(client.feedback[before] in expected.split("|"),
 		"%s feedback expected %s, received %s" % [action, expected, client.feedback[before]])
 
 

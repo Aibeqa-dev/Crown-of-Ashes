@@ -1,5 +1,12 @@
 # Crown of Ashes — задачи и статус
 
+## FINISH-134 · Добивания и расколотые щиты
+
+- На проверке. Ветка claude/finishers от main (c66e7ed), просьба Айбека 2027-01-01 «Удар чувствуется: щит раскалывается, враг падает на колени, последний удар крупным планом». Новые finishers.gd (правила), finishers_3d.gd, finish_motion_3d.gd и shield_shards_3d.gd (картинка). Затронуты raid_system, rescue_system, raid_warriors, simulation, ballista_system, world_view_3d, held_item_3d, world_sounds_3d, world_voices, view_models, view_rehearsal, settings, client.
+- Критерии: щит портится от ударов спереди и раскалывается; сильные враги, вожди и последний враг волны падают на колени; следующий удар героя добивает; крупный план видит только добивающий, и его можно выключить; снаряды, ловушки и стража убивают сразу. Протокол 91, JSON v16 прежний, новые поля варвара необязательны. Номер 92 занимает ветка claude/black-winter.
+- Проверки: finishers_smoke (правила), finishers_network_smoke (две игры по сети: у друга камера не двигается), снимки движений finishers_view, видео finishers_film (сцены finish и blows). По просьбе Айбека «разные добавь сбоку круговоротом с прыжка» добиваний стало четыре.
+- Результат: полный прогон 145 проверок, 144 прошли сразу, settlement_ui_smoke прошла при отдельном повторе (рядом шла запись видео). Проверки с отрисовкой из списка --drawn не запускались. На Windows и с живыми игроками не проверялось.
+
 ## NAMES-133 · Казахские имена и сборки 0.1.32, 0.1.33
 
 - На проверке. Ветка claude/kazakh-names от main (c66e7ed, вместе с PR 131 и 132), просьба Айбека 2026-12-31. Затронуты people_names (новый), rescue_system, newcomers, map_events, lost_village, clans, simulation, farewell, world_voices, people_overhaul, три записи голосов вождей, номер версии и документы.

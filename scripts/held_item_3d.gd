@@ -2,6 +2,8 @@ extends Node3D
 ## Keeps tools in a character's hands. The clip decides what is shown: work clips bring their own tool,
 ## loads take both hands and a shot needs an arrow and a bent string.
 
+const ShieldShards = preload("res://scripts/shield_shards_3d.gd")
+
 const MODEL := "res://art/ash/tools/%s.glb"
 const LEFT := ["bow", "bowl", "iron_shield", "shield", "raid_shield", "basket"]
 const POLES := ["spear", "fork", "rod", "seer_staff"]
@@ -9,7 +11,7 @@ const MODELS := {"iron_shield": "shield", "hand_torch": "torch"}
 const WORK := {&"Build": "hammer", &"Chop": "axe", &"Mine": "pickaxe", &"Shoot": "bow", &"Carry": "crate", &"snow/Dig": "shovel", &"snow/Eat": "bowl"}
 const CALM := [&"Idle", &"Walk", &"Run"]
 ## In these clips the shield covers the front, whatever the wrist does. Otherwise it follows the hand.
-const COVERED := [&"Idle", &"Walk", &"Run", &"Block", &"Attack"]
+const COVERED := [&"Idle", &"Walk", &"Run", &"Block", &"Attack", &"Hit"]
 # Where the face of the shield looks, in the axes of the body: x to the left, z ahead. The fingers stay behind the boards.
 const COVER_FACE := Vector3(0.14, 0.10, 1.0)
 const COVER_AHEAD := 0.035
@@ -112,11 +114,22 @@ func _show_guard(on: bool) -> void:
 		_guard.queue_free()
 		_guard = null
 		return
-	_guard = _scene(offhand).instantiate() as Node3D
+	_guard = ShieldShards.cracked() if offhand == "raid_shield_cracked" else _scene(offhand).instantiate() as Node3D
 	_guard.name = "Offhand"
 	_guard.transform = Transform3D(GRIP, GRIP_POINT)
 	_hands.L.add_child(_guard)
 	_hold_guard(0.0)
+
+## Shows another shield, or none after the last one has split.
+func change_offhand(next: String) -> void:
+	offhand = next
+	if is_instance_valid(_guard):
+		_guard.queue_free()
+	_guard = null
+	refresh()
+
+func guard_node() -> Node3D:
+	return _guard if is_instance_valid(_guard) else null
 
 func _show_left_torch(on: bool) -> void:
 	if on == is_instance_valid(_left_torch):

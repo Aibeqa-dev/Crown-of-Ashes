@@ -75,7 +75,8 @@ func check_shield() -> void:
 	var xp := int(village.player.get("xp", 0))
 	foe.health = 1.0
 	move_to(village.player, Vector2(11, 0))
-	_check(sim.attack_bandit(village.player, id, Vector2.RIGHT, "stone_sword") == "bandit_defeated", "he falls to a blow in the back")
+	_check(sim.attack_bandit(village.player, id, Vector2.RIGHT, "stone_sword") == "bandit_kneels", "a blow in the back brings him to his knees")
+	_check(sim.attack_bandit(village.player, id, Vector2.RIGHT, "stone_sword") == "bandit_defeated", "the next one finishes him")
 	_check(int(village.player.xp) - xp >= sim.Heroes.XP.brute, "he is worth more than an ordinary raider")
 
 func check_shield_turn() -> void:

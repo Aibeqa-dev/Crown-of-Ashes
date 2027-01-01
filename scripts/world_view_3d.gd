@@ -69,6 +69,7 @@ const FlyingLeaves = preload("res://scripts/flying_leaves_3d.gd")
 const BirdFlock = preload("res://scripts/bird_flock_3d.gd")
 const RaidOmens = preload("res://scripts/raid_omens_3d.gd")
 const Battlefield = preload("res://scripts/battlefield_3d.gd")
+const Finishers3D = preload("res://scripts/finishers_3d.gd")
 const CAMERA_OFFSET := Vector3(13.4, 15.6, 18.2)
 const START_ZOOM := 19.2
 # How fast the picture follows the wheel, and how slowly it backs away from a hero who has just stood up.
@@ -291,6 +292,7 @@ var _leaves := FlyingLeaves.new()
 var _flock := BirdFlock.new()
 var _omens := RaidOmens.new()
 var _battlefield := Battlefield.new()
+var finishers := Finishers3D.new()
 var _leaves_in := 0.0
 var _strike_seen := 0
 
@@ -353,6 +355,9 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 	_battlefield.caw_kind = sounds.NATURE
 	_battlefield.preferences(_quality == "low", _reduced_motion)
 	add_child(_battlefield)
+	finishers.setup(self)
+	finishers.language = _language
+	add_child(finishers)
 	_hero_lines.name = "HeroLines"
 	_hero_lines.setup(_entities, sounds.voices)
 	add_child(_hero_lines)
@@ -426,6 +431,7 @@ func setup(world: RefCounted, language: String = "ru", show_own_name := false) -
 
 func set_language(language: String) -> void:
 	_language = language
+	finishers.language = language
 	_building_damage.preferences(_reduced_motion, language)
 	for entity: Dictionary in _entities.values():
 		if entity.group == "sites":
@@ -462,6 +468,7 @@ func set_display_preferences(quality: String, reduce_motion: bool, interact_key:
 	_leaves.preferences(quality == "low", reduce_motion)
 	_omens.preferences(quality == "low", reduce_motion)
 	_battlefield.preferences(quality == "low", reduce_motion)
+	finishers.preferences(quality == "low", reduce_motion, detail.get("finisher_camera", true))
 	_boss_marks.preferences(quality == "low", reduce_motion)
 	_shrines.preferences(quality == "low", reduce_motion)
 	_interact_key = interact_key
@@ -546,6 +553,7 @@ func camera_pose() -> Vector2:
 
 ## A view closer than the wheel allows, for the hero who lies on the ground.
 func close_up(extent: float) -> void:
+	finishers.forget_extent()
 	_zoom = extent
 	camera.size = extent
 
@@ -579,6 +587,7 @@ func nearest_source(kinds: Array, from: Vector2) -> Dictionary:
 	return best
 
 func reset_zoom() -> void:
+	finishers.forget_extent()
 	_zoom = START_ZOOM
 	camera.size = _zoom
 
@@ -668,6 +677,8 @@ func set_snapshot(snapshot: Dictionary, own_id: String) -> void:
 		_recenter(false)
 	_sync_resources(surface_changed or camera_warp, initial)
 	motion.observe(previous, snapshot, _entities, _occupied, own_id)
+	if not initial:
+		finishers.observe(snapshot, _entities, own_id)
 	trench_works.observe(snapshot, fog.is_visible)
 	trench_works.show_plan(snapshot.get("trench_plan", PackedInt32Array()), _surface_revision)
 	_sync_entities(previous.get("drops", {}) if not initial else snapshot.get("drops", {}), initial or camera_warp)
@@ -870,8 +881,10 @@ func _wrap(parts: Array[MeshInstance3D], paint: Material, holder: Node3D) -> voi
 
 func _process(delta: float) -> void:
 	var weight := 1.0 if _reduced_motion else 1.0 - exp(-11.0 * delta)
+	finishers.restore(camera)
 	_gliding = _gliding and absf(camera.size - _zoom) > 0.05 and not _reduced_motion
 	camera.size = lerpf(camera.size, _zoom, 1.0 - exp(-GLIDE_PACE * delta) if _gliding else weight)
+	finishers.advance(delta, camera)
 	_yaw = lerpf(_yaw, _turn, weight) if absf(_turn - _yaw) > 0.0005 else _turn
 	_tremor = move_toward(_tremor, 0.0, delta * 2.2)
 	_admit_newcomer()
@@ -896,6 +909,8 @@ func _process(delta: float) -> void:
 		_camera_center = _focus + _follow_offset
 	else:
 		_camera_center = _camera_center.lerp(_focus, weight)
+	_camera_center = _camera_center.lerp(finishers.middle(), finishers.closeness())
+	camera.set_cull_mask_value(NAMES_LAYER, not quiet and finishers.closeness() < 0.4)
 	_update_camera()
 	if _glow != null:
 		_glow.position = _ground(_camera_center) + _camera_side() * 1.1 + Vector3.UP * 1.5
@@ -947,7 +962,7 @@ func _process(delta: float) -> void:
 	yard_things.advance(delta, _entities, _frame.get("buildings", {}), _ground, _surface_revision, _models.snow_cap())
 	selection._update_strategy_markers()
 	var selected: Dictionary = _entities.get("players:" + _own_id, {})
-	_selection.visible = selection._strategy_markers.is_empty() and not selected.is_empty() and not quiet
+	_selection.visible = selection._strategy_markers.is_empty() and not selected.is_empty() and not quiet and finishers.closeness() < 0.4
 	if _selection.visible:
 		_place_ring(_selection, selected.node.position, selected.get("below", false))
 
@@ -1365,7 +1380,7 @@ func _sync_entities(known_drops: Dictionary = _frame.get("drops", {}), at_once :
 				# Finds lie on top of the snow, where they can be seen.
 				entity.node.position = _ground(spot) + Vector3.UP * motion.drifts.depth_at(spot)
 				if spawned and not known_drops.has(raw_id):
-					motion.toss(entity.visual, entity.node, _drop_source(target, str(data.get("group", ""))))
+					motion.toss(entity.visual, entity.node, _drop_source(target, str(data.get("group", ""))), finishers.blade_wait(str(data.get("group", ""))))
 			elif group == "sites":
 				entity.node.position = _ground(target)
 				var opened := bool(data.get("opened", false)) and fog.is_visible(Vector2i(target.round()))
@@ -1807,6 +1822,8 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		entity.erase("shore_swing")
 	var can_swing: bool = climb.is_empty() and not entity.swimming and not entity.prone and (not player or not snap or spawned)
 	entity.casting = data.has("cast")
+	if entity.group == "bandits" and not entity.has("engine"):
+		finishers.update_raider(entity, data, spawned)
 	entity.shielded = bool(data.get("blocked", false))
 	if entity.has("engine"):
 		if swinging and not bool(entity.swing) and not spawned:
@@ -1831,7 +1848,8 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 				# Keep the accepted action until the rendered player and their weapon reach the bank.
 				entity.shore_swing = clip
 			else:
-				_play_actor_swing(animation, clip)
+				if not entity.has("finish_now"):
+					_play_actor_swing(animation, clip)
 	elif stage == Drifts.CRAWL and entity.group == "bandits" and swinging and not bool(entity.swing):
 		if is_instance_valid(animation):
 			animation.speed_scale = 1.0
@@ -2013,6 +2031,7 @@ func _update_combat_health(entity: Dictionary, data: Dictionary, health: float, 
 		bar.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		bar.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 		bar.no_depth_test = true
+		bar.layers = 1 << (NAMES_LAYER - 1)
 		value = _label("", Color("fff2d1"), 19)
 		value.offset.y = 14.0
 		value.no_depth_test = true
@@ -2120,6 +2139,8 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 		animation.speed_scale = 1.0
 		if Motion.play(animation, SwimMotion.SWIM if moving else SwimMotion.TREAD, true, 0.0 if snap_pose else 0.18):
 			return
+	elif not entity.prone and finishers.pose(entity, moving, delta, blend):
+		return
 	elif _play_in_snow(entity, moving, 0.0 if snap_pose else 0.14):
 		return
 	elif entity.has("shore_swing"):

@@ -15,6 +15,7 @@ const WorldMotion = preload("res://scripts/world_motion_3d.gd")
 const Couple = preload("res://scripts/married_couple.gd")
 const Elshibek = preload("res://scripts/elshibek.gd")
 const WorldSounds = preload("res://scripts/world_sounds_3d.gd")
+const ShieldShards = preload("res://scripts/shield_shards_3d.gd")
 
 const REHEARSAL_FRAMES := 4
 # Fighters that are drawn once while the world opens.
@@ -119,6 +120,8 @@ func _rehearse(bodies: Array) -> void:
 	for remains: Node3D in _view._battlefield.samples():
 		_rehearsal.add_child(remains)
 	_rehearsal.add_child(_view._omens.sample())
+	for chip: bool in [true, false]:
+		ShieldShards.scatter(_rehearsal, Transform3D.IDENTITY, Vector3.ZERO, chip, func(_at: Vector2) -> Vector3: return Vector3.DOWN * 1000.0, Callable())
 
 func _rehearse_occlusion() -> void:
 	# Use the same meshes, surfaces and pass as a building obscuring the hero.

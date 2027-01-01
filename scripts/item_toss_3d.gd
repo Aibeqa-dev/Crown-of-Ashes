@@ -11,10 +11,13 @@ var _offset := Vector3.ZERO
 var _speed := Vector3.ZERO
 var _spin := 0.0
 var _turn := 0.0
+var _wait := 0.0
 
-## The offset runs from the resting place to the source, in the holder's own axes.
-func setup(visual: Node3D, offset: Vector3, spin: float) -> void:
+## The offset runs from the resting place to the source, in the holder's own axes. The item stays out of sight for `wait` seconds.
+func setup(visual: Node3D, offset: Vector3, spin: float, wait := 0.0) -> void:
 	_visual = visual
+	_wait = wait
+	visual.visible = wait <= 0.0
 	_rest = visual.transform
 	_offset = offset
 	_spin = spin
@@ -27,6 +30,10 @@ func setup(visual: Node3D, offset: Vector3, spin: float) -> void:
 func advance(delta: float) -> bool:
 	if not is_instance_valid(_visual):
 		return false
+	if _wait > 0.0:
+		_wait -= delta
+		_visual.visible = _wait <= 0.0
+		return true
 	delta = minf(delta, 0.05)
 	_speed.y -= GRAVITY * delta
 	_offset += _speed * delta
@@ -42,6 +49,7 @@ func advance(delta: float) -> bool:
 
 func finish() -> void:
 	if is_instance_valid(_visual):
+		_visual.show()
 		_visual.transform = _rest
 
 func _apply() -> void:

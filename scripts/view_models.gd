@@ -6,6 +6,7 @@ const Avatar = preload("res://scripts/world_avatar_3d.gd")
 const Motion = preload("res://scripts/asset_motion_3d.gd")
 const SwimMotion = preload("res://scripts/swim_motion_3d.gd")
 const SnowMotion = preload("res://scripts/snow_motion_3d.gd")
+const FinishMotion = preload("res://scripts/finish_motion_3d.gd")
 const Placement = preload("res://scripts/building_placement.gd")
 const FENCE_SCENE = preload("res://FenceSegment.tscn")
 const GATE_SCENE = preload("res://GateSegment.tscn")
@@ -210,6 +211,7 @@ func _spawn_entity(group: String, id: String, data: Dictionary, spec: String, ta
 		if group in _view.SWIMMERS:
 			SwimMotion.install(visual, animation)
 		SnowMotion.install(visual, animation)
+		FinishMotion.install(visual, animation)
 	var fire: OmniLight3D
 	if group == "camps" or (group == "buildings" and spec in ["campfire", "bonfire", "torch"]):
 		fire = OmniLight3D.new()

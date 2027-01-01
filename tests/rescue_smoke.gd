@@ -415,7 +415,7 @@ func beat_enemy(sim: RefCounted, player: Dictionary, id: String) -> bool:
 		sim.clock += 0.7
 		move(player, Sim.position(sim.data.bandits[id]))
 		player.stamina = 100.0
-		if not _check(sim.command(1, "attack", [Vector2.DOWN, id]) in ["bandit_hit", "bandit_defeated"], "strike a camp enemy with the regular attack action"):
+		if not _check(sim.command(1, "attack", [Vector2.DOWN, id]) in ["bandit_hit", "bandit_kneels", "bandit_defeated"], "strike a camp enemy with the regular attack action"):
 			return false
 	return _check(not sim.data.bandits.has(id), "the camp enemy can be defeated")
 
