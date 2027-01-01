@@ -12,6 +12,9 @@ const FACE_VIEW := Vector2(1.42, 1.55)
 const TURN_PER_PIXEL := 0.011
 const ZOOM_STEP := 0.2
 const FIRST_TURN := 0.32
+## The hero is drawn with more pixels than the picture has, which also smooths the cut-out hair.
+const FINER := 1.5
+const MOST_PIXELS_PER_UNIT := 3.0
 
 static var _founder_scene: PackedScene
 
@@ -25,6 +28,8 @@ var _undressed := false
 var _gear: Dictionary = {}
 var _avatar: Node3D
 var _camera: Camera3D
+var _viewport: SubViewport
+var _picture: TextureRect
 var _turn := FIRST_TURN
 var _zoom := 0.0
 var _shown_turn := FIRST_TURN
@@ -33,7 +38,6 @@ var _shown_zoom := 0.0
 func _ready() -> void:
 	name = "CharacterPreview3D"
 	mouse_filter = Control.MOUSE_FILTER_STOP if studio else Control.MOUSE_FILTER_IGNORE
-	stretch = true
 	custom_minimum_size = Vector2(160, 220)
 	var viewport := SubViewport.new()
 	viewport.name = "CharacterViewport"
@@ -42,7 +46,21 @@ func _ready() -> void:
 	viewport.transparent_bg = true
 	viewport.gui_disable_input = true
 	viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
-	add_child(viewport)
+	viewport.msaa_3d = Viewport.MSAA_4X
+	viewport.scaling_3d_scale = FINER
+	_viewport = viewport
+	# A viewport right below this container would get the size of the interface, which a large window then enlarges.
+	var holder := Node.new()
+	holder.add_child(viewport)
+	add_child(holder)
+	_picture = TextureRect.new()
+	_picture.texture = viewport.get_texture()
+	_picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_picture)
+	resized.connect(_fit_picture)
+	get_window().size_changed.connect(_fit_picture, CONNECT_DEFERRED)
+	_fit_picture()
 
 	var scene := Node3D.new()
 	viewport.add_child(scene)
@@ -91,7 +109,7 @@ func _ready() -> void:
 	_camera.far = 16.0
 	scene.add_child(_camera)
 	if studio:
-		_light_studio(viewport, scene, key, fill)
+		_light_studio(scene, key, fill)
 	else:
 		_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 		_camera.keep_aspect = Camera3D.KEEP_HEIGHT
@@ -113,10 +131,15 @@ func _ready() -> void:
 	if studio:
 		_place_camera()
 
+## Gives the picture as many pixels as it takes on the screen.
+func _fit_picture() -> void:
+	var share := clampf(float(get_window().size.y) / maxf(get_viewport_rect().size.y, 1.0), 1.0, MOST_PIXELS_PER_UNIT)
+	_picture.size = size
+	_viewport.size = Vector2i((size * share).round()).max(Vector2i(2, 2))
+
 # Light from a fire on one side and from the evening sky behind, so that the edge of the hero stands out.
-func _light_studio(viewport: SubViewport, scene: Node3D, key: DirectionalLight3D, fill: DirectionalLight3D) -> void:
+func _light_studio(scene: Node3D, key: DirectionalLight3D, fill: DirectionalLight3D) -> void:
 	_camera.fov = 24.0
-	viewport.scaling_3d_scale = 1.5
 	key.rotation_degrees = Vector3(-34, -38, 0)
 	key.light_energy = 1.25
 	fill.rotation_degrees = Vector3(-18, 158, 0)
