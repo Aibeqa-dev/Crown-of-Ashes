@@ -1,9 +1,10 @@
 extends "res://tests/checks.gd"
 ## Pictures of the clips and pieces that end a fight, in the real world view with made-up snapshots.
-## godot --path . --fixed-fps 60 -s tests/finishers_view.gd -- --out=/folder [--only=shield,kneel,last]   (needs a window)
+## godot --path . --fixed-fps 60 -s tests/finishers_view.gd -- --out=/folder [--only=shield,kneel,above,side,spin,leap]   (needs a window)
 
 const World = preload("res://scripts/world_system.gd")
 const Scene = preload("res://World3D.tscn")
+const FinishMotion = preload("res://scripts/finish_motion_3d.gd")
 const STEP := 1.0 / 60.0
 
 var view: Node3D
@@ -17,9 +18,12 @@ func _run() -> void:
 		options[parts[0]] = parts[1] if parts.size() > 1 else ""
 	DirAccess.make_dir_recursive_absolute(options.out)
 	seed(3)
-	for scene: String in str(options.get("only", "shield,kneel,last")).split(","):
+	for scene: String in str(options.get("only", "shield,kneel,above,side,spin,leap")).split(","):
 		await _open()
-		await call("_show_" + scene)
+		if FinishMotion.BLOWS.has(scene):
+			await _show_last(scene)
+		else:
+			await call("_show_" + scene)
 	print("FINISHERS_VIEW_OK")
 	quit()
 
@@ -66,16 +70,16 @@ func _show_kneel() -> void:
 	_sync()
 	await _film("rise", [0.25, 0.25, 0.5])
 
-func _show_last() -> void:
+func _show_last(blow: String) -> void:
 	frame.bandits.foe.merge({"kneels": true, "health": 1.0, "shield": 0.0}, true)
 	_sync()
 	await _advance(0.9)
-	await _shoot("last-0")
 	frame.slain = ["foe"]
 	frame.bandits.clear()
-	frame.players.hero.finishing = {"id": "foe", "at": frame.game_time, "grand": true}
+	frame.players.hero.finishing = {"id": "foe", "at": frame.game_time, "grand": true, "blow": blow}
 	_strike()
-	await _film("last", [0.16, 0.14, 0.12, 0.06, 0.2, 0.4, 0.6])
+	var landing: float = FinishMotion.BLOWS[blow]
+	await _film(blow, [0.15, landing * 0.5 - 0.09, landing * 0.5 - 0.11, 0.05, 0.12, 0.25])
 
 func _strike() -> void:
 	frame.players.hero.swing = true

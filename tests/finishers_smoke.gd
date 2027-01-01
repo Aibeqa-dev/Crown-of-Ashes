@@ -10,6 +10,7 @@ func _run() -> void:
 	check_who_kneels()
 	check_helpless_and_up_again()
 	check_last_blow()
+	check_blows_differ()
 	check_last_raider()
 	check_camp_guard()
 	check_reload()
@@ -89,7 +90,7 @@ func check_last_blow() -> void:
 	_check(int(village.player.xp) - xp == sim.Heroes.XP.brute and sim.data.drops.size() > drops, "it gives experience and loot once")
 	sim.refresh_spatial()
 	var shown: Dictionary = sim.snapshot(village.id).players[village.id].get("finishing", {})
-	_check(shown.get("id", "") == "foe" and not shown.grand, "the picture learns about it: %s" % shown)
+	_check(shown.get("id", "") == "foe" and not shown.grand and shown.blow in Finishers.BLOWS, "the picture learns about it: %s" % shown)
 	village.player.health = 100.0
 	sim.damage_player(village.id, 30.0)
 	_check(float(village.player.health) == 100.0, "nobody hurts the hero in the middle of it")
@@ -98,6 +99,17 @@ func check_last_blow() -> void:
 	_check(float(village.player.health) < 100.0, "the shelter is short")
 	sim.refresh_spatial()
 	_check(not sim.snapshot(village.id).players[village.id].has("finishing"), "then it is over")
+
+func check_blows_differ() -> void:
+	var intent := {}
+	var seen: Array[String] = []
+	for index in 40:
+		Finishers.finish(intent, "foe-%d" % index, false, index * 1.7)
+		seen.append(intent.finishing.blow)
+		_check(index == 0 or seen[index] != seen[index - 1], "never the same blow twice in a row")
+	for blow: String in Finishers.BLOWS:
+		_check(blow in seen.slice(0, 4), "the first four blows are all different: %s" % [seen.slice(0, 4)])
+		_check(seen.count(blow) >= 7, "%s comes as often as the others: %d" % [blow, seen.count(blow)])
 
 func check_last_raider() -> void:
 	raider("", "plain-0")

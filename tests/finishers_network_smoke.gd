@@ -37,7 +37,7 @@ func _run() -> void:
 		least.guest = minf(least.guest, guest.client.view.camera.size)
 		strayed = maxf(strayed, guest_at.distance_to(guest.client.view._camera_center))
 		var hero: Dictionary = guest.client.view._entities["players:" + host.client.own_id]
-		struck = struck or hero.animation.current_animation == FinishMotion.STRIKE
+		struck = struck or hero.animation.current_animation == FinishMotion.STRIKES[sim.intents[host.client.own_id].finishing.blow]
 		if not shown and host.client.view.finishers._clock > began + 0.55:
 			shown = true
 			await _shoot("2-posledniy-udar")

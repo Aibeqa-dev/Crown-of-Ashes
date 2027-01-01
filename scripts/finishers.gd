@@ -21,7 +21,9 @@ const RISEN_HEALTH := 0.3
 const STRONG := ["brute", "enforcer", "shieldman", "berserker", "armored", "standard_bearer"]
 const USUAL_SHARE := 3
 ## Nobody hurts a hero in the middle of the last blow.
-const FINISH_SECONDS := 1.1
+const FINISH_SECONDS := 1.3
+## The clips of them are in finish_motion_3d.gd.
+const BLOWS := ["above", "side", "spin", "leap"]
 
 # -- shields ------------------------------------------------------------------
 
@@ -93,8 +95,19 @@ static func tend(bandit: Dictionary, clock: float) -> void:
 
 ## Remembers the last blow for the pictures of everybody around and keeps the hero unharmed while it lasts.
 static func finish(intent: Dictionary, bandit_id: String, grand: bool, clock: float) -> void:
-	intent.finishing = {"id": bandit_id, "at": clock, "grand": grand}
+	intent.finishing = {"id": bandit_id, "at": clock, "grand": grand, "blow": _next_blow(intent, bandit_id, clock)}
 	intent.grace_until = maxf(float(intent.get("grace_until", 0.0)), clock + FINISH_SECONDS)
+
+# All the blows come round before one of them comes again, and never the same twice in a row.
+static func _next_blow(intent: Dictionary, bandit_id: String, clock: float) -> String:
+	var left: Array = intent.get("blows_left", [])
+	if left.is_empty():
+		left = BLOWS.duplicate()
+		if intent.has("finishing"):
+			left.erase(intent.finishing.blow)
+	var blow: String = left.pop_at(posmod(("%s %.2f" % [bandit_id, clock]).hash(), left.size()))
+	intent.blows_left = left
+	return blow
 
 static func show_hero(intent: Dictionary, record: Dictionary, clock: float) -> void:
 	if intent.has("finishing") and clock - float(intent.finishing.at) < FINISH_SECONDS:

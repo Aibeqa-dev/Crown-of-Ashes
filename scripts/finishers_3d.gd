@@ -9,21 +9,25 @@ const Avatar = preload("res://scripts/world_avatar_3d.gd")
 
 const CRACKED_BELOW := 0.5
 const CRACKED := "raid_shield_cracked"
-## Seconds of the close view: how fast it comes, when it starts to leave and when it is over.
+## Seconds of the close view: how fast it comes, how long it stays after the blade has landed and how fast it leaves.
 const CLOSE_IN := 0.24
-const CLOSE_HOLD := 0.95
-const CLOSE_END := 1.45
+const CLOSE_STAY := 0.53
+const CLOSE_OUT := 0.5
 const CLOSE_EXTENT := 2.1
 ## In a fight the close view hides the other raiders, so it does not come after every blow.
 const CLOSE_PAUSE := 8.0
 ## A hero who walks away or is hurt wants to see the field again.
 const CLOSE_LEASH := 0.5
-const STRIKE_BOUND := 0.6
+## The hero may walk on so soon after the blade has landed.
+const STRIKE_BOUND := 0.18
 ## How far the hero has to stand from the raider for the blade to land on him, and the longest steps back and ahead.
 const BLADE_REACH := 0.80
 const STEP_BACK := -0.30
 const STEP_AHEAD := 0.65
-const LOOT_WAIT := 1.0
+## The loot waits until the body is down.
+const LOOT_WAIT := 0.58
+## Where the blow throws the raider: ahead and to the left of the hero, and how hard.
+const THROWS := {"above": Vector3(1.0, 0.0, 1.3), "side": Vector3(0.45, 0.9, 1.3), "spin": Vector3(0.6, 0.8, 1.8), "leap": Vector3(1.0, 0.0, 0.9)}
 const MARK_RANGE := 7.0
 const MARK_COLOR := Color("ffd05a")
 const SPLINTERS := Color("a58a6670")
@@ -72,25 +76,31 @@ func observe(frame: Dictionary, entities: Dictionary, own_id: String) -> void:
 		if victim.is_empty() or not victim.has("dying"):
 			continue
 		var way: Vector2 = Vector2(victim.target) - Vector2(hero.target)
-		victim.blow = {"push": way.normalized(), "delay": FinishMotion.BLOW, "strength": 1.3}
-		_view.sounds.late[str(finishing.id)] = FinishMotion.BLOW
-		_dying[str(finishing.id)] = true
+		var blow := str(finishing.blow)
+		var delay: float = FinishMotion.BLOWS[blow]
+		var ahead := way.normalized()
+		var throw: Vector3 = THROWS[blow]
+		victim.blow = {"push": (ahead * throw.x + Vector2(ahead.y, -ahead.x) * throw.y).normalized(), "delay": delay, "strength": throw.z}
+		_view.sounds.late[str(finishing.id)] = delay
+		_dying[str(finishing.id)] = delay
 		hero.finish_way = way
-		hero.finish_now = true
+		hero.finish_now = blow
 		if not _reduced:
-			_land(Vector2(victim.target))
-			_blows.append([FinishMotion.BLOW, victim.node.position, id == own_id])
+			_land(Vector2(victim.target), delay)
+			if blow == "spin":
+				_view.sounds.play_at("swing", Vector2(hero.target), -3.0, _view.sounds.FIGHT, 0.10)
+			_blows.append([delay, victim.node.position, id == own_id])
 		if id == own_id:
-			_look_close(hero, Vector2(victim.target), bool(finishing.get("grand", false)))
+			_look_close(hero, Vector2(victim.target), bool(finishing.get("grand", false)), delay)
 
 ## Seconds until the raider of this loot has fallen, when the last snapshot has told of it. Until then it would hide him.
 func blade_wait(raider: String) -> float:
-	return LOOT_WAIT if _dying.has(raider) and not _reduced else 0.0
+	return float(_dying[raider]) + LOOT_WAIT if _dying.has(raider) and not _reduced else 0.0
 
-func _land(at: Vector2) -> void:
-	_view.sounds.play_at("swing-heavy", at, -1.0, _view.sounds.FIGHT, 0.20)
-	_view.sounds.play_at("sword", at, -2.0, _view.sounds.FIGHT, FinishMotion.BLOW)
-	_view.sounds.play_at("hit", at, 2.0, _view.sounds.FIGHT, FinishMotion.BLOW, 0.82)
+func _land(at: Vector2, delay: float) -> void:
+	_view.sounds.play_at("swing-heavy", at, -1.0, _view.sounds.FIGHT, delay - 0.22)
+	_view.sounds.play_at("sword", at, -2.0, _view.sounds.FIGHT, delay)
+	_view.sounds.play_at("hit", at, 2.0, _view.sounds.FIGHT, delay, 0.82)
 
 ## What the record of a raider says about the shield and the knees.
 func update_raider(entity: Dictionary, data: Dictionary, spawned: bool) -> void:
@@ -169,17 +179,18 @@ func _mark(entity: Dictionary) -> void:
 func pose(entity: Dictionary, moving: bool, delta: float, blend: float) -> bool:
 	var animation: AnimationPlayer = entity.animation
 	if entity.has("finish_now"):
+		entity.finish_blow = entity.finish_now
 		entity.erase("finish_now")
 		_view.motion.aim(entity, entity.finish_way)
 		entity.finish_step = clampf(Vector2(entity.finish_way).length() - BLADE_REACH, STEP_BACK, STEP_AHEAD)
 		animation.speed_scale = 1.0
-		return Motion.play(animation, FinishMotion.STRIKE, false, 0.05, 1.0, true)
-	if animation.current_animation == FinishMotion.STRIKE and animation.is_playing():
-		# The hero may walk on as soon as the blade is down.
-		if animation.current_animation_position < STRIKE_BOUND or not moving:
+		return Motion.play(animation, FinishMotion.STRIKES[entity.finish_blow], false, 0.05, 1.0, true)
+	var blow: String = entity.get("finish_blow", "")
+	if not blow.is_empty() and animation.current_animation == FinishMotion.STRIKES[blow] and animation.is_playing():
+		if animation.current_animation_position < FinishMotion.BLOWS[blow] + STRIKE_BOUND or not moving:
 			_step_closer(entity, animation.current_animation_position)
 			return true
-	_step_closer(entity, FinishMotion.STRIKE_SECONDS)
+	_step_closer(entity, INF)
 	if not entity.has("knee_age"):
 		return false
 	entity.knee_age += delta
@@ -202,9 +213,11 @@ func pose(entity: Dictionary, moving: bool, delta: float, blend: float) -> bool:
 func _step_closer(entity: Dictionary, at: float) -> void:
 	if not entity.has("finish_step"):
 		return
-	var share := smoothstep(0.12, FinishMotion.BLOW, at) * (1.0 - smoothstep(0.72, FinishMotion.STRIKE_SECONDS, at))
+	var landing: float = FinishMotion.BLOWS[entity.finish_blow]
+	var over: float = FinishMotion.SECONDS[entity.finish_blow]
+	var share := smoothstep(0.12, landing, at) * (1.0 - smoothstep(landing + 0.3, over, at))
 	entity.visual.position.z = entity.stagger.y + float(entity.finish_step) * share
-	if at >= FinishMotion.STRIKE_SECONDS:
+	if at >= over:
 		entity.erase("finish_step")
 
 func _hero_at() -> Vector3:
@@ -213,23 +226,23 @@ func _hero_at() -> Vector3:
 
 # -- the close view -----------------------------------------------------------------
 
-func _look_close(hero: Dictionary, victim: Vector2, grand: bool) -> void:
+func _look_close(hero: Dictionary, victim: Vector2, grand: bool, delay: float) -> void:
 	if _reduced or not close_view or not _view._follow_player or _view.quiet or (_clock < _quiet_until and not grand):
 		return
 	_quiet_until = _clock + CLOSE_PAUSE
-	_close = {"age": 0.0, "from": Vector2(hero.target), "middle": Vector2(hero.target).lerp(victim, 0.55), "health": float(hero.health), "top": 1.0}
+	_close = {"age": 0.0, "from": Vector2(hero.target), "middle": Vector2(hero.target).lerp(victim, 0.55), "health": float(hero.health), "top": 1.0, "hold": delay + CLOSE_STAY}
 
 func end_close() -> void:
-	if not _close.is_empty() and float(_close.age) < CLOSE_HOLD:
+	if not _close.is_empty() and float(_close.age) < float(_close.hold):
 		# It leaves from where it is, so that the picture does not jump.
 		_close.top = closeness()
-		_close.age = CLOSE_HOLD
+		_close.age = _close.hold
 
 ## How close the view is, from 0 to 1.
 func closeness() -> float:
 	if _close.is_empty():
 		return 0.0
-	return minf(smoothstep(0.0, CLOSE_IN, _close.age), _close.top) * (1.0 - smoothstep(CLOSE_HOLD, CLOSE_END, _close.age))
+	return minf(smoothstep(0.0, CLOSE_IN, _close.age), _close.top) * (1.0 - smoothstep(_close.hold, _close.hold + CLOSE_OUT, _close.age))
 
 func middle() -> Vector2:
 	return _close.get("middle", Vector2.ZERO)
@@ -261,7 +274,7 @@ func advance(delta: float, camera: Camera3D) -> void:
 	var hero: Dictionary = _view._entities.get("players:" + _view._own_id, {})
 	if hero.is_empty() or Vector2(hero.target).distance_to(_close.from) > CLOSE_LEASH or float(hero.health) < float(_close.health) or not _view._follow_player:
 		end_close()
-	if float(_close.age) >= CLOSE_END:
+	if float(_close.age) >= float(_close.hold) + CLOSE_OUT:
 		_close = {}
 		return
 	_extent = camera.size
