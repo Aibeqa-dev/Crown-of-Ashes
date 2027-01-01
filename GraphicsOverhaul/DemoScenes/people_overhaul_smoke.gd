@@ -6,6 +6,7 @@ const Sim = preload("res://scripts/simulation.gd")
 const Village = preload("res://tests/winter_worlds.gd")
 const Worlds = preload("res://tests/boss_worlds.gd")
 const PeopleOverhaul = preload("res://GraphicsOverhaul/People/people_overhaul.gd")
+const Names = preload("res://scripts/people_names.gd")
 const TOKEN := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
 var _view: Node3D
@@ -16,7 +17,7 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
-	_check(PeopleOverhaul.is_woman("Лада") and not PeopleOverhaul.is_woman("Савва") and not PeopleOverhaul.is_woman("Тихон"), "names are misread")
+	_check(Names.is_woman("Лада") and Names.is_woman("Айгуль") and not Names.is_woman("Савва") and not Names.is_woman("Нурлан"), "names are misread")
 	var sim := Sim.new()
 	DirAccess.make_dir_recursive_absolute("user://graphics_overhaul")
 	sim.open(Worlds.SEED, "user://graphics_overhaul/smoke_village.json")

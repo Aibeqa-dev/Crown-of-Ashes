@@ -7,9 +7,7 @@ signal ended
 
 const Royal = preload("res://art/royal/royal.gd")
 const Tempers = preload("res://scripts/tempers.gd")
-## Names of men that end like names of women.
-const MEN := ["Савва", "Никита", "Илья", "Лука", "Фома", "Кузьма", "Данила", "Добрыня", "Гаврила", "Фока"]
-const WOMEN := ["Гульжан"]
+const Names = preload("res://scripts/people_names.gd")
 const MOST_NAMES := 4
 # The last blow is still being heard, and the wounded get up.
 const PAUSE := 2.5
@@ -195,7 +193,7 @@ func _write(language: String) -> void:
 		_opening.text = "Сегодня из мира ушли"
 		_wish.text = "Пусть земля им будет пухом"
 	else:
-		var woman := is_woman(names[0])
+		var woman := Names.is_woman(names[0])
 		_opening.text = "Сегодня из мира ушла" if woman else "Сегодня из мира ушёл"
 		_wish.text = "Пусть земля ей будет пухом" if woman else "Пусть земля ему будет пухом"
 	if lost.size() == 1:
@@ -203,6 +201,3 @@ func _write(language: String) -> void:
 		if not epitaph.is_empty():
 			_wish.text = "%s. %s" % [epitaph, _wish.text]
 	_hint.text = "Пробел: пропустить" if ru else "Space: skip"
-
-static func is_woman(person: String) -> bool:
-	return person in WOMEN or (person.ends_with("а") or person.ends_with("я")) and person not in MEN

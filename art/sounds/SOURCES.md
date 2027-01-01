@@ -155,14 +155,16 @@
 | Голос | Кто говорит | Голос в ElevenLabs |
 | --- | --- | --- |
 | `harry`, `callum`, `ivan` | Варвары | Harry, Callum, Ivan |
-| `ulf` | Ульф Волчья Пасть | Roman |
-| `ragna` | Рагна Багровая | Lola |
-| `gundar` | Гундар Костолом | Nester Surovy |
-| `morana` | Морана Вещая | Horpyna |
+| `ulf` | Торвен Серый Вой | Roman |
+| `ragna` | Ярса Алый Стяг | Lola |
+| `gundar` | Кряж Разломный Молот | Nester Surovy |
+| `morana` | Вельда Зелёный Огонь | Horpyna |
 | `artyom`, `elizaveta` | Жители | Artyom, Elizaveta |
 | `dmitry`, `eugene`, `gogi` | Герои, мужские голоса | Dmitry, Юджин Б, Gogi Kavkaz |
 | `ann`, `lumi`, `elen` | Герои, женские голоса | Ann Stille, Lumi, Elen Kuragina |
 | `elshibek` | Елшибек | нет, это собственные записи автора игры |
+
+В `ulf-arrive`, `ragna-arrive` и `gundar-arrive` вырезано начало, где вожди называли прежние имена.
 
 Напев у костра `artyom-hum` и `elizaveta-hum` не из ElevenLabs. Это запись с Freesound из таблицы выше, для мужского голоса она понижена.
 

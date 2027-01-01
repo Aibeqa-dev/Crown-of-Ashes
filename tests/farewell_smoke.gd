@@ -5,6 +5,7 @@ extends "res://tests/checks.gd"
 const Network = preload("res://scripts/network_system.gd")
 const Tempers = preload("res://scripts/tempers.gd")
 const Farewell = preload("res://scripts/farewell.gd")
+const Names = preload("res://scripts/people_names.gd")
 const Sim = preload("res://scripts/simulation.gd")
 const Village = preload("res://tests/winter_worlds.gd")
 const KEY := "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
@@ -22,7 +23,7 @@ func _run() -> void:
 			folder = argument.trim_prefix("--out=")
 	root.disable_3d = folder.is_empty()
 	RenderingServer.render_loop_enabled = folder.is_empty()
-	_check(not Farewell.is_woman("Савва") and Farewell.is_woman("Лада") and not Farewell.is_woman("Радим"), "the words fit men and women")
+	_check(not Names.is_woman("Савва") and Names.is_woman("Лада") and not Names.is_woman("Радим") and Names.is_woman("Айгуль"), "the words fit men and women")
 	if await _open():
 		_lose_a_guard()
 		await _watch()

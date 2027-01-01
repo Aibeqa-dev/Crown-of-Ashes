@@ -11,6 +11,7 @@ const Placement = preload("res://scripts/building_placement.gd")
 const Economy = preload("res://scripts/economy_catalog.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Pack = preload("res://scripts/pack_inventory.gd")
+const Names = preload("res://scripts/people_names.gd")
 const ID := "lost_village"
 const TITLE := ["Воронья слобода", "Vale of Crows"]
 const POST_TITLE := ["Вороний пост", "Crow outpost"]
@@ -50,7 +51,6 @@ const FROM_HOME := 28.0
 const SITE_SPACING := 11.0
 ## So many people come back to their village when it is free.
 const SETTLERS := 2
-const NAMES := ["Боривой", "Лесана", "Белогор", "Огнея"]
 ## One raid of so many goes to the post.
 const RAID_TURN := 3
 const LONG_WAY := 20000
@@ -210,7 +210,7 @@ static func _welcome(sim: RefCounted, place: Dictionary) -> void:
 			return
 		var door: Vector2i = sim.entrance_of(sim.data.buildings[home])
 		sim.data.npcs[sim.next_id("n")] = {
-			"owner": owner, "name": NAMES[posmod(int(sim.data.seed) + index, NAMES.size())],
+			"owner": owner, "name": Names.SETTLERS[posmod(int(sim.data.seed) + index, Names.SETTLERS.size())],
 			"x": door.x, "y": door.y, "health": 100.0, "role": "idle", "home": home, "post": true,
 			"state": "idle", "carried": 0, "worked": 0, "delivered": 0, "bag": Pack.new_bag(),
 		}
