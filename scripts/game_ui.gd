@@ -54,7 +54,7 @@ const NEED_ALERTS := [
 ]
 const WEATHER_NAMES := {
 	"clear": ["Ясно", "Clear"], "rain": ["Дождь", "Rain"], "storm": ["Гроза", "Storm"],
-	"snow": ["Снег", "Snow"], "blizzard": ["Метель", "Blizzard"],
+	"snow": ["Снег", "Snow"], "blizzard": ["Метель", "Blizzard"], "black": ["Чёрный буран", "Black blizzard"],
 }
 const NEED_LOW_COLOR := Color("ff9a80")
 const NEED_DAMAGE_COLOR := Color("ffd0b5")
@@ -1216,7 +1216,8 @@ func _build_weather() -> void:
 
 func set_weather(kind: String, night: bool) -> void:
 	weather_kind = kind
-	weather_icon.texture = Royal.icon("weather_night" if night and kind == "clear" else "weather_" + kind)
+	var picture := "blizzard" if kind == "black" else kind
+	weather_icon.texture = Royal.icon("weather_night" if night and kind == "clear" else "weather_" + picture)
 
 func _refresh_condition(player: Dictionary, elapsed: float) -> void:
 	_show_need(warmth_value, roundi(float(player.get("warmth", 70))), Simulation.LOW_WARMTH)

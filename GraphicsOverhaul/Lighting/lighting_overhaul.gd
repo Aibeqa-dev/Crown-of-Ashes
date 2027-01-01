@@ -96,6 +96,8 @@ func _light() -> void:
 		.lerp(Color("c9d7e8"), cloud * 0.75)
 	# The clear day is subdued, so rain needs no more dimming than before.
 	_sun.light_energy = lerpf(0.42, lerpf(1.72, 2.15, cloud), risen * lerpf(0.72, 1.0, day)) * (1.0 - 0.68 * cloud) + weather.flash * 2.2
+	# No sun comes through the long blizzard.
+	_sun.light_energy *= 1.0 - weather.Whiteout.GLOOM * weather.black
 	# An angular size of the sun would speckle the thin shadows of people, so the blur stays even.
 	_sun.shadow_blur = lerpf(1.0, 3.2, cloud) * _blur_scale()
 	# The game lets the haze of the morning glow so much that the picture loses its shadows.
@@ -120,7 +122,7 @@ func _light() -> void:
 	RenderingServer.global_shader_parameter_set(&"greenery", risen)
 	_environment.volumetric_fog_ambient_inject = lerpf(HAZE_GLOW, STORM_GLOW, weather.gale)
 
-	_environment.tonemap_exposure = lerpf(1.31, lerpf(0.95, 1.03, cloud), day) * (1.0 - 0.22 * weather.snow)
+	_environment.tonemap_exposure = lerpf(1.31, lerpf(0.95, 1.03, cloud), day) * (1.0 - 0.22 * weather.snow) * (1.0 - 0.18 * weather.black)
 	_environment.adjustment_contrast = lerpf(1.05, 1.10, day) + 0.03 * low_sun
 	_environment.adjustment_saturation = lerpf(0.92, 0.96, day)
 

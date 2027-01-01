@@ -21,6 +21,7 @@ const Appearance = preload("res://art/character_sprites.gd")
 const Fog = preload("res://scripts/fog_of_war_manager.gd")
 const Sites = preload("res://scripts/expedition_sites.gd")
 const MapEvents = preload("res://scripts/map_events.gd")
+const BlackWinter = preload("res://scripts/black_winter.gd")
 const Newcomers = preload("res://scripts/newcomers.gd")
 const Clans = preload("res://scripts/clans.gd")
 const Drifts = preload("res://scripts/snow_drifts.gd")
@@ -139,6 +140,7 @@ var river_people: RiverPeople
 var gates: Gates
 var rescue: RefCounted
 var map_events: MapEvents
+var black_winter: BlackWinter
 var newcomers: Newcomers
 var save_path: String
 var data: Dictionary
@@ -310,6 +312,7 @@ func open(seed: int, path: String) -> String:
 	rescue = Rescues.new(self)
 	Growth.grow(self)
 	map_events = MapEvents.new(self)
+	black_winter = BlackWinter.new(self)
 	newcomers = Newcomers.new(self)
 	storms = Storms.new()
 	storms.setup(self)
@@ -356,6 +359,10 @@ func weather_seed() -> int:
 
 func calendar_time() -> float:
 	return clock + calendar_offset
+
+## The long blizzard of the black winter rages now.
+func calendar_black() -> bool:
+	return Calendar.is_black(calendar_time())
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE and _writing != null:
@@ -945,6 +952,7 @@ func advance(delta: float) -> void:
 
 	teamwork.advance(self, delta)
 	yards.advance(delta, data.buildings, _landmark_cells)
+	black_winter.advance()
 	wildlife.advance(delta)
 	storms.advance(self, delta)
 	tree_falls.advance(self)
@@ -1003,11 +1011,12 @@ func _burn_torches(delta: float) -> void:
 
 func _advance_player_needs(delta: float) -> void:
 	var freezing := Calendar.is_night(calendar_time()) or Winter.is_harsh(self)
+	var hunger := SATIETY_DECAY * BlackWinter.hunger(calendar_time())
 	for id: String in intents:
 		if fallen.has(id):
 			continue
 		var player: Dictionary = data.players[id]
-		player.satiety = maxf(0.0, float(player.satiety) - SATIETY_DECAY * Clans.bonus(clan_of(settlement_owner(id)), "hunger") * delta)
+		player.satiety = maxf(0.0, float(player.satiety) - hunger * Clans.bonus(clan_of(settlement_owner(id)), "hunger") * delta)
 		var needs := _player_needs(player, freezing)
 		var depleted := int(needs.has("hunger_damage")) + int(needs.has("hygiene_damage")) + int(needs.has("cold_damage"))
 		var damage := DEPLETED_NEED_DAMAGE * depleted * delta

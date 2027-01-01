@@ -3,6 +3,7 @@ extends Node3D
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Wind = preload("res://scripts/wind.gd")
 const Rain = preload("res://scripts/rain_3d.gd")
+const Whiteout = preload("res://scripts/whiteout_3d.gd")
 const Library = preload("res://scripts/sound_library.gd")
 ## Loudness of the endless sounds at their strongest.
 const RAIN_GAIN := 0.55
@@ -22,6 +23,9 @@ const GUST_LOOP := 25.0
 ## How fast the grass rustles in still air and what a full storm adds, in radians a second.
 const RUSTLE_PACE := 3.1
 const RUSTLE_GALE := 4.0
+# How solid a flake of an ordinary blizzard and of the black winter looks.
+const FLAKE := 0.78
+const BLACK_FLAKE := 0.5
 
 var kind := "clear"
 var wet := 0.0
@@ -32,6 +36,8 @@ var flash := 0.0
 ## Strength of the blizzard and how much the sky is overcast, from 0 to 1.
 var gale := 0.0
 var cloud := 0.0
+## Strength of the long blizzard of the black winter, from 0 to 1.
+var black := 0.0
 ## The state of the leaves: how yellow they are and how many have fallen.
 var autumn := 0.0
 var bare := 0.0
@@ -41,6 +47,7 @@ var _travelled := Vector2.ZERO
 var _rustle := 0.0
 var _bolt := 0.0
 var rain := Rain.new()
+var whiteout := Whiteout.new()
 var flakes: CPUParticles3D
 var blizzard: CPUParticles3D
 var _shower: AudioStreamPlayer
@@ -59,6 +66,7 @@ var _reduced_motion := false
 func setup(seed_value: int) -> void:
 	_seed = seed_value
 	add_child(rain)
+	add_child(whiteout)
 	flakes = _snowfall()
 	blizzard = _snowfall()
 	_drive_by_wind(blizzard)
@@ -85,6 +93,7 @@ func preferences(low: bool, reduce_motion: bool, wet_screen := true) -> void:
 		flash = 0.0
 		_update_precipitation()
 	rain.preferences(low, reduce_motion, wet_screen)
+	whiteout.calm = reduce_motion
 
 func phase_shift(day: int) -> float:
 	return Calendar.weather_shift(day, _seed)
@@ -157,12 +166,16 @@ func update_weather(clock: float, focus: Vector2) -> void:
 	snow = Calendar.snow_cover(clock, _seed)
 	ice = Calendar.ice(clock)
 	gale = Calendar.blizzard(clock, _seed)
+	black = Calendar.black(clock)
+	# Bright flakes would hide the eyes of the wolves in the dark.
+	((blizzard.mesh as BoxMesh).material as StandardMaterial3D).albedo_color.a = lerpf(FLAKE, BLACK_FLAKE * lerpf(0.7, 1.0, Calendar.daylight(clock)), black)
 	autumn = Calendar.autumn_tint(clock)
 	bare = Calendar.bareness(clock)
 	# Winter snow lies under a clear sky too, so there only falling snow darkens it.
 	cloud = maxf(wet, snow)
 	if winter:
 		cloud = maxf(shower * lerpf(0.55, 1.0, gale), smoothstep(300.0, 345.0, phase) * (1.0 - smoothstep(392.0, 443.0, phase)))
+		cloud = maxf(cloud, black)
 	_update_precipitation()
 	_update_audio(clock, phase, winter)
 	flash = 0.9 * _bolt / 0.45
@@ -231,8 +244,10 @@ func _drive_by_wind(system: CPUParticles3D) -> void:
 	system.spread = 5.0
 	system.initial_velocity_min = 9.0
 	system.initial_velocity_max = 15.0
+	system.scale_amount_min = 0.35
+	system.scale_amount_max = 1.3
 	(system.mesh as BoxMesh).size = Vector3(0.036, 0.46, 0.036)
-	((system.mesh as BoxMesh).material as StandardMaterial3D).albedo_color = Color("eef4fbc8")
+	((system.mesh as BoxMesh).material as StandardMaterial3D).albedo_color = Color("eef4fb", FLAKE)
 
 func _snowfall() -> CPUParticles3D:
 	var system := CPUParticles3D.new()
@@ -258,6 +273,8 @@ func _snowfall() -> CPUParticles3D:
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	material.albedo_color = Color("e0e8f5df")
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	# The flakes fly in front of the white of the black winter.
+	material.render_priority = Whiteout.PRIORITY + 1
 	mesh.material = material
 	system.mesh = mesh
 	add_child(system)

@@ -1147,7 +1147,7 @@ func _snapshot(next: Dictionary) -> void:
 	news._observe_house_fire()
 	news._observe_repair(worked_on)
 	news._observe_torch()
-	hud.set_weather(view.weather.kind, Calendar.is_night(float(frame.get("calendar_time", 0.0))))
+	hud.set_weather("black" if view.weather.black >= 0.5 else view.weather.kind, Calendar.is_night(float(frame.get("calendar_time", 0.0))))
 	audio.observe_world_sounds(frame.get("sound_events", []), player_position(), initial)
 	hud.refresh(frame, own_id)
 	news._observe_fallen(lay, stood, initial)

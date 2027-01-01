@@ -8,6 +8,7 @@ const SHORT := Color("f0a184")
 const ENOUGH := Color("b9cf9c")
 const NAMES := {
 	"spring": ["Весна", "Spring"], "summer": ["Лето", "Summer"], "autumn": ["Осень", "Autumn"], "winter": ["Зима", "Winter"],
+	"black": ["Чёрная зима", "Black winter"],
 }
 
 var language := "ru"
@@ -54,10 +55,12 @@ func refresh(frame: Dictionary) -> void:
 	var elapsed := float(frame.get("calendar_time", 0.0))
 	var season := Calendar.season(elapsed)
 	var winter: Dictionary = frame.get("winter", {})
-	if season != shown_season:
-		shown_season = season
+	var look := "black" if Calendar.is_black_winter(elapsed) else season
+	if look != shown_season:
+		shown_season = look
 		season_icon.texture = Royal.icon("season_" + season)
-		title.text = _t(NAMES[season][0], NAMES[season][1])
+		title.text = _t(NAMES[look][0], NAMES[look][1])
+		title.add_theme_color_override("font_color", SHORT if look == "black" else Royal.BONE)
 	var left := Calendar.season_left(elapsed) if season == "winter" else Calendar.until_winter(elapsed)
 	countdown.text = (_t("ещё %s", "%s left") if season == "winter" else _t("до зимы %s", "winter in %s")) % duration(left, language)
 	stores.visible = prepares(season, winter)
