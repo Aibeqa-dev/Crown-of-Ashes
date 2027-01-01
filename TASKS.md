@@ -1,5 +1,12 @@
 # Crown of Ashes — задачи и статус
 
+## WINTER-135 · Чёрная зима
+
+- На проверке. Ветка claude/black-winter от main c66e7ed, просьба Айбека 2027-01-01: «чёрная зима. Раз за партию буран на пару дней: ничего не видно, еда кончается, из тумана выходят волки». Протокол 92, сохранения JSON v16 с необязательным полем black_winter.
+- Файлы: новые scripts/black_winter.gd, scripts/whiteout_3d.gd, art/nature/whiteout.gdshader и wolf_eyes.gdshader; правки в календаре, зиме, ветре, волках, обзоре игрока, погоде, освещении и новостях.
+- Критерии: буран один за партию и занимает вторую зиму; обзор 10 клеток и на сервере, и на экране; еда и дрова расходуются вдвое быстрее; стая приходит из мглы, заходит в деревню и не подходит к горящему костру; о буране сказано за день.
+- Проверка: tests/black_winter_smoke.gd, съёмка tests/black_winter_view.gd. Не измерено: FPS на настоящей видеокарте.
+
 ## FINISH-134 · Добивания и расколотые щиты
 
 - На проверке. Ветка claude/finishers от main (c66e7ed), просьба Айбека 2027-01-01 «Удар чувствуется: щит раскалывается, враг падает на колени, последний удар крупным планом». Новые finishers.gd (правила), finishers_3d.gd, finish_motion_3d.gd и shield_shards_3d.gd (картинка). Затронуты raid_system, rescue_system, raid_warriors, simulation, ballista_system, world_view_3d, held_item_3d, world_sounds_3d, world_voices, view_models, view_rehearsal, settings, client.
