@@ -405,11 +405,11 @@ func forget_fall(entity: Dictionary) -> void:
 		entity.fall_pose.queue_free()
 	entity.erase("fall_pose")
 
-func toss(visual: Node3D, holder: Node3D, source: Vector3) -> void:
+func toss(visual: Node3D, holder: Node3D, source: Vector3, wait := 0.0) -> void:
 	if _reduced:
 		return
 	var throw := ItemToss.new()
-	throw.setup(visual, holder.global_basis.inverse() * (source - holder.position), _rng.randf_range(7.0, 12.0) * (-1.0 if _rng.randf() < 0.5 else 1.0))
+	throw.setup(visual, holder.global_basis.inverse() * (source - holder.position), _rng.randf_range(7.0, 12.0) * (-1.0 if _rng.randf() < 0.5 else 1.0), wait)
 	_tosses.append(throw)
 
 func tree_landed(base: Vector3, along: Vector3) -> void:

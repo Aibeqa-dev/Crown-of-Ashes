@@ -44,7 +44,7 @@ func _ready() -> void:
 func defaults() -> Dictionary:
 	var result := {
 		"window_mode": "windowed", "resolution": "1280x800", "world_resolution": "native", "vsync": true,
-		"fps_limit": 0, "show_fps": false, "effects": "high", "reduce_motion": false,
+		"fps_limit": 0, "show_fps": false, "effects": "high", "reduce_motion": false, "finisher_camera": true,
 		"master": 100, "music": 100, "sfx": 100, "language": "ru",
 		"camera_speed": 100, "keys": DEFAULT_KEYS.duplicate(),
 	}
@@ -229,7 +229,7 @@ func _normalize(candidate: Dictionary) -> Dictionary:
 	var world_resolution := _resolution(candidate.get("world_resolution"))
 	if not world_resolution.is_empty():
 		result.world_resolution = world_resolution
-	for option in ["vsync", "show_fps", "reduce_motion"]:
+	for option in ["vsync", "show_fps", "reduce_motion", "finisher_camera"]:
 		if candidate.get(option) is bool:
 			result[option] = candidate[option]
 	for option in ["master", "music", "sfx", "camera_speed"]:

@@ -20,6 +20,7 @@ const Wounded = preload("res://scripts/wounded_guards.gd")
 const Tempers = preload("res://scripts/tempers.gd")
 const GameOver = preload("res://scripts/game_over.gd")
 const Chronicle = preload("res://scripts/chronicle.gd")
+const Finishers = preload("res://scripts/finishers.gd")
 const STRUCTURE_DAMAGE := 4.0
 ## Raiders tear down what stands so near to the town hall. Larger buildings make a village wider than its TERRITORY.
 const VILLAGE_REACH := 12.0
@@ -427,6 +428,7 @@ func _settlement_altar(sim: RefCounted, serial: int) -> String:
 
 func advance_bandit(sim: RefCounted, raid: Dictionary, anchor: Vector2, id: String, bandit: Dictionary) -> void:
 	var position := point(bandit)
+	Finishers.tend(bandit, sim.clock)
 	if sim.is_pinned(id):
 		return
 	if Engines.is_engine(bandit.get("variant", "")):
@@ -854,7 +856,8 @@ func tick_guard(id: String, npc: Dictionary, interval: float) -> bool:
 	var speed: float = sim.snow_speed(id, float(fighter.get("speed", Rules.GUARD_SPEED)))
 	# Defenders need their feet to fight. Raiders strike even from the ground.
 	var lying: bool = sim.is_prone(id)
-	var targets := living_ids(sim, raid.id)
+	# Those on their knees are left to the heroes.
+	var targets := living_ids(sim, raid.id).filter(func(other: String) -> bool: return not Finishers.kneels(sim.data.bandits[other]))
 	targets.sort_custom(func(a: String, b: String) -> bool:
 		return origin.distance_squared_to(point(sim.data.bandits[a])) < origin.distance_squared_to(point(sim.data.bandits[b])))
 	npc.swing = sim.clock < float(npc.get("swing_until", 0.0))
@@ -959,15 +962,23 @@ func hit(id: String, damage: float, attacker_position: Vector2, ranged := false,
 		return "miss"
 	raid.engaged = true
 	var blocked := Warriors.blocks(sim, id, bandit, attacker_position)
+	var split := false
 	if blocked:
+		split = Finishers.wear_shield(bandit, damage, weapon, ranged, float(Warriors.KINDS.shieldman.health), sim.clock)
 		damage *= Warriors.SHIELD_SHARE
 		bandit.blocked_at = sim.clock
 		sim.emit_world_sound("shield-block", where)
 	damage = minf(float(bandit.health), Tactics.incoming_damage(sim, bandit, damage, weapon))
+	if damage >= float(bandit.health) and source == "hero" and not ranged and not weapon.is_empty() and Finishers.should_kneel(sim, id, bandit):
+		sim.RaidStats.damage(raid, maxf(0.0, damage - 1.0), source, device, false, false, false, {})
+		Finishers.kneel(sim, id, bandit)
+		return "bandit_kneels"
 	bandit.health = float(bandit.health) - damage
 	if bandit.health > 0.0:
 		sim.RaidStats.damage(raid, damage, source, device, false, false, false, {})
 		Warriors.hurt(sim, bandit)
+		if split:
+			return "shield_split"
 		return "bandit_blocked" if blocked else "bandit_hit"
 	var variant := str(bandit.get("variant", ""))
 	var loot := Rules.loot(int(sim.data.seed), id, variant)
