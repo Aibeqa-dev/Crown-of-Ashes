@@ -1,3 +1,4 @@
+ea2266449ee826235adacf944b303044fbfd4e1df483f914c7ac0d4c19e1584b  Crown-of-Ashes-0.1.33-Setup.exe
 7f5dda8ead402cf96eba1d4197d9f3af056f4856e9bb5687f9f7371ad0cff962  Crown-of-Ashes-0.1.32-Setup.exe
 2eede04575f52dce5017e4384db0d626e0a088e32fd43dbbd4fa8414d5113ce9  Crown-of-Ashes-0.1.31-Setup.exe
 867a10f16e760bed8a1e9b48a1dc3523a8d1e06a2a2350515ea02568310109a3  Crown-of-Ashes-0.1.29-Setup.exe
