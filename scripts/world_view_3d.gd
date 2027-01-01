@@ -10,6 +10,7 @@ const WallLadder = preload("res://scripts/fort_ladder_path.gd")
 const LadderMotion = preload("res://scripts/fort_ladder_motion_3d.gd")
 const Teamwork3D = preload("res://scripts/teamwork_3d.gd")
 const SnowMotion = preload("res://scripts/snow_motion_3d.gd")
+const GuardMotion = preload("res://scripts/guard_motion_3d.gd")
 const TrenchWorks = preload("res://scripts/trench_works_3d.gd")
 const RiverWorks = preload("res://scripts/river_works.gd")
 const RiverWorks3D = preload("res://scripts/river_works_3d.gd")
@@ -2158,16 +2159,18 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 		if Motion.play(animation, SnowMotion.TEND, true, maxf(blend, 0.25)):
 			return
 	var clip := &"Idle"
-	if entity.block or (entity.get("guard", false) and not moving):
+	if entity.block and moving:
+		clip = GuardMotion.WALK
+	elif entity.block or (entity.get("guard", false) and not moving):
 		clip = &"Block"
 	elif moving:
 		clip = motion.step_clip(entity)
 	elif entity.labor != &"":
 		clip = entity.labor
-	# A wolf that leaps back from its prey keeps facing it.
-	var backwards: bool = moving and trail != null and entity.group == "animals" and entity.has_aim \
+	# A wolf that leaps back from its prey keeps facing it, and so does a hero who backs away behind a block.
+	var backwards: bool = moving and trail != null and (entity.group == "animals" or clip == GuardMotion.WALK) and entity.has_aim \
 			and trail.direction.dot(Vector2(sin(entity.heading), cos(entity.heading))) < -0.3
-	if backwards:
+	if backwards and entity.group == "animals":
 		clip = &"Walk"
 	animation.speed_scale = motion.gait(entity, clip, float(entity.motion_speed)) if moving else (float(entity.tempo) if clip == &"Idle" else 1.0)
 	if backwards:

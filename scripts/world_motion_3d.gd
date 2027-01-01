@@ -35,7 +35,7 @@ const STAGGER_STIFFNESS := 120.0
 const STAGGER_DAMPING := 15.0
 const GAZE_RANGE := 5.0
 # Ground covered per second by the feet of each clip at normal speed, in world units.
-const CLIP_PACE := {&"Walk": 0.62, &"Carry": 0.59, &"Run": 1.75}
+const CLIP_PACE := {&"Walk": 0.62, &"guard/Walk": 0.62, &"Carry": 0.59, &"Run": 1.75}
 # Above this pace a walk would have to skate, so the legs switch to a jog.
 const JOG_PACE := 1.7
 const ANIMAL_PACE := {&"Walk": 0.62, &"Run": 1.45}
