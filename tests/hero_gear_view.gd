@@ -75,4 +75,4 @@ func _draw(frames: int) -> void:
 
 ## The hero of the equipment page is one more slow picture.
 func _portrait(game: Dictionary) -> SubViewport:
-	return game.client.inventory_view.avatar_preview.get_node("CharacterViewport")
+	return game.client.inventory_view.avatar_preview.find_child("CharacterViewport", true, false)

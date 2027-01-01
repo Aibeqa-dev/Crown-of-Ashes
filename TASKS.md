@@ -1,5 +1,12 @@
 # Crown of Ashes — задачи и статус
 
+## INVENTORY-HERO-138 · Чёткий герой в инвентаре
+
+- На проверке. Ветка claude/inventory-hero-picture поверх claude/quick-use. Затронуты scripts/character_preview_3d.gd, tests/hero_gear_view.gd, модели bare_f и bare_m, их текстуры albedo и orm.
+- Причина: картинка рисовалась в размере интерфейса без сглаживания и растягивалась на большое окно. Теперь она рисуется в пикселях экрана, с MSAA 4x и запасом 1,5.
+- Тело без доспехов: сетка гуще (около 28 тыс. треугольников вместо 7), плечи покатые, пятна на коже слабее, повязка на груди ровная. Скелет, движения, материалы и развёртка прежние.
+- Проверка: файлы моделей сверены скриптом, вид снят в three.js. В Godot не запускалось. Посмотреть: доспехи поверх нового тела, FPS с несколькими раздетыми героями, редактор героя.
+
 ## QUICK-USE-137 · Бинт и еда по цифре
 
 - На проверке. Ветка claude/quick-use поверх claude/walk-while-blocking. Новые scripts/quick_use.gd (правила на сервере) и use_motion_3d.gd (движения). Затронуты simulation, station_work, player_report, network_system, client, view_models, world_view_3d, held_item_3d, guard_motion_3d. Протокол 93, JSON v16 прежний.
