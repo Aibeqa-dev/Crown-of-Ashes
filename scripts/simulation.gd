@@ -59,6 +59,7 @@ const RiverPeople = preload("res://scripts/river_people.gd")
 const Ruins = preload("res://scripts/ruins.gd")
 const PlayerReport = preload("res://scripts/player_report.gd")
 const Finishers = preload("res://scripts/finishers.gd")
+const QuickUse = preload("res://scripts/quick_use.gd")
 const BUILDINGS := Economy.BUILDINGS
 const REACH := 2.25
 const TERRITORY := Placement.TERRITORY
@@ -111,7 +112,7 @@ const COMMAND_INTERVALS := {
 	"rescue": 0.35, "open_chest": 0.35, "light_brazier": 0.35, "tend": 0.35, "welcome": 0.35, "talk": 0.35, "transfer": 0.16, "order": 0.22, "slot_move": 0.10,
 	"stock_move": 0.10, "home_store": 0.16, "resident_item_move": 0.10,
 	"slot_split": 0.16, "slot_drop": 0.20, "craft": 0.25, "equip": 0.08,
-	"pickup": 0.20, "dig": 0.35, "dig_line": 0.40, "dig_cancel": 0.3, "river": 0.35, "plant": 0.3, "harvest_crop": 0.3, "use_item": 0.3,
+	"pickup": 0.20, "dig": 0.35, "dig_line": 0.40, "dig_cancel": 0.3, "river": 0.35, "plant": 0.3, "harvest_crop": 0.3, "use_item": 0.3, "use_slot": 0.2,
 	"work": 0.30, "job": 0.25, "use_building": 0.25, "fence_line": 0.40,
 	"upgrade_fence": 0.30, "upgrade_weapon": 0.30,
 	"convert_gate": 0.30, "set_gate": 0.30, "demolish": 0.15,
@@ -836,7 +837,9 @@ func _input_summary(id: String, player: Dictionary) -> Dictionary:
 	# A hero who is being thrown does not choose the way, so the guest waits for the host.
 	var share := _pace_share(player) * teamwork.pace(id) if _shove_of(id) == Vector2.ZERO else 0.0
 	var laden := not teamwork.load_of(id).is_empty()
-	var able := stage.is_empty() and float(player.stamina) > 8.0 and not laden
+	if intent.has("using"):
+		walk = minf(walk, BLOCK_SPEED)
+	var able := not intent.has("using") and stage.is_empty() and float(player.stamina) > 8.0 and not laden
 	var swim := World.SWIM_SPEED * (RiverIce.PLUNGE_PACE if _floundering(intent) else 1.0)
 	return {
 		"serial": int(intent.get("input_serial", 0)), "age": clock - float(intent.get("input_at", clock)),
@@ -888,14 +891,14 @@ func advance(delta: float) -> void:
 		var laden := not teamwork.load_of(id).is_empty()
 		var blocking: bool = not swimming and not prone and not laden and current and intent.get("block", false) and player.stamina > 1.0
 		var crouching := is_crouching(id)
-		var running: bool = not swimming and not wading and not prone and not laden and str(snow.stage).is_empty() and current and intent.get("sprint", false) and not blocking and not crouching \
+		var running: bool = not swimming and not wading and not prone and not laden and str(snow.stage).is_empty() and current and intent.get("sprint", false) and not blocking and not crouching and not intent.has("using") \
 			and direction.length_squared() > 0.01 and player.stamina > 8.0
 		var speed := World.SWIM_SPEED if swimming else (RUN_SPEED if running else Drifts.speed(snow.stage, depth))
 		if fallen.has(id):
 			speed = Drifts.CRAWL_SPEED if fallen.can_crawl(id, clock) else 0.0
 		elif fallen.is_rising(id) or prologue.holds(self, id):
 			speed = 0.0
-		if blocking:
+		if blocking or (intent.has("using") and not swimming):
 			speed = minf(speed, BLOCK_SPEED)
 		if crouching:
 			speed = minf(speed, CROUCH_SPEED)
@@ -951,6 +954,7 @@ func advance(delta: float) -> void:
 			Sites.visit(self, player, point)
 
 	teamwork.advance(self, delta)
+	QuickUse.advance(self)
 	yards.advance(delta, data.buildings, _landmark_cells)
 	black_winter.advance()
 	wildlife.advance(delta)
@@ -1164,6 +1168,7 @@ func command(peer: int, action: String, args: Array) -> String:
 	if action in HAND_ACTIONS and is_prone(id):
 		return "" if fallen.is_rising(id) else "in_snow"
 	if action in HAND_ACTIONS:
+		intent.erase("using")
 		fallen.let_go(id)
 		teamwork.put_down(self, id)
 		if action != "dig":
@@ -1347,6 +1352,9 @@ func command(peer: int, action: String, args: Array) -> String:
 				intent.erase("bow_draw")
 				player.equipped = args[0]
 				return ""
+		"use_slot":
+			if args.size() == 1 and Pack.valid_slot(args[0]) and int(args[0]) < Pack.HOTBAR_COUNT:
+				return QuickUse.start(self, id, args[0])
 		"wear":
 			if args.size() == 1 and Pack.valid_slot(args[0]):
 				return wear_clothing(player, args[0])
@@ -3257,6 +3265,8 @@ func refresh_moving() -> void:
 			record.lifting = friend
 		teamwork.show(id, record, clock)
 		Finishers.show_hero(intents[id], record, clock)
+		if intents[id].has("using"):
+			record.using = QuickUse.item_of(intents[id])
 		var labor := river.labor(self, id)
 		if not labor.is_empty():
 			record.river_work = labor

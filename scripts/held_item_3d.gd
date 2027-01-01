@@ -18,6 +18,9 @@ const COVER_AHEAD := 0.035
 const EMPTY := [&"Death", &"water/Swim", &"water/Tread", &"snow/Sit", &"snow/Talk"]
 const BOWL := "res://art/ash/loot/camp_meal.glb"
 const BOWL_SCALE := 0.5
+## What a hero eats, drinks or winds around the arm is the same model as on the ground.
+const LOOT := "res://art/ash/loot/%s.glb"
+const IN_BOWLS := ["camp_meal", "meal", "fried_eggs"]
 # A tool points along +Y with the edge at +Z. In the hand it leaves on the thumb side, edge to the knuckles.
 const GRIP := Basis(Vector3.RIGHT, Vector3.BACK, Vector3.DOWN)
 const GRIP_POINT := Vector3(0.0, -0.055, 0.0)
@@ -41,6 +44,8 @@ var spare := ""
 var shown := ""
 ## Residents need both hands to crawl out of the snow.
 var put_away := false
+## The bandage, remedy or food that is being used.
+var using := ""
 ## Its flame, when it is not drawn over the world but in a portrait.
 var own_flame: ShaderMaterial
 ## A shield that stays on the left arm while the right hand fights.
@@ -97,6 +102,8 @@ func refresh() -> void:
 	var wanted := str(looks.get(item, item)) if not item.is_empty() else spare
 	if put_away:
 		wanted = ""
+	elif not using.is_empty():
+		wanted = using
 	elif clip in EMPTY:
 		wanted = "" if clip != &"Death" else shown
 	elif WORK.has(clip):
@@ -162,7 +169,7 @@ func _show(next: String) -> void:
 		return
 	_model = torch() if MODELS.get(next, next) == "torch" else scene.instantiate() as Node3D
 	_model.name = "EquippedItem"
-	_hands["L" if next in LEFT else "R"].add_child(_model)
+	_hands["L" if next in LEFT or next in IN_BOWLS else "R"].add_child(_model)
 	if next == "bow":
 		_string_bow()
 	elif next == HAND_TORCH:
@@ -222,9 +229,9 @@ func _place(delta: float) -> void:
 	if shown == "crate":
 		_carry_crate()
 		return
-	if shown == "bowl":
+	if shown == "bowl" or shown == using:
 		# It stays level whatever the wrist does.
-		var palm := _hands["L"].transform
+		var palm := _hands["L" if shown == "bowl" or shown in IN_BOWLS else "R"].transform
 		_model.transform = palm.affine_inverse() * Transform3D(Basis.from_scale(Vector3.ONE * BOWL_SCALE), palm * GRIP_POINT)
 		return
 	if MODELS.get(shown, shown) == "shield":
@@ -335,5 +342,7 @@ func _clip() -> StringName:
 static func _scene(name_: String) -> PackedScene:
 	if not _scenes.has(name_):
 		var path := BOWL if name_ == "bowl" else MODEL % name_
+		if not ResourceLoader.exists(path, "PackedScene"):
+			path = LOOT % name_
 		_scenes[name_] = load(path) as PackedScene if ResourceLoader.exists(path, "PackedScene") else null
 	return _scenes[name_]

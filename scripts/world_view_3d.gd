@@ -11,6 +11,7 @@ const LadderMotion = preload("res://scripts/fort_ladder_motion_3d.gd")
 const Teamwork3D = preload("res://scripts/teamwork_3d.gd")
 const SnowMotion = preload("res://scripts/snow_motion_3d.gd")
 const GuardMotion = preload("res://scripts/guard_motion_3d.gd")
+const UseMotion = preload("res://scripts/use_motion_3d.gd")
 const TrenchWorks = preload("res://scripts/trench_works_3d.gd")
 const RiverWorks = preload("res://scripts/river_works.gd")
 const RiverWorks3D = preload("res://scripts/river_works_3d.gd")
@@ -1866,6 +1867,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 	if player:
 		_observe_hero(entity, data, target, spawned)
 	entity.block = bool(data.get("block", false))
+	entity.using = str(data.get("using", "")) if player else ""
 	entity.crouch = bool(data.get("crouch", false))
 	var work: Variant = data.get("working", "")
 	entity.labor = &""
@@ -1896,6 +1898,7 @@ func _update_actor_record(entity: Dictionary, data: Dictionary, target: Vector2,
 		var holding := Avatar.held_node(entity.visual)
 		if holding != null:
 			holding.torch_low = data.get("torch_low", false)
+			holding.using = entity.using
 	elif entity.look != "" and (not native_props or data.has("fighter") or boss):
 		Avatar.set_held_item(entity.visual, hand)
 	if snap:
@@ -2157,6 +2160,10 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 	if entity.get("lifting", false) and not moving:
 		animation.speed_scale = 1.0
 		if Motion.play(animation, SnowMotion.TEND, true, maxf(blend, 0.25)):
+			return
+	if entity.using != "":
+		animation.speed_scale = motion.gait(entity, &"Walk", float(entity.motion_speed)) if moving else 1.0
+		if Motion.play(animation, UseMotion.clip(entity.using, moving), true, maxf(blend, 0.15)):
 			return
 	var clip := &"Idle"
 	if entity.block and moving:

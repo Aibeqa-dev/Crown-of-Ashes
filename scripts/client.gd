@@ -33,6 +33,7 @@ const RaidRewardUI = preload("res://scripts/raid_reward_ui.gd")
 const Clans = preload("res://scripts/clans.gd")
 const HeroUI = preload("res://scripts/hero_ui.gd")
 const Heroes = preload("res://scripts/heroes.gd")
+const QuickUse = preload("res://scripts/quick_use.gd")
 const Calendar = preload("res://scripts/game_calendar.gd")
 const Bosses = preload("res://scripts/raid_bosses.gd")
 const Engines = preload("res://scripts/siege_engines.gd")
@@ -326,6 +327,10 @@ const RESULTS := {
 	"crop_growing": ["Растение ещё не созрело.", "The crop is still growing."],
 	"planted": ["На грядке растёт %s.", "%s planted in the garden."],
 	"harvested_crop": ["На грядке собрано %s ×%s.", "%s ×%s harvested from the garden."],
+	"using_bandage": ["Накладываете бинт…", "Applying the bandage…"],
+	"using_remedy": ["Пьёте снадобье…", "Drinking the remedy…"],
+	"using_food": ["Едите…", "Eating…"],
+	"use_stopped": ["Не закончили: предмет остался в сумке.", "Interrupted. The item is still in the bag."],
 	"healthy": ["Здоровье уже полное.", "Your health is already full."],
 	"healed": ["Восстановлено здоровья: %s.", "Health restored: %s."],
 	"stored": ["В хранилище перенесено %s ед.", "Stored %s items."],
@@ -457,6 +462,8 @@ var trench_serial := -1
 var trench_code := ""
 var move_time := 0.0
 var move_sent := []
+## When the host last told how the use of a hotbar item ended.
+var used_at := 0.0
 var prediction := PlayerPrediction.new()
 var joining := false
 var connecting_after_bind_failure := false
@@ -1147,6 +1154,11 @@ func _snapshot(next: Dictionary) -> void:
 	news._observe_house_fire()
 	news._observe_repair(worked_on)
 	news._observe_torch()
+	var used: Dictionary = frame.get("used", {})
+	if float(used.get("at", used_at)) != used_at:
+		used_at = float(used.at)
+		if not initial:
+			_feedback(str(used.code))
 	hud.set_weather("black" if view.weather.black >= 0.5 else view.weather.kind, Calendar.is_night(float(frame.get("calendar_time", 0.0))))
 	audio.observe_world_sounds(frame.get("sound_events", []), player_position(), initial)
 	hud.refresh(frame, own_id)
@@ -1316,7 +1328,7 @@ func _feedback(code: String) -> void:
 			clear_build()
 		var cue: String = {
 			"wood": "gather", "stone": "gather", "dug": "gather", "crafted": "craft", "weapon_upgraded": "craft",
-			"harvested": "gather", "harvested_crop": "gather", "planted": "gather", "healed": "eat",
+			"harvested": "gather", "harvested_crop": "gather", "planted": "gather", "healed": "eat", "meal_eaten": "eat",
 			"dropped": "drop", "picked_up": "pickup",
 			"clan_joined": "build", "skill_gained": "craft", "fighter_hired": "build", "placed": "build", "fence_placed": "build", "founded": "build", "fence_upgrade_started": "build", "gate_converted": "build",
 			"engine_hit": "wood-chop", "engine_broken": "tree-fall",
@@ -1740,7 +1752,9 @@ func _play_key(code: int) -> bool:
 	for index in range(8):
 		if code == settings.key("hotbar_%d" % (index + 1)):
 			_end_bow_draw()
-			session.send_action("equip", [index])
+			var bag: Array = frame.get("bag", [])
+			var usable: bool = index < bag.size() and QuickUse.is_usable(str(bag[index].get("item", "")))
+			session.send_action("use_slot" if usable and panel != "inventory" and not strategy else "equip", [index])
 			return true
 	for screen in ["inventory", "build", "settlement", "map", "hero"]:
 		if code == settings.key(screen):
