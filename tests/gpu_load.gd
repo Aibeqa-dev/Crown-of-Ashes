@@ -34,31 +34,38 @@ func _run() -> void:
 	print("GPU_LOAD_OK")
 	quit()
 
+## What the quality has already switched off stays off.
+var _was_on := {}
+
 func _switch(part: String, on: bool) -> void:
 	var environment: Environment = view.find_children("*", "WorldEnvironment", true, false)[0].environment
 	match part:
 		"ssil":
-			environment.ssil_enabled = on
+			_turn(environment, "ssil_enabled", on)
 		"ssao":
-			environment.ssao_enabled = on
+			_turn(environment, "ssao_enabled", on)
 		"glow":
-			environment.glow_enabled = on
+			_turn(environment, "glow_enabled", on)
 		"haze":
-			environment.volumetric_fog_enabled = on
+			_turn(environment, "volumetric_fog_enabled", on)
 		"shadows":
 			for light: DirectionalLight3D in view.find_children("*", "DirectionalLight3D", true, false):
-				if not on:
-					light.set_meta(&"had_shadow", light.shadow_enabled)
-				light.shadow_enabled = on and light.get_meta(&"had_shadow")
+				_turn(light, "shadow_enabled", on)
 		"grass":
 			for field: Node3D in view.find_children("Grass_*", "", true, false):
-				field.visible = on
+				_turn(field, "visible", on)
 		"snow":
-			view.weather.flakes.visible = on
-			view.weather.blizzard.visible = on
+			_turn(view.weather.flakes, "visible", on)
+			_turn(view.weather.blizzard, "visible", on)
 		"whiteout":
 			# It shows itself again in every frame.
 			view.weather.whiteout.layers = 1 if on else 0
+
+func _turn(thing: Object, property: String, on: bool) -> void:
+	var key := "%d %s" % [thing.get_instance_id(), property]
+	if not on:
+		_was_on[key] = thing.get(property)
+	thing.set(property, on and _was_on.get(key, true))
 
 func _count(weather: String, zoom: float, focus: Vector2) -> void:
 	sim.wind = Wind.at(sim.calendar_time(), sim.weather_seed())
