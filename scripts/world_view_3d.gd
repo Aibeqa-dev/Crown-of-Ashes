@@ -2175,8 +2175,9 @@ func _move_actor(entity: Dictionary, delta: float, snap_pose := false) -> void:
 	elif entity.labor != &"":
 		clip = entity.labor
 	# A wolf that leaps back from its prey keeps facing it, and so does a hero who backs away behind a block.
-	var backwards: bool = moving and trail != null and (entity.group == "animals" or clip == GuardMotion.WALK) and entity.has_aim \
-			and trail.direction.dot(Vector2(sin(entity.heading), cos(entity.heading))) < -0.3
+	var way: Vector2 = trail.direction if trail != null else (entity.target - Vector2(entity.travel_from.x, entity.travel_from.z)).normalized()
+	var backwards: bool = moving and (entity.group == "animals" or clip == GuardMotion.WALK) and entity.has_aim \
+			and way.dot(Vector2(sin(entity.heading), cos(entity.heading))) < -0.3
 	if backwards and entity.group == "animals":
 		clip = &"Walk"
 	animation.speed_scale = motion.gait(entity, clip, float(entity.motion_speed)) if moving else (float(entity.tempo) if clip == &"Idle" else 1.0)

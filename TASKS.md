@@ -1,5 +1,12 @@
 # Crown of Ashes — задачи и статус
 
+## RUSD-FIXES · Поправки к ходьбе с блоком и к броне на голом теле
+
+- На проверке. Ветка claude/rusd-fixes от main после PR 136–139, просьба Айбека 2027-01-02. Затронуты scripts/world_view_3d.gd, scripts/world_avatar_3d.gd, tests/quick_use_smoke.gd, tests/hero_gear_smoke.gd. Протокол 93 и JSON v16 прежние.
+- У героев друзей нет следа (trail), поэтому назад они шагали как вперёд: направление берётся из их последнего перемещения.
+- Под бронёй на голом теле рисовались ещё и руки одетого героя. После PR 138 и 139 тело стало уже, и они вылезли наружу. Теперь от одетого героя берутся только голова и шея.
+- quick_use_smoke клала вещь не в ту ячейку и падала, хотя игра работала верно.
+
 ## ARMS-139 · Руки без вывиха и женская фигура
 
 - На проверке. Ветка claude/natural-arms поверх claude/inventory-hero-picture. Затронуты art/forge/moves.py и clips.npz, art/motion_models/player.glb, scripts/guard_motion_3d.gd, tests/guard_walk_smoke.gd, модель bare_f.

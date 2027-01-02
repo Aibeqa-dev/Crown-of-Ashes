@@ -177,6 +177,15 @@ func check_model() -> void:
 				Avatar.apply(visual, {"gender": gender}, clothing, "", false, false, "", worn)
 				var found_piece := not visual.find_children("AvatarPart_Gear_%s*" % item, "MeshInstance3D", true, false).is_empty()
 				_check(found_piece, "%s is seen on a hero in %s, %d" % [item, clothing, gender])
+		# The bare body brings its own arms, so the head must not add the wider ones from under the sleeves.
+		Avatar.apply(visual, {"gender": gender}, "", "", false, true, "", {"chest": "leather_armor"})
+		var face: Mesh = visual.find_child("AvatarPart_Body", true, false).mesh
+		var widest := 0.0
+		for surface in face.get_surface_count():
+			var arrays := face.surface_get_arrays(surface)
+			for index: int in arrays[Mesh.ARRAY_INDEX]:
+				widest = maxf(widest, absf(arrays[Mesh.ARRAY_VERTEX][index].x))
+		_check(widest < 0.2, "no second pair of arms in armour on a bare hero (%.2f, %d)" % [widest, gender])
 	Avatar.apply(visual, {}, "", "", false, false, "", IRON)
 	_check(visual.find_child("AvatarPart_Gear_vest", true, false) == null and visual.find_child("AvatarPart_Gear_cape_plate", true, false) != null, "the breastplate replaces the jerkin and keeps the cape")
 	Avatar.apply(visual, {}, "")
