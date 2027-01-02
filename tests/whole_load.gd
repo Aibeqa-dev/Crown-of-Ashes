@@ -1,10 +1,12 @@
 extends "res://tests/army_load.gd"
 ## Measures the work of the processor with everything in the game at once: a peaceful day at home and in the woods,
-## an evening at the fire and a large raid, with a village of residents, traces of battle and graves. Needs no graphics card and takes about a minute.
+## an evening at the fire, the black winter and a large raid, with a village of residents, traces of battle and graves. Needs no graphics card and takes about a minute.
 ## godot --headless --path . -s tests/whole_load.gd [-- --only=evening] [--seconds=5]
 
 const Village = preload("res://tests/winter_worlds.gd")
-const HOURS := {"day": 11.0, "away": 11.0, "evening": 21.0, "army": 11.0}
+const HOURS := {"day": 11.0, "away": 11.0, "evening": 21.0, "black": 11.0, "army": 11.0}
+## A day in the thick of the black winter.
+const BLACK_WINTER := 2.0 * Calendar.YEAR_SECONDS - Calendar.SEASON_SECONDS + Calendar.DAY_SECONDS
 const PEOPLE := 14
 ## Where the hero goes for wood while the village lives on without him.
 const AWAY := Vector2i(28, 4)
@@ -14,13 +16,15 @@ var spent_on := {}
 var shared := {}
 
 func _run() -> void:
-	var options := {"only": "day,away,evening,army", "seconds": "5"}
+	var options := {"only": "day,away,evening,black,army", "seconds": "5"}
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--") and "=" in argument:
 			options[argument.get_slice("=", 0).trim_prefix("--")] = argument.get_slice("=", 1)
 	for scene: String in str(options.only).split(","):
 		seed(7)
 		_begin(["army", 10, 22, 75] if scene == "army" else ["quiet", 1, 1, 0])
+		if scene == "black":
+			sim.calendar_offset += BLACK_WINTER - sim.calendar_time()
 		_settle_everybody()
 		_set_hour(HOURS[scene])
 		if scene == "away":

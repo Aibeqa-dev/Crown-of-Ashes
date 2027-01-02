@@ -2442,6 +2442,12 @@ func can_move(point: Vector2, allow_swimming := false) -> bool:
 		return float(building.progress) < 100.0 or not BUILDINGS[building.type].blocking
 	return true
 
+## Like can_move for the middle of a cell. Searches ask this about thousands of cells.
+func is_land_open(cell: Vector2i) -> bool:
+	if footprint.has(cell):
+		return can_move(Vector2(cell))
+	return safe_cell(cell) and world.is_walkable(cell)
+
 ## Like can_move, for those who also walk on ice. Residents, guards and animals keep to the banks.
 func can_cross(point: Vector2, allow_swimming := false) -> bool:
 	return ice.is_solid(Vector2i(point.round())) or can_move(point, allow_swimming)
@@ -2467,9 +2473,11 @@ func is_obstacle(cell: Vector2i) -> bool:
 	if absf(clock - _obstacles_at) >= 1.0:
 		_obstacles_at = clock
 		_obstacles = _landmark_cells()
-	if not _obstacles.has(cell):
-		_obstacles[cell] = _obstacle_radius(cell) > 0.0
-	return _obstacles[cell]
+	var known: Variant = _obstacles.get(cell)
+	if known == null:
+		known = _obstacle_radius(cell) > 0.0
+		_obstacles[cell] = known
+	return known
 
 ## A way for everybody but heroes. It leads through a tree or a rock only when there is no way around,
 ## so that nobody is locked in by a forest that has grown again.

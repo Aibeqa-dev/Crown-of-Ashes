@@ -323,11 +323,13 @@ func _shoot(swinger: Dictionary) -> void:
 	var end: Vector3 = _ground.call(finish)
 	if target != null:
 		end += lift - Vector3(swinger.facing.x, 0.0, swinger.facing.y) * 0.08
+	# The victim may be gone before the arrow lands, so the arrow only remembers whether there was one.
+	var misses := target == null
 	var arrow := Arrow.new()
 	add_child(arrow)
 	arrow.setup(_ground.call(from + swinger.facing * 0.3) + lift, end, target if target != self else null,
 		func(at: Vector3) -> void:
-			if target == null:
+			if misses:
 				_dust(at, 3))
 	if fiery != Vector2.INF:
 		arrow.kindle(ground_fx)

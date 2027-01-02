@@ -292,6 +292,13 @@ func start_raid(sim: RefCounted, raid: Dictionary, minute: int) -> void:
 
 func _gather_fronts(sim: RefCounted, raid: Dictionary, center: Dictionary, target: String, count: int,
 		way: Dictionary) -> Array[Dictionary]:
+	march.begin_groups()
+	var planned := _plan_fronts(sim, raid, center, target, count, way)
+	march.end_groups()
+	return planned
+
+func _plan_fronts(sim: RefCounted, raid: Dictionary, center: Dictionary, target: String, count: int,
+		way: Dictionary) -> Array[Dictionary]:
 	var approach: Vector2i = sim.entrance_of(center)
 	var anchor := Vector2i(point(center).round())
 	var blockers := siege_blockers(sim, center.owner, Vector2(anchor), target)
@@ -856,15 +863,14 @@ func tick_guard(id: String, npc: Dictionary, interval: float) -> bool:
 	var speed: float = sim.snow_speed(id, float(fighter.get("speed", Rules.GUARD_SPEED)))
 	# Defenders need their feet to fight. Raiders strike even from the ground.
 	var lying: bool = sim.is_prone(id)
-	# Those on their knees are left to the heroes.
-	var targets := living_ids(sim, raid.id).filter(func(other: String) -> bool: return not Finishers.kneels(sim.data.bandits[other]))
+	# Those on their knees are left to the heroes. Whoever is too far away is not worth sorting.
+	var targets := living_ids(sim, raid.id).filter(func(other: String) -> bool:
+		return origin.distance_squared_to(point(sim.data.bandits[other])) <= pursuit * pursuit and not Finishers.kneels(sim.data.bandits[other]))
 	targets.sort_custom(func(a: String, b: String) -> bool:
 		return origin.distance_squared_to(point(sim.data.bandits[a])) < origin.distance_squared_to(point(sim.data.bandits[b])))
 	npc.swing = sim.clock < float(npc.get("swing_until", 0.0))
 	for target in targets:
 		var where := point(sim.data.bandits[target])
-		if where.distance_squared_to(origin) > pursuit * pursuit:
-			break
 		if not fighter.is_empty() and fighter_reaches(sim, origin, where, fighter, elevated):
 			_routes.erase(route_id)
 			npc.state = "guard"
@@ -1138,7 +1144,7 @@ static func open_cell(sim: RefCounted, tile: Vector2i) -> bool:
 	return not sim.navigation_blockers().has(tile) and sim.can_cross(Vector2(tile))
 
 static func dry_cell(sim: RefCounted, tile: Vector2i) -> bool:
-	return not sim.navigation_blockers().has(tile) and sim.can_move(Vector2(tile))
+	return not sim.navigation_blockers().has(tile) and sim.is_land_open(tile)
 
 static func face(actor: Dictionary, direction: Vector2) -> void:
 	if direction.length_squared() > 0.001:
