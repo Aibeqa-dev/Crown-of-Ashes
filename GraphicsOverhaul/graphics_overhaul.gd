@@ -14,6 +14,10 @@ const PARTS := {
 	"PeopleOverhaul": People, "VillageOverhaul": VillageLife, "AirOverhaul": Air,
 }
 
+## Without a window, or while nothing is drawn, there is no picture to prepare.
+static func is_drawn() -> bool:
+	return DisplayServer.get_name() != "headless" and RenderingServer.render_loop_enabled
+
 ## Call it after view.setup(). A repeated call changes nothing.
 static func apply(view: Node3D) -> void:
 	for part: String in PARTS:

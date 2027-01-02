@@ -9,6 +9,8 @@ const LIVERY = preload("res://art/ash/livery.gdshader")
 const ART := "res://art/ash/people/%s.glb"
 const GEAR_ART := "res://art/ash/gear/%s.glb"
 const LOOKS_ART := "res://art/ash/looks/%s"
+## How the files of a man and of a woman are marked.
+const SEXES := ["m", "f"]
 # The armour is fitted to a head whose skin ends here, for a man and for a woman. Heroes differ with their hair.
 const GEAR_CROWN := [1.589, 1.601]
 # The helmets are fitted to a face that reaches this far forward. Below the jaw the neck stays where it is.
@@ -200,21 +202,29 @@ static func prepare(kinds: Array, tools: Array) -> void:
 
 ## A hero who falls wakes up in shorts. The bare body is cut out of the dressed one, which takes too long for a battle.
 static func prepare_heroes(skeleton: Skeleton3D) -> void:
-	for sex: String in ["m", "f"]:
-		var bare := _body_source("bare_" + sex)
-		if not bare.is_empty():
-			_cloth_of(bare)
-			Shorts.worn(bare[0])
+	for sex: String in SEXES:
+		prepare_bare(sex)
 		for style in Looks.HAIR_STYLES:
-			_head_parts({"gender": int(sex == "f"), "hair_style": style, "beard": 0}, false)
-			if style >= Looks.LOOSE_HAIR:
-				continue
-			var hero := _body_source("hero_%s%d" % [sex, style])
-			if hero.is_empty():
-				continue
-			_cloth_of(hero)
-			if not _heads.has(hero[0]):
-				_heads[hero[0]] = _head_only(hero[0], hero[1], skeleton)
+			prepare_hero(sex, style, skeleton)
+
+
+static func prepare_bare(sex: String) -> void:
+	var bare := _body_source("bare_" + sex)
+	if not bare.is_empty():
+		_cloth_of(bare)
+		Shorts.worn(bare[0])
+
+
+static func prepare_hero(sex: String, style: int, skeleton: Skeleton3D) -> void:
+	_head_parts({"gender": int(sex == "f"), "hair_style": style, "beard": 0}, false)
+	if style >= Looks.LOOSE_HAIR:
+		return
+	var hero := _body_source("hero_%s%d" % [sex, style])
+	if hero.is_empty():
+		return
+	_cloth_of(hero)
+	if not _heads.has(hero[0]):
+		_heads[hero[0]] = _head_only(hero[0], hero[1], skeleton)
 
 
 ## Haircuts from LOOSE_HAIR on sit on the shaved head.

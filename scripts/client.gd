@@ -18,6 +18,8 @@ const Tutorial = preload("res://scripts/tutorial.gd")
 const DeathScreen = preload("res://scripts/death_screen.gd")
 const GameOverScreen = preload("res://scripts/game_over_screen.gd")
 const Farewell = preload("res://scripts/farewell.gd")
+const LoadingScreen = preload("res://scripts/loading_screen.gd")
+const WorldWarmup = preload("res://scripts/world_warmup.gd")
 const FallenUI = preload("res://scripts/fallen_ui.gd")
 const Fallen = preload("res://scripts/fallen_heroes.gd")
 const MapEvents = preload("res://scripts/map_events.gd")
@@ -61,6 +63,13 @@ const DEMOLISH_ASK_MSEC := 4000
 # A nervous double click is not an answer.
 const DEMOLISH_PAUSE_MSEC := 350
 const SELECTION_DRAG_THRESHOLD := 6.0
+# How far the bar of the loading screen has come: the shaders and models are ready, the world is read from the disk,
+# the land is laid, the people are there, the panels are made.
+const PREPARED := 0.6
+const HOSTED := 0.7
+const BUILT := 0.78
+const PEOPLED := 0.84
+const FURNISHED := 0.9
 const MINE_SOURCES := ["stone", "iron_ore"]
 const RESULTS := {
 	"td_reward_chosen": ["Улучшение применено.", "Upgrade applied."],
@@ -466,6 +475,10 @@ var move_sent := []
 var used_at := 0.0
 var prediction := PlayerPrediction.new()
 var joining := false
+## Grows when an opening world is given up, so that a wait for it ends.
+var opening := 0
+var loading: LoadingScreen
+var warmup: WorldWarmup
 var connecting_after_bind_failure := false
 var join_timeout: Timer
 var settings: Node
@@ -541,7 +554,12 @@ func _ready() -> void:
 	_sync_preferences()
 	show_menu()
 	var local := options.has("local")
-	if local or options.has("connect"):
+	var quick := local or options.has("connect")
+	if not quick and GraphicsOverhaul.is_drawn():
+		warmup = WorldWarmup.new()
+		add_child(warmup)
+		warmup.setup(settings.values, settings.world_share())
+	if quick:
 		start_join(str(options.get("address", "127.0.0.1")), int(options.get("port", session.default_port())),
 			str(options.get("name", loc("Выживший", "Survivor"))), str(options.get("profile", "default")), local)
 
@@ -571,6 +589,10 @@ func _build_overlays() -> void:
 	prologue_view.answered.connect(news._training_answered)
 	prologue_view.wake_requested.connect(func() -> void: session.send_action("wake_up"))
 	prologue_view.finished.connect(news._prologue_finished)
+	loading = LoadingScreen.new()
+	overlay.add_child(loading)
+	loading.setup()
+	prologue_view.uncovered.connect(_world_uncovered)
 	tutorial = Tutorial.new()
 	layer.add_child(tutorial)
 	tutorial.setup(self, language)
@@ -661,6 +683,8 @@ func _key_labels(keys: Dictionary) -> Dictionary:
 	return labels
 
 func show_menu(reason := "") -> void:
+	opening += 1
+	loading.dismiss()
 	links._stop_steam()
 	_cancel_strategy_drag()
 	_end_bow_draw()
@@ -813,17 +837,49 @@ func _world_requested(mode: String, id: String, title: String) -> void:
 	if record.mode == "network":
 		_show_network_setup(id)
 		return
+	joining = true
+	menu.set_status(loc("Открываем мир…", "Opening the world…"), true)
+	if not await cover_opening():
+		return
 	var details := Profiles.login_details(record.character, record.token)
 	var error_text: String = session.host_solo(details.name, details.token, details.appearance,
 		Profiles.world_path(record), int(record.seed))
 	if not error_text.is_empty():
+		stop_opening()
 		menu.set_status(message(error_text), false)
 		return
 	if id.is_empty() and not save_new_world(record):
+		stop_opening()
 		session.close(false)
 		return
-	joining = true
-	menu.set_status(loc("Открываем мир…", "Opening the world…"), true)
+	loading.advance(HOSTED)
+
+## Shows the loading screen and waits until the preparation begun in the menu is over.
+## Returns false when the player is back in the menu before that. Without a window it does not wait at all.
+func cover_opening() -> bool:
+	if not GraphicsOverhaul.is_drawn():
+		return true
+	var attempt := opening
+	if not loading.visible:
+		loading.present(loc("Открываем мир…", "Opening the world…"))
+		for _index in 2:
+			await get_tree().process_frame
+	while attempt == opening and is_instance_valid(warmup) and not warmup.done:
+		warmup.hurry = true
+		loading.set_progress(warmup.progress() * PREPARED)
+		await get_tree().process_frame
+	return attempt == opening
+
+func stop_opening() -> void:
+	opening += 1
+	joining = false
+	loading.dismiss()
+
+func _world_uncovered() -> void:
+	loading.dismiss()
+	# From now on the world itself keeps what it needs.
+	if is_instance_valid(view) and is_instance_valid(warmup):
+		warmup.queue_free()
 
 func _show_network_setup(selected_id := "") -> void:
 	menu.show_network_setup(profiles.list_worlds("network"), session.local_ipv4_addresses(), session.default_port(), selected_id)
@@ -973,6 +1029,8 @@ func _exit_tree() -> void:
 
 func _welcomed(id: String, seed: int) -> void:
 	join_timeout.stop()
+	if not await cover_opening():
+		return
 	stop_discovery()
 	joining = false
 	retry_guest = Callable()
@@ -997,7 +1055,9 @@ func _welcomed(id: String, seed: int) -> void:
 	add_child(view)
 	view.setup(world, language, not session.multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
 	GraphicsOverhaul.apply(view)
+	loading.advance(BUILT)
 	view.rehearsal.prepare_battle()
+	loading.advance(PEOPLED)
 	audio.set_in_world(true)
 	audio.field = view.sounds
 	_build_hud()
@@ -1005,6 +1065,7 @@ func _welcomed(id: String, seed: int) -> void:
 	_sync_preferences()
 	prologue_view.cover()
 	inventory_view.prepare_pages()
+	loading.advance(FURNISHED)
 
 func _build_hud() -> void:
 	if is_instance_valid(hud):
@@ -1268,6 +1329,7 @@ func _update_starter_hint() -> void:
 		hud.set_starter_hint(loc("Подойдите к веткам и камням. %s — подобрать", "Move close to branches and stones. %s — pick up") % interact_key)
 
 func _disconnected(reason: String) -> void:
+	stop_opening()
 	links._stop_steam()
 	pending_host = {}
 	if connecting_after_bind_failure:

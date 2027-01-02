@@ -133,8 +133,15 @@ func _lobby_updated(state: Dictionary) -> void:
 func _enter_lobby_world() -> void:
 	if _client.joining or _client.session.lobby_state.is_empty():
 		return
+	if not _client.session.server_mode and not _client.session.lobby_state.started:
+		return
+	_client.joining = true
+	_client.menu.set_status(_client.loc("Открываем сетевой мир…", "Opening the multiplayer world…"), true)
+	if not await _client.cover_opening():
+		return
 	if _client.session.server_mode:
 		if not _client.pending_host.is_empty() and not _client.save_new_world(_client.pending_host):
+			_client.stop_opening()
 			return
 		if not _client.session.confirm_host_start():
 			_client._disconnected("unreachable")
@@ -143,9 +150,8 @@ func _enter_lobby_world() -> void:
 	elif _client.session.lobby_state.started:
 		_client.session.enter_running_world()
 	else:
+		_client.stop_opening()
 		return
-	_client.joining = true
-	_client.menu.set_status(_client.loc("Открываем сетевой мир…", "Opening the multiplayer world…"), true)
 	_client.join_timeout.start(10.0)
 
 func _leave_lobby() -> void:
