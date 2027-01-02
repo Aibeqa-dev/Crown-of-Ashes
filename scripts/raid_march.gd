@@ -34,6 +34,9 @@ var _steps := {}
 var _root := Vector2i.ZERO
 var _strides := {}
 var _search_at := 0.0
+# What the searches of one group have found, for the next groups of the same raid. Nothing moves between them.
+var _floods := {}
+var _keeps_floods := false
 # Half the side of the searched square. A group behind a river may gather farther out.
 var _reach := REACH
 
@@ -61,8 +64,7 @@ func gather(raids: RefCounted, sim: RefCounted, raid_id: String, center: Diction
 		var hidden: Array[Vector2i] = []
 		var outside: Array[Vector2i] = []
 		var steps := _spread(raids, sim, anchor, entrance, attempt[1], attempt[0], func(cell: Vector2i) -> bool:
-			if taken.has(cell) or reserved.has(cell) or sim.is_obstacle(cell) or not raids.dry_cell(sim, cell) \
-					or not in_sector(cell - anchor, direction) \
+			if not in_sector(cell - anchor, direction) or taken.has(cell) or reserved.has(cell) or sim.is_obstacle(cell) or not raids.dry_cell(sim, cell) \
 					or Placement.within_territory(villages, Vector2(cell), sim.TERRITORY):
 				return false
 			outside.append(cell)
@@ -357,11 +359,29 @@ static func _attempts(sim: RefCounted, breaches: Dictionary) -> Array[Array]:
 static func _passable(raids: RefCounted, sim: RefCounted, cell: Vector2i, wades: bool) -> bool:
 	return (raids.dry_cell(sim, cell) and not sim.is_obstacle(cell)) or (wades and sim.world.is_trench(cell))
 
+## Between these two calls the searches for several groups of one raid share their work.
+func begin_groups() -> void:
+	_keeps_floods = true
+
+func end_groups() -> void:
+	_keeps_floods = false
+	_floods.clear()
+
 ## Steps to `root` for the cells around it. The search ends some steps after `enough` has said yes.
 func _spread(raids: RefCounted, sim: RefCounted, anchor: Vector2i, root: Vector2i, breaches: Dictionary, through_trees: bool, enough: Callable) -> Dictionary:
-	var steps := {root: 0}
-	var queue: Array[Vector2i] = [root]
+	# The breaches of one raid only differ in whether its trenches belong to them, so their number tells them apart.
+	var key := [anchor, root, _reach, through_trees, breaches.size()]
+	var flood: Dictionary = _floods.get(key, {})
+	if flood.is_empty():
+		var first: Array[Vector2i] = [root]
+		flood = {"steps": {root: 0}, "queue": first, "spread": 0}
+		if _keeps_floods:
+			_floods[key] = flood
+	var steps: Dictionary = flood.steps
+	var queue: Array[Vector2i] = flood.queue
 	var area := Rect2i(anchor - Vector2i.ONE * _reach, Vector2i.ONE * (_reach * 2 + 1))
+	var blocked: Dictionary = sim.navigation_blockers()
+	var world: RefCounted = sim.world
 	var last := 1 << 30
 	var head := 0
 	while head < queue.size():
@@ -372,14 +392,18 @@ func _spread(raids: RefCounted, sim: RefCounted, anchor: Vector2i, root: Vector2
 			break
 		if enough.call(cell) and last == 1 << 30:
 			last = step + VARIETY
+		if head <= int(flood.spread):
+			continue
+		flood.spread = head
 		for side: Vector2i in World.DIRECTIONS:
 			var next := cell + side
-			if steps.has(next) or not area.has_point(next) or not (raids.dry_cell(sim, next) or breaches.has(next)) \
-					or (not through_trees and sim.is_obstacle(next)) or sim.world.is_deck_edge(cell, next):
+			if steps.has(next) or not area.has_point(next) or not ((not blocked.has(next) and sim.is_land_open(next)) or breaches.has(next)) \
+					or (not through_trees and sim.is_obstacle(next)) or world.is_deck_edge(cell, next):
 				continue
 			steps[next] = step + 1
 			queue.append(next)
-	return steps
+	# Whoever gets the steps may add the way over a crossing to them.
+	return steps.duplicate() if _keeps_floods else steps
 
 ## The neighbor that is nearer to the village and lies most directly on the way there.
 func _next(raids: RefCounted, sim: RefCounted, cell: Vector2i, wades := true, id := "") -> Vector2i:

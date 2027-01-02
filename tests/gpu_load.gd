@@ -1,7 +1,11 @@
 extends "res://tests/storm_speed.gd"
 ## Counts what the graphics card has to draw at several zooms and measures its time.
 ## Triangles and draws are exact on any machine, the times mean something only on a real graphics card.
-## godot --path . --disable-vsync --resolution 1920x1080 -s tests/gpu_load.gd -- [--quality=high] [--zoom=9,13,19.2,26] [--frames=240] [--weather=clear,storm] [--out=/folder]
+## godot --path . --disable-vsync --resolution 1920x1080 -s tests/gpu_load.gd -- [--quality=high] [--zoom=9,13,19.2,26] [--frames=240] [--weather=clear,storm,black] [--out=/folder]
+## --off=none,ssil,haze measures the picture as it is and again without each of these parts, to see what they cost.
+
+## The thick of the long blizzard, at noon.
+const BLACK_WINTER := 2.0 * Calendar.YEAR_SECONDS - Calendar.SEASON_SECONDS + Calendar.DAY_SECONDS
 
 func _run() -> void:
 	for argument in OS.get_cmdline_user_args():
@@ -20,12 +24,41 @@ func _run() -> void:
 	RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(), true)
 	print("%s, %s, %s" % [RenderingServer.get_video_adapter_name(), root.size, quality])
 	var focus := sim.position(sim.data.settlements.values()[0])
-	for weather: String in options.get("weather", "clear,storm").split(","):
-		_calendar(_windiest(2, weather))
+	for weather: String in options.get("weather", "clear,storm,black").split(","):
+		_calendar(BLACK_WINTER if weather == "black" else _windiest(2, weather))
 		for zoom: String in options.get("zoom", "9,13,19.2,26").split(","):
-			await _count(weather, float(zoom), focus)
+			for part: String in options.get("off", "none").split(","):
+				_switch(part, false)
+				await _count(weather if part == "none" else weather + " without " + part, float(zoom), focus)
+				_switch(part, true)
 	print("GPU_LOAD_OK")
 	quit()
+
+func _switch(part: String, on: bool) -> void:
+	var environment: Environment = view.find_children("*", "WorldEnvironment", true, false)[0].environment
+	match part:
+		"ssil":
+			environment.ssil_enabled = on
+		"ssao":
+			environment.ssao_enabled = on
+		"glow":
+			environment.glow_enabled = on
+		"haze":
+			environment.volumetric_fog_enabled = on
+		"shadows":
+			for light: DirectionalLight3D in view.find_children("*", "DirectionalLight3D", true, false):
+				if not on:
+					light.set_meta(&"had_shadow", light.shadow_enabled)
+				light.shadow_enabled = on and light.get_meta(&"had_shadow")
+		"grass":
+			for field: Node3D in view.find_children("Grass_*", "", true, false):
+				field.visible = on
+		"snow":
+			view.weather.flakes.visible = on
+			view.weather.blizzard.visible = on
+		"whiteout":
+			# It shows itself again in every frame.
+			view.weather.whiteout.layers = 1 if on else 0
 
 func _count(weather: String, zoom: float, focus: Vector2) -> void:
 	sim.wind = Wind.at(sim.calendar_time(), sim.weather_seed())
