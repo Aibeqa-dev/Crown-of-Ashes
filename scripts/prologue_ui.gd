@@ -5,6 +5,8 @@ extends Control
 signal answered(wants_training: bool)
 signal wake_requested
 signal finished
+## The darkness is over: the world or the question about the training is seen.
+signal uncovered
 
 const Royal = preload("res://art/royal/royal.gd")
 const Frame = preload("res://scripts/launch_menu.gd")
@@ -116,6 +118,7 @@ func begin(ask: bool) -> void:
 	question.visible = ask
 	_show_eyes(0.0)
 	show()
+	uncovered.emit()
 	set_process(true)
 	if ask:
 		accept_button.grab_focus.call_deferred()
@@ -129,6 +132,7 @@ func cover() -> void:
 func cancel() -> void:
 	active = false
 	hide()
+	uncovered.emit()
 	set_process(false)
 
 ## How much of the world the camera takes in while the hero gets up.

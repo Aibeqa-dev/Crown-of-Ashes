@@ -35,10 +35,17 @@ static func cue(name: String) -> AudioStream:
 
 ## Loads every cue ahead of time, about seven megabytes, so that the first cry of a battle does not wait for the disk.
 static func prepare() -> void:
+	for name in recorded():
+		cue(name)
+
+## The names of all cues that have a recording.
+static func recorded() -> PackedStringArray:
+	var names := PackedStringArray()
 	for folder: String in ["", VOICES]:
 		for file in ResourceLoader.list_directory(PATH + folder):
 			if file.ends_with("-1.ogg"):
-				cue(folder + file.trim_suffix("-1.ogg"))
+				names.append(folder + file.trim_suffix("-1.ogg"))
+	return names
 
 static func has_cue(name: String) -> bool:
 	return name == "raid-drum" or ResourceLoader.exists(_take(name, 1))

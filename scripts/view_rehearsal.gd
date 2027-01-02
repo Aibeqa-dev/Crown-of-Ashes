@@ -34,6 +34,22 @@ func _init(view: Node3D) -> void:
 ## Loads the models of a fight while the world opens. Otherwise the first raider, guard or engine of each kind
 ## stops the picture for a moment in the middle of the battle.
 func prepare_battle() -> void:
+	var everybody := cast()
+	var bodies: Array = everybody.bodies
+	Avatar.prepare(bodies, everybody.tools)
+	_prepare_landscape()
+	WorldSounds.Library.prepare()
+	for model in ["rival"] + Engines.KINDS.keys():
+		_view._models.instantiate_model(model, true).free()
+	var hero: Node3D = _view._models.instantiate_model("player", true)
+	var rigs := hero.find_children("*", "Skeleton3D", true, false)
+	if not rigs.is_empty():
+		Avatar.prepare_heroes(rigs[0])
+	hero.free()
+	_rehearse(bodies)
+
+## Everybody who can be met in the world, and what they hold.
+static func cast() -> Dictionary:
 	var tools: Array = ["stone_knife"] + Avatar.ROLE_TOOLS.values() + Avatar.OFFHAND.values()
 	var bodies := ["rival", "commander", "enforcer", "sentry", "guard"]
 	bodies.append_array(Bosses.BOSSES.keys() + [Elshibek.VARIANT])
@@ -45,17 +61,7 @@ func prepare_battle() -> void:
 		if body not in bodies:
 			bodies.append(body)
 	bodies.append_array(Couple.PEOPLE.keys())
-	Avatar.prepare(bodies, tools)
-	_prepare_landscape()
-	WorldSounds.Library.prepare()
-	for model in ["rival"] + Engines.KINDS.keys():
-		_view._models.instantiate_model(model, true).free()
-	var hero: Node3D = _view._models.instantiate_model("player", true)
-	var rigs := hero.find_children("*", "Skeleton3D", true, false)
-	if not rigs.is_empty():
-		Avatar.prepare_heroes(rigs[0])
-	hero.free()
-	_rehearse(bodies)
+	return {"bodies": bodies, "tools": tools}
 
 ## Load the small set of harvestable models under the loading cover. The
 ## transform depends on the resource, while rotation and growth vary by cell.
