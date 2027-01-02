@@ -1,6 +1,10 @@
 extends RefCounted
 
 const CHUNK_SIZE := 16
+## The size is a power of two, so the place in a chunk is in the low bits, also left of zero.
+const CHUNK_MASK := CHUNK_SIZE - 1
+## No chunk starts here.
+const NOWHERE := Vector2i.ONE
 const WATER_SURFACE_Y := -0.21
 const SWIM_SPEED := 1.9
 ## Water of no more cells than this is a puddle. People wade through it and never swim.
@@ -52,6 +56,8 @@ var _channels: FastNoiseLite
 var _chunks: Dictionary = {}
 var _last_access: Dictionary = {}
 var _access_serial := 0
+var _near_corner := NOWHERE
+var _near_terrain := PackedByteArray()
 var _starting_sources := {}
 var _candidate_blocks := {}
 var _resource_margin := 1
@@ -153,7 +159,7 @@ func survey_ahead(near: Vector2i) -> void:
 
 
 func chunk_coord(cell: Vector2i) -> Vector2i:
-	return Vector2i(floori(float(cell.x) / CHUNK_SIZE), floori(float(cell.y) / CHUNK_SIZE))
+	return (cell - Vector2i(cell.x & CHUNK_MASK, cell.y & CHUNK_MASK)) / CHUNK_SIZE
 
 
 func get_chunk(chunk: Vector2i) -> Dictionary:
@@ -245,6 +251,7 @@ func shallows() -> Dictionary[Vector2i, bool]:
 
 
 func _soak(changed: Array[Vector2i], wet: Dictionary[Vector2i, bool]) -> void:
+	_near_corner = NOWHERE
 	for cell in changed:
 		var chunk := chunk_coord(cell)
 		if not _chunks.has(chunk):
@@ -295,8 +302,8 @@ func is_bridged(cell: Vector2i) -> bool:
 
 ## Whether somebody would have to climb between the water and a deck above it. A bridge is entered from the bank.
 func is_deck_edge(from: Vector2i, to: Vector2i) -> bool:
-	var above := is_bridged(from)
-	return above != is_bridged(to) and is_water(to if above else from)
+	var above := _bridged.has(from) or _decks.has(from)
+	return above != (_bridged.has(to) or _decks.has(to)) and is_water(to if above else from)
 
 
 ## Whether a hero is under a deck after this step. `below` tells where he was before it.
@@ -388,7 +395,8 @@ func resource_respawn_days(cell: Vector2i, kind: String, cycle: int = 0) -> int:
 
 
 func is_walkable(cell: Vector2i) -> bool:
-	return _walkable_tile(_terrain_value(cell)) or is_bridged(cell) or _fords.has(cell)
+	var tile := _terrain_value(cell)
+	return (tile != Tile.WATER and tile != Tile.RIVER and tile != Tile.MOUNTAIN) or _bridged.has(cell) or _decks.has(cell) or _fords.has(cell)
 
 func is_swimmable(cell: Vector2i) -> bool:
 	return is_water(cell) and not is_bridged(cell) and not _fords.has(cell) and not _dams.has(cell)
@@ -454,13 +462,18 @@ func find_spawn(ordinal: int) -> Vector2i:
 	return Vector2i(offset - ring, ring) * SPAWN_SPACING
 
 
+# Searches ask for thousands of neighboring cells in a row, so the last piece of land stays at hand.
 func _terrain_value(cell: Vector2i) -> int:
-	var chunk := get_chunk(chunk_coord(cell))
-	return chunk["terrain"][_local_index(cell)]
+	var inside := Vector2i(cell.x & CHUNK_MASK, cell.y & CHUNK_MASK)
+	var corner := cell - inside
+	if corner != _near_corner:
+		_near_terrain = get_chunk(corner / CHUNK_SIZE)["terrain"]
+		_near_corner = corner
+	return _near_terrain[inside.y * CHUNK_SIZE + inside.x]
 
 
 func _local_index(cell: Vector2i) -> int:
-	return posmod(cell.y, CHUNK_SIZE) * CHUNK_SIZE + posmod(cell.x, CHUNK_SIZE)
+	return (cell.y & CHUNK_MASK) * CHUNK_SIZE + (cell.x & CHUNK_MASK)
 
 
 func _generate_chunk(chunk: Vector2i) -> Dictionary:
@@ -915,6 +928,7 @@ func find_path(
 		if expanded >= max_nodes:
 			break
 		expanded += 1
+		var cost := entry.z + 1
 		for direction in DIRECTIONS:
 			var neighbor := cell + direction
 			if area_radius > 0:
@@ -922,7 +936,6 @@ func find_path(
 				# A resident already outside the area can walk back toward it.
 				if next_distance > area_limit and next_distance >= cell.distance_squared_to(area_center):
 					continue
-			var cost := entry.z + 1
 			if cost >= int(reached.get(neighbor, max_nodes + 1)):
 				continue
 			if blocked.has(neighbor) or not (is_walkable(neighbor) or (ice != null and ice.is_trusted(neighbor))):
