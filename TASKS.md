@@ -1,5 +1,12 @@
 # Crown of Ashes — задачи и статус
 
+## WORLD-START · Быстрый вход в мир и экран загрузки
+
+- На проверке. Ветка claude/fast-world-start от main (2427bdc), просьба Айбека 2027-01-02. Новые scripts/world_warmup.gd, warmup_stage_3d.gd, loading_screen.gd; затронуты client.gd, friend_links.gd, prologue_ui.gd, sound_library.gd, view_rehearsal.gd, world_avatar_3d.gd, graphics_overhaul.gd. Протокол 93 и JSON v16 прежние.
+- Причина: около 5 из 8 с первого входа это разовая работа (шейдеры, модели людей, звуки), а «Открываем мир…» не успевало нарисоваться, и меню замирало.
+- Замер tests/start_time.gd, RTX 3080 и 7800X3D, 1280×800, запуск из редактора: первый новый мир 8,0 → 4,4 с, с пустым кешем шейдеров 10,2 → 4,7 с, сохранённый мир 2,8–3,1 → 2,2–2,6 с. Подготовка в меню занимает 4 с, с пустым кешем 6,6 с. Если нажать сразу, новый мир открывается за 7,1 с. Остаток нового мира это создание земли и героя.
+- Проверка: tests/world_warmup_smoke.gd. Без окна подготовка в игре не запускается, её вид проверяется только с видеокартой.
+
 ## RUSD-FIXES · Поправки к ходьбе с блоком и к броне на голом теле
 
 - На проверке. Ветка claude/rusd-fixes от main после PR 136–139, просьба Айбека 2027-01-02. Затронуты scripts/world_view_3d.gd, scripts/world_avatar_3d.gd, tests/quick_use_smoke.gd, tests/hero_gear_smoke.gd. Протокол 93 и JSON v16 прежние.

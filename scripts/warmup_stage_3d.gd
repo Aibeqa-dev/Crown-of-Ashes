@@ -34,20 +34,14 @@ func setup(settings: Dictionary, share: float) -> void:
 	own_world_3d = true
 	render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	gui_disable_input = true
-	var world := WorldScene.instantiate()
-	var environment: Environment
-	for part: String in ["WorldEnvironment", "Sun", "Fill", "Camera3D"]:
-		var node := world.get_node(part)
-		world.remove_child(node)
-		node.owner = null
-		add_child(node)
-		if node is WorldEnvironment:
-			environment = node.environment
-		elif node is Camera3D:
-			node.position = Vector3(0.0, 20.0, 20.0)
-			node.rotation = Vector3(-PI / 4.0, 0.0, 0.0)
-			node.current = true
-	world.free()
+	var environment: Environment = _take("WorldEnvironment").environment.duplicate()
+	get_node("WorldEnvironment").environment = environment
+	_take("Sun")
+	_take("Fill")
+	var camera: Camera3D = _take("Camera3D")
+	camera.position = Vector3(0.0, 20.0, 20.0)
+	camera.rotation = Vector3(-PI / 4.0, 0.0, 0.0)
+	camera.current = true
 	var sky := Sky.new()
 	var paint := ShaderMaterial.new()
 	paint.shader = SKY_SHADER
@@ -69,6 +63,20 @@ func setup(settings: Dictionary, share: float) -> void:
 		_look.setup(holder, environment, get_node("Sun"), get_node("Fill"))
 		_look.apply(self, quality, true, detail, share)
 	_models.set_low_detail(quality == "low")
+
+## Makes a copy of one node of the world scene. The whole scene would bring the script of the world with it.
+func _take(part: String) -> Node:
+	var scene := WorldScene.get_state()
+	for index in scene.get_node_count():
+		if scene.get_node_name(index) != part:
+			continue
+		var node: Node = ClassDB.instantiate(scene.get_node_type(index))
+		node.name = part
+		for property in scene.get_node_property_count(index):
+			node.set(scene.get_node_property_name(index, property), scene.get_node_property_value(index, property))
+		add_child(node)
+		return node
+	return null
 
 ## Stops drawing. What stands here keeps its shaders on the graphics card until the world is there.
 func rest() -> void:
