@@ -63,7 +63,7 @@ func gather(raids: RefCounted, sim: RefCounted, raid_id: String, center: Diction
 			continue
 		var hidden: Array[Vector2i] = []
 		var outside: Array[Vector2i] = []
-		var steps := _spread(raids, sim, anchor, entrance, attempt[1], attempt[0], func(cell: Vector2i) -> bool:
+		var steps := _spread(sim, anchor, entrance, attempt[1], attempt[0], func(cell: Vector2i) -> bool:
 			if not in_sector(cell - anchor, direction) or taken.has(cell) or reserved.has(cell) or sim.is_obstacle(cell) or not raids.dry_cell(sim, cell) \
 					or Placement.within_territory(villages, Vector2(cell), sim.TERRITORY):
 				return false
@@ -126,7 +126,7 @@ func foresee(raids: RefCounted, sim: RefCounted, raid_id: String, center: Dictio
 	for id in near:
 		missing[sim.river.plan[id].near] = true
 		missing[sim.river.plan[id].far] = true
-	var steps := _spread(raids, sim, Vector2i(anchor.round()), sim.entrance_of(center), raids.siege_blockers(sim, center.owner, anchor, altar), true, func(cell: Vector2i) -> bool:
+	var steps := _spread(sim, Vector2i(anchor.round()), sim.entrance_of(center), raids.siege_blockers(sim, center.owner, anchor, altar), true, func(cell: Vector2i) -> bool:
 		missing.erase(cell)
 		return missing.is_empty())
 	while not near.is_empty():
@@ -214,7 +214,7 @@ func _gather_beyond(raids: RefCounted, sim: RefCounted, raid_id: String, center:
 		if attempt[1].is_empty() and not raids.open_cell(sim, entrance):
 			continue
 		var hidden: Array[Vector2i] = []
-		var steps := _spread(raids, sim, anchor, entrance, attempt[1], attempt[0], func(cell: Vector2i) -> bool:
+		var steps := _spread(sim, anchor, entrance, attempt[1], attempt[0], func(cell: Vector2i) -> bool:
 			if open:
 				return cell == inner
 			if land.has(cell) and fits.call(cell):
@@ -335,7 +335,7 @@ func _covers(raids: RefCounted, sim: RefCounted, raid: Dictionary, anchor: Vecto
 		if attempt[1].is_empty() and not raids.open_cell(sim, root):
 			continue
 		var missing := wanted.duplicate()
-		var steps := _spread(raids, sim, Vector2i(anchor.round()), root, attempt[1], attempt[0], func(place: Vector2i) -> bool:
+		var steps := _spread(sim, Vector2i(anchor.round()), root, attempt[1], attempt[0], func(place: Vector2i) -> bool:
 			missing.erase(place)
 			return missing.is_empty())
 		_lead_over(raids, sim, raid.get("way", {}), steps)
@@ -368,7 +368,7 @@ func end_groups() -> void:
 	_floods.clear()
 
 ## Steps to `root` for the cells around it. The search ends some steps after `enough` has said yes.
-func _spread(raids: RefCounted, sim: RefCounted, anchor: Vector2i, root: Vector2i, breaches: Dictionary, through_trees: bool, enough: Callable) -> Dictionary:
+func _spread(sim: RefCounted, anchor: Vector2i, root: Vector2i, breaches: Dictionary, through_trees: bool, enough: Callable) -> Dictionary:
 	# The breaches of one raid only differ in whether its trenches belong to them, so their number tells them apart.
 	var key := [anchor, root, _reach, through_trees, breaches.size()]
 	var flood: Dictionary = _floods.get(key, {})
